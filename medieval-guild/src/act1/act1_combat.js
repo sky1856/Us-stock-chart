@@ -118,7 +118,7 @@
     },
     cloth_pants: {
       id: 'cloth_pants', kind: 'gear', slot: 'pants', armorMode: null, name: '천 바지', ico: 'pants', rarity: 'common', color: '#3c3a37',
-      primary: 'def', sig: '방어력 +1', tagline: '숯색 울 천으로 지은 기본 바지',
+      glb: 'b11-pants-cloth', primary: 'def', sig: '방어력 +1', tagline: '숯색 울 천으로 지은 기본 바지',
       desc: '숯색 울 천으로 지은 기본 바지. 거친 길을 걸어도 무릎을 지켜 준다.',
       stats: { def: 1 }, opt: [{ n: '무릎 보강', d: '거친 길에서도 무릎을 지켜 준다.' }]
     },
@@ -309,12 +309,204 @@
   var SKILL_INFO_KEY = '';
   function pushSkillInfo(force) {
     var h = hudApi(); if (!h || !h.setSkillInfo) return;
-    var key = S.classId + '|' + (S.unlocked.attack ? 1 : 0) + (S.unlocked.skillBook ? 1 : 0) + (S.unlocked.ult ? 1 : 0);
+    var key = S.classId + '|' + (S.unlocked.attack ? 1 : 0) + (S.unlocked.skillBook ? 1 : 0) + (S.unlocked.ult ? 1 : 0) + '|' + LOADOUT.s208 + '|' + LOADOUT.s166 + '|' + LOADOUT.s124;
     if (!force && SKILL_INFO_KEY === key) return;
     SKILL_INFO_KEY = key;
     try { h.setSkillInfo(skillPanelInfo()); } catch (e) {}
   }
   A1.skillPanelInfo = skillPanelInfo;
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #73 (2026-12-28) — 스킬 선택창 데이터 + 부채꼴 스킬 슬롯 장착
+   *  · 우하단 부채꼴 4칸 = 9시(208°) · 10시(166°) · 11시(124°) · 12시 등불 필살기(82°, 고정)
+   *    + 중앙 공격키(기본 공격, 고정). 9시·10시·11시 3칸에 1막에서 습득 가능한 스킬
+   *    (기본 공격 · 강공격 · 주력 스킬 1 · 주력 스킬 2)을 드래그 또는 [슬롯 장착] 으로 꿴다.
+   *  · 이미 다른 칸에 있는 스킬을 꿴으면 서로 맞바꾼다. 잠긴 스킬·12시 필살기·공격키는 장착 불가.
+   *  · 장착 결과는 HUD 부채꼴 아이콘 · 실행 스킬(pressFanSlot)에 즉시 반영, 직업별 localStorage 저장.
+   *  · QA: A1.skillWindowData() · A1.equipSkillToSlot(id, pos) · A1.pressFanSlot(pos) · A1.skillWindowState()
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var LOADOUT_KEY = 'act1_skill_loadout_v1';
+  var FAN_POS = ['s208', 's166', 's124'];
+  var FAN_CLOCK = { s208: '9시', s166: '10시', s124: '11시' };
+  var LOADOUT_DEFAULT = { s208: 'skill1', s166: 'heavy', s124: 'skill2' };
+  var LOADOUT = { s208: 'skill1', s166: 'heavy', s124: 'skill2' };
+  var LOADOUT_CLASS = null;
+  var LOADOUT_READY = false;
+  var ACT1_SKILL_IDS = ['basic', 'heavy', 'skill1', 'skill2'];
+  function cloneLoadout() { return { s208: LOADOUT.s208, s166: LOADOUT.s166, s124: LOADOUT.s124 }; }
+  function readAllLoadouts() {
+    try { var raw = window.localStorage ? window.localStorage.getItem(LOADOUT_KEY) : null; return raw ? (JSON.parse(raw) || {}) : {}; } catch (e) { return {}; }
+  }
+  function saveAllLoadouts(all) { try { if (window.localStorage) window.localStorage.setItem(LOADOUT_KEY, JSON.stringify(all)); } catch (e) {} }
+  function validLoadout(o) {
+    if (!o || typeof o !== 'object') return null;
+    var out = { s208: LOADOUT_DEFAULT.s208, s166: LOADOUT_DEFAULT.s166, s124: LOADOUT_DEFAULT.s124 };
+    var used = {};
+    FAN_POS.forEach(function (p) { if (ACT1_SKILL_IDS.indexOf(o[p]) >= 0 && !used[o[p]]) { out[p] = o[p]; used[o[p]] = 1; } });
+    /* 빠진 스킬은 기본값으로 재배치(중복 0) */
+    FAN_POS.forEach(function (p) { if (!used[out[p]]) { out[p] = LOADOUT_DEFAULT[p]; used[out[p]] = 1; } });
+    return out;
+  }
+  function ensureLoadout() {
+    if (LOADOUT_READY && LOADOUT_CLASS === S.classId) return;
+    LOADOUT_CLASS = S.classId; LOADOUT_READY = true;
+    var all = readAllLoadouts();
+    LOADOUT = validLoadout(all[S.classId]) || { s208: LOADOUT_DEFAULT.s208, s166: LOADOUT_DEFAULT.s166, s124: LOADOUT_DEFAULT.s124 };
+  }
+  function fanPosOfSkill(id) { for (var i = 0; i < FAN_POS.length; i++) if (LOADOUT[FAN_POS[i]] === id) return FAN_POS[i]; return null; }
+  function act1SkillDefs() {
+    var c = CFG.CLASSES[S.classId] || CFG.CLASSES.warrior;
+    var ic = CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior;
+    var sd1 = skillDef(1), sd2 = skillDef(2);
+    var heavKo = { warrior: '온몸을 실어 전방을 크게 쓸어 버리는 강공격', mage: '착탄 지점에서 터지는 화염구를 쏘아 보내는 강공격', rogue: '앞으로 파고들며 십자로 베는 강공격', ranger: '적을 꿰뚫는 관통 화살을 쏘는 강공격' }[S.classId] || '한 박자 묵직한 강공격';
+    function span(o) {
+      var txt = o.type === 'ranged' ? ('사거리 ' + o.range + 'm') : ('사거리 ' + o.range + 'm · ' + Math.round((o.arc || 2.2) * 180 / Math.PI) + '°');
+      return txt;
+    }
+    function sdef(o) {
+      return {
+        id: o.id, name: o.name, desc: o.desc, icon: o.icon, mp: o.mp, cd: o.cd,
+        bullets: o.bullets, locked: !!o.locked, lockReason: o.lockReason || null,
+        assignable: true, fixed: false, kind: 'active', typeKo: '액티브', tierKo: '1단계',
+        rarity: o.rarity || 'common', rarityKo: o.rarityKo || '일반', source: o.source || '기본', branch: o.branch || '기본'
+      };
+    }
+    var list = [];
+    list.push(sdef({ id: 'basic', name: '기본 공격', desc: '손에 든 무기로 곧장 베어내는 기본 공격', icon: './assets/skills/basic_attack.png',
+      mp: c.attack.mpCost || 0, cd: c.attack.cd,
+      bullets: ['위력 ×' + c.attack.mult, span(c.attack), '쿨타임 ' + c.attack.cd + '초'],
+      locked: !S.unlocked.attack, lockReason: S.unlocked.attack ? null : '아버지의 유품 무기를 받아야 열린다', rarity: 'common', rarityKo: '일반', source: '기본', branch: '기본' }));
+    list.push(sdef({ id: 'heavy', name: '강공격', desc: heavKo, icon: ic.heavy,
+      mp: c.heavy.mpCost || 0, cd: c.heavy.cd,
+      bullets: ['위력 ×' + c.heavy.mult, span(c.heavy), '쿨타임 ' + c.heavy.cd + '초'],
+      locked: false, rarity: 'uncommon', rarityKo: '고급', source: '기본', branch: '기본' }));
+    list.push(sdef({ id: 'skill1', name: sd1 ? sd1.name : '주력 스킬', desc: sd1 ? sd1.desc : '기본 기술서로 익히는 주력 스킬', icon: ic.skill1,
+      mp: sd1 ? sd1.mp : 8, cd: sd1 ? sd1.cd : 4.5,
+      bullets: [sd1 ? ('위력 ' + Math.round(sd1.mult * 100) + '%') : '위력 175%', sd1 && sd1.kind === 'aoe' ? ('반경 ' + (sd1.r || 3.2) + 'm') : ('사거리 ' + ((sd1 && (sd1.range || sd1.dist)) || 2.6) + 'm'), '쿨타임 ' + (sd1 ? sd1.cd : 4.5) + '초'],
+      locked: !S.unlocked.skillBook, lockReason: S.unlocked.skillBook ? null : '촌장님의 「아버지의 기본 기술서」를 받아야 열린다', rarity: 'uncommon', rarityKo: '고급', source: '기술서', branch: '기본' }));
+    list.push(sdef({ id: 'skill2', name: sd2 ? sd2.name : '주력 스킬 2', desc: sd2 ? sd2.desc : '두 번째 주력 스킬', icon: ic.skill2,
+      mp: sd2 ? sd2.mp : 8, cd: sd2 ? sd2.cd : 5.5,
+      bullets: [sd2 ? ('위력 ' + Math.round(sd2.mult * 100) + '%') : '위력 150%', sd2 && sd2.kind === 'aoe' ? ('반경 ' + (sd2.r || 3.6) + 'm') : ('사거리 ' + ((sd2 && (sd2.range || sd2.dist)) || 2.7) + 'm'), '쿨타임 ' + (sd2 ? sd2.cd : 5.5) + '초'],
+      locked: false, rarity: 'uncommon', rarityKo: '고급', source: '기본', branch: '기본' }));
+    return list;
+  }
+  function act1FixedSkills() {
+    var c = CFG.CLASSES[S.classId] || CFG.CLASSES.warrior;
+    return {
+      ult: { id: 'ult', name: ULT_DEF.name || '등불 각성기', desc: '등불 불씨 100%에서 발동하는 12시 필살기 — ' + (ULT_DEF.castName || '등불 심판의 낙하'),
+        icon: './assets/icons/glb/relic-lantern-stage1.png', mp: 0, cd: 0,
+        bullets: ['위력 ' + Math.round(ULT_DEF.mult * 100) + '%', '반경 ' + ULT_DEF.radius + 'm', '등불 불씨 100% 필요'],
+        locked: !S.unlocked.ult, lockReason: S.unlocked.ult ? null : '광장 성소의 《여신의 등불》을 받아야 점화된다',
+        assignable: false, fixed: true, kind: 'ult', typeKo: '필살기', tierKo: '고정', rarity: 'legendary', rarityKo: '전설', source: '성물', branch: '필살기' },
+      dodge: { id: 'dodge', name: '회피 구르기', desc: '빠르게 굴러 공격을 흘려 보낸다', icon: './assets/skills/dash.png', mp: 0, cd: c.dodge.cd,
+        bullets: ['이동 거리 ' + c.dodge.dist + 'm', '무적 ' + c.dodge.iframes + '초', '쿨타임 ' + c.dodge.cd + '초'],
+        locked: false, lockReason: null, assignable: false, fixed: true, kind: 'dodge', typeKo: '이동', tierKo: '고정', rarity: 'common', rarityKo: '일반', source: '기본', branch: '회피' }
+    };
+  }
+  function catIconUrl(g) { return (BAG_ICONS && BAG_ICONS.path) ? BAG_ICONS.path(g) : ('./assets/icons/glb/' + g + '.png'); }
+  function catalogLockedSkills() {
+    var CAT = (typeof window !== 'undefined' && window.Act1SkillCatalog) ? window.Act1SkillCatalog : null;
+    var out = [];
+    if (!CAT) return out;
+    var cls = CAT.CLASSES[S.classId];
+    if (cls) {
+      cls.branches.forEach(function (b) {
+        b.skills.forEach(function (s) {
+          out.push({ id: 'cat:' + s.id, name: s.name, desc: s.role, icon: catIconUrl(s.icon), mp: s.mp, cd: s.cd,
+            bullets: ['위력 미확인 · 미습득', '획득처 ' + s.source, '등급 ' + s.rarityKo + ' · ' + b.path],
+            locked: true, lockReason: '아직 배우지 않았다 — 스킬책으로 배운다 (2막 이후)', assignable: false, fixed: false, preview: true,
+            kind: 'active', typeKo: '액티브', tierKo: '미습득', rarity: s.rarity, rarityKo: s.rarityKo, source: s.source, branch: b.label });
+        });
+      });
+    }
+    return out;
+  }
+  function catalogAuras() {
+    var CAT = (typeof window !== 'undefined' && window.Act1SkillCatalog) ? window.Act1SkillCatalog : null;
+    if (!CAT || !CAT.AURAS) return [];
+    return CAT.AURAS.map(function (a) {
+      return { id: 'aura:' + a.id, name: a.name, desc: a.effect, icon: catIconUrl(a.icon), mp: a.mp, cd: a.cd,
+        bullets: [a.element + ' 속성 보조 오라', '연출 · ' + a.fx, '등급 ' + a.rarityKo + ' · 획득처 ' + a.source],
+        locked: true, lockReason: '아직 배우지 않았다 — 공통 오라 스킬책으로 배운다 (2막 이후)', assignable: false, fixed: false, preview: true,
+        kind: 'aura', typeKo: '보조 오라', tierKo: '미습득', rarity: a.rarity, rarityKo: a.rarityKo, source: a.source, branch: '공통 오라' };
+    });
+  }
+  function skillWindowData() {
+    ensureLoadout();
+    var c = CFG.CLASSES[S.classId] || CFG.CLASSES.warrior;
+    var fixed = act1FixedSkills();
+    var act1 = act1SkillDefs().map(function (s) { var o = {}; for (var k in s) o[k] = s[k]; o.equippedPos = fanPosOfSkill(s.id) || null; return o; });
+    var lookup = {};
+    act1.forEach(function (s) { lookup[s.id] = s; });
+    lookup.ult = fixed.ult; lookup.dodge = fixed.dodge;
+    var slots = FAN_POS.map(function (pos) {
+      var sid = LOADOUT[pos]; var sk = lookup[sid] || null;
+      return { pos: pos, clock: FAN_CLOCK[pos], label: FAN_CLOCK[pos] + ' 슬롯', skillId: sid, skill: sk, locked: !!(sk && sk.locked), dropable: true };
+    });
+    return {
+      classId: S.classId, className: c.name || S.classId, epithet: c.epithet || '',
+      tabs: [{ key: 'class', label: c.name || '직업' }, { key: 'aura', label: '공통 오라' }],
+      classSkills: act1.concat([fixed.ult, fixed.dodge], catalogLockedSkills()),
+      auras: catalogAuras(),
+      slots: slots,
+      ult: { pos: 'ult', clock: '12시', label: '필살기', skill: fixed.ult },
+      attackKey: { pos: 'attack', clock: '중앙', label: '공격키', skill: lookup.basic },
+      hint: '터치하거나 드래그하여 슬롯에 장착하십시오',
+      note: '등록한 스킬만 9시 · 10시 · 11시 슬롯에 장착할 수 있고, 12시 등불 필살기는 고정이다.',
+      loadout: cloneLoadout()
+    };
+  }
+  A1.skillWindowData = skillWindowData;
+  function buildFanLoadout() {
+    var defs = act1SkillDefs(); var map = {};
+    FAN_POS.forEach(function (pos) {
+      var sid = LOADOUT[pos]; var found = null;
+      for (var i = 0; i < defs.length; i++) if (defs[i].id === sid) found = defs[i];
+      map[pos] = found ? { id: found.id, name: found.name, icon: found.icon, locked: !!found.locked } : null;
+    });
+    return map;
+  }
+  function applyLoadout() {
+    var h = hudApi(); if (!h || !h.setFanLoadout) return;
+    try { h.setFanLoadout(buildFanLoadout()); } catch (e) {}
+  }
+  A1.equipSkillToSlot = function (skillId, pos) {
+    if (FAN_POS.indexOf(pos) < 0) return { ok: false, reason: (pos === 'ult' || pos === 'attack') ? '고정 자리다 — 장착할 수 없다' : '슬롯을 찾지 못했다' };
+    ensureLoadout();
+    if (skillId === 'ult' || skillId === 'attack' || skillId === 'dodge') return { ok: false, reason: '고정 자리 스킬이다 — 9시 · 10시 · 11시 슬롯에 장착할 수 없다' };
+    var defs = act1SkillDefs(); var d = null;
+    for (var i = 0; i < defs.length; i++) if (defs[i].id === skillId) d = defs[i];
+    if (!d) return { ok: false, reason: '아직 배우지 않은 스킬이다 — 스킬책은 2막에서 열린다' };
+    if (d.locked) return { ok: false, reason: d.lockReason || '아직 배우지 않은 스킬이다' };
+    var cur = LOADOUT[pos];
+    if (cur === skillId) return { ok: true, same: true, swapped: false, pos: pos, loadout: cloneLoadout() };
+    var other = fanPosOfSkill(skillId);
+    if (other) LOADOUT[other] = cur;
+    LOADOUT[pos] = skillId;
+    var all = readAllLoadouts(); all[S.classId] = cloneLoadout(); saveAllLoadouts(all);
+    applyLoadout(); pushSkillInfo(true); syncSkillHud();
+    try { toast(icoSvg('star') + ' 「' + d.name + '」 → ' + FAN_CLOCK[pos] + ' 슬롯 장착' + (other ? ' · ' + FAN_CLOCK[other] + ' 자리와 맞바꿈' : '')); } catch (e) {}
+    return { ok: true, same: false, swapped: !!other, pos: pos, prev: cur, loadout: cloneLoadout() };
+  };
+  A1.pressFanSlot = function (pos) {
+    ensureLoadout();
+    var id = LOADOUT[pos];
+    if (id === 'skill1') return pressSkill(1);
+    if (id === 'skill2') return pressSkill(2);
+    if (id === 'heavy') { A1.pressAttack('heavy'); return true; }
+    if (id === 'basic') { A1.pressAttack('light'); return true; }
+    return false;
+  };
+  A1.resetSkillLoadout = function () {
+    LOADOUT = { s208: LOADOUT_DEFAULT.s208, s166: LOADOUT_DEFAULT.s166, s124: LOADOUT_DEFAULT.s124 };
+    var all = readAllLoadouts(); all[S.classId] = cloneLoadout(); saveAllLoadouts(all);
+    applyLoadout(); pushSkillInfo(true); return cloneLoadout();
+  };
+  A1.skillWindowState = function () {
+    ensureLoadout();
+    var h = hudApi();
+    return { open: !!(h && h.isSkillsOpen && h.isSkillsOpen()), loadout: cloneLoadout(), defaults: LOADOUT_DEFAULT,
+      positions: FAN_POS.slice(), clock: FAN_CLOCK, className: (CFG.CLASSES[S.classId] || {}).name || S.classId };
+  };
   var HFAC = null;
   function hfAudio() {
     if (HFAC) return HFAC;
@@ -2104,9 +2296,11 @@
   /** HUD v3 잠금 실루엣 · 12시 필살기 게이지/발광 동기화 */
   function syncSkillHud() {
     var h = hudApi(); if (!h) return;
+    ensureLoadout();
     if (h.setSkillLocks) h.setSkillLocks({ attack: !S.unlocked.attack, skill1: !S.unlocked.skillBook, ult: !S.unlocked.ult });
+    applyLoadout();   /* #73 — 부채꼴 4칸(9시·10시·11시·12시) 아이콘·잠금·이름을 현재 장착 스킬로 동기화 */
     if (h.setUlt) h.setUlt(S.ultGauge, S.unlocked.ult ? (S.ultGauge >= HF.gauge.max ? 'ready' : 'charging') : 'locked');
-    pushSkillInfo();   /* 스킬 패널 — 해금 상태가 바뀌면 목록 갱신 */
+    pushSkillInfo();   /* 스킬 패널 — 해금 상태·장착이 바뀌면 목록 갱신 */
   }
   /** 등불 불씨 게이지 충전 — 적 타격 시 0 → 100% (100% 도달 시 12시 필살기 발광) */
   function chargeUlt(n) {
@@ -2143,6 +2337,8 @@
     if (!pop) { receiveSkillBook(); return; }
     if (el('skillBookName')) el('skillBookName').textContent = '아버지의 기본 기술서';
     if (el('skillBookTier')) el('skillBookTier').textContent = '9시 주력 스킬 · ' + sd.name;
+    /* #73 — 기술서 팝업 실사 스킬책 아이콘 (직업별 b23-book-* PNG · 없으면 con-skill-book) */
+    (function () { var sbi = el('skillBookIcon'); if (!sbi) return; var g = (BAG_ICONS && BAG_ICONS.SKILLBOOK_GLB && BAG_ICONS.SKILLBOOK_GLB[S.classId]) || 'con-skill-book'; sbi.src = glbPath(g); })();
     if (el('skillBookDesc')) el('skillBookDesc').textContent = '“아버지가 너에게 남긴 마지막 기술서다. 검을 쥐었다면, 이제 몸이 기억할 차례다.” — 기술서를 펼치면 9시 자리의 주력 스킬 「' + sd.name + '」이 손에 익는다.';
     pop.classList.remove('a1-hidden');
     SKILLBOOK_POP.open = true;
@@ -6051,14 +6247,25 @@
     var c = CFG.CLASSES[S.classId];
     return menuPopHead('스킬', c.name + ' · ' + c.epithet) + menuSkillRowsHtml() + '<div class="a1-mp-note">' + menuEsc(c.hint) + '</div>';
   }
-  /* 우상단 4번째 실버 아이콘(☰ 메뉴) — 스킬 · 소리 · 조작을 한 팝오버에 (PR #806 인계: 스킬/소리 포함) */
+  /* 우상단 4번째 실버 아이콘(☰ 메뉴) — #73 필수 4항목(수동 저장 · BGM/효과음 볼륨 · 오프닝 다시 보기 · 첫 화면으로) + 스킬/소리/조작 */
   function menuMainHtml() {
     var c = CFG.CLASSES[S.classId];
     var AA = window.Act1Audio;
     var muted = !!(AA && AA.isMuted && AA.isMuted());
-    var html = menuPopHead('메뉴', A1.mode === 'dungeon' ? '스킬 · 던전 초기화 · 소리' : '스킬 · 소리 · 조작');
+    var vols = (AA && AA.getVolumes) ? AA.getVolumes() : { bgm: 1, sfx: 1 };
+    var bgmPct = Math.round((vols.bgm == null ? 1 : vols.bgm) * 100);
+    var sfxPct = Math.round((vols.sfx == null ? 1 : vols.sfx) * 100);
+    var html = menuPopHead('메뉴', A1.mode === 'dungeon' ? '저장 · 소리 · 던전 초기화' : '저장 · 소리 · 오프닝');
     /* 2026-12-27 — 던전 «전체 초기화» 버튼은 메뉴 최상단(모바일 844×390 스크롤 없이 바로 보이게) */
     if (A1.mode === 'dungeon') html += '<button type="button" class="a1-mp-btn a1-mp-danger" id="a1MpDungeonResetBtn">던전 초기화 — 몹·대장 부활</button>';
+    /* #73 필수 4항목 — 수동 저장하기 / BGM·효과음 볼륨 슬라이더 / 오프닝 다시 보기 / 첫 화면으로 */
+    html += '<button type="button" class="a1-mp-btn" id="a1MpSaveBtn">수동 저장하기' + (A1.__lastManualSave && A1.__lastManualSave.ok ? ' — 저장됨 ✓' : '') + '</button>';
+    html += '<div class="a1-mp-vol"><label for="a1MpBgmVol">배경음악 <b id="a1MpBgmVolVal">' + bgmPct + '%</b></label>' +
+      '<input type="range" id="a1MpBgmVol" min="0" max="100" step="5" value="' + bgmPct + '" aria-label="배경음악 볼륨" style="--p:' + bgmPct + '%"></div>';
+    html += '<div class="a1-mp-vol"><label for="a1MpSfxVol">효과음 <b id="a1MpSfxVolVal">' + sfxPct + '%</b></label>' +
+      '<input type="range" id="a1MpSfxVol" min="0" max="100" step="5" value="' + sfxPct + '" aria-label="효과음 볼륨" style="--p:' + sfxPct + '%"></div>';
+    html += '<button type="button" class="a1-mp-btn" id="a1MpReplayBtn">오프닝 다시 보기</button>';
+    html += '<button type="button" class="a1-mp-btn" id="a1MpHomeBtn">첫 화면으로</button>';
     html += menuSkillRowsHtml();
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
     html += '<button type="button" class="a1-mp-btn" id="a1MpAutoUltBtn">필살기(12시) 자동 발동 — ' + (AUTO.autoUlt ? '켜짐' : '꺼짐') + '</button>';
@@ -6111,6 +6318,47 @@
     if (rc) rc.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); A1.rankCeremonyCheck(true); });
     var dr = el('a1MpDungeonResetBtn');
     if (dr) dr.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); if (A1.resetDungeon) A1.resetDungeon('menu'); });
+    /* #73 — 수동 저장하기 (saveSystem.save() + 토스트) */
+    var sv = el('a1MpSaveBtn');
+    if (sv) sv.addEventListener('click', function (e) {
+      if (e) e.stopPropagation();
+      var r = null; try { r = A1.saveNow ? A1.saveNow() : null; } catch (err) { r = null; }
+      var ok = !!(r && r.ok);
+      A1.__lastManualSave = { ok: ok, at: nowMs(), savedAt: r ? r.savedAt : null, event: 'manual', reason: r ? (r.reason || null) : 'unavailable' };
+      if (ok) { try { sfx('ui'); } catch (e2) {} toast(icoSvg('lantern') + ' 수동 저장 완료 — 지금 여정을 그대로 되살릴 수 있다'); }
+      else toast(icoSvg('lantern') + ' 지금은 저장할 수 없다 — 잠시 뒤 다시 시도하자');
+      renderMenuPop(MENU_POP.open || kind);
+    });
+    /* #73 — BGM / 효과음 볼륨 슬라이더 (드래그 즉시 반영 · persist) */
+    var bgv = el('a1MpBgmVol');
+    if (bgv) bgv.addEventListener('input', function (e) {
+      if (e) e.stopPropagation();
+      var v = clamp(Number(bgv.value) || 0, 0, 100);
+      if (window.Act1Audio && window.Act1Audio.setBgmVolume) window.Act1Audio.setBgmVolume(v / 100);
+      var lb = el('a1MpBgmVolVal'); if (lb) lb.textContent = Math.round(v) + '%';
+      bgv.style.setProperty('--p', Math.round(v) + '%');
+    });
+    var sfv = el('a1MpSfxVol');
+    if (sfv) sfv.addEventListener('input', function (e) {
+      if (e) e.stopPropagation();
+      var v = clamp(Number(sfv.value) || 0, 0, 100);
+      if (window.Act1Audio && window.Act1Audio.setSfxVolume) window.Act1Audio.setSfxVolume(v / 100);
+      var lb = el('a1MpSfxVolVal'); if (lb) lb.textContent = Math.round(v) + '%';
+      sfv.style.setProperty('--p', Math.round(v) + '%');
+      if (window.Act1Audio && window.Act1Audio.sfx) { try { window.Act1Audio.sfx('ui'); } catch (e3) {} }
+    });
+    /* #73 — 오프닝 다시 보기 (50초 트레일러 오버레이) */
+    var rp = el('a1MpReplayBtn');
+    if (rp) rp.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); A1.openOpeningReplay(); });
+    /* #73 — 첫 화면으로 (저장 후 index.html) */
+    var hm2 = el('a1MpHomeBtn');
+    if (hm2) hm2.addEventListener('click', function (e) {
+      if (e) e.stopPropagation();
+      try { A1.saveNow && A1.saveNow(); } catch (err2) {}
+      A1.closeMenu();
+      A1.__lastHomeNavigate = { at: nowMs(), dest: './index.html' };
+      try { window.location.href = './index.html'; } catch (err3) {}
+    });
   }
   function positionMenuPop(anchor) {
     var pop = el('a1MenuPop'); if (!pop || !anchor) return;
@@ -6154,6 +6402,105 @@
     return kind;
   };
   A1.menuState = function () { return { open: MENU_POP.open, visible: !!(el('a1MenuPop') && !el('a1MenuPop').classList.contains('a1-hidden')) }; };
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #73 (2026-12-28) — 오프닝 다시 보기 오버레이 (메뉴 → 오프닝 다시 보기)
+   *  · index.html 타이틀의 50초 오프닝 트레일러와 같은 영상(./assets/video/opening-trailer.mp4)을
+   *    지금 화면 위에 그대로 재생한다 — 무음 자동재생 → [소리 켜기] → 재생이 막히면 [오프닝 재생] 버튼.
+   *  · [건너뛰기] · 영상 종료 · Esc → 닫고 원래 자리로 복귀(게임 상태·저장 변화 0).
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var REPLAY = { open: false, finished: false, skipped: false, errored: false, blocked: false, openedAt: 0, closedAt: 0, graceTimer: 0, bound: false };
+  function replayEls() {
+    return { box: el('a1OpenReplay'), video: el('a1ReplayVideo'), skip: el('a1ReplaySkip'), sound: el('a1ReplaySound'), play: el('a1ReplayPlay'), hint: el('a1ReplayHint'), bar: el('a1ReplayBar') };
+  }
+  function replaySyncSound() {
+    var E = replayEls(); if (!E.video || !E.sound) return;
+    var started = REPLAY.open && (!E.video.paused || E.video.currentTime > 0.05);
+    E.sound.classList.toggle('a1-hidden', !started);
+    E.sound.textContent = E.video.muted ? '소리 켜기' : '소리 켜짐';
+    E.sound.setAttribute('aria-pressed', E.video.muted ? 'false' : 'true');
+  }
+  function replayShowFallback() {
+    var E = replayEls(); if (!E.play) return;
+    E.play.classList.remove('a1-hidden');
+    if (E.hint) { E.hint.classList.remove('a1-hidden'); E.hint.textContent = REPLAY.errored ? '영상을 불러오지 못했다 — 건너뛰기로 돌아가자' : '탭해서 오프닝을 재생하세요'; }
+  }
+  function replayHideFallback() {
+    var E = replayEls();
+    if (E.play) E.play.classList.add('a1-hidden');
+    if (E.hint) { E.hint.classList.add('a1-hidden'); E.hint.textContent = ''; }
+  }
+  function replayTryPlay(withSound) {
+    var E = replayEls(); var v = E.video; if (!v) return;
+    v.muted = !withSound;
+    var pr = null; try { pr = v.play(); } catch (e) { pr = null; }
+    if (pr && typeof pr.then === 'function') {
+      pr.then(function () { REPLAY.blocked = false; replayHideFallback(); replaySyncSound(); })
+        .catch(function () { if (withSound) { replayTryPlay(false); return; } REPLAY.blocked = true; replayShowFallback(); replaySyncSound(); });
+    }
+    replaySyncSound();
+  }
+  function replayFinish(skipped) {
+    if (!REPLAY.open) return false;
+    var E = replayEls();
+    REPLAY.finished = true; REPLAY.skipped = !!skipped;
+    clearTimeout(REPLAY.graceTimer); REPLAY.graceTimer = 0;
+    try { if (E.video) { E.video.pause(); } } catch (e) {}
+    if (E.box) { E.box.classList.remove('is-on'); E.box.classList.add('a1-hidden'); }
+    REPLAY.open = false; REPLAY.closedAt = nowMs();
+    replayHideFallback();
+    if (E.sound) E.sound.classList.add('a1-hidden');
+    if (E.bar) E.bar.style.width = '0%';
+    return true;
+  }
+  A1.openOpeningReplay = function () {
+    var E = replayEls();
+    if (!E.box || !E.video || REPLAY.open) return false;
+    if (A1.closeMenu) A1.closeMenu();
+    if (A1.closeBag) { try { A1.closeBag(); } catch (e) {} }
+    REPLAY.open = true; REPLAY.finished = false; REPLAY.skipped = false; REPLAY.errored = false; REPLAY.blocked = false; REPLAY.openedAt = nowMs();
+    replayHideFallback();
+    if (E.sound) E.sound.classList.add('a1-hidden');
+    if (E.bar) E.bar.style.width = '0%';
+    E.box.classList.remove('a1-hidden');
+    requestAnimationFrame(function () { if (REPLAY.open) E.box.classList.add('is-on'); });
+    try { E.video.playsInline = true; E.video.preload = 'auto'; E.video.playbackRate = 1; if (E.video.readyState > 0) E.video.currentTime = 0; else if (E.video.load) E.video.load(); } catch (e2) {}
+    replayTryPlay(false);
+    clearTimeout(REPLAY.graceTimer);
+    REPLAY.graceTimer = setTimeout(function () {
+      if (!REPLAY.open || !E.video) return;
+      if (E.video.ended) return;
+      if (E.video.paused && E.video.currentTime < 0.05) { REPLAY.blocked = true; if (E.video.error || E.video.readyState === 0) REPLAY.errored = true; replayShowFallback(); replaySyncSound(); }
+    }, 1400);
+    return true;
+  };
+  A1.closeOpeningReplay = function () { return replayFinish(true); };
+  A1.openingReplayState = function () {
+    var E = replayEls(); var v = E.video;
+    return { open: REPLAY.open, bound: REPLAY.bound, finished: REPLAY.finished, skipped: REPLAY.skipped, errored: REPLAY.errored, blocked: REPLAY.blocked, openedAt: REPLAY.openedAt, closedAt: REPLAY.closedAt,
+      src: v ? String((v.currentSrc || v.src || '').split('/').pop()) : null, video: v ? { paused: !!v.paused, muted: !!v.muted, t: Math.round((v.currentTime || 0) * 100) / 100, dur: Math.round((v.duration || 0) * 100) / 100, readyState: v.readyState } : null,
+      boxVisible: !!(E.box && !E.box.classList.contains('a1-hidden')) };
+  };
+  function bindOpeningReplay() {
+    if (REPLAY.bound) return; var E = replayEls(); if (!E.box || !E.video) return;
+    REPLAY.bound = true;
+    if (E.skip) E.skip.addEventListener('click', function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } replayFinish(true); });
+    if (E.play) E.play.addEventListener('click', function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } replayHideFallback(); replayTryPlay(true); });
+    if (E.sound) E.sound.addEventListener('click', function (e) {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      var v = E.video; if (v.muted) { v.muted = false; var p = v.play && v.play(); if (p && p.catch) p.catch(function () { v.muted = true; replaySyncSound(); }); } else v.muted = true;
+      replaySyncSound();
+    });
+    E.video.addEventListener('ended', function () { replayFinish(false); });
+    E.video.addEventListener('error', function () { REPLAY.errored = true; if (REPLAY.open) { replayShowFallback(); replaySyncSound(); } });
+    E.video.addEventListener('playing', function () { replayHideFallback(); REPLAY.blocked = false; replaySyncSound(); });
+    E.video.addEventListener('timeupdate', function () {
+      var v = E.video; if (!E.bar) return;
+      var d = (v.duration && isFinite(v.duration)) ? v.duration : 50.4;
+      E.bar.style.width = Math.max(0, Math.min(100, (v.currentTime / d) * 100)).toFixed(2) + '%';
+    });
+    window.addEventListener('keydown', function (e) { if (e.key === 'Escape' && REPLAY.open) { e.preventDefault(); replayFinish(true); } });
+  }
   A1.hdHudInfo = function () {
     var B = hdBridge();
     var img = el('a1PortraitImg');
@@ -6204,14 +6551,17 @@
   var SALVAGE_GOLD = { common: 10, uncommon: 25, rare: 60, epic: 150, set: 200, legendary: 300, unique: 400, mythic: 500 };
   var GLB_BASE = './assets/icons/glb/';
   function glbPath(name) { return GLB_BASE + name + '.png'; }
-  /* PR #814 무기·방패 16종 + PR #817 방어구·장신구 12종 = 실사 GLB 아이콘 28종 (256×256 투명 PNG) */
-  var BAG_GLB_NAMES = [
+  /* #73 (2026-12-28) — 가방 실사 아이콘 238종 단일 기준표(act1_bag_icons.js)를 정본으로 쓴다.
+   *  · 238종 = Batch 1~24 GLB 실사 PNG 256×256 RGBA · 아이템 ID 1:1 매핑(ITEM_GLB) · 가방 격자·장착·비교·상세·재료 칩·전리품 팝업 공용.
+   *  · 모듈이 없으면(구버전 캐시 등) 기존 28종 목록으로 안전하게 폴백한다. */
+  var BAG_ICONS = (typeof window !== 'undefined' && window.Act1BagIcons) ? window.Act1BagIcons : null;
+  var BAG_GLB_NAMES = (BAG_ICONS && BAG_ICONS.ALL && BAG_ICONS.ALL.length) ? BAG_ICONS.ALL.slice() : [
     'wpn-battleaxe', 'wpn-bow', 'wpn-crossbow', 'wpn-dagger', 'wpn-greatsword', 'wpn-grimoire', 'wpn-halberd', 'wpn-kite-shield',
     'wpn-longsword', 'wpn-mace', 'wpn-shield', 'wpn-spear', 'wpn-staff', 'wpn-wand', 'wpn-warhammer', 'wpn-wood-shield',
     'eq-chainmail', 'eq-cloak-wool', 'eq-cloth-boots', 'eq-cloth-tunic', 'eq-gauntlets', 'eq-greaves', 'eq-iron-helm', 'eq-knight-greathelm',
     'eq-lantern-amulet', 'eq-leather-armor', 'eq-plate-cuirass', 'eq-ruby-ring'
   ];
-  var HEIRLOOM_GLB = { warrior: 'wpn-longsword', mage: 'wpn-staff', rogue: 'wpn-dagger', ranger: 'wpn-bow' };
+  var HEIRLOOM_GLB = (BAG_ICONS && BAG_ICONS.HEIRLOOM_GLB) ? BAG_ICONS.HEIRLOOM_GLB : { warrior: 'wpn-longsword', mage: 'wpn-staff', rogue: 'wpn-dagger', ranger: 'wpn-bow' };
 
   /* ── 장비 도감 28종 — .glb 실사 아이콘 1:1 · 6단계 등급 (12/26 확정 팔레트) ── */
   var BAG_CATALOG = [
@@ -6285,9 +6635,9 @@
   var BAG_CATALOG_EXTRA = [
     { id: 'u_tome', glb: 'b13-tome-apprentice', offhandKind: 'tome', name: '수습 마법서', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 6, mp: 12 }, sig: '주문력 +6 · 마나 +12', tagline: '가죽끈으로 묶은 수습용 마법서 — 완드 전용 보조',
       desc: '완드 손에 맞춰 펼쳐 보는 얇은 주문서. 짧은 주문의 마나를 덜어 준다.', opt: [{ n: '완드 세트', d: '완드와 함께 장착해야 주문이 안정된다.' }] },
-    { id: 'u_quiver', ico: 'bow', offhandKind: 'quiver', name: '가죽 화살통', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 4, crit: 0.02 }, sig: '공격력 +4 · 치명타 +2%', tagline: '허리와 등에 차는 가죽 화살통 — 단궁 전용 보조',
+    { id: 'u_quiver', ico: 'bow', glb: 'b21-quiver-leather', offhandKind: 'quiver', name: '가죽 화살통', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 4, crit: 0.02 }, sig: '공격력 +4 · 치명타 +2%', tagline: '허리와 등에 차는 가죽 화살통 — 단궁 전용 보조',
       desc: '사냥꾼의 가죽 화살통. 같은 화살이라도 손에 감기는 속도가 다르다.', opt: [{ n: '단궁 세트', d: '활을 메기기 전에 화살을 바꿔 드는 속도가 빨라진다.' }] },
-    { id: 'r_bolt_case', ico: 'bow', offhandKind: 'bolt_case', name: '강철 볼트통', slot: 'offhand', rarity: 'rare', primary: 'atk', stats: { atk: 8, crit: 0.03 }, sig: '공격력 +8 · 치명타 +3%', tagline: '허리에 채는 철테 볼트통 — 석궁 전용 보조',
+    { id: 'r_bolt_case', ico: 'bow', glb: 'b21-ammo-crossbow-bolt-case', offhandKind: 'bolt_case', name: '강철 볼트통', slot: 'offhand', rarity: 'rare', primary: 'atk', stats: { atk: 8, crit: 0.03 }, sig: '공격력 +8 · 치명타 +3%', tagline: '허리에 채는 철테 볼트통 — 석궁 전용 보조',
       desc: '짧은 쇠화살을 정갈하게 꽂아 둔 볼트통. 석궁 방아쇠를 당기기 좋다.', opt: [{ n: '석궁 세트', d: '볼트를 고르는 시선이 흔들리지 않는다.' }] }
   ];
   BAG_CATALOG_EXTRA.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
@@ -6352,12 +6702,15 @@
     return { cls: d > 0 ? 'up' : 'dn', txt: (d > 0 ? '▲ ' : '▼ ') + sign + txt };
   }
 
-  /* ── 아이콘 HTML — .glb 실사 PNG 우선, 없으면 브리지 컬러 SVG · icoSvg 폴백 ── */
+  /* ── 아이콘 HTML — #73 실사 PNG 238종 단일 기준표(Act1BagIcons) 우선, 없으면 브리지 컬러 SVG · icoSvg 폴백 ── */
   function iconHtmlFor(it) {
-    if (it && it.glb) return '<img class="gico" src="' + glbPath(it.glb) + '" alt="" draggable="false">';
+    var g = null;
+    if (BAG_ICONS && BAG_ICONS.resolve) { try { g = BAG_ICONS.resolve(it, { classId: S.classId }); } catch (e) { g = null; } }
+    if (!g && it && it.glb) g = it.glb;
+    if (g) return '<img class="gico" src="' + glbPath(g) + '" alt="" draggable="false">';
     if (it && it.kind === 'heirloom') {
-      var g = HEIRLOOM_GLB[S.classId];
-      if (g) return '<img class="gico" src="' + glbPath(g) + '" alt="" draggable="false">';
+      var hg = HEIRLOOM_GLB[S.classId];
+      if (hg) return '<img class="gico" src="' + glbPath(hg) + '" alt="" draggable="false">';
       return '<span class="gico-svg">' + icoSvg(classIco()) + '</span>';
     }
     var B = hdBridge();
@@ -6427,10 +6780,10 @@
     }
     /* 《여신의 등불》 — 전용 성물 칸(신화 프레임). 가방 미리보기(PREVIEW)에서는 제외 */
     if (S.relic && !PREVIEW.active) { var relicIt = relicBagItem(); if (relicIt) items.push(relicIt); }
-    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'uncommon', desc: '오래된 쇠에서 떨어져 나온 녹슨 철조각. 아버지의 유품을 벼릴 재료다.', sig: '단조 재료', opt: null });
-    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
-    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
-    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', name: 'MP 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
+    if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', glb: (BAG_ICONS && BAG_ICONS.MAT_GLB.rustIron) || 'b14-cargo-iron-ingots', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'uncommon', desc: '오래된 쇠에서 떨어져 나온 녹슨 철조각. 아버지의 유품을 벼릴 재료다.', sig: '단조 재료', opt: null });
+    if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', glb: (BAG_ICONS && BAG_ICONS.MAT_GLB.roughLeather) || 'b12-cloak-wolf-fur', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
+    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.hp) || 'con-hp-potion', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
+    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.mp) || 'con-mp-potion', name: 'MP 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
     return items;
   }
   function bagSort(a, b) {
@@ -6947,6 +7300,27 @@
     return BAG_CATALOG.map(function (c) { return { id: c.id, glb: c.glb, icon: glbPath(c.glb), name: c.name, slot: c.slot, rarity: c.rarity, stats: c.stats, sig: c.sig }; });
   };
   A1.bagGlbList = function () { return BAG_GLB_NAMES.slice(); };
+  /** #73 QA — 가방 실사 아이콘 238종 실배선 상태 (기준표 검증 + 가방 DOM 의 gico PNG 로드 상태) */
+  A1.bagIconState = function () {
+    var bag = el('a1Bag');
+    var imgs = bag ? Array.prototype.slice.call(bag.querySelectorAll('img.gico')) : [];
+    var broken = imgs.filter(function (i) { return !(i.complete && i.naturalWidth > 0); });
+    var svgFallback = bag ? bag.querySelectorAll('#bagGrid .gico-svg, .gbag-medal .gico-svg, .gbag-cmplabel .gico-svg').length : 0;
+    var svgEmptySlots = bag ? bag.querySelectorAll('.gslot .gico-svg').length : 0;   /* 빈 장착 슬롯 실루엣 — 아이템 아이콘 아님 */
+    var items = bagItems();
+    var noGlb = items.filter(function (it) { return !(BAG_ICONS && BAG_ICONS.resolve(it, { classId: S.classId })); }).map(function (it) { return it.id || it.kind; });
+    return {
+      registry: BAG_GLB_NAMES.length,
+      verify: BAG_ICONS && BAG_ICONS.verify ? BAG_ICONS.verify() : null,
+      mappedItems: BAG_ICONS ? Object.keys(BAG_ICONS.ITEM_GLB).length : 0,
+      catalog: BAG_CATALOG.length + BAG_CATALOG_EXTRA.length,
+      items: items.length, noGlb: noGlb,
+      domImgs: imgs.length, broken: broken.length, brokenSrc: broken.slice(0, 4).map(function (i) { return i.getAttribute('src'); }),
+      svgFallback: svgFallback,
+      svgEmptySlots: svgEmptySlots,
+      open: !!A1.bagOpen
+    };
+  };
   A1.bagState = function () {
     var items = bagItems();
     var rarities = {}; RARITY_ORDER.forEach(function (k) { rarities[k] = 0; });
@@ -8950,6 +9324,7 @@
       if (el('a1SkillBookPop')) el('a1SkillBookPop').addEventListener('click', function (e) { if (e.target === el('a1SkillBookPop')) closeSkillBookPopup(true); });
       if (el('relicOk')) el('relicOk').addEventListener('click', function () { closeRelicPopup(); });
       if (el('a1RelicPop')) el('a1RelicPop').addEventListener('click', function (e) { if (e.target === el('a1RelicPop')) closeRelicPopup(); });
+      bindOpeningReplay();   /* #73 — 오프닝 다시 보기 오버레이 버튼 */
       /* 직업별 강공격 스킬 아이콘 */
       var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[cls] || 'flame';
       var hv = el('tHeavy');

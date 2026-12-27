@@ -24,9 +24,12 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 /* 1.5.0 (2026-12-28) — #68 등불 필살기 전용 프레임 · #69 AUTO 앤틱 브론즈 메달리온 · #70 안전 구역 전투 버튼 자동 숨김
- *   · #71 반투명 둥근 네모 미니맵 + 전체 지도 모달 · #72 원형 앤틱 골드 초상화 메달(확대) + 루비/사파이어 슬림 바 */
+ *   · #71 반투명 둥근 네모 미니맵 + 전체 지도 모달 · #72 원형 앤틱 골드 초상화 메달(확대) + 루비/사파이어 슬림 바
+ * 1.6.0 (2026-12-28) — #73 스킬 선택창: 좌측 직업 스킬 격자(탭 직업/공통 오라 · 65종 잠긴 미리보기) + 우측 상세 + [슬롯 장착]
+ *   · 하단 부채꼴 스킬 슬롯 4칸(9시·10시·11시 + 12시 등불 필살기 고정) + 중앙 공격키 · 드래그 앤 드롭(마우스·터치 길게)
+ *   · setFanLoadout / onFanSlot(pos) / skillWindowState / isSkillsOpen */
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -586,16 +589,30 @@ export function mountHudV3(root, callbacks, options) {
         '<div class="hv3-mapmodal__hint">미니맵·바깥을 누르거나 닫기 버튼으로 돌아간다</div>' +
       '</div>' +
     '</div>' +
-    /* 스킬 패널 — 우상단 3번째 책 메달리온(스킬)으로 열린다. 현재 직업·장착 스킬 목록 + 65종/스킬책 확장 안내 */
+    /* #73 스킬 선택창 — 우상단 3번째 책 메달리온(스킬)으로 열린다.
+     *  시안(downloads/skill-window-mockup.png): 다크 에스프레소 + 앤틱 골드 프레임 · 100% 한글 ·
+     *  좌측 직업 스킬 격자(탭: 직업 / 공통 오라) · 우측 상세(아이콘·이름·등급·마나·쿨타임·설명·[슬롯 장착]) ·
+     *  하단 부채꼴 스킬 슬롯 4칸(9시·10시·11시 + 12시 등불 필살기 고정) + 중앙 공격키. */
     '<div class="hv3-skillpanel" id="hv3SkillPanel" role="dialog" aria-modal="true" aria-label="스킬" aria-hidden="true">' +
       '<div class="hv3-skillpanel__dim" data-skill-close></div>' +
       '<div class="hv3-skillpanel__frame" role="document">' +
         '<div class="hv3-skillpanel__head">' +
-          '<div class="hv3-skillpanel__title"><b>스킬</b><span id="hv3SkillClass">모험자</span></div>' +
+          '<div class="hv3-skillpanel__title"><b>스킬</b><span id="hv3SkillClass">전사</span></div>' +
+          '<div class="hv3-sw__crest" aria-hidden="true">' + menuIcon('codex') + '</div>' +
           '<button type="button" class="hv3-mapmodal__x" id="hv3SkillClose" aria-label="스킬 창 닫기">×</button>' +
         '</div>' +
-        '<div class="hv3-skillpanel__list" id="hv3SkillList"></div>' +
-        '<div class="hv3-skillpanel__future"><b>스킬 65종 · 스킬책</b><span>직업별 65종 스킬과 스킬책으로 배우는 스킬은 차례로 이 창에 펼쳐진다. 지금은 장착 중인 스킬만 보인다.</span></div>' +
+        '<div class="hv3-sw__body">' +
+          '<div class="hv3-sw__left">' +
+            '<div class="hv3-sw__tabs" id="hv3SwTabs" role="tablist" aria-label="스킬 갈래"></div>' +
+            '<div class="hv3-skillpanel__list hv3-sw__grid" id="hv3SkillList" role="listbox" aria-label="스킬 목록"></div>' +
+          '</div>' +
+          '<div class="hv3-sw__detail" id="hv3SwDetail" aria-live="polite"></div>' +
+        '</div>' +
+        '<div class="hv3-sw__bar">' +
+          '<p class="hv3-sw__hint" id="hv3SwHint">터치하거나 드래그하여 슬롯에 장착하십시오</p>' +
+          '<div class="hv3-sw__slots" id="hv3SwSlots" role="group" aria-label="부채꼴 스킬 슬롯"></div>' +
+          '<div class="hv3-skillpanel__future" id="hv3SwNote"><b>스킬 65종 · 스킬책</b><span>직업별 65종 스킬과 스킬책으로 배우는 스킬은 차례로 이 창에 펼쳐진다.</span></div>' +
+        '</div>' +
       '</div>' +
     '</div>';
   host.appendChild(dom);
@@ -610,6 +627,7 @@ export function mountHudV3(root, callbacks, options) {
     minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'),
     mapModal: $('hv3MapModal'), mapClose: $('hv3MapClose'), mapImg: $('hv3MapImg'), mapPin: $('hv3MapPin'), mapLoc: $('hv3MapLoc'),
     skillPanel: $('hv3SkillPanel'), skillClose: $('hv3SkillClose'), skillList: $('hv3SkillList'), skillClass: $('hv3SkillClass'),
+    swTabs: $('hv3SwTabs'), swDetail: $('hv3SwDetail'), swSlots: $('hv3SwSlots'), swNote: $('hv3SwNote'), swHint: $('hv3SwHint'),
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
     quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
@@ -1375,11 +1393,12 @@ export function mountHudV3(root, callbacks, options) {
     });
   }
   bindClick('tAtk', function () { if (cb.onAttack) cb.onAttack(); });
-  bindClick('tHeavy', function () { if (cb.onHeavy) cb.onHeavy(); });
+  /* #73 — 부채꼴 3칸은 장착 스킬(loadout)에 따라 실행 스킬이 바뀐다. onFanSlot 이 있으면 그것을 우선 호출, 없으면 기존 onHeavy/onSkill(하네스 호환) */
+  bindClick('tHeavy', function () { if (typeof cb.onFanSlot === 'function') cb.onFanSlot('s166'); else if (cb.onHeavy) cb.onHeavy(); });
   bindClick('tDodge', function () { if (cb.onDodge) cb.onDodge(); });
   bindClick('tAct', function () { if (cb.onInteract) cb.onInteract(); });
-  bindClick('hv3-tSkill1', function () { if (cb.onSkill) cb.onSkill(1); });
-  bindClick('hv3-tSkill2', function () { if (cb.onSkill) cb.onSkill(2); });
+  bindClick('hv3-tSkill1', function () { if (typeof cb.onFanSlot === 'function') cb.onFanSlot('s208'); else if (cb.onSkill) cb.onSkill(1); });
+  bindClick('hv3-tSkill2', function () { if (typeof cb.onFanSlot === 'function') cb.onFanSlot('s124'); else if (cb.onSkill) cb.onSkill(2); });
   bindClick('hv3-tSkill3', function () { if (cb.onSkill) cb.onSkill(3); });
   bindClick('pBtnHp', function () { if (cb.onPotion) cb.onPotion('hp'); });
   bindClick('pBtnMp', function () { if (cb.onPotion) cb.onPotion('mp'); });
@@ -1426,7 +1445,30 @@ export function mountHudV3(root, callbacks, options) {
     return api;
   }
 
-  /* ── 스킬 패널 (3번째 책 메달리온) — 현재 직업·장착 스킬 목록 + 향후 65종/스킬책 확장 안내 ── */
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #73 (2026-12-28) 스킬 선택창 — 좌측 직업 스킬 격자 + 우측 상세 + 하단 부채꼴 슬롯 4칸
+   *  · 시안: downloads/skill-window-mockup.png — 다크 에스프레소 + 앤틱 골드 · 100% 한글 · 필살기
+   *  · 데이터 정본: window.A1.skillWindowData() (act1_combat.js) · 없으면 setSkillInfo() 레거시 정보로 폴백(하네스/QA)
+   *  · 장착: 드래그 앤 드롭(마우스 바로 · 터치 190ms 길게 누른 뒤) + 선택 후 [슬롯 장착] 버튼 둘 다
+   *  · 9시(s208) · 10시(s166) · 11시(s124) 3칸 교체 가능 — 12시 등불 필살기(ult) · 중앙 공격키(attack) 고정
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var SW_FAN = ['s208', 's166', 's124'];
+  var SW_CLOCK = { s208: '9시', s166: '10시', s124: '11시' };
+  var swSel = null;
+  var swTab = 'class';
+  var swTarget = 's208';
+  var swLocalLoadout = { s208: 'skill1', s166: 'heavy', s124: 'skill2' };
+  var swFlash = '';
+  var swFlashTimer = 0;
+  var swLastEquip = null;
+
+  function swEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function swFlashMsg(txt) {
+    swFlash = String(txt || '');
+    clearTimeout(swFlashTimer);
+    swFlashTimer = setTimeout(function () { swFlash = ''; if (els.swHint) els.swHint.textContent = '터치하거나 드래그하여 슬롯에 장착하십시오'; }, 2200);
+    if (els.swHint) els.swHint.textContent = swFlash;
+  }
   function defaultSkillInfo() {
     function aria(id) { var e = $(id); return e ? (e.getAttribute('aria-label') || '') : ''; }
     function img(id) { var e = $(id); var i = e ? e.querySelector('img.hv3-cbtn__img') : null; return i ? i.getAttribute('src') : ''; }
@@ -1443,34 +1485,219 @@ export function mountHudV3(root, callbacks, options) {
       ]
     };
   }
+  /* 레거시 setSkillInfo(하네스·구캐시) → 새 선택창 형태로 변환 */
+  function swFallbackInfo() {
+    var leg = skillInfo || defaultSkillInfo();
+    function legId(sk) {
+      var s = String(sk.slot || '') + ' ' + String(sk.name || '');
+      if (s.indexOf('기본 공격') >= 0) return 'basic';
+      if (s.indexOf('강공격') >= 0 || s.indexOf('10시') >= 0) return 'heavy';
+      if (s.indexOf('9시') >= 0) return 'skill1';
+      if (s.indexOf('11시') >= 0) return 'skill2';
+      if (s.indexOf('12시') >= 0) return 'ult';
+      if (s.indexOf('회피') >= 0) return 'dodge';
+      return 'x' + Math.abs(String(sk.name || '').length);
+    }
+    var list = (leg.skills || []).map(function (sk) {
+      var id = legId(sk);
+      var fixed = (id === 'ult' || id === 'dodge');
+      return { id: id, name: sk.name || '', desc: sk.desc || '', icon: sk.icon || '', mp: null, cd: null, bullets: [], locked: !!sk.locked, lockReason: sk.locked ? '아직 배우지 않았다' : null,
+        assignable: !fixed && id !== 'basic' ? true : (id === 'basic' || id === 'heavy' ? true : false), fixed: fixed, kind: id === 'ult' ? 'ult' : 'active', typeKo: id === 'ult' ? '필살기' : '액티브', tierKo: fixed ? '고정' : '1단계', rarity: 'common', rarityKo: '일반', source: '기본', branch: '기본' };
+    });
+    var byId = {}; list.forEach(function (s) { byId[s.id] = s; });
+    var lockedNow = swLocalLoadout;
+    var slots = SW_FAN.map(function (pos) {
+      var sid = lockedNow[pos]; var sk = byId[sid] || null;
+      return { pos: pos, clock: SW_CLOCK[pos], label: SW_CLOCK[pos] + ' 슬롯', skillId: sid, skill: sk, locked: !!(sk && sk.locked), dropable: true };
+    });
+    return {
+      classId: leg.classId || '', className: leg.className || '모험자', epithet: '',
+      tabs: [{ key: 'class', label: leg.className || '직업' }],
+      classSkills: list.filter(function (s) { return s.id !== 'ult' && s.id !== 'dodge'; }).concat(list.filter(function (s) { return s.id === 'ult' || s.id === 'dodge'; })),
+      auras: [], slots: slots,
+      ult: { pos: 'ult', clock: '12시', label: '필살기', skill: byId.ult || null },
+      attackKey: { pos: 'attack', clock: '중앙', label: '공격키', skill: byId.basic || null },
+      hint: '터치하거나 드래그하여 슬롯에 장착하십시오',
+      note: '스킬 65종 · 스킬책 — 12시 등불 필살기는 고정입니다.',
+      loadout: { s208: lockedNow.s208, s166: lockedNow.s166, s124: lockedNow.s124 }
+    };
+  }
+  function getSwInfo() {
+    try {
+      if (typeof window !== 'undefined' && window.A1 && typeof window.A1.skillWindowData === 'function') {
+        var d = window.A1.skillWindowData();
+        if (d && d.classSkills) return d;
+      }
+    } catch (e) { /* 폴백 */ }
+    return swFallbackInfo();
+  }
+  function swFind(info, id) {
+    if (!info || !id) return null;
+    var pools = [info.classSkills || [], info.auras || []];
+    for (var p = 0; p < pools.length; p++) for (var i = 0; i < pools[p].length; i++) if (pools[p][i].id === id) return pools[p][i];
+    if (info.ult && info.ult.skill && info.ult.skill.id === id) return info.ult.skill;
+    if (info.attackKey && info.attackKey.skill && info.attackKey.skill.id === id) return info.attackKey.skill;
+    return null;
+  }
+  function swEquip(skillId, pos) {
+    var A = (typeof window !== 'undefined') ? window.A1 : null;
+    if (A && typeof A.equipSkillToSlot === 'function') {
+      var r = null;
+      try { r = A.equipSkillToSlot(skillId, pos); } catch (e) { r = null; }
+      if (r && r.ok) { swLastEquip = { ok: true, skillId: skillId, pos: pos, swapped: !!r.swapped, same: !!r.same, at: Date.now() }; return r; }
+      swLastEquip = { ok: false, skillId: skillId, pos: pos, reason: r ? r.reason : '장착 실패', at: Date.now() };
+      return r || { ok: false, reason: '장착 실패' };
+    }
+    /* 하네스/구캐시 폴백 — 로컬 loadout 만 바꾼다 */
+    var info = getSwInfo(); var sk = swFind(info, skillId);
+    if (!info || SW_FAN.indexOf(pos) < 0) return { ok: false, reason: '고정 자리다 — 장착할 수 없다' };
+    if (!sk) return { ok: false, reason: '아직 배우지 않은 스킬이다' };
+    if (sk.locked) return { ok: false, reason: sk.lockReason || '아직 배우지 않은 스킬이다' };
+    var cur = swLocalLoadout[pos];
+    if (cur === skillId) return { ok: true, same: true, swapped: false, pos: pos };
+    for (var i = 0; i < SW_FAN.length; i++) if (swLocalLoadout[SW_FAN[i]] === skillId) swLocalLoadout[SW_FAN[i]] = cur;
+    swLocalLoadout[pos] = skillId;
+    swLastEquip = { ok: true, skillId: skillId, pos: pos, swapped: false, same: false, at: Date.now() };
+    return { ok: true, same: false, swapped: true, pos: pos };
+  }
+
+  function renderSwTabs(info) {
+    if (!els.swTabs) return;
+    els.swTabs.innerHTML = (info.tabs || []).map(function (t) {
+      return '<button type="button" role="tab" class="hv3-sw__tab' + (swTab === t.key ? ' on' : '') + '" data-sw-tab="' + swEsc(t.key) + '" aria-selected="' + (swTab === t.key ? 'true' : 'false') + '">' + swEsc(t.label) + '</button>';
+    }).join('');
+  }
+  function renderSwGrid(info) {
+    if (!els.skillList) return;
+    var cards = (swTab === 'aura') ? (info.auras || []) : (info.classSkills || []);
+    if (!cards.length) {
+      els.skillList.innerHTML = '<div class="hv3-sw__empty">이 갈래에는 아직 펼쳐진 스킬이 없다.</div>';
+      return;
+    }
+    els.skillList.innerHTML = cards.map(function (sk) {
+      var ic = sk.icon ? '<img class="hv3-skillpanel__ico" src="' + swEsc(sk.icon) + '" alt="" aria-hidden="true" draggable="false">' : '';
+      var eqPos = null;
+      if (sk.assignable && SW_FAN.indexOf(swLocalSlotOf(info, sk.id)) >= 0) eqPos = swLocalSlotOf(info, sk.id);
+      var cls = 'hv3-skillpanel__row hv3-sw__card r-' + (sk.rarity || 'common') + (swSel === sk.id ? ' sel' : '') + (sk.locked ? ' is-locked' : '') + (eqPos ? ' is-eq' : '');
+      return '<button type="button" class="' + cls + '" data-sw-skill="' + swEsc(sk.id) + '" role="option" aria-selected="' + (swSel === sk.id ? 'true' : 'false') + '" aria-label="' + swEsc(sk.name + (sk.locked ? ' — 미습득' : '')) + '" title="' + swEsc(sk.name) + '">' +
+        '<span class="hv3-sw__cardpic">' + ic + (sk.locked ? '<i class="hv3-sw__padlock" aria-hidden="true"></i>' : '') + '</span>' +
+        '<b>' + swEsc(sk.name) + '</b>' +
+        '<em class="hv3-sw__cardtag">' + (sk.locked ? '미습득' : (eqPos ? SW_CLOCK[eqPos] : (sk.assignable ? '장착 가능' : (sk.typeKo || '고정')))) + '</em>' +
+      '</button>';
+    }).join('');
+  }
+  function swLocalSlotOf(info, skillId) {
+    var lo = (info && info.loadout) || swLocalLoadout;
+    for (var i = 0; i < SW_FAN.length; i++) if (lo[SW_FAN[i]] === skillId) return SW_FAN[i];
+    return null;
+  }
+  function renderSwDetail(info) {
+    if (!els.swDetail) return;
+    var sk = swFind(info, swSel);
+    if (!sk) {
+      els.swDetail.innerHTML = '<div class="hv3-sw__dempty"><b>스킬을 골라 주세요</b><span>왼쪽 격자에서 스킬을 누르면 여기에 설명이 펼쳐진다.</span></div>';
+      return;
+    }
+    var ic = sk.icon ? '<img src="' + swEsc(sk.icon) + '" alt="" aria-hidden="true" draggable="false">' : '';
+    var chips = '';
+    if (sk.mp != null) chips += '<i>마나 소모 ' + swEsc(sk.mp) + '</i>';
+    if (sk.cd != null) chips += '<i>쿨타임 ' + swEsc(sk.cd) + '초</i>';
+    var bul = (sk.bullets || []).map(function (b) { return '<li>' + swEsc(b) + '</li>'; }).join('');
+    var eqPos = swLocalSlotOf(info, sk.id);
+    var canEquip = !!sk.assignable && !sk.locked && SW_FAN.indexOf(swTarget) >= 0;
+    var btnTxt = '슬롯 장착';
+    var sub = '';
+    if (sk.locked) {
+      sub = '<span class="hv3-sw__dnote">' + swEsc(sk.lockReason || '아직 배우지 않았다') + '</span>';
+    } else if (!sk.assignable) {
+      sub = '<span class="hv3-sw__dnote">' + (sk.kind === 'ult' ? '12시 등불 필살기 — 고정 자리' : (sk.kind === 'dodge' ? '회피 버튼 — 고정 자리' : '중앙 공격키 — 고정 자리')) + '</span>';
+    } else {
+      sub = '<span class="hv3-sw__dtarget">대상 · ' + swEsc(SW_CLOCK[swTarget] || '') + ' 슬롯</span>' + (eqPos ? '<span class="hv3-sw__deq">지금 ' + swEsc(SW_CLOCK[eqPos]) + ' 슬롯 장착 중</span>' : '');
+    }
+    els.swDetail.innerHTML =
+      '<div class="hv3-sw__dhero">' +
+        '<span class="hv3-sw__dmedal r-' + (sk.rarity || 'common') + (sk.locked ? ' is-locked' : '') + '">' + ic + '</span>' +
+        '<div class="hv3-sw__dhead">' +
+          '<b class="hv3-sw__dname">' + swEsc(sk.name) + '</b>' +
+          '<span class="hv3-sw__dmeta">' + swEsc((sk.typeKo || '액티브') + ' · ' + (sk.locked ? '미습득' : (sk.tierKo || '1단계'))) + (sk.branch ? ' · ' + swEsc(sk.branch) : '') + '</span>' +
+          '<div class="hv3-sw__dchips">' + chips + '</div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="hv3-sw__dbox">' +
+        '<p class="hv3-sw__ddesc">' + swEsc(sk.desc || '') + '</p>' +
+        (bul ? '<ul class="hv3-sw__dbul">' + bul + '</ul>' : '') +
+      '</div>' +
+      '<div class="hv3-sw__dact">' +
+        '<button type="button" class="hv3-sw__equip' + (canEquip ? '' : ' is-off') + '" id="hv3SwEquip"' + (canEquip ? '' : ' disabled') + ' aria-label="슬롯 장착">' + btnTxt + '</button>' +
+        '<div class="hv3-sw__dsub">' + sub + '</div>' +
+      '</div>';
+  }
+  function renderSwBar(info) {
+    if (!els.swSlots) return;
+    var html = '';
+    (info.slots || []).forEach(function (sl) {
+      var sk = sl.skill;
+      var ic = sk && sk.icon ? '<img src="' + swEsc(sk.icon) + '" alt="" aria-hidden="true" draggable="false">' : '';
+      var cls = 'hv3-sw__slot' + (sk ? ' has' : ' empty') + (sl.locked ? ' is-locked' : '') + (swTarget === sl.pos ? ' target' : '') + (swSel === sl.skillId ? ' sel' : '');
+      html += '<button type="button" class="' + cls + '" data-sw-slot="' + swEsc(sl.pos) + '"' + (sk ? ' data-skill="' + swEsc(sl.skillId) + '"' : '') + ' aria-label="' + swEsc(sl.clock + ' 슬롯' + (sk ? ' — ' + sk.name + (sl.locked ? ' (미습득)' : '') : ' — 빈 자리')) + '">' +
+        '<span class="hv3-sw__pic">' + ic + '</span><i class="hv3-sw__tag">' + swEsc(sl.clock) + '</i></button>';
+    });
+    if (info.ult && info.ult.skill) {
+      var u = info.ult.skill;
+      html += '<span class="hv3-sw__sep" aria-hidden="true"></span>';
+      html += '<button type="button" class="hv3-sw__slot hv3-sw__slot--ult' + (u.locked ? ' is-locked' : '') + (swSel === u.id ? ' sel' : '') + '" data-sw-slot="ult" data-fixed="1" data-skill="' + swEsc(u.id) + '" aria-label="12시 필살기 — ' + swEsc(u.name) + ' (고정)">' +
+        '<span class="hv3-sw__pic">' + (u.icon ? '<img src="' + swEsc(u.icon) + '" alt="" aria-hidden="true" draggable="false">' : '') + '</span><i class="hv3-sw__tag">필살기</i><em class="hv3-sw__fixed">고정</em></button>';
+    }
+    if (info.attackKey && info.attackKey.skill) {
+      var a = info.attackKey.skill;
+      html += '<button type="button" class="hv3-sw__slot hv3-sw__slot--atk' + (a.locked ? ' is-locked' : '') + (swSel === a.id ? ' sel' : '') + '" data-sw-slot="attack" data-fixed="1" data-skill="' + swEsc(a.id) + '" aria-label="공격키 — ' + swEsc(a.name) + ' (고정)">' +
+        '<span class="hv3-sw__pic">' + (a.icon ? '<img src="' + swEsc(a.icon) + '" alt="" aria-hidden="true" draggable="false">' : '') + '</span><i class="hv3-sw__tag">공격키</i></button>';
+    }
+    els.swSlots.innerHTML = html;
+    if (els.swHint) els.swHint.textContent = swFlash || info.hint || '터치하거나 드래그하여 슬롯에 장착하십시오';
+    if (els.swNote) els.swNote.innerHTML = '<b>스킬 65종 · 스킬책</b><span>' + swEsc(info.note || '스킬 65종 · 스킬책으로 배우는 스킬은 차례로 이 창에 펼쳐진다.') + '</span>';
+  }
   function renderSkillPanel() {
     if (!els.skillList) return;
-    var info = skillInfo || defaultSkillInfo();
+    var info = getSwInfo();
     if (els.skillClass) els.skillClass.textContent = info.className || '모험자';
-    var rows = (info.skills || []).map(function (sk) {
-      var ic = sk.icon ? '<img class="hv3-skillpanel__ico" src="' + sk.icon + '" alt="" aria-hidden="true" draggable="false">' : '';
-      return '<div class="hv3-skillpanel__row' + (sk.locked ? ' is-locked' : '') + '">' +
-        '<span class="hv3-skillpanel__pic">' + ic + '</span>' +
-        '<span class="hv3-skillpanel__txt"><b>' + (sk.name || '') + '</b><em>' + (sk.desc || '') + '</em></span>' +
-        '<i class="hv3-skillpanel__slot">' + (sk.locked ? '미습득' : (sk.slot || '')) + '</i>' +
-      '</div>';
-    }).join('');
-    els.skillList.innerHTML = rows;
+    if (swTab !== 'class' && !(info.auras && info.auras.length)) swTab = 'class';
+    if (swSel == null || !swFind(info, swSel)) {
+      var first = null;
+      for (var i = 0; i < (info.classSkills || []).length; i++) { var c0 = info.classSkills[i]; if (!c0.locked) { first = c0; break; } }
+      if (!first) first = (info.classSkills || [])[0] || null;
+      swSel = first ? first.id : null;
+    }
+    renderSwTabs(info);
+    renderSwGrid(info);
+    renderSwDetail(info);
+    renderSwBar(info);
+    return info;
   }
   function openSkills() {
     if (!els.skillPanel) return api;
     if (mapOpen) closeMap();
     skillsOpen = true;
+    swFlash = '';
+    var info = getSwInfo();
+    /* 열 때마다 9시 슬롯(기본 자리)을 대상으로, 그 슬롯의 스킬을 선택 상태로 시작 */
+    var target = 's208';
+    var tslot = (info.slots || []).filter(function (s) { return s.pos === target; })[0];
+    if (tslot && tslot.skillId && swFind(info, tslot.skillId)) { swSel = tslot.skillId; } else if (!swSel) { swSel = null; }
+    swTarget = target; swTab = 'class';
     renderSkillPanel();
     els.skillPanel.classList.add('is-open');
     els.skillPanel.setAttribute('aria-hidden', 'false');
+    try { document.body.classList.add('hv3-skill-open'); } catch (e0) {}
     return api;
   }
   function closeSkills() {
     if (!els.skillPanel) return api;
     skillsOpen = false;
+    cancelSwDrag();
     els.skillPanel.classList.remove('is-open');
     els.skillPanel.setAttribute('aria-hidden', 'true');
+    try { document.body.classList.remove('hv3-skill-open'); } catch (e1) {}
     return api;
   }
   function setSkillInfo(info) {
@@ -1479,6 +1706,164 @@ export function mountHudV3(root, callbacks, options) {
     if (skillsOpen) renderSkillPanel();
     return api;
   }
+  /* #73 — 부채꼴 버튼(9시·10시·11시)을 현재 장착 스킬 아이콘·이름·잠금으로 동기화 (combat.applyLoadout → 호출) */
+  function setFanLoadout(map) {
+    if (!map || typeof map !== 'object') return api;
+    var pos2btn = { s208: 'hv3-tSkill1', s166: 'tHeavy', s124: 'hv3-tSkill2' };
+    Object.keys(pos2btn).forEach(function (pos) {
+      var sk = map[pos]; var b = $(pos2btn[pos]); if (!b || !sk) return;
+      var img = b.querySelector('img.hv3-cbtn__img');
+      if (img && sk.icon && img.getAttribute('src') !== sk.icon) img.src = sk.icon;
+      b.classList.toggle('is-locked', !!sk.locked);
+      b.setAttribute('aria-disabled', sk.locked ? 'true' : 'false');
+      b.setAttribute('aria-label', sk.locked ? (sk.name + ' — 아직 배우지 않은 빈 자리') : (sk.name + ' — 스킬 버튼'));
+      b.setAttribute('data-skill-id', sk.id || '');
+    });
+    return api;
+  }
+  function skillWindowState() {
+    var info = getSwInfo();
+    var slots = (info.slots || []).map(function (s) { return { pos: s.pos, clock: s.clock, skillId: s.skillId, name: s.skill ? s.skill.name : null, locked: !!s.locked }; });
+    return { open: skillsOpen, tab: swTab, sel: swSel, target: swTarget, loadout: (info.loadout || swLocalLoadout), slots: slots,
+      cards: els.skillList ? els.skillList.querySelectorAll('.hv3-skillpanel__row').length : 0, lastEquip: swLastEquip };
+  }
+
+  /* ── #73 드래그 앤 드롭 (Pointer Events) — 마우스 바로 · 터치 190ms 길게 누른 뒤 ── */
+  var SW_DRAG = { id: null, skillId: null, card: null, armed: false, active: false, timer: 0, x0: 0, y0: 0, ghost: null, over: null, ptr: '' };
+  function swSlotAt(x, y) {
+    var e = document.elementFromPoint ? document.elementFromPoint(x, y) : null;
+    return (e && e.closest) ? e.closest('[data-sw-slot]') : null;
+  }
+  function swGhostCreate(card, x, y) {
+    var img = card.querySelector('img.hv3-skillpanel__ico');
+    var g = document.createElement('div');
+    g.className = 'hv3-sw__ghost';
+    g.innerHTML = img ? '<img src="' + swEsc(img.getAttribute('src')) + '" alt="">' : '';
+    document.body.appendChild(g);
+    SW_DRAG.ghost = g;
+    swGhostMove(x, y);
+  }
+  function swGhostMove(x, y) { if (SW_DRAG.ghost) { SW_DRAG.ghost.style.left = x + 'px'; SW_DRAG.ghost.style.top = y + 'px'; } }
+  function swGhostRemove() { if (SW_DRAG.ghost && SW_DRAG.ghost.parentNode) SW_DRAG.ghost.parentNode.removeChild(SW_DRAG.ghost); SW_DRAG.ghost = null; }
+  function cancelSwDrag() {
+    clearTimeout(SW_DRAG.timer); SW_DRAG.timer = 0;
+    if (SW_DRAG.card) SW_DRAG.card.classList.remove('is-dragarmed');
+    if (SW_DRAG.over) SW_DRAG.over.classList.remove('drop-ok', 'drop-no');
+    swGhostRemove();
+    SW_DRAG.id = null; SW_DRAG.skillId = null; SW_DRAG.card = null; SW_DRAG.armed = false; SW_DRAG.active = false; SW_DRAG.over = null;
+  }
+  function swBeginDrag(e) {
+    SW_DRAG.active = true;
+    if (SW_DRAG.card) SW_DRAG.card.classList.add('is-dragging');
+    swGhostCreate(SW_DRAG.card, e.clientX, e.clientY);
+    if (els.skillPanel) els.skillPanel.classList.add('is-dragging');
+  }
+  function swDragMove(e) {
+    swGhostMove(e.clientX, e.clientY);
+    var sl = swSlotAt(e.clientX, e.clientY);
+    if (SW_DRAG.over && SW_DRAG.over !== sl) SW_DRAG.over.classList.remove('drop-ok', 'drop-no');
+    SW_DRAG.over = sl;
+    if (sl) {
+      var pos = sl.getAttribute('data-sw-slot');
+      var slk = swFind(getSwInfo(), SW_DRAG.skillId);
+      var ok = SW_FAN.indexOf(pos) >= 0 && slk && slk.assignable && !slk.locked;
+      sl.classList.toggle('drop-ok', !!ok); sl.classList.toggle('drop-no', !ok);
+    }
+  }
+  function swDragEnd(e) {
+    var wasActive = SW_DRAG.active; var sid = SW_DRAG.skillId; var sl = SW_DRAG.over;
+    var pos = sl ? sl.getAttribute('data-sw-slot') : null;
+    cancelSwDrag();
+    if (els.skillPanel) els.skillPanel.classList.remove('is-dragging');
+    if (!wasActive) return;
+    if (pos && sid) {
+      var info = getSwInfo();
+      if (SW_FAN.indexOf(pos) < 0) { swFlashMsg('고정된 자리다 — 9시 · 10시 · 11시 슬롯에만 장착할 수 있다'); renderSwBar(info); return; }
+      swTarget = pos;
+      var r = swEquip(sid, pos);
+      var sk = swFind(info, sid);
+      if (r && r.ok) { swSel = sid; renderSkillPanel(); swFlashMsg('「' + (sk ? sk.name : '') + '」 → ' + SW_CLOCK[pos] + ' 슬롯 장착'); }
+      else { renderSkillPanel(); swFlashMsg((r && r.reason) || '장착할 수 없다'); }
+    }
+  }
+  if (els.skillPanel) {
+    els.skillPanel.addEventListener('pointerdown', function (e) {
+      if (e.button != null && e.button !== 0) return;
+      var card = (e.target && e.target.closest) ? e.target.closest('.hv3-sw__card') : null;
+      if (!card || !card.getAttribute('data-sw-skill')) return;
+      var ptr = e.pointerType || 'mouse';
+      SW_DRAG.id = e.pointerId; SW_DRAG.skillId = card.getAttribute('data-sw-skill'); SW_DRAG.card = card;
+      SW_DRAG.x0 = e.clientX; SW_DRAG.y0 = e.clientY; SW_DRAG.ptr = ptr; SW_DRAG.over = null;
+      SW_DRAG.armed = (ptr === 'mouse'); SW_DRAG.active = false;
+      clearTimeout(SW_DRAG.timer); SW_DRAG.timer = 0;
+      if (ptr !== 'mouse') {
+        SW_DRAG.timer = setTimeout(function () {
+          if (SW_DRAG.id === e.pointerId && !SW_DRAG.active) { SW_DRAG.armed = true; card.classList.add('is-dragarmed'); }
+        }, 190);
+      }
+    });
+    els.skillPanel.addEventListener('pointermove', function (e) {
+      if (SW_DRAG.id == null || e.pointerId !== SW_DRAG.id) return;
+      var dx = e.clientX - SW_DRAG.x0, dy = e.clientY - SW_DRAG.y0;
+      if (!SW_DRAG.active) {
+        if (!SW_DRAG.armed) {
+          if (Math.abs(dx) > 10 || Math.abs(dy) > 10) { clearTimeout(SW_DRAG.timer); SW_DRAG.id = null; SW_DRAG.card = null; }
+          return;
+        }
+        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+        swBeginDrag(e);
+      }
+      if (e.cancelable) e.preventDefault();
+      swDragMove(e);
+    });
+    els.skillPanel.addEventListener('pointerup', function (e) {
+      if (SW_DRAG.id == null || e.pointerId !== SW_DRAG.id) return;
+      clearTimeout(SW_DRAG.timer); SW_DRAG.timer = 0;
+      if (SW_DRAG.active) swDragEnd(e);
+      else { cancelSwDrag(); }
+    });
+    els.skillPanel.addEventListener('pointercancel', function () { cancelSwDrag(); });
+    els.skillPanel.addEventListener('touchmove', function (e) { if (SW_DRAG.active && e.cancelable) e.preventDefault(); }, { passive: false });
+    els.skillPanel.addEventListener('contextmenu', function (e) { if (SW_DRAG.active || SW_DRAG.armed) e.preventDefault(); });
+    /* 클릭 위임 — 탭 전환 · 카드 선택 · 슬롯 대상 선택 · [슬롯 장착] */
+    els.skillPanel.addEventListener('click', function (e) {
+      var t = e.target;
+      if (!t || !t.closest) return;
+      var tab = t.closest('[data-sw-tab]');
+      if (tab) { swTab = tab.getAttribute('data-sw-tab'); renderSkillPanel(); return; }
+      var card = t.closest('.hv3-sw__card');
+      if (card) {
+        /* 카드를 누르면 그 스킬을 선택한다 — 대상 슬롯은 왼쪽 하단 슬롯을 눌러 바꾼다([슬롯 장착] 은 대상 슬롯으로 간다) */
+        swSel = card.getAttribute('data-sw-skill');
+        renderSkillPanel();
+        return;
+      }
+      var slot = t.closest('[data-sw-slot]');
+      if (slot) {
+        var pos = slot.getAttribute('data-sw-slot');
+        var info = getSwInfo();
+        if (SW_FAN.indexOf(pos) >= 0) {
+          swTarget = pos;
+          var sl = (info.slots || []).filter(function (s) { return s.pos === pos; })[0];
+          if (sl && sl.skillId) swSel = sl.skillId;
+        } else if (slot.getAttribute('data-skill')) {
+          swSel = slot.getAttribute('data-skill');
+        }
+        renderSkillPanel();
+        return;
+      }
+      var eq = t.closest('#hv3SwEquip');
+      if (eq) {
+        var info2 = getSwInfo();
+        var r = swEquip(swSel, swTarget);
+        var sk = swFind(info2, swSel);
+        if (r && r.ok) { renderSkillPanel(); swFlashMsg(r.same ? '이미 ' + SW_CLOCK[swTarget] + ' 슬롯에 장착되어 있다' : ('「' + (sk ? sk.name : '') + '」 → ' + SW_CLOCK[swTarget] + ' 슬롯 장착' + (r.swapped ? ' · 자리 맞바꿈' : ''))); }
+        else { renderSkillPanel(); swFlashMsg((r && r.reason) || '장착할 수 없다'); }
+        return;
+      }
+    });
+  }
+
   if (els.skillClose) els.skillClose.addEventListener('click', function (e) { e.preventDefault(); closeSkills(); });
   if (els.skillPanel) els.skillPanel.addEventListener('click', function (e) {
     if (e.target === els.skillPanel || (e.target && e.target.closest && e.target.closest('[data-skill-close]'))) closeSkills();
@@ -1713,8 +2098,10 @@ export function mountHudV3(root, callbacks, options) {
     closeMap: closeMap,
     isMapOpen: function () { return mapOpen; },
     setMapCurrent: setMapCurrent,
-    /* 스킬 패널 — 3번째 책 메달리온(스킬) */
+    /* 스킬 선택창 — 3번째 책 메달리온(스킬) · #73 */
     setSkillInfo: setSkillInfo,
+    setFanLoadout: setFanLoadout,
+    skillWindowState: skillWindowState,
     openSkills: openSkills,
     closeSkills: closeSkills,
     isSkillsOpen: function () { return skillsOpen; },

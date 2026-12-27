@@ -62,6 +62,8 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 /* 카메라 시점 3단 토글 — #62 우상단 아이콘 줄 [가방] 바로 왼쪽의 컴팩트 [📷 2/3] 알약 (다크 에스프레소 + 앤틱 골드) · 위치는 layoutHud→positionCamToggle 이 가방 버튼 기준으로 계산 */
 #a1CamToggle{position:fixed;left:0;top:0;z-index:42;display:none;align-items:center;gap:4px;height:30px;padding:0 9px 0 7px;border-radius:15px;border:1px solid rgba(222,186,116,.82);background:linear-gradient(180deg,rgba(58,44,26,.94),rgba(16,12,8,.96));color:#f6e7c4;font-family:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:11.5px;font-weight:800;letter-spacing:-.01em;line-height:1;cursor:pointer;box-shadow:0 0 0 1px rgba(5,4,3,.9),0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,232,180,.24);-webkit-tap-highlight-color:transparent;touch-action:manipulation;user-select:none;}
 #a1CamToggle.is-ready{display:inline-flex;}
+/* #73 — 스킬 선택창이 열려 있는 동안 .hv3 바깥(z-index 42·46)의 HUD 조각이 모달 위에 뜨지 않도록 */
+body.hv3-skill-open #a1CamToggle, body.hv3-skill-open #a1Quests{opacity:0;pointer-events:none;}
 #a1CamToggle svg{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:#f0cc7e;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px rgba(0,0,0,.85));}
 #a1CamToggle .a1-cam-toggle__t{display:none;}  /* 컴팩트 [📷 2/3] — 시점 이름은 aria-label 로 유지 */
 #a1CamToggle .a1-cam-toggle__i{font-style:normal;font-size:11px;font-weight:800;color:#ffe9b4;font-variant-numeric:tabular-nums;padding:2px 5px;border-radius:8px;background:rgba(242,220,166,.12);border:1px solid rgba(242,220,166,.35);}
@@ -112,6 +114,16 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-mp-btn{margin-top:7px;width:100%;padding:7px 10px;border-radius:8px;font-size:11px;font-family:var(--serif);letter-spacing:.04em;cursor:pointer;color:var(--a1-salt);background:linear-gradient(180deg,rgba(40,31,20,.78),rgba(16,12,8,.82));border:1px solid rgba(201,164,76,.5);}
 .a1-mp-btn:hover{border-color:var(--a1-gold-hi);}
 .a1-mp-btn.a1-mp-danger{margin:0 0 6px;border-color:rgba(198,72,60,.72);background:linear-gradient(180deg,rgba(74,26,20,.82),rgba(24,10,8,.86));color:#ffd9cf;}
+/* ── #73 메뉴 — BGM · 효과음 볼륨 슬라이더 (드래그 즉시 반영 · localStorage 저장) ── */
+.a1-mp-vol{margin-top:6px;padding:6px 8px 7px;border-radius:8px;background:rgba(8,6,4,.42);border:1px solid rgba(201,164,76,.34);}
+.a1-mp-vol label{display:flex;align-items:center;justify-content:space-between;gap:8px;font:600 10.5px var(--sans);color:var(--a1-salt);letter-spacing:.02em;}
+.a1-mp-vol label b{color:var(--a1-gold-hi);font-weight:700;}
+.a1-mp-vol input[type=range]{-webkit-appearance:none;appearance:none;display:block;width:100%;height:22px;margin:2px 0 0;background:transparent;cursor:pointer;touch-action:manipulation;}
+.a1-mp-vol input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:4px;background:linear-gradient(90deg,var(--a1-gold) 0%,var(--a1-gold) var(--p,60%),rgba(201,164,76,.22) var(--p,60%),rgba(201,164,76,.22) 100%);border:1px solid rgba(0,0,0,.5);}
+.a1-mp-vol input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:16px;height:16px;margin-top:-6.5px;border-radius:50%;background:radial-gradient(circle at 36% 30%,#fff3d0,#e2b56a 52%,#8a6330 100%);border:1px solid #2a1a0b;box-shadow:0 1px 4px rgba(0,0,0,.6);}
+.a1-mp-vol input[type=range]::-moz-range-track{height:5px;border-radius:4px;background:rgba(201,164,76,.22);}
+.a1-mp-vol input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;background:#e2b56a;border:1px solid #2a1a0b;}
+.a1-mp-btn.a1-mp-quiet{margin-top:4px;}
 /* ── 퀘스트 선택 패널 — 우상단 1줄 퀘스트 스트립 바로 아래에 열린다 (위치·폭은 toggleQuests 가 실측 배치) ── */
 #a1Quests{position:fixed;top:calc(60px + var(--safe-top));right:calc(12px + var(--safe-right));z-index:46;width:260px;max-width:calc(100vw - 24px);padding:6px;border-radius:10px;background:rgba(14,12,18,0.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(201,164,76,.72);box-shadow:0 10px 24px rgba(0,0,0,.42), inset 0 1px 0 rgba(242,220,166,.12);color:var(--a1-salt);}
 .a1-qtabs{display:flex;gap:4px;margin-bottom:5px;}
@@ -188,6 +200,25 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-item-card .lv-mythic{background:linear-gradient(180deg,#ff8a6a,#e53935);color:#fff3e0;}
 .a1-item-card .unsell.mythic{color:#ffd9c4;border-color:rgba(229,57,53,.75);background:rgba(229,57,53,.16);}
 @media (max-height:420px){.a1-relic-card .relic-icon{width:70px;height:70px;margin-bottom:3px;}.a1-relic-card .relic-icon img{width:58px;height:58px;}.a1-relic-card{padding:10px 18px 12px;}.a1-relic-card p{margin:8px 0 9px;font-size:11.5px;line-height:1.55;}}
+/* #73 — 「아버지의 기본 기술서」 팝업 실사 스킬책 아이콘 (b23-book-* class PNG) */
+.a1-sb-card .sb-icon{width:88px;height:88px;margin:0 auto 4px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:radial-gradient(circle at 50% 44%,rgba(255,206,120,.34),rgba(70,40,16,.28) 58%,rgba(10,6,4,0) 76%);}
+.a1-sb-card .sb-icon img{width:74px;height:74px;object-fit:contain;filter:drop-shadow(0 0 10px rgba(255,190,96,.7)) drop-shadow(0 8px 10px rgba(0,0,0,.55));}
+@media (max-height:420px){.a1-sb-card .sb-icon{width:60px;height:60px;margin-bottom:2px;}.a1-sb-card .sb-icon img{width:50px;height:50px;}}
+/* ── #73 오프닝 다시 보기 — 메뉴에서 50초 오프닝 트레일러를 그 자리에서 재생 (index.html 과 같은 영상) ── */
+#a1OpenReplay{position:fixed;inset:0;z-index:64;display:flex;align-items:center;justify-content:center;background:#050403;opacity:0;transition:opacity .35s ease;}
+#a1OpenReplay.is-on{opacity:1;}
+#a1OpenReplay.a1-hidden{display:none !important;}
+#a1OpenReplay .a1-replay-video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#050403;}
+#a1OpenReplay .a1-replay-vig{position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 100% at 50% 50%,transparent 58%,rgba(0,0,0,.55) 100%);}
+#a1OpenReplay .a1-replay-skip{position:absolute;top:calc(14px + var(--safe-top));right:calc(16px + var(--safe-right));z-index:2;display:inline-flex;align-items:center;gap:5px;padding:8px 14px 8px 16px;border-radius:999px;font:700 13px var(--serif);letter-spacing:.06em;color:#f6e7c6;background:rgba(14,11,8,.62);border:1px solid rgba(226,190,122,.55);cursor:pointer;}
+#a1OpenReplay .a1-replay-skip span{font-size:17px;line-height:1;transform:translateY(-1px);}
+#a1OpenReplay .a1-replay-sound{position:absolute;right:calc(16px + var(--safe-right));bottom:calc(22px + var(--safe-bottom));z-index:2;padding:8px 14px;border-radius:999px;font:600 12px var(--sans);color:#ffe9bd;background:rgba(14,11,8,.7);border:1px solid rgba(226,190,122,.5);cursor:pointer;}
+#a1OpenReplay .a1-replay-play{position:absolute;left:50%;top:50%;z-index:2;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:6px;padding:16px 24px;border-radius:18px;color:#ffe9bd;background:rgba(14,11,8,.72);border:1px solid rgba(226,190,122,.6);font:700 14px var(--serif);letter-spacing:.06em;cursor:pointer;}
+#a1OpenReplay .a1-replay-play span{font-size:26px;line-height:1;}
+#a1OpenReplay .a1-replay-hint{position:absolute;left:50%;bottom:calc(30px + var(--safe-bottom));z-index:2;transform:translateX(-50%);font:600 12px var(--sans);color:#e8d9bb;letter-spacing:.03em;text-shadow:0 1px 4px rgba(0,0,0,.8);white-space:nowrap;}
+#a1OpenReplay .a1-replay-bar{position:absolute;left:0;right:0;bottom:0;z-index:2;height:4px;background:rgba(255,255,255,.14);}
+#a1OpenReplay .a1-replay-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#c99544,#ffe3a6);box-shadow:0 0 8px rgba(255,200,110,.7);}
+#a1OpenReplay .a1-replay-hint.a1-hidden,#a1OpenReplay .a1-replay-play.a1-hidden,#a1OpenReplay .a1-replay-sound.a1-hidden{display:none !important;}
 /* ── 히트 플래시 ── */
 #a1HitFx{position:fixed;inset:0;z-index:24;pointer-events:none;background:radial-gradient(120% 100% at 50% 50%,transparent 55%,rgba(163,54,44,.42));opacity:0;transition:opacity .09s;}
 /* ── 세로 화면 안내 ── */
@@ -397,7 +428,7 @@ body.a1-wake-cine #a1Prompt, body.a1-wake-cine #a1Upgrade{opacity:0;}
 body.a1-wake-cine #a1Zone{opacity:0 !important;transition:none;}
 body.a1-wake-cine #a1Toast{opacity:0;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=5">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=6">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -508,6 +539,7 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 <!-- 촌장님 「아버지의 기본 기술서」 수령 팝업 — 수령 시 9시 주력 스킬 해금·자동 등록 -->
 <div id="a1SkillBookPop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아버지의 기본 기술서">
   <div class="a1-item-card a1-glass a1-sb-card">
+    <div class="sb-icon"><img id="skillBookIcon" src="./assets/icons/glb/con-skill-book.png" alt="아버지의 기본 기술서" draggable="false"></div>
     <div class="rarity"><span class="lv">기본 기술서</span> 아버지가 남긴 마지막 기술서</div>
     <h2 id="skillBookName">아버지의 기본 기술서</h2>
     <div class="tier" id="skillBookTier">9시 주력 스킬</div>
@@ -528,6 +560,18 @@ body.a1-wake-cine #a1Toast{opacity:0;}
     <div class="unsell mythic">12시 필살기 「등불 각성기」 해금 · 불씨 점화</div><br>
     <button type="button" class="a1-btn primary" id="relicOk">등불을 받아 들다</button>
   </div>
+</div>
+
+<div id="a1OpenReplay" class="a1-hidden" role="dialog" aria-modal="true" aria-label="오프닝 다시 보기">
+  <video class="a1-replay-video" id="a1ReplayVideo" playsinline webkit-playsinline preload="none" muted poster="./assets/video/opening-trailer-poster.webp">
+    <source src="./assets/video/opening-trailer.mp4" type="video/mp4">
+  </video>
+  <div class="a1-replay-vig" aria-hidden="true"></div>
+  <button type="button" class="a1-replay-skip" id="a1ReplaySkip" aria-label="오프닝 건너뛰기">건너뛰기 <span aria-hidden="true">&rsaquo;</span></button>
+  <button type="button" class="a1-replay-sound" id="a1ReplaySound" aria-pressed="false">소리 켜기</button>
+  <button type="button" class="a1-replay-play a1-hidden" id="a1ReplayPlay" aria-label="오프닝 재생"><span aria-hidden="true">▶</span>오프닝 재생</button>
+  <p class="a1-replay-hint a1-hidden" id="a1ReplayHint"></p>
+  <div class="a1-replay-bar" aria-hidden="true"><i id="a1ReplayBar"></i></div>
 </div>
 
 <!-- 필살기 화면 섬광 · 포탈 진입 암전 · 귀환 포탈 한글 명패 -->
@@ -576,8 +620,8 @@ body.a1-wake-cine #a1Toast{opacity:0;}
         </nav>
         <div class="gbag-res">
           <span class="chip gold" title="소지 골드"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="#f0c777" stroke="#6b4715" stroke-width="1.3"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="#8f6320" stroke-width="1"/></svg><b id="bagGold">0</b><small>G</small></span>
-          <span class="chip mat" title="녹슨 철조각"><b id="bagIron">0</b><small>철조각</small></span>
-          <span class="chip mat" title="거친 가죽"><b id="bagLeather">0</b><small>가죽</small></span>
+          <span class="chip mat" title="녹슨 철조각"><img class="chip-ico" src="./assets/icons/glb/b14-cargo-iron-ingots.png" alt="" aria-hidden="true" draggable="false"><b id="bagIron">0</b><small>철조각</small></span>
+          <span class="chip mat" title="거친 가죽"><img class="chip-ico" src="./assets/icons/glb/b12-cloak-wolf-fur.png" alt="" aria-hidden="true" draggable="false"><b id="bagLeather">0</b><small>가죽</small></span>
         </div>
         <button type="button" id="bagClose" class="gbag-x" aria-label="가방 닫기">✕</button>
       </header>
@@ -835,8 +879,11 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_config.js?v=8"></script>
 <script src="./src/act1/act1_world.js?v=8"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=6"></script>
-<script src="./src/act1/act1_audio.js?v=3"></script>
-<script src="./src/act1/act1_combat.js?v=18"></script>
+<!-- #73 — 가방 실사 아이콘 238종 단일 기준표 + 스킬 65종 카탈로그(스킬 선택창 잠긴 미리보기 전용) -->
+<script src="./src/act1/act1_bag_icons.js?v=1"></script>
+<script src="./src/act1/act1_skill_catalog.js?v=1"></script>
+<script src="./src/act1/act1_audio.js?v=4"></script>
+<script src="./src/act1/act1_combat.js?v=19"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1096,13 +1143,14 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=8';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=9';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
   var hud = mountHudV3(host, {
     onAttack: function () { call('pressAttack', 'light'); },
     onHeavy: function () { call('pressAttack', 'heavy'); },
+    onFanSlot: function (pos) { call('pressFanSlot', pos); },   /* #73 — 부채꼴 9시·10시·11시 슬롯은 장착 스킬(loadout)에 따라 실행 */
     onDodge: function () { call('pressDodge'); },
     onSkill: function (n) { call('pressSkill', n); },
     onPotion: function (k) { call('usePotion', k); },
@@ -1110,7 +1158,7 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=8';
     onBag: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.openBag) a.openBag(); } },
     onRank: function () { call('toggleMenu', 'rank'); },
     onQuest: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(); } },
-    onSkills: function () { var a = window.A1; if (a && a.closeMenu) a.closeMenu(); },   /* 우상단 3번째 책 메달리온 = 스킬 패널(HUD 내장) · 퀘스트는 퀘스트 배너에서 */
+    onSkills: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(false); } },   /* 우상단 3번째 책 메달리온 = 스킬 선택창(HUD 내장) · 퀘스트는 퀘스트 배너에서 */
     onMenu: function () { call('toggleMenu', 'menu'); },
     onSlot: function (i) { call('onSlot', i); },
     onJoystick: function (v) { call('onHudJoystick', v); },

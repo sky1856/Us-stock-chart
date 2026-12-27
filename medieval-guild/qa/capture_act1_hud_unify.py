@@ -298,8 +298,9 @@ def run_safe_phase(pg, tag, mobile, d, chk, stage, fails):
     stage('C closed')
     pg.wait_for_timeout(250)
     chk(sp['open'] and sp['aria'] == '스킬' and sp['title'] == '스킬' and sp['data'] == 'skills', '책 메달리온 = 스킬 버튼/패널 실패 %s' % ({k: sp[k] for k in ('open', 'aria', 'title', 'data')},))
-    chk(sp['cls'] == '전사' and sp['rows'] == 6 and sp['imgsOk'], '스킬 패널 직업/행/아이콘 %s %s %s' % (sp['cls'], sp['rows'], sp['imgsOk']))
-    chk(all(n in sp['names'] for n in ('회전 베기', '돌진 강타', '등불 각성기')), '스킬 패널 직업 스킬 이름 %s' % (sp['names'],))
+    # #73 (2026-12-28) — 스킬 패널이 스킬 선택창(직업 스킬 격자 + 65종 잠긴 미리보기)으로 확장: 카드 6종 이상 · 이름·아이콘·65종 안내 유지
+    chk(sp['cls'] == '전사' and sp['rows'] >= 6 and sp['imgsOk'], '스킬 패널 직업/행/아이콘 %s %s %s' % (sp['cls'], sp['rows'], sp['imgsOk']))
+    chk(all(n in sp['names'] for n in ('회전 베기', '돌진 강타', '등불 각성기', '기본 공격', '강공격', '회피 구르기')), '스킬 패널 직업 스킬 이름 %s' % (sp['names'][:10],))
     chk('65종' in (sp['future'] or '') and '스킬책' in (sp['future'] or ''), '스킬 패널 65종/스킬책 안내 누락')
     chk(sp['inView'], '스킬 패널이 화면 밖')
 
