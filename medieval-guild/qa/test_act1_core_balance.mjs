@@ -4,7 +4,7 @@
 //
 // 검증 경계:
 //  A. #1 player_stats_speed.js — 레벨업 +3점 · allocateStat/allocateStats/resetStats · 경계/원자성 · 파생 전투 스탯
-//  B. #2 이동 속도 정본 — 4.20 / 5.67 / 135% / 신발 8등급 / 벌꿀 빵 +10% / 군마 175%·질주 210%·신발 50% 반영 · mount_system.js 1:1 전수 대조
+//  B. #2 이동 속도 정본 — 야외 3.40 / 실내 2.04(×0.60) / 135%(4.59·2.754) / 신발 8등급 / 벌꿀 빵 +10% / 군마 175%(5.95)·질주 210%(7.14)·신발 50% 반영 · mount_system.js 1:1 전수 대조
 //  C. #3 공격 속도 정본 — 무기 8종 기본 쿨타임 · 장갑 8등급 · 165% 상한 · 최소 0.24s · effectiveCd 공식
 //  D. #4 save_and_respawn.js — 안전 localStorage 래퍼(거부·용량·미지원 폴백) · save_envelope_v1 체크섬 · 자동 저장 · 손상 복구/초기화 · 이어하기
 //  E. #5 가벼운 사망·부활 — 모닥불/오두막 체크포인트 · HP/MP 풀 회복 · 장비/유품/골드 손실 0
@@ -135,7 +135,7 @@ section('A. #1 레벨업 자유 스탯 분배 — 힘·민첩·지능·체력, �
   check('validate() — 정상 상태 통과 · 문제 상태 리포트', PSS.createPlayerStats({ level: 10 }).validate().ok === true && Array.isArray(PSS.createPlayerStats().validate().problems));
   check('formatStatSummary 한글 — "힘 7 · 민첩 6 · 지능 5 · 체력 5"', /힘 \d+ · 민첩 \d+ · 지능 \d+ · 체력 \d+ \(미분배 \d+점\)/.test(PSS.formatStatSummary(s.getState())), PSS.formatStatSummary(s.getState()));
   check('쓰레기 입력 안전 — createPlayerStats(null/문자열) throw 없음', PSS.createPlayerStats(null).level === 1 && PSS.createPlayerStats('x').level === 1);
-  check('가방/캐릭터 창 호출용 위임 — getMoveSpeed · getAttackSpeed', s.getMoveSpeed({ shoeGrade: '신화' }).speed === 5.04 && s.getAttackSpeed({ weaponType: '단검', gloveGrade: '신화' }).effectiveCd === 0.344);
+  check('가방/캐릭터 창 호출용 위임 — getMoveSpeed · getAttackSpeed', s.getMoveSpeed({ shoeGrade: '신화' }).speed === 4.08 && s.getMoveSpeed({ indoor: true }).speed === 2.04 && s.getAttackSpeed({ weaponType: '단검', gloveGrade: '신화' }).effectiveCd === 0.344);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -143,15 +143,18 @@ section('A. #1 레벨업 자유 스탯 분배 — 힘·민첩·지능·체력, �
    ═══════════════════════════════════════════════════════════════════════════ */
 section('B. #2 이동 속도 밸런스 — 확정 공식 · mount_system.js 1:1 대조');
 {
-  check('상수 — 도보 4.20 · 상한 135%/5.67 · 군마 175%/7.35 · 질주 210%/8.82 · 탑승 신발 50% · 벌꿀 빵 +10%',
-    PSS.BASE_WALK_SPEED === 4.2 && PSS.WALK_SPEED_CAP_MULT === 1.35 && PSS.WALK_SPEED_CAP === 5.67 && PSS.MOUNT_SPEED_MULT === 1.75 && PSS.MOUNT_BASE_SPEED === 7.35 &&
-    PSS.MOUNT_SHOE_REFLECT === 0.5 && PSS.MOUNT_CHARGE_BOOST === 1.2 && PSS.MOUNT_SPEED_CAP_MULT === 2.1 && PSS.MOUNT_SPEED_CAP === 8.82 && PSS.HONEY_BREAD_BUFF === 0.10);
+  check('상수 — 야외 도보 3.40 · 실내 ×0.60=2.04 · 상한 135%(4.59·2.754) · 군마 175%/5.95 · 질주 210%/7.14 · 탑승 신발 50% · 벌꿀 빵 +10%',
+    PSS.BASE_WALK_SPEED === 3.4 && PSS.INDOOR_SPEED_MULT === 0.6 && PSS.INDOOR_WALK_SPEED === 2.04 && PSS.WALK_SPEED_CAP_MULT === 1.35 && PSS.WALK_SPEED_CAP === 4.59 && PSS.INDOOR_WALK_SPEED_CAP === 2.754 &&
+    PSS.MOUNT_SPEED_MULT === 1.75 && PSS.MOUNT_BASE_SPEED === 5.95 && PSS.MOUNT_SHOE_REFLECT === 0.5 && PSS.MOUNT_CHARGE_BOOST === 1.2 && PSS.MOUNT_SPEED_CAP_MULT === 2.1 && PSS.MOUNT_SPEED_CAP === 7.14 && PSS.HONEY_BREAD_BUFF === 0.10);
 
   const bare = PSS.computeMoveSpeed({});
-  check('맨발 도보 — 4.20 m/s · 100%', bare.speed === 4.2 && bare.percent === 100 && bare.walkCapped === false && bare.mounted === false);
+  check('맨발 도보(야외) — 3.40 m/s · 100%', bare.speed === 3.4 && bare.percent === 100 && bare.walkCapped === false && bare.mounted === false && bare.indoor === false);
+  const bareIn = PSS.computeMoveSpeed({ indoor: true });
+  check('맨발 도보(실내) — ×0.60 = 2.04 m/s · 100%', bareIn.speed === 2.04 && bareIn.percent === 100 && bareIn.indoor === true && bareIn.baseSpeed === 2.04 && bareIn.indoorMult === 0.6);
 
-  const expectShoe = [['common', '일반', 0.04, 4.368, 104], ['advanced', '고급', 0.07, 4.494, 107], ['rare', '희귀', 0.10, 4.62, 110], ['epic', '영웅', 0.13, 4.746, 113],
-    ['set', '세트', 0.15, 4.83, 115], ['legendary', '전설', 0.16, 4.872, 116], ['unique', '유니크', 0.18, 4.956, 118], ['mythic', '신화', 0.20, 5.04, 120]];
+  const expectShoe = [['common', '일반', 0.04, 3.536, 104], ['advanced', '고급', 0.07, 3.638, 107], ['rare', '희귀', 0.10, 3.74, 110], ['epic', '영웅', 0.13, 3.842, 113],
+    ['set', '세트', 0.15, 3.91, 115], ['legendary', '전설', 0.16, 3.944, 116], ['unique', '유니크', 0.18, 4.012, 118], ['mythic', '신화', 0.20, 4.08, 120]];
+  const expectShoeIn = [2.122, 2.183, 2.244, 2.305, 2.346, 2.366, 2.407, 2.448];
   let shoeOk = true; const shoeBad = [];
   for (const [key, ko, bonus, speed, pct] of expectShoe) {
     const byKey = PSS.computeMoveSpeed({ shoeGrade: key });
@@ -159,44 +162,57 @@ section('B. #2 이동 속도 밸런스 — 확정 공식 · mount_system.js 1:1 
     const grade = PSS.SHOE_GRADES[key];
     if (!grade || grade.nameKo !== ko || grade.bonus !== bonus || byKey.speed !== speed || byKey.percent !== pct || byKo.speed !== speed) { shoeOk = false; shoeBad.push([key, grade, byKey.speed, byKey.percent, byKo.speed]); }
   }
-  check('신발 8등급 — 일반 +4% … 신화 +20% 전 등급 정확(영문 키·한글 이름 모두)', shoeOk, shoeBad);
-  check('모르는 신발 등급 → 보너스 0(도보 100%)', PSS.computeMoveSpeed({ shoeGrade: '전설급???' }).speed === 4.2 && PSS.resolveShoeGrade('없는등급') === null);
+  check('신발 8등급 — 일반 +4% … 신화 +20% 전 등급 정확(영문 키·한글 이름 모두 · 야외 3.40 기준)', shoeOk, shoeBad);
+  let shoeInOk = true; const shoeInBad = [];
+  expectShoe.forEach(([key, , , , pct], i) => {
+    const r = PSS.computeMoveSpeed({ shoeGrade: key, indoor: true });
+    if (r.speed !== expectShoeIn[i] || r.percent !== pct || r.indoor !== true) { shoeInOk = false; shoeInBad.push([key, r.speed, expectShoeIn[i], r.percent]); }
+  });
+  check('실내 신발 8등급 — 2.04×(1+보너스) 정확(2.122 … 2.448 m/s)', shoeInOk, shoeInBad);
+  check('모르는 신발 등급 → 보너스 0(도보 100%)', PSS.computeMoveSpeed({ shoeGrade: '전설급???' }).speed === 3.4 && PSS.resolveShoeGrade('없는등급') === null);
 
   const bread = PSS.computeMoveSpeed({ walkBuffPct: PSS.HONEY_BREAD_BUFF });
-  check('벌꿀 빵 +10% — 110% · 4.62 m/s', bread.speed === 4.62 && bread.percent === 110 && bread.walkCapped === false);
+  check('벌꿀 빵 +10% — 110% · 3.74 m/s', bread.speed === 3.74 && bread.percent === 110 && bread.walkCapped === false);
   const mythBread = PSS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10 });
-  check('신화 신발(+20%) + 벌꿀 빵(+10%) = 130% · 5.46 m/s (상한 미달)', mythBread.speed === 5.46 && mythBread.percent === 130 && mythBread.walkCapped === false);
+  check('신화 신발(+20%) + 벌꿀 빵(+10%) = 130% · 4.42 m/s (상한 미달)', mythBread.speed === 4.42 && mythBread.percent === 130 && mythBread.walkCapped === false);
+  const mythBreadIn = PSS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10, indoor: true });
+  check('실내 신화+벌꿀 빵 130% · 2.652 m/s', mythBreadIn.speed === 2.652 && mythBreadIn.percent === 130);
   const capped = PSS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.30 });
-  check('도보 최종 상한 135% — 초과 보너스는 1.35배로 고정 · 5.67 m/s · walkCapped', capped.speed === 5.67 && capped.percent === 135 && capped.walkCapped === true && capped.walkMult === 1.35, capped);
+  check('도보 최종 상한 135% — 초과 보너스는 1.35배로 고정 · 야외 4.59 m/s · walkCapped', capped.speed === 4.59 && capped.percent === 135 && capped.walkCapped === true && capped.walkMult === 1.35, capped);
+  const cappedIn = PSS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.30, indoor: true });
+  check('실내 도보 상한 135% — 2.754 m/s · walkCapped', cappedIn.speed === 2.754 && cappedIn.percent === 135 && cappedIn.walkCapped === true);
   const extreme = PSS.computeMoveSpeed({ shoeBonus: 0.9, walkBuffPct: 0.9 });
-  check('극단 중첩 — 보너스 100% 클램프 후 상한 135% 고정', extreme.speed === 5.67 && extreme.walkCapped === true && extreme.totalBonus === 1);
+  check('극단 중첩 — 보너스 100% 클램프 후 상한 135% 고정', extreme.speed === 4.59 && extreme.walkCapped === true && extreme.totalBonus === 1);
 
   const mountBare = PSS.computeMoveSpeed({ mounted: true });
-  check('군마 탑승(맨발) — 175% · 7.35 m/s', mountBare.speed === 7.35 && mountBare.percent === 175 && mountBare.mounted === true && mountBare.charging === false);
+  check('군마 탑승(맨발) — 175% · 5.95 m/s', mountBare.speed === 5.95 && mountBare.percent === 175 && mountBare.mounted === true && mountBare.charging === false);
   const mountMyth = PSS.computeMoveSpeed({ mounted: true, shoeGrade: 'mythic' });
-  check('군마 탑승 + 신화 신발 — 신발 옵션 50%만 반영(×1.75 × 1.10 = 192.5% · 8.085 m/s)', near(mountMyth.speed, 8.085, 1e-9) && near(mountMyth.percent, 192.5, 1e-9) && mountMyth.mountCapped === false, mountMyth);
+  check('군마 탑승 + 신화 신발 — 신발 옵션 50%만 반영(×1.75 × 1.10 = 192.5% · 6.545 m/s)', near(mountMyth.speed, 6.545, 1e-9) && near(mountMyth.percent, 192.5, 1e-9) && mountMyth.mountCapped === false, mountMyth);
   const chargeBare = PSS.computeMoveSpeed({ mounted: true, charging: true });
-  check('군마 질주(맨발) — 1.75 × 1.2 = 210% · 8.82 m/s', chargeBare.speed === 8.82 && chargeBare.percent === 210 && chargeBare.charging === true && chargeBare.chargeCapped === false);
+  check('군마 질주(맨발) — 1.75 × 1.2 = 210% · 7.14 m/s', chargeBare.speed === 7.14 && chargeBare.percent === 210 && chargeBare.charging === true && chargeBare.chargeCapped === false);
   const chargeMyth = PSS.computeMoveSpeed({ mounted: true, charging: true, shoeGrade: 'mythic' });
-  check('군마 질주 + 신화 신발 — 2.31배 → 최종 상한 210% · 8.82 m/s', chargeMyth.speed === 8.82 && chargeMyth.percent === 210 && chargeMyth.chargeCapped === true);
+  check('군마 질주 + 신화 신발 — 2.31배 → 최종 상한 210% · 7.14 m/s', chargeMyth.speed === 7.14 && chargeMyth.percent === 210 && chargeMyth.chargeCapped === true);
   const notMountedCharge = PSS.computeMoveSpeed({ charging: true, shoeGrade: 'mythic' });
-  check('탑승 없이 charging:true → 무시(도보 120% 5.04)', notMountedCharge.charging === false && notMountedCharge.speed === 5.04);
+  check('탑승 없이 charging:true → 무시(도보 120% 4.08)', notMountedCharge.charging === false && notMountedCharge.speed === 4.08);
 
-  // mount_system.js 와 1:1 전수 대조(슈즈 8등급 × 보너스 조합 × 도보/탑승/질주)
+  // mount_system.js 와 1:1 전수 대조(슈즈 8등급 × 보너스 조합 × 도보/탑승/질주 × 야외/실내 indoor)
   let parityChecks = 0; const mismatches = [];
   const buffs = [0, 0.10, 0.25];
   for (const [key] of expectShoe) {
     for (const walkBuffPct of buffs) {
       for (const mounted of [false, true]) {
         for (const charging of [false, true]) {
-          const input = { mounted, charging, shoeGrade: key, walkBuffPct };
+          for (const indoor of [false, true]) {
+          const input = { mounted, charging, shoeGrade: key, walkBuffPct, indoor };
           const a = PSS.computeMoveSpeed(input);
           const b = MS.computeMoveSpeed(input);
           parityChecks += 1;
           if (a.speed !== b.speed || a.percent !== b.percent || a.multiplier !== b.multiplier || a.walkMult !== b.walkMult || a.walkSpeed !== b.walkSpeed ||
               a.mountMult !== b.mountMult || a.mountSpeed !== b.mountSpeed || a.chargeMult !== b.chargeMult || a.chargeSpeed !== b.chargeSpeed ||
-              a.walkCapped !== b.walkCapped || a.mountCapped !== b.mountCapped || a.chargeCapped !== b.chargeCapped) {
+              a.walkCapped !== b.walkCapped || a.mountCapped !== b.mountCapped || a.chargeCapped !== b.chargeCapped ||
+              a.indoor !== b.indoor || a.baseSpeed !== b.baseSpeed || a.indoorMult !== b.indoorMult) {
             mismatches.push({ input, a: { speed: a.speed, percent: a.percent, mult: a.multiplier }, b: { speed: b.speed, percent: b.percent, mult: b.multiplier } });
+          }
           }
         }
       }
@@ -210,10 +226,11 @@ section('B. #2 이동 속도 밸런스 — 확정 공식 · mount_system.js 1:1 
       if (a.speed !== b.speed || a.percent !== b.percent || a.multiplier !== b.multiplier) mismatches.push({ input, a: a.speed, b: b.speed });
     }
   }
-  check('mount_system.js computeMoveSpeed 와 1:1 전수 대조 — ' + parityChecks + '조합 전부 동일', parityChecks >= 100 && mismatches.length === 0, mismatches.slice(0, 3));
-  check('formatMoveSpeed 한글 표시 — "이동 속도 130% (5.46 m/s · 도보)"', PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10 }) === '이동 속도 130% (5.46 m/s · 도보)', PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10 }));
+  check('mount_system.js computeMoveSpeed 와 1:1 전수 대조 — ' + parityChecks + '조합(야외·실내 포함) 전부 동일', parityChecks >= 200 && mismatches.length === 0, mismatches.slice(0, 3));
+  check('formatMoveSpeed 한글 표시 — "이동 속도 130% (4.42 m/s · 도보)"', PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10 }) === '이동 속도 130% (4.42 m/s · 도보)', PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.10 }));
+  check('formatMoveSpeed 실내 표시 — "이동 속도 100% (2.04 m/s · 도보·실내)"', PSS.formatMoveSpeed({ indoor: true }) === '이동 속도 100% (2.04 m/s · 도보·실내)', PSS.formatMoveSpeed({ indoor: true }));
   check('formatMoveSpeed 상한 표시 — "·상한" 문구', PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.30 }).includes('135%') && PSS.formatMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.30 }).includes('상한'));
-  check('쓰레기 입력 안전 — computeMoveSpeed(null/숫자) throw 없음', PSS.computeMoveSpeed(null).speed === 4.2 && PSS.computeMoveSpeed(42).speed === 4.2);
+  check('쓰레기 입력 안전 — computeMoveSpeed(null/숫자) throw 없음', PSS.computeMoveSpeed(null).speed === 3.4 && PSS.computeMoveSpeed(42).speed === 3.4);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

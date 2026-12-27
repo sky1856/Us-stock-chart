@@ -814,25 +814,28 @@
   /* ── #2 이동 속도 · #3 공격 속도 단일 공식 (player_stats_speed.js = mount_system.js 와 1:1 동일) ──
    *  · player.speed(S.speed) 와 가방 스탯 표시가 같은 함수 결과를 쓴다.
    *  · 신발 등급 = 장착 신발 rarity, 장갑 등급 = 장착 장갑 rarity.
-   *  · 기본 도보 4.20 m/s · 도보 상한 135% · 군마 175% · 질주 210% */
+   *  · 2026-12-27 개정: 기본 도보 3.40 m/s(야외) · 실내 ×0.60 = 2.04 m/s · 도보 상한 135% (4.59 / 2.754) · 군마 175% (5.95) · 질주 210% (7.14) */
   function gaGradeFromRarity(r) { var k = rarityKey(r); return k === 'uncommon' ? 'advanced' : k; }
   function shoeGradeNow() { return gaGradeFromRarity(S.equipped.boots && S.equipped.boots.rarity); }
   function gloveGradeNow() { return gaGradeFromRarity(S.equipped.gloves && S.equipped.gloves.rarity); }
   function walkBuffPctNow() { return Number(S.walkBuffPct) || 0; }
+  /* 실내(오두막·촌장집·여관·던전·우물 수로)인지 — 실내는 도보 ×0.60(기본 2.04 m/s)으로 차분하게. isOutdoorLike(inout) 와 짝을 이룬다 */
+  function isIndoorLikeMode(m) { return m === 'indoor' || m === 'chief' || m === 'inn' || m === 'dungeon' || m === 'well'; }
   function moveSpeedInfo(shoeOverride) {
     var W = wired(), m = W && W.mount;
     var shoeG = (shoeOverride === undefined) ? shoeGradeNow() : gaGradeFromRarity(shoeOverride && shoeOverride.rarity);
+    var indoorNow = isIndoorLikeMode(A1.mode);
     if (m && typeof m.getMoveSpeed === 'function' && shoeOverride === undefined) {
       try {
         m.setEquip({ shoeGrade: shoeG, walkBuffPct: walkBuffPctNow() });
-        return m.getMoveSpeed();
+        return m.getMoveSpeed({ indoor: indoorNow });
       } catch (e) { /* 아래 공식으로 폴백 */ }
     }
     if (W && W.computeMoveSpeed) {
-      try { return W.computeMoveSpeed({ shoeGrade: shoeG, walkBuffPct: walkBuffPctNow() }); } catch (e2) { /* 폴백 */ }
+      try { return W.computeMoveSpeed({ shoeGrade: shoeG, walkBuffPct: walkBuffPctNow(), indoor: indoorNow }); } catch (e2) { /* 폴백 */ }
     }
     var c = CFG.CLASSES[S.classId];
-    return { speed: c.base.speed, percent: Math.round(c.base.speed / 4.2 * 100), multiplier: 1, mounted: false, charging: false };
+    return { speed: c.base.speed, percent: Math.round(c.base.speed / 3.4 * 100), multiplier: 1, mounted: false, charging: false, indoor: indoorNow };
   }
   function attackSpeedInfo() {
     var W = wired();
@@ -2329,12 +2332,21 @@
     }
     return false;
   }
-  function updateHeroRig(dt, moving) {
+  function updateHeroRig(dt, moving, gaitSpeed) {
     var rig = player.heroRig;
     if (!rig || !rig.ready) return;
     if (!S.dead) {
-      if (moving) rig.setBase('Mx_Walk', 1.3);
-      else rig.setBase('Mx_Idle', 1);
+      if (moving && typeof rig.setGait === 'function') {
+        /* 2026-12-27 발 미끄러짐 수정 — 이동 속도에 비례해 Mx_Walk/Mx_Run timeScale 동기화.
+         *  저속·실내(2.04~2.45 m/s)는 Mx_Walk, 2.6 m/s 이상(야외 기본 3.40 m/s~상한 4.59)은 Mx_Run.
+         *  회피/돌진처럼 gaitSpeed 입력이 없는 이동은 S.speed 로 폴백. */
+        var spd = (gaitSpeed > 0) ? gaitSpeed : S.speed;
+        player.gaitState = rig.setGait(spd, { mounted: !!player.mounted });
+      } else if (typeof rig.setGait === 'function') {
+        player.gaitState = rig.setGait(0, { mounted: !!player.mounted });
+      } else {
+        rig.setBase('Mx_Idle', 1);
+      }
     }
     /* 2026-12-26 직립 대기(standing idle) — 평화 구역에서 멈춰 있으면 전투 웅크림 대신 자연스럽게 서 있는 자세.
      * 사냥터(안전지대 밖)·전투 입력(combatT)·적 위협이 있을 때만 전투 태세(Mx_Idle). */
@@ -2354,6 +2366,14 @@
     st.dummyVisible = !!(player.dummy && player.dummy.visible);
     st.error = st.error || rig.error || null;
     st.peaceful = heroPeaceful();
+    /* 2026-12-27 보폭 동기화 검증 스냅샷 — 의도 속도(m/s) · 실측 이동 속도(m/s) · 클립/ timeScale / 비율 */
+    st.moveSpeed = {
+      speed: Math.round((S.speed || 0) * 1000) / 1000,
+      intended: Math.round((player.moveSpeedIntent || 0) * 100) / 100,
+      actual: Math.round((player.moveSpeedActual || 0) * 100) / 100,
+      indoor: isIndoorLikeMode(A1.mode), mounted: !!player.mounted,
+      gait: player.gaitState || st.gait || null
+    };
     return st;
   }
 
@@ -3627,6 +3647,7 @@
     if (autoMove && inp.len <= 0.08) inp = { x: autoMove.x, y: autoMove.y, len: 1 };
     var moving = inp.len > 0.08;
     var p0x = player.x, p0z = player.z;
+    var gaitSpeed = 0;   /* 이번 프레임 보행 의도 속도(m/s) — Mixamo 걷기/달리기 timeScale 동기화 입력 */
 
     if (player.dodgeT > 0) {
       player.dodgeT -= dt;
@@ -3634,9 +3655,10 @@
       player.x += player.dodgeDx * dd;
       player.z += player.dodgeDz * dd;
     } else if (MOUNT_UI.chargeT > 0) {
-      /* 질주 돌진(210% · 8.82m/s) — 0.45초 직진 + 닿은 몹 1회 넉백·기절 */
+      /* 질주 돌진(210% · 7.14m/s) — 0.45초 직진 + 닿은 몹 1회 넉백·기절 */
       MOUNT_UI.chargeT -= dt;
       var csp = S.speed * dt;
+      gaitSpeed = S.speed;
       player.x += MOUNT_UI.chargeDx * csp; player.z += MOUNT_UI.chargeDz * csp;
       player.yaw = Math.atan2(MOUNT_UI.chargeDx, MOUNT_UI.chargeDz);
       player.walkT += dt * 16;
@@ -3666,6 +3688,7 @@
         mx = inp.x; mz = inp.y;
       }
       var sp = S.speed * inp.len * dt;
+      gaitSpeed = S.speed * inp.len;
       player.x += mx * sp;
       player.z += mz * sp;
       player.moveDx = mx / (inp.len || 1); player.moveDz = mz / (inp.len || 1);
@@ -3736,8 +3759,11 @@
       if (fig.userData.armL) fig.userData.armL.rotation.x = moving ? Math.sin(player.walkT + Math.PI) * 0.4 : 0;
       if (fig.userData.armR) fig.userData.armR.rotation.x = moving ? Math.sin(player.walkT) * 0.4 : 0;
     }
+    /* 실제 프레임 이동 속도 실측(m/s, 충돌 보정 후) — 보폭 동기화 검증용(개활지에서는 의도 속도와 일치) */
+    player.moveSpeedActual = dt > 0 ? Math.hypot(player.x - p0x, player.z - p0z) / dt : 0;
+    player.moveSpeedIntent = gaitSpeed;
     /* 실제 3D 기사 리그 — Mixamo 17종 대기/걷기 + 원샷(베기·회피·피격·사망) */
-    updateHeroRig(dt, moving);
+    updateHeroRig(dt, moving, gaitSpeed);
 
     /* 공격 애니메이션(무기 스윙) */
     if (player.swingT > 0) {
@@ -5712,7 +5738,7 @@
       atk: c.base.atk + g.atk * lv + b.atk, def: c.base.def + b.def,
       hp: Math.round(c.base.hp + g.hp * lv + b.hp), mp: Math.round(c.base.mp + g.mp * lv + b.mp),
       crit: c.base.crit + b.crit,
-      /* #2 이동 속도 — 가방 스탯 비교도 player.speed 와 같은 단일 공식(기본 4.20 m/s · 신발 +4~20%)을 쓴다 */
+      /* #2 이동 속도 — 가방 스탯 비교도 player.speed 와 같은 단일 공식(기본 3.40 m/s · 실내 2.04 m/s · 신발 +4~20%)을 쓴다 */
       speed: moveSpeedInfo((overrideSlot === 'boots') ? (overrideItem || null) : S.equipped.boots).speed
     };
   }
@@ -6037,7 +6063,7 @@
       var d = st.derived;
       if (el('csDerived')) el('csDerived').innerHTML = '물리 공격력 <b>' + S.atk + '</b> · 방어 <b>' + S.def + '</b> · 최대 HP <b>' + S.maxHp + '</b> · 치명타 <b>' + Math.round(S.crit * 10000) / 100 + '%</b> · 회피 <b>' + d.dodgeChancePct + '%</b>';
     }
-    if (W && W.formatMoveSpeed) { try { if (el('csMoveSpeed')) el('csMoveSpeed').textContent = W.formatMoveSpeed({ mounted: !!(S.moveSpeed && S.moveSpeed.mounted), charging: !!(S.moveSpeed && S.moveSpeed.charging), shoeGrade: shoeGradeNow(), walkBuffPct: walkBuffPctNow() }); } catch (e) { /* noop */ } }
+    if (W && W.formatMoveSpeed) { try { if (el('csMoveSpeed')) el('csMoveSpeed').textContent = W.formatMoveSpeed({ mounted: !!(S.moveSpeed && S.moveSpeed.mounted), charging: !!(S.moveSpeed && S.moveSpeed.charging), shoeGrade: shoeGradeNow(), walkBuffPct: walkBuffPctNow(), indoor: isIndoorLikeMode(A1.mode) }); } catch (e) { /* noop */ } }
     if (W && W.formatAttackSpeed) { try { if (el('csAtkSpeed')) el('csAtkSpeed').textContent = W.formatAttackSpeed({ weaponType: (weaponRuleNow() || {}).spd || CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword', gloveGrade: gloveGradeNow() }); } catch (e2) { /* noop */ } }
   }
   function bindCharSheet() {
@@ -6516,11 +6542,11 @@
       }
       g.rotation.y = player.yaw;
     }
-    /* 이동 속도 — mount_system getMoveSpeed() 단일 공식(도보·탑승 175%·질주 210%) */
+    /* 이동 속도 — mount_system getMoveSpeed() 단일 공식(실내 0.60×·도보·탑승 175%·질주 210%) */
     try {
       var ms = W.mount.getMoveSpeed();
       S.speed = ms.speed;
-      S.moveSpeed = { speed: ms.speed, percent: ms.percent, multiplier: ms.multiplier, mounted: !!ms.mounted, charging: !!ms.charging };
+      S.moveSpeed = { speed: ms.speed, percent: ms.percent, multiplier: ms.multiplier, mounted: !!ms.mounted, charging: !!ms.charging, indoor: !!ms.indoor };
     } catch (e2) {}
   }
 

@@ -541,7 +541,7 @@ body.a1-wake-cine #a1Toast{opacity:0;}
               <div class="cs-stat" data-stat="vit"><span class="cs-n">체력</span><b class="cs-v" id="csValVit">5</b><button type="button" class="cs-plus" data-stat="vit" aria-label="체력에 1점 분배">+</button></div>
             </div>
             <div class="cs-derived" id="csDerived"></div>
-            <div class="cs-speed"><span id="csMoveSpeed">이동 속도 100% (4.2 m/s · 도보)</span><span id="csAtkSpeed">공격 속도 100% (0.58초 · 한손검)</span></div>
+            <div class="cs-speed"><span id="csMoveSpeed">이동 속도 100% (3.4 m/s · 도보)</span><span id="csAtkSpeed">공격 속도 100% (0.58초 · 한손검)</span></div>
           </div>
           <div class="gbag-filters">
             <div class="frow" id="bagRarityFilters" role="group" aria-label="등급 필터"></div>
@@ -750,9 +750,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=8"></script>
 <script src="./src/act1/act1_world.js?v=7"></script>
-<script src="./src/act1/act1_hero_mixamo.js?v=4"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=5"></script>
 <script src="./src/act1/act1_audio.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=10"></script>
+<script src="./src/act1/act1_combat.js?v=11"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1009,7 +1009,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 <!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
-<script type="module" src="./src/act1/act1_wired_bridge.js?v=2"></script>
+<script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
 import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=5';

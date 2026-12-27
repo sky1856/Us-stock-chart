@@ -54,6 +54,19 @@
     let oneShotName = null;
     let baseWanted = 'Mx_Idle';
     let baseScale = 1;
+    /* ── 2026-12-27: 걷기·달리기 발 미끄러짐 제거 — Mixamo 클립 실측 자연 속도 + 이동 속도 비례 timeScale ──
+     *  실측(knight-mixamo-retarget.json DEF-foot/DEF-toe 접지면 후방 속도 · 30fps):
+     *    Mx_Walk — 34프레임 / 1.100s · 접지 발 후방 속도 1.40 m/s (한 주기 이동 약 1.54m · 두 걸음)
+     *    Mx_Run  — 22프레임 / 0.700s · 접지 발 후방 속도 3.75 m/s (한 주기 이동 약 2.63m)
+     *  timeScale = 이동 속도(m/s) ÷ 자연 속도(m/s) → speed / (natSpeed × timeScale) 비율 1.00 (발 접지 = 지면 이동).
+     *  저속·실내(기본 2.04 m/s → Mx_Walk ×1.457)는 Walk, 2.6 m/s 이상(야외 기본 3.4 m/s → Mx_Run ×0.907)은 Run.
+     *  ※ 이전에는 항상 Mx_Walk ×1.3(발 속도 1.82 m/s)으로 4.2~5.67 m/s를 이동해 비율 2.3~3.1배 = "스케이트보드" 원인. */
+    const GAIT = {
+      walk: { clip: 'Mx_Walk', natSpeed: 1.40, minScale: 0.25, maxScale: 1.90 },
+      run: { clip: 'Mx_Run', natSpeed: 3.75, minScale: 0.60, maxScale: 1.90 },
+      runEnterSpeed: 2.6, runExitSpeed: 2.3, idleSpeed: 0.15
+    };
+    let gaitState = { clip: 'Mx_Idle', speed: 0, natSpeed: 0, timeScale: 1, rawScale: 0, ratio: 1, run: false, clamped: false, mounted: false };
     let maxAnisoSet = opts.maxAnisotropy || 4;
     /* act1 적응: 망토 기준 프레임을 '캐릭터가 바라보는 방향'(rig.group 월드 회전)으로 고정한다.
      * viewer-apose 는 화면 앞에서 보길 전제라 척추 뼈 비틀림(Mx_Idle 전투 자세)을 따라가지만,
@@ -2164,6 +2177,35 @@
       if (currentClipName !== name || !currentAction) playClipBase(name, { once: false, timeScale: baseScale, fade: 0.18 });
       else if (currentAction && Math.abs(currentAction.timeScale - baseScale) > 0.01) currentAction.timeScale = baseScale;
     };
+    /* 속도(m/s) → 걷기/달리기 클립 + timeScale 동기화. 반환값은 검증용 스냅샷(비율 = speed ÷ (natSpeed × timeScale)). */
+    function gaitSnap(o) {
+      const r3 = (v) => Math.round(v * 1000) / 1000;
+      if (o.idle) return { clip: 'Mx_Idle', speed: r3(o.speed), natSpeed: 0, timeScale: 1, rawScale: 0, ratio: 1, run: false, clamped: false, mounted: !!o.mounted };
+      const spec = o.spec;
+      return {
+        clip: spec.clip, speed: r3(o.speed), natSpeed: spec.natSpeed, timeScale: r3(o.ts), rawScale: r3(o.raw),
+        ratio: r3(o.speed / (spec.natSpeed * o.ts)), run: !!o.run, clamped: Math.abs(o.ts - o.raw) > 1e-9, mounted: !!o.mounted
+      };
+    }
+    rig.GAIT = GAIT;
+    rig.setGait = function (speed, o) {
+      o = o || {};
+      const sp = Number.isFinite(speed) ? Math.max(0, speed) : 0;
+      if (sp < GAIT.idleSpeed) {
+        gaitState = gaitSnap({ idle: true, speed: sp, mounted: o.mounted });
+        rig.setBase('Mx_Idle', 1);
+        return gaitState;
+      }
+      const run = (o.run != null) ? !!o.run : (gaitState.run ? sp >= GAIT.runExitSpeed : sp >= GAIT.runEnterSpeed);
+      const spec = run ? GAIT.run : GAIT.walk;
+      const raw = sp / spec.natSpeed;
+      const ts = Math.min(spec.maxScale, Math.max(spec.minScale, raw));
+      gaitState = gaitSnap({ speed: sp, spec: spec, ts: ts, raw: raw, run: run, mounted: o.mounted });
+      rig.setBase(spec.clip, ts);
+      return gaitState;
+    };
+    rig.gaitInfo = function () { return gaitState; };
+    rig.actionTimeScale = function () { return currentAction ? Math.round(currentAction.timeScale * 1000) / 1000 : null; };
     rig.releaseOneShot = function () {
       if (!oneShotName) return;
       oneShotName = null;
@@ -2264,7 +2306,8 @@
         grip: rig.gripInfo(), shield: rig.shieldInfo(),
         equipped: rig.equipmentState(),
         armed: !!equipOn.weapon, swordVisible: !!(gearRoot.sword && gearRoot.sword.visible), shieldVisible: !!(gearRoot.shield && gearRoot.shield.visible),
-        stand: rig.standInfo(),
+        stand: rig.standInfo(), gait: gaitState,
+        clipTimeScale: currentAction ? Math.round(currentAction.timeScale * 1000) / 1000 : null,
         bones: heroRoot ? (function () { var n = 0; heroRoot.traverse(function (o) { if (o.isBone) n++; }); return n; })() : 0
       };
     };

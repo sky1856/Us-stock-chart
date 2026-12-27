@@ -674,11 +674,13 @@ section('C-2. #10 서임 배너 표시·자동 숨김·연출 오디오');
    D. #5 mount_system.js
    ═══════════════════════════════════════════════════════════════════════════ */
 section('D. #5 mount_system.js — 이동 속도 정본 1:1 일치');
-check('상수 정본 — 4.20 / 1.35 / 5.67 / 1.75 / 7.35 / 0.5 / 1.2 / 2.10 / 8.82 / 12칸', MS.BASE_WALK_SPEED === 4.2 && MS.WALK_SPEED_CAP_MULT === 1.35 && MS.WALK_SPEED_CAP === 5.67
-  && MS.MOUNT_SPEED_MULT === 1.75 && MS.MOUNT_BASE_SPEED === 7.35 && MS.MOUNT_SHOE_REFLECT === 0.5 && MS.MOUNT_CHARGE_BOOST === 1.2
-  && MS.MOUNT_SPEED_CAP_MULT === 2.1 && MS.MOUNT_SPEED_CAP === 8.82 && MS.SADDLE_BAG_SLOTS === 12);
-check('파생값 일치 — 4.2×1.35=5.67 · 4.2×1.75=7.35 · 4.2×2.10=8.82 · 1.75×1.2=2.10', near(MS.BASE_WALK_SPEED * MS.WALK_SPEED_CAP_MULT, 5.67, 1e-9) && near(MS.BASE_WALK_SPEED * MS.MOUNT_SPEED_MULT, 7.35, 1e-9)
-  && near(MS.BASE_WALK_SPEED * MS.MOUNT_SPEED_CAP_MULT, 8.82, 1e-9) && near(MS.MOUNT_SPEED_MULT * MS.MOUNT_CHARGE_BOOST, 2.1, 1e-9));
+check('상수 정본 — 야외 3.40 / 실내 0.60·2.04 / 1.35 / 4.59·2.754 / 1.75 / 5.95 / 0.5 / 1.2 / 2.10 / 7.14 / 12칸', MS.BASE_WALK_SPEED === 3.4 && MS.INDOOR_SPEED_MULT === 0.6 && MS.INDOOR_WALK_SPEED === 2.04
+  && MS.WALK_SPEED_CAP_MULT === 1.35 && MS.WALK_SPEED_CAP === 4.59 && MS.INDOOR_WALK_SPEED_CAP === 2.754
+  && MS.MOUNT_SPEED_MULT === 1.75 && MS.MOUNT_BASE_SPEED === 5.95 && MS.MOUNT_SHOE_REFLECT === 0.5 && MS.MOUNT_CHARGE_BOOST === 1.2
+  && MS.MOUNT_SPEED_CAP_MULT === 2.1 && MS.MOUNT_SPEED_CAP === 7.14 && MS.SADDLE_BAG_SLOTS === 12);
+check('파생값 일치 — 3.4×0.60=2.04 · 3.4×1.35=4.59 · 2.04×1.35=2.754 · 3.4×1.75=5.95 · 3.4×2.10=7.14 · 1.75×1.2=2.10', near(MS.BASE_WALK_SPEED * MS.INDOOR_SPEED_MULT, 2.04, 1e-9) && near(MS.BASE_WALK_SPEED * MS.WALK_SPEED_CAP_MULT, 4.59, 1e-9)
+  && near(MS.INDOOR_WALK_SPEED * MS.WALK_SPEED_CAP_MULT, 2.754, 1e-9) && near(MS.BASE_WALK_SPEED * MS.MOUNT_SPEED_MULT, 5.95, 1e-9)
+  && near(MS.BASE_WALK_SPEED * MS.MOUNT_SPEED_CAP_MULT, 7.14, 1e-9) && near(MS.MOUNT_SPEED_MULT * MS.MOUNT_CHARGE_BOOST, 2.1, 1e-9));
 
 const SHOE_EXPECT = [
   ['common', '일반', 0.04], ['advanced', '고급', 0.07], ['rare', '희귀', 0.10], ['epic', '영웅', 0.13],
@@ -690,49 +692,54 @@ check('resolveShoeBonus — 영문 키·한글 이름·별칭·숫자·방어', 
 
 {
   const w = MS.computeMoveSpeed({});
-  check('기본 도보 → 4.2 m/s · ×1 · 100% · 상한 미적용', w.speed === 4.2 && w.multiplier === 1 && w.percent === 100 && w.walkSpeed === 4.2 && w.walkCapped === false && w.mounted === false);
+  check('기본 도보(야외) → 3.4 m/s · ×1 · 100% · 상한 미적용', w.speed === 3.4 && w.multiplier === 1 && w.percent === 100 && w.walkSpeed === 3.4 && w.walkCapped === false && w.mounted === false && w.indoor === false);
+  const wi = MS.computeMoveSpeed({ indoor: true });
+  check('기본 도보(실내) → ×0.60 = 2.04 m/s · 100% · indoor', wi.speed === 2.04 && wi.indoor === true && wi.baseSpeed === 2.04 && wi.indoorMult === 0.6 && wi.percent === 100);
 
   let walkOk = true; const walkDetail = [];
   for (const [k, ko, b] of SHOE_EXPECT) {
     for (const g of [k, ko]) {
       const r = MS.computeMoveSpeed({ shoeGrade: g });
-      const exp = Math.round(4.2 * (1 + b) * 1000) / 1000;
+      const exp = Math.round(3.4 * (1 + b) * 1000) / 1000;
       if (!near(r.speed, exp, 1e-9) || r.walkCapped || !near(r.multiplier, 1 + b, 1e-9)) { walkOk = false; walkDetail.push([g, r.speed, exp]); }
     }
   }
-  check('도보 신발 8등급(한글/영문) → 4.2×(1+보너스) 정확 · 상한 미달', walkOk, walkDetail);
-  check('도보 신화 = 5.04 m/s (120%)', MS.computeMoveSpeed({ shoeGrade: 'mythic' }).speed === 5.04 && MS.computeMoveSpeed({ shoeGrade: 'mythic' }).percent === 120);
+  check('도보 신발 8등급(한글/영문) → 3.4×(1+보너스) 정확 · 상한 미달', walkOk, walkDetail);
+  check('도보 신화 = 4.08 m/s (120%)', MS.computeMoveSpeed({ shoeGrade: 'mythic' }).speed === 4.08 && MS.computeMoveSpeed({ shoeGrade: 'mythic' }).percent === 120);
+  check('실내 도보 신화 = 2.448 m/s (120%)', MS.computeMoveSpeed({ shoeGrade: 'mythic', indoor: true }).speed === 2.448);
 
   const cap1 = MS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.2 });
-  check('도보 신화 20% + 버프 20% = 140% → 상한 135% = 5.67 m/s · walkCapped', cap1.speed === 5.67 && cap1.walkCapped === true && cap1.walkMult === 1.35 && cap1.percent === 135);
+  check('도보 신화 20% + 버프 20% = 140% → 상한 135% = 4.59 m/s · walkCapped', cap1.speed === 4.59 && cap1.walkCapped === true && cap1.walkMult === 1.35 && cap1.percent === 135);
+  const cap1i = MS.computeMoveSpeed({ shoeGrade: 'mythic', walkBuffPct: 0.2, indoor: true });
+  check('실내 도보 상한 135% = 2.754 m/s · walkCapped', cap1i.speed === 2.754 && cap1i.walkCapped === true && cap1i.walkMult === 1.35 && cap1i.percent === 135);
   const cap2 = MS.computeMoveSpeed({ shoeBonus: 0.6 });
-  check('도보 극단 +60% → 5.67 고정', cap2.speed === 5.67 && cap2.walkCapped === true);
+  check('도보 극단 +60% → 4.59 고정', cap2.speed === 4.59 && cap2.walkCapped === true);
   const buffOnly = MS.computeMoveSpeed({ walkBuffPct: 0.1 });
-  check('벌꿀 빵 +10%(신발 없음) → 4.62 m/s', buffOnly.speed === 4.62 && near(buffOnly.multiplier, 1.1, 1e-9));
+  check('벌꿀 빵 +10%(신발 없음) → 3.74 m/s', buffOnly.speed === 3.74 && near(buffOnly.multiplier, 1.1, 1e-9));
 
   const m0 = MS.computeMoveSpeed({ mounted: true });
-  check('군마 탑승 기본 → ×1.75 · 7.35 m/s · 175%', m0.speed === 7.35 && m0.multiplier === 1.75 && m0.percent === 175 && m0.mountMult === 1.75 && m0.mountSpeed === 7.35 && m0.mounted === true && m0.charging === false);
+  check('군마 탑승 기본 → ×1.75 · 5.95 m/s · 175%', m0.speed === 5.95 && m0.multiplier === 1.75 && m0.percent === 175 && m0.mountMult === 1.75 && m0.mountSpeed === 5.95 && m0.mounted === true && m0.charging === false);
 
   let mountOk = true; const mountDetail = [];
   for (const [k, ko, b] of SHOE_EXPECT) {
     const r = MS.computeMoveSpeed({ mounted: true, shoeGrade: k });
-    const exp = Math.round(4.2 * 1.75 * (1 + b * 0.5) * 1000) / 1000;
+    const exp = Math.round(3.4 * 1.75 * (1 + b * 0.5) * 1000) / 1000;
     if (!near(r.speed, exp, 1e-9) || !near(r.mountMult, Math.round(1.75 * (1 + b * 0.5) * 1000) / 1000, 1e-9)) { mountOk = false; mountDetail.push([k, r.speed, exp]); }
   }
-  check('탑승 신발 8등급 → 신발 옵션 50%만 반영 (4.2×1.75×(1+보너스×0.5))', mountOk, mountDetail);
-  check('탑승 일반 신발(+4%) → 7.497 m/s (1.75×1.02)', MS.computeMoveSpeed({ mounted: true, shoeGrade: 'common' }).speed === 7.497);
-  check('탑승 신화(+20%) → 8.085 m/s (1.75×1.10)', MS.computeMoveSpeed({ mounted: true, shoeGrade: 'mythic' }).speed === 8.085);
+  check('탑승 신발 8등급 → 신발 옵션 50%만 반영 (3.4×1.75×(1+보너스×0.5))', mountOk, mountDetail);
+  check('탑승 일반 신발(+4%) → 6.069 m/s (1.75×1.02)', MS.computeMoveSpeed({ mounted: true, shoeGrade: 'common' }).speed === 6.069);
+  check('탑승 신화(+20%) → 6.545 m/s (1.75×1.10)', MS.computeMoveSpeed({ mounted: true, shoeGrade: 'mythic' }).speed === 6.545);
 
   const c0 = MS.computeMoveSpeed({ mounted: true, charging: true });
-  check('질주 돌진 기본 → ×2.10 · 8.82 m/s · 210%', c0.speed === 8.82 && c0.multiplier === 2.1 && c0.percent === 210 && c0.chargeSpeed === 8.82 && c0.charging === true);
+  check('질주 돌진 기본 → ×2.10 · 7.14 m/s · 210%', c0.speed === 7.14 && c0.multiplier === 2.1 && c0.percent === 210 && c0.chargeSpeed === 7.14 && c0.charging === true);
   const c1 = MS.computeMoveSpeed({ mounted: true, charging: true, shoeGrade: 'mythic' });
-  check('질주 돌진 신화(+20%) → 원값 2.31× 상한 → 8.82 · chargeCapped', c1.speed === 8.82 && c1.chargeCapped === true && near(c1.mountMult, 1.925, 1e-9));
+  check('질주 돌진 신화(+20%) → 원값 2.31× 상한 → 7.14 · chargeCapped', c1.speed === 7.14 && c1.chargeCapped === true && near(c1.mountMult, 1.925, 1e-9));
   const c2 = MS.computeMoveSpeed({ mounted: true, charging: true, shoeGrade: 'common' });
-  check('질주 돌진 일반(+4%) → 원값 1.785×1.2=2.142 → 상한 8.82 · chargeCapped', c2.speed === 8.82 && c2.chargeCapped === true);
+  check('질주 돌진 일반(+4%) → 원값 1.785×1.2=2.142 → 상한 7.14 · chargeCapped', c2.speed === 7.14 && c2.chargeCapped === true);
   const c3 = MS.computeMoveSpeed({ charging: true });
-  check('탑승 없이 charging=true → 무시(도보 4.2)', c3.speed === 4.2 && c3.charging === false && c3.mounted === false);
+  check('탑승 없이 charging=true → 무시(도보 3.4)', c3.speed === 3.4 && c3.charging === false && c3.mounted === false);
   const mCap = MS.computeMoveSpeed({ mounted: true, shoeGrade: 'mythic', walkBuffPct: 0.2 });
-  check('탑승 신화+버프 20% → (0.2+0.2)×0.5=0.2 → 1.75×1.2=2.10 상한 8.82', mCap.speed === 8.82 && mCap.mountMult === 2.1);
+  check('탑승 신화+버프 20% → (0.2+0.2)×0.5=0.2 → 1.75×1.2=2.10 상한 7.14', mCap.speed === 7.14 && mCap.mountMult === 2.1);
 }
 
 section('D-2. #5 군마 5종 .glb 레지스트리 (PR #795 · #799)');
@@ -763,7 +770,7 @@ section('D-3. #5 상태기계 — 호루라기 · 탑승/하차 · 야외 전용
     onSaddleBagChange: (i) => ev.saddle.push(i), onStateChange: (s) => ev.state.push(s.state)
   });
   const s0 = m.getState();
-  check('초기 — stabled · 도보 4.2 · 안장 가방 0(비활성)', s0.state === 'stabled' && s0.mounted === false && s0.speed.speed === 4.2 && s0.saddleBag.bonus === 0 && s0.saddleBag.available === false && s0.modelId === 'old_warhorse');
+  check('초기 — stabled · 도보 3.4 · 안장 가방 0(비활성)', s0.state === 'stabled' && s0.mounted === false && s0.speed.speed === 3.4 && s0.saddleBag.bonus === 0 && s0.saddleBag.available === false && s0.modelId === 'old_warhorse');
   check('소환 전 탑승 불가 → not_summoned', m.mount(1).ok === false && m.mount(1).reason === 'not_summoned');
   check('소환 전 하차 → not_mounted', m.dismount().ok === false && m.dismount().reason === 'not_mounted');
   const w = m.whistle();
@@ -779,11 +786,11 @@ section('D-3. #5 상태기계 — 호루라기 · 탑승/하차 · 야외 전용
   check('너무 멀리서 탑승(5m > 3m) → too_far', m.mount(5).ok === false && m.mount(5).reason === 'too_far' && m.mount(5).maxDistance === 3.0);
   check('경계 3.0m → 탑승 성공', m.mount(3.0).ok === true && m.isMounted() === true);
   const sM = m.getState();
-  check('탑승 중 — mounted · 이동속도 ×1.75 = 7.35 m/s · 175% · onMount 1', sM.state === 'mounted' && sM.speed.speed === 7.35 && sM.speed.multiplier === 1.75 && sM.speed.percent === 175 && ev.mount === 1);
+  check('탑승 중 — mounted · 이동속도 ×1.75 = 5.95 m/s · 175% · onMount 1', sM.state === 'mounted' && sM.speed.speed === 5.95 && sM.speed.multiplier === 1.75 && sM.speed.percent === 175 && ev.mount === 1);
   check('탑승 중 재탑승 → already_mounted · 호루라기 → already_mounted', m.mount(0).reason === 'already_mounted' && m.whistle().reason === 'already_mounted');
   check('탑승 중 안장 가방 유지 +12', m.getSaddleBagBonus() === 12 && m.getInventoryCapacity(20).capacity === 32);
   const dm = m.dismount();
-  check('하차 → summoned · 도보 4.2 m/s · 안장 가방 유지 · onDismount 1', dm.ok === true && dm.state === 'summoned' && dm.speed === 4.2 && dm.speedMult === 1 && ev.dismount === 1 && m.getSaddleBagBonus() === 12);
+  check('하차 → summoned · 도보 3.4 m/s · 안장 가방 유지 · onDismount 1', dm.ok === true && dm.state === 'summoned' && dm.speed === 3.4 && dm.speedMult === 1 && ev.dismount === 1 && m.getSaddleBagBonus() === 12);
   const dis = m.dismiss();
   check('돌려보내기 → stabled · 안장 가방 0(비활성) · 어댑터 [24, 0] · onDismiss 1', dis.ok === true && dis.state === 'stabled' && dis.saddleBagBonus === 0 && m.getSaddleBagBonus() === 0 && invCalls[invCalls.length - 1][0] === 24 && invCalls[invCalls.length - 1][1] === 0 && ev.dismiss === 1);
   check('이미 stabled → dismiss already_stabled', m.dismiss().ok === false && m.dismiss().reason === 'already_stabled');
@@ -827,9 +834,9 @@ section('D-4. #5 질주 돌진 — 넉백 + 기절 파라미터 · 쿨다운 · 
   check('미탑승 질주 → not_mounted', m.charge().ok === false && m.charge().reason === 'not_mounted');
   m.whistle(); m.update(1200); m.mount(0);
   const c = m.charge(1);
-  check('질주 돌진 시작 → ok · 속도 8.82 m/s · 210% · 지속 450ms · 쿨다운 6000ms', c.ok === true && c.speed === 8.82 && c.speedMult === 2.1 && c.percent === 210 && c.durationMs === 450 && c.cooldownMs === 6000);
+  check('질주 돌진 시작 → ok · 속도 7.14 m/s · 210% · 지속 450ms · 쿨다운 6000ms', c.ok === true && c.speed === 7.14 && c.speedMult === 2.1 && c.percent === 210 && c.durationMs === 450 && c.cooldownMs === 6000);
   check('돌진 파라미터 — 넉백 4.0m · 기절 700ms · 판정 반경 2.2m · 1회', c.params.knockbackDistance === 4.0 && c.params.stunMs === 700 && c.params.hitRadius === 2.2 && c.params.hitOnce === true);
-  check('돌진 중 이동 속도 8.82(mounted+charging)', m.getMoveSpeed().speed === 8.82 && m.getMoveSpeed().charging === true && m.getState().charging === true);
+  check('돌진 중 이동 속도 7.14(mounted+charging)', m.getMoveSpeed().speed === 7.14 && m.getMoveSpeed().charging === true && m.getState().charging === true);
   check('돌진 중 재돌진 → charging 거부', m.charge(1).ok === false && m.charge(1).reason === 'charging');
   const h1 = m.resolveChargeHit('wolf-1', 1.5);
   check('대상 판정(1.5m ≤ 2.2m) → hit · 넉백 {4, 방향} · 기절 700ms', h1.hit === true && h1.targetId === 'wolf-1' && h1.knockback.distance === 4.0 && h1.knockback.direction === 1 && h1.stunMs === 700);
@@ -840,9 +847,9 @@ section('D-4. #5 질주 돌진 — 넉백 + 기절 파라미터 · 쿨다운 · 
   check('거리 NaN → out_of_range', m.resolveChargeHit('wolf-4', NaN).hit === false && m.resolveChargeHit('wolf-4', NaN).reason === 'out_of_range');
   check('onChargeHit 콜백 2회', hits.length === 2);
   m.update(449);
-  check('449ms — 아직 돌진 중 · 8.82 m/s', m.isCharging() === true && m.getMoveSpeed().speed === 8.82);
+  check('449ms — 아직 돌진 중 · 7.14 m/s', m.isCharging() === true && m.getMoveSpeed().speed === 7.14);
   m.update(1);
-  check('450ms — 돌진 종료 → 탑승 속도 7.35 복귀', m.isCharging() === false && m.getMoveSpeed().speed === 7.35 && m.getState().charge === null);
+  check('450ms — 돌진 종료 → 탑승 속도 5.95 복귀', m.isCharging() === false && m.getMoveSpeed().speed === 5.95 && m.getState().charge === null);
   check('돌진 종료 후 대상 판정 → not_charging', m.resolveChargeHit('wolf-9', 1).hit === false && m.resolveChargeHit('wolf-9', 1).reason === 'not_charging');
   const c2 = m.charge(1);
   check('직후 재돌진 → cooldown 남은 5550ms', c2.ok === false && c2.reason === 'cooldown' && c2.remainingMs === 5550);
@@ -851,7 +858,7 @@ section('D-4. #5 질주 돌진 — 넉백 + 기절 파라미터 · 쿨다운 · 
   advance(m, 1);
   check('5550ms — 쿨다운 해제 → 재돌진 ok', m.charge(1).ok === true);
   const d = m.dismount();
-  check('돌진 중 하차 → 돌진 취소(chargeEnded) · 속도 도보', d.ok === true && d.chargeEnded === true && m.isCharging() === false && d.speed === 4.2);
+  check('돌진 중 하차 → 돌진 취소(chargeEnded) · 속도 도보', d.ok === true && d.chargeEnded === true && m.isCharging() === false && d.speed === 3.4);
 }
 
 section('D-5. #5 마상 베기 — 부채꼴 판정 · 쿨다운');
@@ -900,16 +907,16 @@ section('D-6. #5 장비 속도 연동 · 모델 · 스냅샷 · 리셋');
 {
   const m = MS.createMountSystem({ shoeGrade: 'mythic', walkBuffPct: 0.05 });
   const w0 = m.getMoveSpeed();
-  check('초기 장비(신화+버프 5%) 도보 → 4.2×1.25=5.25 (125%)', w0.speed === 5.25 && w0.percent === 125 && w0.mounted === false);
+  check('초기 장비(신화+버프 5%) 도보 → 3.4×1.25=4.25 (125%)', w0.speed === 4.25 && w0.percent === 125 && w0.mounted === false);
   m.whistle(); m.update(1200); m.mount(0);
   const m0 = m.getMoveSpeed();
-  check('탑승(신화+5%) → (0.20+0.05)×0.5=0.125 → 1.75×1.125=1.96875 → 8.269 m/s · 196.88%', near(m0.multiplier, 1.969, 1e-3) && m0.speed === 8.269 && m0.percent === 196.88, { speed: m0.speed, mult: m0.multiplier, percent: m0.percent });
+  check('탑승(신화+5%) → (0.20+0.05)×0.5=0.125 → 1.75×1.125=1.96875 → 6.694 m/s · 196.88%', near(m0.multiplier, 1.969, 1e-3) && m0.speed === 6.694 && m0.percent === 196.88, { speed: m0.speed, mult: m0.multiplier, percent: m0.percent });
   const eq1 = m.setEquip({ shoeGrade: 'common', walkBuffPct: 0 });
-  check('setEquip(일반 신발) → 탑승 7.497 · 도보 4.368', eq1.speed === 7.497 && eq1.mountSpeed === 7.497 && eq1.walkSpeed === 4.368);
+  check('setEquip(일반 신발) → 탑승 6.069 · 도보 3.536', eq1.speed === 6.069 && eq1.mountSpeed === 6.069 && eq1.walkSpeed === 3.536);
   const eq2 = m.setEquip({ shoeBonus: 0.6 });
-  check('setEquip(shoeBonus 0.6) → 도보 상한 5.67 · 탑승 상한 8.82', eq2.walkSpeed === 5.67 && eq2.walkCapped === true && eq2.mountSpeed === 8.82 && eq2.mountCapped === true);
+  check('setEquip(shoeBonus 0.6) → 도보 상한 4.59 · 탑승 상한 7.14', eq2.walkSpeed === 4.59 && eq2.walkCapped === true && eq2.mountSpeed === 7.14 && eq2.mountCapped === true);
   const eq3 = m.setEquip({ shoeGrade: null, shoeBonus: 0, walkBuffPct: 0 });
-  check('장비 초기화 → 탑승 7.35', eq3.speed === 7.35);
+  check('장비 초기화 → 탑승 5.95', eq3.speed === 5.95);
 
   const sm = m.setModel('heavy_white_barded');
   check('setModel(중갑 백마) → ok · barding true · 중갑기병', sm.ok === true && sm.model.barding === true && sm.model.tierKo === '중갑기병' && m.getModel() === MS.MOUNT_MODELS.heavy_white_barded);
@@ -920,9 +927,9 @@ section('D-6. #5 장비 속도 연동 · 모델 · 스냅샷 · 리셋');
   const snap = m.getState();
   check('스냅샷 필드 — module/model/state/speed/saddleBag/cooldowns/equip/counts', snap.module === 'act1_mount_system' && snap.modelId === 'heavy_white_barded' && snap.state === 'mounted' && snap.mounted === true && snap.summoned === false
     && typeof snap.cooldowns.whistleRemainingMs === 'number' && typeof snap.cooldowns.chargeRemainingMs === 'number' && typeof snap.cooldowns.slashRemainingMs === 'number'
-    && snap.saddleBag.bonus === 12 && snap.speed.speed === 7.35 && snap.counts.whistle === 1);
+    && snap.saddleBag.bonus === 12 && snap.speed.speed === 5.95 && snap.counts.whistle === 1);
   const r = m.reset();
-  check('reset() → stabled · 속도 4.2 · 쿨다운 0(재소환 가능) · counts 0 · 안장 0', r.state === 'stabled' && r.speed.speed === 4.2 && r.saddleBag.bonus === 0 && r.counts.whistle === 0 && r.counts.charge === 0 && r.counts.slash === 0 && r.cooldowns.whistleRemainingMs === 0 && m.whistle().ok === true);
+  check('reset() → stabled · 속도 3.4 · 쿨다운 0(재소환 가능) · counts 0 · 안장 0', r.state === 'stabled' && r.speed.speed === 3.4 && r.saddleBag.bonus === 0 && r.counts.whistle === 0 && r.counts.charge === 0 && r.counts.slash === 0 && r.cooldowns.whistleRemainingMs === 0 && m.whistle().ok === true);
 }
 {
   // 어댑터 교체(setInventory) + getInventoryCapacity 어댑터 경유 + update 큰 dt 폭주 방지
