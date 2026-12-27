@@ -27,7 +27,7 @@
     var BASE = opts.basePath || './';
 
     var rig = {
-      version: '12.0.0-act1', ready: false, error: null, diag: [],
+      version: '12.1.0-act1', ready: false, error: null, diag: [],
       group: new THREE.Group(), clipNames: [], built: false
     };
     rig.group.name = 'Act1HeroMixamo';
@@ -2411,6 +2411,7 @@
       return {
         sword: !!(gearRoot.sword && gearRoot.sword.parent), shield: !!(gearRoot.shield && gearRoot.shield.parent),
         cape: !!(capeOuterMesh && capeOuterMesh.parent), head: !!headRoot,
+        headAttached: !!(headRoot && headRoot.parent), headVisible: !!(headRoot && headRoot.visible),
         swordBone: gearRoot.sword && gearRoot.sword.parent ? gearRoot.sword.parent.name : null,
         shieldBone: gearRoot.shield && gearRoot.shield.parent ? gearRoot.shield.parent.name : null
       };
@@ -2432,6 +2433,13 @@
       var gp = new THREE.Vector3(); rig.group.getWorldPosition(gp);
       var rows = []; for (var rr = 0; rr < _capeRows.length; rr += 4) rows.push({ r: rr, P: _capeRows[rr].P.toArray().map(r3), B: _capeRows[rr].B.toArray().map(r3), w: r3(_capeRows[rr].halfW) });
       return { min: bb.min.toArray().map(r3), max: bb.max.toArray().map(r3), hips: hp.toArray().map(r3), spine3: sp.toArray().map(r3), group: gp.toArray().map(r3), sim: { thP: r3(capeSim.thP), thS: r3(capeSim.thS), axS: r3(capeSim.axS), azS: r3(capeSim.azS) }, rows: rows, chain0: _ccP[0].toArray().map(r3), parent: capeOuterMesh.parent ? (capeOuterMesh.parent.type + ':' + (capeOuterMesh.parent.name || '')) : null };
+    };
+    /* 2026-12-28 (#74) — 분리형 머리(GLB 비동기 로드) 부착 상태. 첫 프리뷰 화면에서 머리 없는 순간이 보이지 않도록
+     *  호출부(가방·캐릭터 창)가 head.attached·visible 을 확인한 뒤에만 로딩 문구를 걷는다. */
+    rig.headInfo = function () {
+      var vis = 0;
+      for (var hi = 0; hi < headMeshes.length; hi++) if (headMeshes[hi] && headMeshes[hi].visible) vis++;
+      return { loaded: !!headGltf, loading: !!headLoading, attached: !!(headRoot && headRoot.parent), visible: !!(headRoot && headRoot.visible), meshes: headMeshes.length, visibleMeshes: vis, diag: rig.diag ? rig.diag.filter(function (l) { return l.indexOf('머리') >= 0; }).slice(-3) : [] };
     };
     rig.state = function () {
       return {
@@ -2543,5 +2551,5 @@
     return rig;
   }
 
-  window.Act1HeroMixamo = { VERSION: '12.0.0-act1', create: createRig };
+  window.Act1HeroMixamo = { VERSION: '12.1.0-act1', create: createRig };
 })();
