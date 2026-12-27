@@ -7,7 +7,7 @@
 // Strict gold/inventory caps, duplicate txId block, bounded tx ledger,
 // Proxy/getter fail-closed, serialization round-trip.
 //
-// Authority binding (닷 #839 P0 (b), v1.3.0):
+// Authority binding (닷 #839 P0 (b), v1.3.0; atomic-claim contract v1.4.0):
 // - State itself is bound to an authoritative account/character/revision:
 //   createVillageLedgerState REQUIRES {accountId, characterId, revision}
 //   (gold optional, default 300). Every successful transition increments
@@ -46,9 +46,25 @@
 // re-derives the same candidate (ok:true again); that is NOT a second
 // application -- step 2/3 makes the replay fail on the host. Only the host
 // step may flip applied/verified.
+//
+// Single-token atomic claim re-verification (닷 #839 · 8124306156): the
+// tokenClaimKey is derived from the proximityToken ALONE, so one token has
+// exactly one claim key globally across accounts. The host MUST treat
+// steps 1-3 as ONE atomic transaction (all-or-nothing): re-verify its
+// token-issuance record against every binding field AT CLAIM TIME (not
+// only when the candidate was produced), insert-if-absent both the txId
+// claim and the tokenClaimKey claim recording at least
+// {tokenClaimKey, txId, accountId, characterId, npcId, npcRole, sceneId,
+// revision, candidateId}, and CAS expectedState -> nextState. If either
+// claim already exists, the CAS fails, the ACK is lost, or the client
+// reconnects, the host/client must read back the existing tx/token claim
+// record and HOLD -- never re-apply, never claim the token a second time
+// under another account/tx, and never treat a re-derived candidate as a
+// fresh application. This module cannot perform or verify that host step,
+// so applied/verified stay false on every result and candidate.
 
 export const MODULE_ID = 'ai_act1_npc_shop_inn_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_SAFE_INT = 999999999;
 // Bounded so the ledger cannot grow without limit and a max-length txId
 // ledger still fits the deserialize payload cap (4096 * ~131 bytes < 1MB).
@@ -99,6 +115,20 @@ export const HOST_CAS_CONTRACT = Object.freeze({
   verifyTokenIssuanceBinding: 'EXACT_MATCH_ACCOUNT_CHARACTER_NPC_ROLE_SCENE_REVISION_TX',
   revisionCas: 'EXPECTED_REVISION_TO_NEXT_REVISION_PLUS_ONE',
   replayOfSameOriginalStateAndTx: 'SAME_CANDIDATE_NOT_SECOND_APPLICATION',
+  // The tx claim, the single global token claim and the state CAS are one
+  // all-or-nothing host transaction; a partial claim is a host bug, and
+  // this module's applied/verified false never covers for it.
+  atomicClaim: 'SINGLE_ATOMIC_HOST_TRANSACTION_ALL_OR_NOTHING',
+  reverifyAtClaimTime: 'REVERIFY_TOKEN_ISSUANCE_BINDING_AT_ATOMIC_CLAIM_TIME',
+  claimRecordRequiredFields: Object.freeze([
+    'tokenClaimKey', 'txId', 'accountId', 'characterId', 'npcId', 'npcRole',
+    'sceneId', 'revision', 'candidateId',
+  ]),
+  onClaimConflict: 'HOLD_DO_NOT_APPLY_READBACK_EXISTING_TX_AND_TOKEN_CLAIM',
+  onCasFailure: 'HOLD_DO_NOT_APPLY_READBACK_EXISTING_TX_AND_TOKEN_CLAIM',
+  onAckLoss: 'READBACK_TX_AND_TOKEN_CLAIM_BEFORE_ANY_RETRY_NEVER_REAPPLY',
+  onReconnect: 'READBACK_TX_AND_TOKEN_CLAIM_BEFORE_ANY_RETRY_NEVER_REAPPLY',
+  exactlyOnce: 'ONE_TOKEN_ONE_TX_ONE_APPLICATION_GLOBALLY_ACROSS_ACCOUNTS',
 });
 
 function isPlainObject(v) {
@@ -288,6 +318,20 @@ function hostCasCandidateFor(kind, txId, expectedState, nextState, binding, extr
       tokenClaimKey,
       expectedRevision: binding.revision,
       nextRevision: binding.revision + 1,
+      // Re-verification at atomic claim time: the host re-checks its own
+      // issuance record and claims tx+token in the same atomic step as
+      // the state CAS. Conflict/CAS failure/ACK loss/reconnect resolve by
+      // reading back the existing claim record, never by re-applying.
+      atomicClaim: HOST_CAS_CONTRACT.atomicClaim,
+      reverifyAtClaimTime: HOST_CAS_CONTRACT.reverifyAtClaimTime,
+      claimRecordRequiredFields: [...HOST_CAS_CONTRACT.claimRecordRequiredFields],
+      onClaimConflict: HOST_CAS_CONTRACT.onClaimConflict,
+      onCasFailure: HOST_CAS_CONTRACT.onCasFailure,
+      onAckLoss: HOST_CAS_CONTRACT.onAckLoss,
+      onReconnect: HOST_CAS_CONTRACT.onReconnect,
+      exactlyOnce: HOST_CAS_CONTRACT.exactlyOnce,
+      applied: false,
+      verified: false,
     },
     expectedState: expected,
     nextState: next,

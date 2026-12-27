@@ -2,6 +2,26 @@
 // Pure ES module (0 imports, 0 external URLs, no unseeded RNG)
 // Act 2 ~ Final boss phase FSM: HP 75% / 50% / 25% transitions, non-regressing, pattern cooldowns, enrage, guaranteed drops
 //
+// Hardening notes (닷 #839 · 8124306156, P0 readback full binding):
+// - classifyHostDropReceiptReadback confirms NOTHING from a partial
+//   candidate or a partial host record. The candidate must be the complete
+//   canonical bound candidate (boss/encounter/account/maxHp/receipt/digest/
+//   drops plus every nested receiptBasis/payload/casCondition/
+//   hostLedgerContract field, exactly as dropCandidateFor issues it), and
+//   the durable host ledger record must carry every required field
+//   (receipt/digest/status/claimState/paymentStatus/boss/encounter/
+//   account/candidateDrops/transactionId/claimedAtMs, plus paidAtMs when
+//   PAID) matching that candidate exactly. Omission, forgery, alias-only
+//   status, or any mismatch is MISMATCH_HOLD: never insert, never pay.
+//   A minimal {receiptId, payloadDigest} candidate and an unbound
+//   (encounter/account null) candidate can never confirm a claim/payment.
+// - CLAIMED_UNPAID is durable claim OWNERSHIP, not a retryable insert: the
+//   host resumes the exactly-once payment under the existing claim
+//   (atomic CAS CLAIMED -> PAID on receipt + transactionId) and must never
+//   re-insert the receipt. CAS failure, ACK loss and reconnect all resolve
+//   by re-deriving the same candidate and reading the durable record back
+//   before any retry or repayment. applied/verified stay false always.
+//
 // Hardening notes (닷 #839 · 8114745497, P0(a) re-derivation):
 // - Receipt identity is pinned ONLY to the immutable encounter identity
 //   (bossId + encounterId + accountId). saveRevision is deliberately EXCLUDED
@@ -50,7 +70,7 @@
 //   any Proxy trap that throws fails closed instead of propagating.
 
 export const MODULE_ID = 'ai_endgame_boss_phases_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_SAFE_INT = 999999999;
 
 export const PHASE_THRESHOLDS = Object.freeze([
@@ -103,6 +123,37 @@ export const DROP_READBACK_CLASSIFICATIONS = Object.freeze({
   MISMATCH_HOLD: 'MISMATCH_HOLD',
 });
 
+// Explicit host durable-ledger contract. A claim/payment conclusion requires
+// BOTH the complete canonical bound candidate AND a complete durable host
+// record (see classifyHostDropReceiptReadback); this object rides inside
+// every dropCandidate so the host cannot plead a weaker readback shape.
+export const DROP_HOST_LEDGER_CONTRACT = Object.freeze({
+  claimAuthority: 'HOST_DURABLE_LEDGER_ONLY',
+  candidateBindingRequired: Object.freeze([
+    'bossId', 'encounterId', 'accountId', 'maxHp',
+    'receiptId', 'payloadDigest', 'candidateDrops',
+  ]),
+  hostRecordRequiredFields: Object.freeze([
+    'receiptId', 'payloadDigest', 'status', 'claimState', 'paymentStatus',
+    'bossId', 'encounterId', 'accountId', 'maxHp', 'candidateDrops',
+    'transactionId', 'claimedAtMs',
+  ]),
+  hostRecordRequiredFieldsWhenPaid: Object.freeze([
+    'receiptId', 'payloadDigest', 'status', 'claimState', 'paymentStatus',
+    'bossId', 'encounterId', 'accountId', 'maxHp', 'candidateDrops',
+    'transactionId', 'claimedAtMs', 'paidAtMs',
+  ]),
+  omissionOrMismatch: 'MISMATCH_HOLD_DO_NOT_INSERT_OR_PAY',
+  claimedUnpaidRecovery: 'RESUME_PAYMENT_UNDER_EXISTING_DURABLE_CLAIM_EXACTLY_ONCE',
+  claimedUnpaidReinsertionForbidden: true,
+  paidTransition: 'ATOMIC_CAS_CLAIMED_TO_PAID_ON_RECEIPT_AND_TRANSACTION_ID',
+  casFailure: 'READBACK_DURABLE_RECORD_BEFORE_ANY_RETRY_OR_REPAYMENT',
+  ackLoss: 'READBACK_DURABLE_RECORD_BEFORE_ANY_RETRY_OR_REPAYMENT',
+  reconnect: 'REDERIVE_SAME_CANDIDATE_THEN_READBACK_DURABLE_RECORD',
+  applied: false,
+  verified: false,
+});
+
 const STATE_KEYS = new Set([
   'version', 'bossId', 'maxHp', 'currentHp', 'phase', 'enraged', 'defeated',
   'patternReadyAtMs', 'lastTimeMs',
@@ -124,9 +175,10 @@ const UPDATE_EVENT_KEYS = new Set([
 const TRIGGER_EVENT_KEYS = new Set([
   'patternId', 'timeMs', 'expectedRevision', 'encounterId', 'accountId', 'saveRevision',
 ]);
-// Keys of a dropCandidate as produced by dropCandidateFor below. A minimal
-// { receiptId, payloadDigest } candidate is also accepted by the readback
-// classifier; anything outside this set is rejected descriptor-safely.
+// Keys of a dropCandidate as produced by dropCandidateFor below. The
+// readback classifier requires the COMPLETE set with canonical values
+// (닷 8124306156): a minimal { receiptId, payloadDigest } candidate, any
+// omitted/forged field, and anything outside this set all HOLD.
 const DROP_CANDIDATE_KEYS = new Set([
   'receiptId', 'payloadDigest', 'bossId', 'maxHp', 'encounterId', 'accountId',
   'receiptBasis', 'payload', 'saveRevision', 'expectedSaveRevision',
@@ -135,11 +187,15 @@ const DROP_CANDIDATE_KEYS = new Set([
   'claimState', 'rederivable', 'retryable', 'retryPolicy',
   'localClaimConsumed', 'durableClaimConfirmed', 'alreadyPaid',
   'hostReadbackRequiredBeforeAlreadyPaid', 'candidateDrops', 'actualDrops',
-  'paymentStatus', 'hostLedgerClaimRequired', 'applied', 'verified',
+  'paymentStatus', 'hostLedgerClaimRequired', 'hostLedgerContract',
+  'applied', 'verified',
 ]);
 // Keys of a durable host ledger receipt record read back after a claim
-// attempt. saveRevision fields are CAS bookkeeping only: their values never
-// affect receipt/payload identity (see payloadDigestFor).
+// attempt. The required subset (DROP_HOST_LEDGER_CONTRACT) must ALL be
+// present and match the canonical candidate exactly; optional fields, when
+// present, are still type/consistency validated (omission-by-null holds).
+// saveRevision fields are CAS bookkeeping only: their values never affect
+// receipt/payload identity (see payloadDigestFor).
 const HOST_RECEIPT_KEYS = new Set([
   'receiptId', 'payloadDigest', 'status', 'claimState', 'paymentStatus',
   'bossId', 'maxHp', 'encounterId', 'accountId',
@@ -241,15 +297,18 @@ function canonicalCandidateDrops(bossId) {
 }
 
 // Immutable payload identity for a drop candidate: receipt + candidateDrops
-// + binding (bossId/encounterId/accountId). saveRevision, state revision and
-// time are deliberately EXCLUDED, so refreshing the host CAS condition after
-// a failed/interrupted claim can never change the payload being retried:
+// + full binding (bossId/maxHp/encounterId/accountId). maxHp is included
+// (v1.4.0) so no identity field of the canonical candidate sits outside
+// the digest. saveRevision, state revision and time are deliberately
+// EXCLUDED, so refreshing the host CAS condition after a
+// failed/interrupted claim can never change the payload being retried:
 // the host ledger compares this digest on insert-if-absent and on readback.
-function payloadDigestFor(receiptId, bossId, encounterId, accountId, candidateDrops) {
+function payloadDigestFor(receiptId, bossId, maxHp, encounterId, accountId, candidateDrops) {
   return hashCanonical([
-    'boss-drop-payload-v1',
+    'boss-drop-payload-v2',
     receiptId,
     bossId,
+    maxHp,
     encounterId,
     accountId,
     candidateDrops.map((d) => [d.itemId, d.qty, d.guaranteed]),
@@ -554,7 +613,8 @@ function validateEventTime(state, rawTime) {
 function dropCandidateFor(state) {
   const candidateDrops = canonicalCandidateDrops(state.bossId);
   const payloadDigest = payloadDigestFor(
-    state.dropReceiptId, state.bossId, state.encounterId, state.accountId, candidateDrops,
+    state.dropReceiptId, state.bossId, state.maxHp,
+    state.encounterId, state.accountId, candidateDrops,
   );
   return {
     receiptId: state.dropReceiptId,
@@ -577,6 +637,7 @@ function dropCandidateFor(state) {
       receiptId: state.dropReceiptId,
       payloadDigest,
       bossId: state.bossId,
+      maxHp: state.maxHp,
       encounterId: state.encounterId,
       accountId: state.accountId,
       candidateDrops: candidateDrops.map((d) => ({ ...d })),
@@ -620,6 +681,14 @@ function dropCandidateFor(state) {
     actualDrops: [],
     paymentStatus: 'NOT_PAID_PENDING_HOST_LEDGER',
     hostLedgerClaimRequired: true,
+    hostLedgerContract: {
+      ...DROP_HOST_LEDGER_CONTRACT,
+      candidateBindingRequired: [...DROP_HOST_LEDGER_CONTRACT.candidateBindingRequired],
+      hostRecordRequiredFields: [...DROP_HOST_LEDGER_CONTRACT.hostRecordRequiredFields],
+      hostRecordRequiredFieldsWhenPaid: [
+        ...DROP_HOST_LEDGER_CONTRACT.hostRecordRequiredFieldsWhenPaid,
+      ],
+    },
     applied: false,
     verified: false,
   };
@@ -674,7 +743,8 @@ function readbackResult(classification, fields) {
   });
 }
 
-function readbackHold(reason, receiptId = null, payloadDigest = null, candidateDrops = []) {
+function readbackHold(reason, receiptId = null, payloadDigest = null, candidateDrops = [],
+  bindingComplete = false) {
   return readbackResult(DROP_READBACK_CLASSIFICATIONS.MISMATCH_HOLD, {
     reason,
     receiptId,
@@ -684,87 +754,140 @@ function readbackHold(reason, receiptId = null, payloadDigest = null, candidateD
     hostReceiptStatus: null,
     retryable: false,
     hold: true,
+    bindingComplete,
+    hostLedgerRecordComplete: false,
+    claimOwnership: null,
+    // A hold forbids both a fresh insert and any payment until the
+    // candidate/record discrepancy is resolved against the durable ledger.
+    reinsertionForbidden: true,
+    paymentRecovery: null,
+    paymentRecoveryRetryable: false,
+    nextAction: 'HOLD_DO_NOT_INSERT_OR_PAY',
     durableClaimConfirmed: false,
     alreadyPaid: false,
     paymentConfirmedByHostReadback: false,
   });
 }
 
+// Descriptor-safe deep equality against canonical plain data (the shape
+// dropCandidateFor issues). Accessors are rejected without invoking
+// getters, unknown/symbol keys and sparse/extra array keys are rejected,
+// and primitives must match exactly (-0 is not canonical 0).
+function canonicalDataEqual(actual, expected) {
+  if (expected === null || typeof expected !== 'object') {
+    return Object.is(actual, expected);
+  }
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) return false;
+    const lengthDesc = Object.getOwnPropertyDescriptor(actual, 'length');
+    if (!lengthDesc || 'get' in lengthDesc || 'set' in lengthDesc
+      || lengthDesc.value !== expected.length) {
+      return false;
+    }
+    for (const key of Reflect.ownKeys(actual)) {
+      if (key === 'length') continue;
+      if (typeof key !== 'string' || !/^(0|[1-9][0-9]*)$/.test(key)
+        || Number(key) >= expected.length) {
+        return false;
+      }
+    }
+    for (let i = 0; i < expected.length; i += 1) {
+      const desc = Object.getOwnPropertyDescriptor(actual, String(i));
+      if (!desc || 'get' in desc || 'set' in desc) return false;
+      if (!canonicalDataEqual(desc.value, expected[i])) return false;
+    }
+    return true;
+  }
+  const inspected = inspectPlainObject(actual, new Set(Object.keys(expected)));
+  if (!inspected.ok || inspected.present.size !== Object.keys(expected).length) return false;
+  return Object.keys(expected).every(
+    (key) => canonicalDataEqual(inspected.values[key], expected[key]),
+  );
+}
+
+// A candidate confirms nothing unless it is the COMPLETE canonical bound
+// candidate: every top-level and nested field exactly as dropCandidateFor
+// issues it for (bossId, maxHp, encounterId, accountId, saveRevision,
+// nextRevision), with encounter/account binding present. Partial, minimal,
+// unbound or forged candidates all hold (닷 8124306156).
+function validateCanonicalCandidate(cand) {
+  const cv = cand.values;
+  const receiptId = isSafeString(cv.receiptId, 128) ? cv.receiptId : null;
+  const payloadDigest = isSafeString(cv.payloadDigest, 128) ? cv.payloadDigest : null;
+  if (cand.present.size !== DROP_CANDIDATE_KEYS.size) {
+    return { ok: false, reason: 'CANDIDATE_INCOMPLETE', receiptId, payloadDigest };
+  }
+  if (!isSafeString(cv.bossId)
+    || !Object.prototype.hasOwnProperty.call(GUARANTEED_REWARD_TABLE, cv.bossId)
+    || !isSafeInt(cv.maxHp, 1, MAX_SAFE_INT)) {
+    return { ok: false, reason: 'INVALID_CANDIDATE', receiptId, payloadDigest };
+  }
+  if (!isSafeString(cv.encounterId, 128) || !isSafeString(cv.accountId, 128)) {
+    return { ok: false, reason: 'CANDIDATE_BINDING_INCOMPLETE', receiptId, payloadDigest };
+  }
+  if (!isSafeInt(cv.saveRevision, 0, MAX_SAFE_INT - 1)
+    || !isSafeInt(cv.nextRevision, 1, MAX_SAFE_INT)) {
+    return { ok: false, reason: 'INVALID_CANDIDATE', receiptId, payloadDigest };
+  }
+  const expected = dropCandidateFor({
+    bossId: cv.bossId,
+    maxHp: nz(cv.maxHp),
+    encounterId: cv.encounterId,
+    accountId: cv.accountId,
+    saveRevision: nz(cv.saveRevision),
+    revision: nz(cv.nextRevision),
+    dropReceiptId: receiptFor({
+      bossId: cv.bossId, maxHp: cv.maxHp,
+      encounterId: cv.encounterId, accountId: cv.accountId,
+    }),
+  });
+  for (const key of DROP_CANDIDATE_KEYS) {
+    if (!canonicalDataEqual(cv[key], expected[key])) {
+      return {
+        ok: false, reason: 'CANDIDATE_NOT_CANONICAL', receiptId, payloadDigest,
+        candidateDrops: expected.candidateDrops,
+      };
+    }
+  }
+  return { ok: true, candidate: expected };
+}
+
 // Pure classification of a durable host ledger receipt readback against a
 // locally derived (UNCONFIRMED) candidate. This is the ONLY path that may
-// conclude already-paid, and it distinguishes that from merely unconfirmed:
-//   hostReceipt === null        -> UNCONFIRMED_RETRYABLE (no durable claim
-//                                  found; retry the same receipt+payload)
-//   PAID + receipt/digest match -> ALREADY_PAID
-//   CLAIMED + match             -> CLAIMED_UNPAID (durable claim exists,
-//                                  payment not confirmed; do not re-pay,
-//                                  resume/verify the host payment step)
-//   any receipt/digest/binding/drops/status mismatch or malformed input
-//                               -> MISMATCH_HOLD (never retry, never pay)
+// conclude claimed/already-paid, and only from complete evidence on BOTH
+// sides (닷 8124306156):
+//   candidate not complete canonical bound -> MISMATCH_HOLD
+//   hostReceipt === null (complete candidate)
+//                               -> UNCONFIRMED_RETRYABLE (no durable claim
+//                                  found; insert-if-absent may be retried)
+//   complete host record, status/claimState/paymentStatus =
+//     CLAIMED/CLAIMED/CLAIMED_UNPAID + full binding/digest/drops/txn match
+//                               -> CLAIMED_UNPAID (durable claim ownership;
+//                                  resume exactly-once payment under the
+//                                  existing claim, NEVER re-insert)
+//     PAID/PAID/PAID + full match + paidAtMs
+//                               -> ALREADY_PAID (never re-pay)
+//   any required host field omitted/forged/mismatched, alias-only or
+//   inconsistent status, malformed optional field, or malformed input
+//                               -> MISMATCH_HOLD (never insert, never pay)
 // saveRevision values in the host record are CAS bookkeeping and never
-// affect identity. Inputs are read descriptor-safely (accessors rejected
-// without invoking getters, unknown/symbol fields rejected, throwing Proxy
-// traps fail closed to MISMATCH_HOLD). applied/verified stay false always.
+// affect identity, but present optional fields are still validated.
+// Inputs are read descriptor-safely (accessors rejected without invoking
+// getters, unknown/symbol fields rejected, throwing Proxy traps fail
+// closed to MISMATCH_HOLD). applied/verified stay false always.
 export function classifyHostDropReceiptReadback(candidate, hostReceipt) {
   try {
     const cand = inspectPlainObject(candidate, DROP_CANDIDATE_KEYS);
     if (!cand.ok) return readbackHold('INVALID_CANDIDATE');
-    const cv = cand.values;
-    if (!isSafeString(cv.receiptId, 128) || !isSafeString(cv.payloadDigest, 128)) {
-      return readbackHold('INVALID_CANDIDATE');
-    }
-    // A candidate claiming anything beyond UNCONFIRMED local derivation is
-    // not a candidate this module issued: hold rather than trust it.
-    if ((cand.present.has('claimState') && cv.claimState !== DROP_CLAIM_STATES.UNCONFIRMED)
-      || (cand.present.has('rederivable') && cv.rederivable !== true)
-      || (cand.present.has('localClaimConsumed') && cv.localClaimConsumed !== false)
-      || (cand.present.has('durableClaimConfirmed') && cv.durableClaimConfirmed !== false)
-      || (cand.present.has('alreadyPaid') && cv.alreadyPaid !== false)
-      || (cand.present.has('applied') && cv.applied !== false)
-      || (cand.present.has('verified') && cv.verified !== false)
-      || (cand.present.has('status') && cv.status !== 'CANDIDATE_PENDING_HOST_LEDGER')) {
-      return readbackHold('INVALID_CANDIDATE', cv.receiptId, cv.payloadDigest);
-    }
-    let candidateDrops = [];
-    const bindingKeys = ['bossId', 'encounterId', 'accountId', 'candidateDrops'];
-    const bindingPresent = bindingKeys.filter((k) => cand.present.has(k)).length;
-    if (bindingPresent !== 0) {
-      if (bindingPresent !== bindingKeys.length
-        || !isSafeString(cv.bossId)
-        || !Object.prototype.hasOwnProperty.call(GUARANTEED_REWARD_TABLE, cv.bossId)
-        || !validateBindingValues(
-          cv.encounterId, cv.accountId,
-          cv.encounterId === null ? null : 0,
-        )
-        || (cv.encounterId === null) !== (cv.accountId === null)) {
-        return readbackHold('INVALID_CANDIDATE', cv.receiptId, cv.payloadDigest);
-      }
-      const inspectedDrops = inspectDropList(cv.candidateDrops);
-      if (!inspectedDrops.ok
-        || !dropsEqual(inspectedDrops.drops, canonicalCandidateDrops(cv.bossId))) {
-        return readbackHold('CANDIDATE_DROPS_MISMATCH', cv.receiptId, cv.payloadDigest);
-      }
-      candidateDrops = inspectedDrops.drops;
-      const expectedDigest = payloadDigestFor(
-        cv.receiptId, cv.bossId, cv.encounterId, cv.accountId, candidateDrops,
+    const validated = validateCanonicalCandidate(cand);
+    if (!validated.ok) {
+      return readbackHold(
+        validated.reason, validated.receiptId, validated.payloadDigest,
+        validated.candidateDrops || [],
       );
-      if (expectedDigest !== cv.payloadDigest) {
-        return readbackHold('CANDIDATE_PAYLOAD_DIGEST_MISMATCH', cv.receiptId, cv.payloadDigest, candidateDrops);
-      }
-      // Receipt must also be the one the immutable binding derives (for
-      // unbound candidates that needs maxHp, when the candidate carries it).
-      if (cv.encounterId !== null || isSafeInt(cv.maxHp, 1, MAX_SAFE_INT)) {
-        const expectedReceipt = receiptFor({
-          bossId: cv.bossId,
-          maxHp: cv.maxHp,
-          encounterId: cv.encounterId,
-          accountId: cv.accountId,
-        });
-        if (expectedReceipt !== cv.receiptId) {
-          return readbackHold('CANDIDATE_RECEIPT_MISMATCH', cv.receiptId, cv.payloadDigest, candidateDrops);
-        }
-      }
     }
+    const cv = validated.candidate;
+    const candidateDrops = cv.candidateDrops;
 
     if (hostReceipt === null) {
       return readbackResult(DROP_READBACK_CLASSIFICATIONS.UNCONFIRMED_RETRYABLE, {
@@ -776,6 +899,13 @@ export function classifyHostDropReceiptReadback(candidate, hostReceipt) {
         hostReceiptStatus: null,
         retryable: true,
         hold: false,
+        bindingComplete: true,
+        hostLedgerRecordComplete: false,
+        claimOwnership: null,
+        reinsertionForbidden: false,
+        paymentRecovery: null,
+        paymentRecoveryRetryable: false,
+        nextAction: 'INSERT_RECEIPT_IF_ABSENT_UNDER_SAVE_REVISION_CAS',
         durableClaimConfirmed: false,
         alreadyPaid: false,
         paymentConfirmedByHostReadback: false,
@@ -784,58 +914,114 @@ export function classifyHostDropReceiptReadback(candidate, hostReceipt) {
 
     const host = inspectPlainObject(hostReceipt, HOST_RECEIPT_KEYS);
     if (!host.ok) {
-      return readbackHold('INVALID_HOST_RECEIPT', cv.receiptId, cv.payloadDigest, candidateDrops);
+      return readbackHold('INVALID_HOST_RECEIPT', cv.receiptId, cv.payloadDigest, candidateDrops, true);
     }
     const hv = host.values;
-    if (!isSafeString(hv.receiptId, 128) || !isSafeString(hv.payloadDigest, 128)) {
-      return readbackHold('INVALID_HOST_RECEIPT', cv.receiptId, cv.payloadDigest, candidateDrops);
+    const hold = (reason) => readbackHold(
+      reason, cv.receiptId, cv.payloadDigest, candidateDrops, true,
+    );
+    // Every required durable-record field must be present: checking a
+    // field only when both sides carry it is exactly the omission hole
+    // 닷 8124306156 reproduced, so absence holds before any comparison.
+    for (const key of DROP_HOST_LEDGER_CONTRACT.hostRecordRequiredFields) {
+      if (!host.present.has(key)) return hold('HOST_RECEIPT_INCOMPLETE');
     }
-    const statusAliases = {
-      PAID: DROP_CLAIM_STATES.PAID,
-      ALREADY_PAID: DROP_CLAIM_STATES.PAID,
-      CLAIMED: DROP_CLAIM_STATES.CLAIMED,
-      CLAIMED_UNPAID: DROP_CLAIM_STATES.CLAIMED,
-    };
+    // Actual claim/payment status: all three fields, exact canonical
+    // combination. Alias values (ALREADY_PAID etc.) and single-field
+    // status are not evidence of a durable claim or payment.
     let hostStatus = null;
-    for (const key of ['status', 'claimState', 'paymentStatus']) {
-      if (!host.present.has(key)) continue;
-      const normalized = typeof hv[key] === 'string' ? statusAliases[hv[key]] : undefined;
-      if (!normalized || (hostStatus !== null && hostStatus !== normalized)) {
-        return readbackHold('INVALID_HOST_RECEIPT_STATUS', cv.receiptId, cv.payloadDigest, candidateDrops);
-      }
-      hostStatus = normalized;
+    if (hv.status === 'PAID' && hv.claimState === 'PAID' && hv.paymentStatus === 'PAID') {
+      hostStatus = DROP_CLAIM_STATES.PAID;
+    } else if (hv.status === 'CLAIMED' && hv.claimState === 'CLAIMED'
+      && hv.paymentStatus === 'CLAIMED_UNPAID') {
+      hostStatus = DROP_CLAIM_STATES.CLAIMED;
+    } else {
+      return hold('INVALID_HOST_RECEIPT_STATUS');
     }
-    if (hostStatus === null) {
-      return readbackHold('INVALID_HOST_RECEIPT_STATUS', cv.receiptId, cv.payloadDigest, candidateDrops);
+    if (hostStatus === DROP_CLAIM_STATES.PAID && !host.present.has('paidAtMs')) {
+      return hold('HOST_RECEIPT_INCOMPLETE');
     }
-    for (const key of ['claimedAtMs', 'paidAtMs']) {
-      if (host.present.has(key) && !isSafeInt(hv[key], 0, Number.MAX_SAFE_INTEGER)) {
-        return readbackHold('INVALID_HOST_RECEIPT', cv.receiptId, cv.payloadDigest, candidateDrops);
-      }
-    }
-    for (const key of ['transactionId', 'ledgerId', 'hostLedgerId']) {
-      if (host.present.has(key) && hv[key] !== null && !isSafeString(hv[key], 128)) {
-        return readbackHold('INVALID_HOST_RECEIPT', cv.receiptId, cv.payloadDigest, candidateDrops);
-      }
-    }
+    // Full binding/digest/drops/transaction match against the canonical
+    // candidate. transactionId is the host ledger transaction that owns
+    // the claim; without it there is no durable ownership to resume.
     if (hv.receiptId !== cv.receiptId || hv.payloadDigest !== cv.payloadDigest) {
-      return readbackHold('HOST_RECEIPT_PAYLOAD_MISMATCH', cv.receiptId, cv.payloadDigest, candidateDrops);
+      return hold('HOST_RECEIPT_PAYLOAD_MISMATCH');
     }
-    // Binding fields, when both sides carry them, must agree. saveRevision
-    // fields are intentionally not compared: CAS refresh is not a mismatch.
-    for (const key of ['bossId', 'encounterId', 'accountId', 'maxHp']) {
-      if (host.present.has(key) && cand.present.has(key) && hv[key] !== cv[key]) {
-        return readbackHold('HOST_RECEIPT_BINDING_MISMATCH', cv.receiptId, cv.payloadDigest, candidateDrops);
+    if (hv.bossId !== cv.bossId || hv.encounterId !== cv.encounterId
+      || hv.accountId !== cv.accountId || hv.maxHp !== cv.maxHp) {
+      return hold('HOST_RECEIPT_BINDING_MISMATCH');
+    }
+    if (!isSafeString(hv.transactionId, 128)) return hold('INVALID_HOST_RECEIPT');
+    const hostDrops = inspectDropList(hv.candidateDrops);
+    if (!hostDrops.ok || !dropsEqual(hostDrops.drops, candidateDrops)) {
+      return hold('HOST_RECEIPT_DROPS_MISMATCH');
+    }
+    if (!isSafeInt(hv.claimedAtMs, 0, Number.MAX_SAFE_INTEGER)) {
+      return hold('INVALID_HOST_RECEIPT');
+    }
+    if (hostStatus === DROP_CLAIM_STATES.PAID) {
+      if (!isSafeInt(hv.paidAtMs, 0, Number.MAX_SAFE_INTEGER)
+        || hv.paidAtMs < hv.claimedAtMs) {
+        return hold('INVALID_HOST_RECEIPT');
       }
+    } else if (host.present.has('paidAtMs') && hv.paidAtMs !== null) {
+      return hold('INVALID_HOST_RECEIPT_STATUS');
     }
-    for (const key of ['candidateDrops', 'drops', 'payloadDrops']) {
+    // Optional fields are validated whenever present; a present null is
+    // omission in disguise and holds, except the CLAIMED paid* markers
+    // handled above/below which must be absent-or-null until payment.
+    for (const key of ['drops', 'payloadDrops']) {
       if (!host.present.has(key)) continue;
-      const hostDrops = inspectDropList(hv[key]);
-      if (!hostDrops.ok || (candidateDrops.length > 0 && !dropsEqual(hostDrops.drops, candidateDrops))) {
-        return readbackHold('HOST_RECEIPT_DROPS_MISMATCH', cv.receiptId, cv.payloadDigest, candidateDrops);
+      const aliasDrops = inspectDropList(hv[key]);
+      if (!aliasDrops.ok || !dropsEqual(aliasDrops.drops, candidateDrops)) {
+        return hold('HOST_RECEIPT_DROPS_MISMATCH');
       }
+    }
+    for (const key of ['saveRevision', 'expectedSaveRevision', 'claimedSaveRevision']) {
+      if (host.present.has(key) && !isSafeInt(hv[key], 0, MAX_SAFE_INT)) {
+        return hold('INVALID_HOST_RECEIPT');
+      }
+    }
+    if (host.present.has('paidSaveRevision')) {
+      if (hostStatus === DROP_CLAIM_STATES.CLAIMED) {
+        if (hv.paidSaveRevision !== null) return hold('INVALID_HOST_RECEIPT_STATUS');
+      } else if (!isSafeInt(hv.paidSaveRevision, 0, MAX_SAFE_INT)) {
+        return hold('INVALID_HOST_RECEIPT');
+      }
+    }
+    for (const key of ['revision', 'expectedRevision', 'nextRevision']) {
+      if (host.present.has(key) && !isSafeInt(hv[key], 0, MAX_SAFE_INT)) {
+        return hold('INVALID_HOST_RECEIPT');
+      }
+    }
+    if (host.present.has('expectedRevision') && host.present.has('nextRevision')
+      && hv.nextRevision !== hv.expectedRevision + 1) {
+      return hold('INVALID_HOST_RECEIPT');
+    }
+    for (const key of ['ledgerId', 'hostLedgerId']) {
+      if (host.present.has(key) && !isSafeString(hv[key], 128)) {
+        return hold('INVALID_HOST_RECEIPT');
+      }
+    }
+    if (host.present.has('applied')) {
+      if (typeof hv.applied !== 'boolean'
+        || (hostStatus === DROP_CLAIM_STATES.PAID && hv.applied !== true)
+        || (hostStatus === DROP_CLAIM_STATES.CLAIMED && hv.applied !== false)) {
+        return hold('INVALID_HOST_RECEIPT_STATUS');
+      }
+    }
+    if (host.present.has('verified') && typeof hv.verified !== 'boolean') {
+      return hold('INVALID_HOST_RECEIPT');
     }
 
+    const claimOwnership = {
+      receiptId: cv.receiptId,
+      accountId: cv.accountId,
+      encounterId: cv.encounterId,
+      bossId: cv.bossId,
+      transactionId: hv.transactionId,
+      claimState: hostStatus,
+    };
     if (hostStatus === DROP_CLAIM_STATES.PAID) {
       return readbackResult(DROP_READBACK_CLASSIFICATIONS.ALREADY_PAID, {
         reason: 'DURABLE_HOST_RECEIPT_PAID',
@@ -846,6 +1032,13 @@ export function classifyHostDropReceiptReadback(candidate, hostReceipt) {
         hostReceiptStatus: DROP_CLAIM_STATES.PAID,
         retryable: false,
         hold: false,
+        bindingComplete: true,
+        hostLedgerRecordComplete: true,
+        claimOwnership,
+        reinsertionForbidden: true,
+        paymentRecovery: null,
+        paymentRecoveryRetryable: false,
+        nextAction: 'NONE_ALREADY_PAID_DO_NOT_REPAY',
         durableClaimConfirmed: true,
         alreadyPaid: true,
         paymentConfirmedByHostReadback: true,
@@ -858,8 +1051,19 @@ export function classifyHostDropReceiptReadback(candidate, hostReceipt) {
       candidateDrops: candidateDrops.map((d) => ({ ...d })),
       claimState: DROP_CLAIM_STATES.CLAIMED,
       hostReceiptStatus: DROP_CLAIM_STATES.CLAIMED,
+      // Not retryable as an insert: the durable claim already exists and
+      // owns the payment. Only the payment step itself may be resumed,
+      // exactly once, via the host CAS CLAIMED -> PAID on transactionId;
+      // CAS failure / ACK loss / reconnect re-read this record first.
       retryable: false,
       hold: false,
+      bindingComplete: true,
+      hostLedgerRecordComplete: true,
+      claimOwnership,
+      reinsertionForbidden: true,
+      paymentRecovery: 'EXACTLY_ONCE_CAS_CLAIMED_TO_PAID_ON_TRANSACTION_ID',
+      paymentRecoveryRetryable: true,
+      nextAction: 'RESUME_PAYMENT_UNDER_EXISTING_DURABLE_CLAIM',
       durableClaimConfirmed: true,
       alreadyPaid: false,
       paymentConfirmedByHostReadback: false,
