@@ -25,3 +25,8 @@ npm test
 
 ## 미검증 한계
 - 본편(`act1.html` 등) 미배선·실기기 미검증, 영속 host CAS 미연결.
+
+## v1.1.0 (DOT 8115139547 보완)
+- 5종 MODULE_ID/1.1.0. 전이·구매·매도·창고는 hostCasCandidate(applied:false, verified:false) 후보만 반환, 실제 적용은 호스트 CAS.
+- skillId/itemId 정본 도출, mythic 정본 없음(드랍·매도 제거), 드랍은 실제 skillId 반환.
+- 전직 위조 state, isSharedAura 위조, storedDuplicates 상한, 창고 계정/캐릭터 결속·복원 기대값 검증.

@@ -5,10 +5,18 @@
  * 스킬 65종 정규 카탈로그 (10갈래 × 6종 = 60 + 공통 보조 오라 5종 = 65)
  * - 각 갈래: 기본/상점 3종(common 2 + uncommon 1) + 드랍 3종(rare + epic + legendary)
  * - 공통 보조 오라 5종: flame · frost · lightning · holy · venom (캐릭터 몸/발밑 전용, 무기 FX와 별도)
+ *   오라 5종 모두 source='drop' (상점 판매 아님)
+ * - 등급 정본은 common/uncommon/rare/epic/legendary 5종뿐이다.
+ *   mythic 등급은 정본에 없다 (SKILL_RARITIES에 mythic 없음 — 다른 모듈이
+ *   mythic 풀을 조회하면 빈 풀/미지 등급으로 fail-closed 된다).
+ * - CT-03/CT-04 관련 명칭(nameKo)은 초안이며 아직 확정 정본이 아니다.
+ *   각 스킬의 nameStatus='draft_unconfirmed' / nameCanon=false 로 명시한다.
+ *   id와 종수(65)는 그대로 유지한다.
  * - 순수 ESM · 의존성 0 · import 0 · Object.freeze
  */
 
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_ID = 'skill_catalog_65_v1';
+export const MODULE_VERSION = '1.1.0';
 export const TOTAL_SKILL_COUNT = 65;
 
 const BRANCH_SKILL_SPECS = Object.freeze([
@@ -102,6 +110,52 @@ const SHARED_AURA_SPECS = Object.freeze([
   ['aura_venom', '독기 보조 오라', 'legendary', 'venom', '#22C55E'],
 ]);
 
+/**
+ * 다른 모듈이 참조할 정본 목록.
+ * - BASE_CLASSES: 기본 직업 4종
+ * - BRANCH_IDS: 갈래 10종 (카탈로그 등장 순서)
+ * - BRANCH_BASE_CLASS: 갈래 -> 기본 직업
+ * - BASE_CLASS_BRANCHES: 기본 직업 -> 갈래 목록
+ * - SKILL_RARITIES: 등급 정본 5종. mythic은 정본에 없으므로 포함하지 않는다.
+ * - SKILL_SOURCES: 획득 경로 정본 (shop/drop). 오라는 drop이다.
+ */
+export const BASE_CLASSES = Object.freeze(
+  [...new Set(BRANCH_SKILL_SPECS.map(([, baseClass]) => baseClass))],
+);
+export const BRANCH_IDS = Object.freeze(BRANCH_SKILL_SPECS.map(([branchId]) => branchId));
+export const BRANCH_BASE_CLASS = Object.freeze(
+  Object.fromEntries(BRANCH_SKILL_SPECS.map(([branchId, baseClass]) => [branchId, baseClass])),
+);
+export const BASE_CLASS_BRANCHES = Object.freeze(
+  Object.fromEntries(
+    BASE_CLASSES.map((baseClass) => [
+      baseClass,
+      Object.freeze(
+        BRANCH_SKILL_SPECS.filter(([, bc]) => bc === baseClass).map(([branchId]) => branchId),
+      ),
+    ]),
+  ),
+);
+export const SKILL_RARITIES = Object.freeze(['common', 'uncommon', 'rare', 'epic', 'legendary']);
+export const SKILL_SOURCES = Object.freeze(['shop', 'drop']);
+export const SKILL_CATEGORIES = Object.freeze(['branch', 'shared_aura']);
+
+/** mythic 등급 정본 없음 명시 (조회 시 미지 등급/빈 풀로 fail-closed). */
+export const MYTHIC_RARITY_CANON = Object.freeze({
+  rarity: 'mythic',
+  inCanon: false,
+  status: 'no_canon',
+});
+
+/** CT-03/CT-04 명칭은 초안 미확정. id/종수는 유지하고 명칭만 미확정으로 표시한다. */
+export const SKILL_NAME_STATUS = 'draft_unconfirmed';
+export const SKILL_NAME_CANON = Object.freeze({
+  nameStatus: SKILL_NAME_STATUS,
+  nameCanon: false,
+  reference: 'CT-03/CT-04',
+  note: 'nameKo values are draft and not yet confirmed canon; ids and count are unchanged',
+});
+
 function buildCatalog() {
   const map = {};
   for (const [branchId, baseClass, skills] of BRANCH_SKILL_SPECS) {
@@ -110,6 +164,8 @@ function buildCatalog() {
       map[id] = Object.freeze({
         id,
         nameKo,
+        nameStatus: SKILL_NAME_STATUS,
+        nameCanon: false,
         category: 'branch',
         baseClass,
         branchId,
@@ -125,10 +181,13 @@ function buildCatalog() {
     map[id] = Object.freeze({
       id,
       nameKo,
+      nameStatus: SKILL_NAME_STATUS,
+      nameCanon: false,
       category: 'shared_aura',
       baseClass: null,
       branchId: null,
       rarity,
+      // 오라 획득 경로는 drop으로 명시한다 (shop 아님).
       source: 'drop',
       element,
       colorHex,
@@ -143,27 +202,49 @@ function buildCatalog() {
 
 export const SKILL_CATALOG = buildCatalog();
 export const ALL_SKILL_IDS = Object.freeze(Object.keys(SKILL_CATALOG));
+export const BRANCH_SKILL_IDS = Object.freeze(
+  ALL_SKILL_IDS.filter((id) => SKILL_CATALOG[id].category === 'branch'),
+);
+export const SHARED_AURA_SKILL_IDS = Object.freeze(
+  ALL_SKILL_IDS.filter((id) => SKILL_CATALOG[id].category === 'shared_aura'),
+);
 
 const FAIL = (error, detail = null) => Object.freeze({ ok: false, error, detail });
 
+/**
+ * Hostile 입력 방어: 문자열 강제 변환(toString/valueOf/Symbol.toPrimitive)을
+ * 절대 호출하지 않는다. 진짜 primitive string만 통과하므로 toString 객체,
+ * String 객체, Proxy, Symbol, BigInt 등은 모두 fail-closed 된다.
+ */
 function isStrictString(v, maxLen = 96) {
   return typeof v === 'string' && v.length > 0 && v.length <= maxLen && v.trim() === v;
 }
 
 export function getSkillById(skillId) {
-  if (!isStrictString(skillId)) return FAIL('INVALID_SKILL_ID');
-  if (!Object.prototype.hasOwnProperty.call(SKILL_CATALOG, skillId)) return FAIL('UNKNOWN_SKILL_ID', skillId);
-  return Object.freeze({ ok: true, skill: Object.freeze({ ...SKILL_CATALOG[skillId] }) });
+  try {
+    if (!isStrictString(skillId)) return FAIL('INVALID_SKILL_ID');
+    if (!Object.prototype.hasOwnProperty.call(SKILL_CATALOG, skillId)) {
+      return FAIL('UNKNOWN_SKILL_ID', skillId);
+    }
+    return Object.freeze({ ok: true, skill: Object.freeze({ ...SKILL_CATALOG[skillId] }) });
+  } catch {
+    return FAIL('INVALID_SKILL_ID');
+  }
 }
 
 export function listSkillsByBranch(branchId) {
-  if (!isStrictString(branchId)) return FAIL('INVALID_BRANCH_ID');
-  const skills = ALL_SKILL_IDS
-    .map((id) => SKILL_CATALOG[id])
-    .filter((s) => s.category === 'branch' && s.branchId === branchId)
-    .map((s) => Object.freeze({ ...s }));
-  if (skills.length === 0) return FAIL('UNKNOWN_BRANCH_ID', branchId);
-  return Object.freeze({ ok: true, branchId, skills: Object.freeze(skills) });
+  try {
+    if (!isStrictString(branchId)) return FAIL('INVALID_BRANCH_ID');
+    if (!BRANCH_IDS.includes(branchId)) return FAIL('UNKNOWN_BRANCH_ID', branchId);
+    const skills = ALL_SKILL_IDS
+      .map((id) => SKILL_CATALOG[id])
+      .filter((s) => s.category === 'branch' && s.branchId === branchId)
+      .map((s) => Object.freeze({ ...s }));
+    if (skills.length === 0) return FAIL('UNKNOWN_BRANCH_ID', branchId);
+    return Object.freeze({ ok: true, branchId, skills: Object.freeze(skills) });
+  } catch {
+    return FAIL('INVALID_BRANCH_ID');
+  }
 }
 
 export function listSharedAuras() {
@@ -172,4 +253,128 @@ export function listSharedAuras() {
     .filter((s) => s.category === 'shared_aura')
     .map((s) => Object.freeze({ ...s }));
   return Object.freeze({ ok: true, auras: Object.freeze(auras) });
+}
+
+const EMPTY_IDS = Object.freeze([]);
+const POOL_QUERY_KEYS = Object.freeze(['source', 'branchId', 'rarity', 'category']);
+
+function poolFail(error, detail = null, query = null) {
+  return Object.freeze({
+    ok: false,
+    error,
+    detail,
+    query,
+    skillIds: EMPTY_IDS,
+    pool: EMPTY_IDS,
+    skills: EMPTY_IDS,
+    count: 0,
+  });
+}
+
+/**
+ * 실제 skillId 풀 조회.
+ *
+ * listDropPool({ source, branchId, rarity, category })
+ * - source: 생략 시 'drop'. 'shop'/'drop'만 허용 (SKILL_SOURCES 정본).
+ * - branchId: 생략 시 전체(갈래+오라), 갈래 id면 해당 갈래만,
+ *   null이면 공통 오라만 (오라는 branchId=null, source='drop').
+ * - rarity: 생략 시 전체 등급. SKILL_RARITIES 정본만 허용하므로
+ *   mythic은 UNKNOWN_RARITY + 빈 풀로 fail-closed 된다 (정본 없음).
+ * - category: 생략 시 전체, 'branch'/'shared_aura'만 허용.
+ * - 빈 풀(조건 조합에 맞는 스킬 없음)은 ok:false + EMPTY_POOL +
+ *   skillIds/pool/skills 빈 배열 + count 0 으로 명시한다.
+ * - hostile 입력(toString 객체, Proxy, getter, Symbol 키, 알 수 없는 키,
+ *   비-plain 객체 등)은 강제 변환 없이 fail-closed 된다.
+ *
+ * 성공 시 { ok:true, query, skillIds, pool(=skillIds), skills, count }.
+ */
+export function listDropPool(input = {}) {
+  try {
+    if (input === undefined) input = {};
+    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+      return poolFail('INVALID_POOL_QUERY');
+    }
+    // plain 객체(또는 null-prototype)만 허용. Proxy trap이 던지면 catch로 fail-closed.
+    const proto = Object.getPrototypeOf(input);
+    if (proto !== Object.prototype && proto !== null) return poolFail('INVALID_POOL_QUERY');
+
+    const keys = Reflect.ownKeys(input);
+    const fields = {};
+    for (const key of keys) {
+      if (typeof key !== 'string' || !POOL_QUERY_KEYS.includes(key)) {
+        return poolFail('INVALID_POOL_QUERY');
+      }
+      // getter를 호출하지 않는다: enumerable data descriptor의 value만 읽는다.
+      const descriptor = Object.getOwnPropertyDescriptor(input, key);
+      if (!descriptor || !('value' in descriptor) || descriptor.enumerable !== true) {
+        return poolFail('INVALID_POOL_QUERY');
+      }
+      fields[key] = descriptor.value;
+    }
+    // Proxy 일관성 검사: 키 목록이 바뀌거나 get이 descriptor 값과 다르면
+    // (또는 get trap이 던지면) fail-closed. 투명 Proxy는 plain 객체와
+    // 구별 불가능하므로 그 경우에만 동일하게 취급된다.
+    const keysAgain = Reflect.ownKeys(input);
+    if (keysAgain.length !== keys.length || keysAgain.some((k, i) => k !== keys[i])) {
+      return poolFail('INVALID_POOL_QUERY');
+    }
+    for (const key of keys) {
+      if (input[key] !== fields[key] || input[key] !== fields[key]) {
+        return poolFail('INVALID_POOL_QUERY');
+      }
+    }
+
+    const source = fields.source === undefined ? 'drop' : fields.source;
+    if (!isStrictString(source)) return poolFail('INVALID_SOURCE');
+    if (!SKILL_SOURCES.includes(source)) return poolFail('UNKNOWN_SOURCE', source);
+
+    const hasBranch = fields.branchId !== undefined;
+    const branchId = hasBranch ? fields.branchId : null;
+    if (hasBranch && branchId !== null) {
+      if (!isStrictString(branchId)) return poolFail('INVALID_BRANCH_ID');
+      if (!BRANCH_IDS.includes(branchId)) return poolFail('UNKNOWN_BRANCH_ID', branchId);
+    }
+
+    const rarity = fields.rarity === undefined ? null : fields.rarity;
+    if (rarity !== null) {
+      if (!isStrictString(rarity)) return poolFail('INVALID_RARITY');
+      if (!SKILL_RARITIES.includes(rarity)) return poolFail('UNKNOWN_RARITY', rarity);
+    }
+
+    const category = fields.category === undefined ? null : fields.category;
+    if (category !== null) {
+      if (!isStrictString(category)) return poolFail('INVALID_CATEGORY');
+      if (!SKILL_CATEGORIES.includes(category)) return poolFail('UNKNOWN_CATEGORY', category);
+    }
+
+    const query = Object.freeze({
+      source,
+      branchId: hasBranch ? branchId : null,
+      branchFilter: !hasBranch ? 'any' : branchId === null ? 'shared_aura' : 'branch',
+      rarity,
+      category,
+    });
+
+    const skills = ALL_SKILL_IDS
+      .map((id) => SKILL_CATALOG[id])
+      .filter((s) => s.source === source)
+      .filter((s) => !hasBranch || s.branchId === branchId)
+      .filter((s) => rarity === null || s.rarity === rarity)
+      .filter((s) => category === null || s.category === category)
+      .map((s) => Object.freeze({ ...s }));
+
+    if (skills.length === 0) return poolFail('EMPTY_POOL', null, query);
+
+    const skillIds = Object.freeze(skills.map((s) => s.id));
+    return Object.freeze({
+      ok: true,
+      query,
+      skillIds,
+      pool: skillIds,
+      skills: Object.freeze(skills),
+      count: skillIds.length,
+    });
+  } catch {
+    return poolFail('INVALID_POOL_QUERY');
+  }
 }

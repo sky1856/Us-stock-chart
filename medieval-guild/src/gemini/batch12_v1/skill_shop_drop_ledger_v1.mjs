@@ -2,15 +2,36 @@
  * Dark Salt — Batch 12
  * skill_shop_drop_ledger_v1.mjs
  *
- * 마을 상점 vs 필드/던전/보스 드랍 분리 원장 (순수 ESM · 의존성 0 · import 0)
- * - 상점: 일반/고급 기본 스킬책 + 전직 변경권(promotion_change_scroll) 상시 판매
- * - 드랍: 희귀~신화 고급 스킬책 + 공통 보조 오라 스킬책 (타 직업 드랍 허용 → 공유 창고/판매 연계)
- * - 골드 오버플로 · 수량 0/음수 · 미등록 ID · revoked Proxy · getter/타입강제변환 fail-closed
+ * 마을 상점 vs 필드/던전/보스 드랍 분리 원장 (순수 ESM · 의존성 0)
+ * - 등급 정본은 skill_catalog_65_v1의 SKILL_CATALOG가 유일하다.
+ *   common/uncommon/rare/epic/legendary만 존재하며 mythic 정본은 없다.
+ *   따라서 mythic은 드랍 풀·매도표 어디에도 없고, mythic 요청은
+ *   빈 풀 no-drop/HOLD 또는 미지 등급으로 fail-closed 된다.
+ * - rollDropBook: source 허용 등급 × branch/baseClass/aura/category/rarity
+ *   필터로 실제 SKILL_CATALOG 풀을 만들고 그 안에서 skillId까지 뽑는다.
+ *   반환 rarity는 뽑힌 스킬의 rarity와 항상 일치한다. 빈 풀이면
+ *   no-drop/HOLD (ok:false, dropped:false, hold:true).
+ * - purchaseFromShop/sellBookToNpc: skillId 또는 shop itemId에서
+ *   등급·가격을 정본 도출한다 (호출자가 준 rarity는 대조용일 뿐이며
+ *   불일치 시 거부). itemUid(매도)·txId·expectedRevision·accountId·
+ *   characterId를 결속한 hostCasCandidate만 반환하고
+ *   applied:false/verified:false를 유지한다. 실제 재고·소유·골드
+ *   반영은 호스트 CAS가 검증·적용해야 한다.
+ * - qty/골드 안전상한(MAX_QTY·MAX_TX_GOLD·MAX_GOLD)을 곱셈 전에
+ *   검사해 오버플로를 사전 차단한다.
+ * - consumedTxIds가 제공되면 중복 tx를 거부한다.
+ * - own-descriptor만 읽는다: getter/setter·Symbol 키·알 수 없는 키·
+ *   비-plain 객체·Proxy 불일치(revoked 포함)는 전부 fail-closed.
+ *   문자열/숫자 강제 변환(toString/valueOf 등)은 절대 호출하지 않는다.
  */
 
-export const MODULE_VERSION = '1.0.0';
+import { SKILL_CATALOG } from './skill_catalog_65_v1.mjs';
+
+export const MODULE_ID = 'skill_shop_drop_ledger_v1';
+export const MODULE_VERSION = '1.1.0';
 export const MAX_GOLD = 999_999_999;
 export const MAX_QTY = 999;
+export const MAX_TX_GOLD = 250_000;
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 
@@ -20,46 +41,42 @@ export const SHOP_CATALOG = Object.freeze({
   promotion_change_scroll: Object.freeze({ id: 'promotion_change_scroll', kind: 'consumable', rarity: 'rare', nameKo: '전직 변경권', priceGold: 1500, channel: 'shop' }),
 });
 
+/** 상점 스킬책 등급별 정본 가격 (skillId 도출 시 사용). mythic 없음. */
+export const SKILL_BOOK_SHOP_PRICES = Object.freeze({ common: 120, uncommon: 320 });
+
+/** NPC 매도 등급별 정본 가격. mythic 정본이 없으므로 mythic 항목 없음. */
+export const NPC_SELL_PRICES = Object.freeze({
+  common: 40,
+  uncommon: 110,
+  rare: 260,
+  epic: 620,
+  legendary: 1500,
+});
+
+/** source별 드랍 허용 등급. mythic은 정본이 없어 어떤 source에도 없다. */
 export const DROP_TABLE_BY_SOURCE = Object.freeze({
   field: Object.freeze(['rare']),
   dungeon: Object.freeze(['rare', 'epic']),
-  boss: Object.freeze(['rare', 'epic', 'legendary', 'mythic']),
+  boss: Object.freeze(['rare', 'epic', 'legendary']),
 });
 
-export const DROP_RARITIES = Object.freeze(['rare', 'epic', 'legendary', 'mythic']);
+export const DROP_RARITIES = Object.freeze(['rare', 'epic', 'legendary']);
 export const ALLOWED_AURA_ELEMENTS = Object.freeze(['flame', 'frost', 'lightning', 'holy', 'venom']);
 
-const FAIL = (error, detail = null) => Object.freeze({
+const CANONICAL_RARITIES = Object.freeze(['common', 'uncommon', 'rare', 'epic', 'legendary']);
+const BASE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'rogue']);
+const ALL_SKILLS = Object.freeze(Object.values(SKILL_CATALOG));
+const BRANCH_IDS = Object.freeze([...new Set(ALL_SKILLS.map((s) => s.branchId).filter((b) => b !== null))]);
+
+const FAIL = (error, detail = null, extra = null) => Object.freeze({
   ok: false,
   error,
   detail,
+  ...(extra ?? {}),
   applied: false,
   verified: false,
   requiresHostCas: true,
 });
-
-function safeIsPlainObject(value) {
-  try {
-    if (value === null || typeof value !== 'object') return false;
-    if (Array.isArray(value)) return false;
-    const proto = Object.getPrototypeOf(value);
-    return proto === Object.prototype || proto === null;
-  } catch {
-    return false;
-  }
-}
-
-function safeReadOwnData(obj, key) {
-  try {
-    if (obj === null || typeof obj !== 'object') return { ok: false, error: 'INVALID_OBJECT' };
-    const desc = Object.getOwnPropertyDescriptor(obj, key);
-    if (!desc) return { ok: true, exists: false, value: undefined };
-    if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
-    return { ok: true, exists: true, value: desc.value };
-  } catch {
-    return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
-  }
-}
 
 function isStrictString(v, maxLen = 96) {
   return typeof v === 'string' && v.length > 0 && v.length <= maxLen && v.trim() === v;
@@ -73,6 +90,98 @@ function isStrictPosInt(v, max = MAX_QTY) {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= max;
 }
 
+/**
+ * 입력 객체를 own data descriptor만으로 스냅샷한다.
+ * - plain 객체(null-prototype 포함)만 허용, 배열·클래스 인스턴스 거부
+ * - Symbol 키·알 수 없는 키·getter/setter·non-enumerable 거부
+ * - Proxy 일관성: 키 목록과 descriptor 값을 두 번 읽어 대조하고
+ *   get 결과와도 대조한다. revoked/던지는 trap은 catch로 fail-closed.
+ *   (완전 투명 Proxy는 plain 객체와 구별 불가능하므로 동일 취급)
+ * - undefined 값은 미제공으로 취급한다.
+ */
+function readInput(rawInput, allowedKeys) {
+  try {
+    if (rawInput === null || typeof rawInput !== 'object' || Array.isArray(rawInput)) {
+      return { ok: false, error: 'INVALID_INPUT' };
+    }
+    const proto = Object.getPrototypeOf(rawInput);
+    if (proto !== Object.prototype && proto !== null) return { ok: false, error: 'INVALID_INPUT' };
+
+    const keys = Reflect.ownKeys(rawInput);
+    const fields = Object.create(null);
+    for (const key of keys) {
+      if (typeof key !== 'string' || !allowedKeys.includes(key)) {
+        return { ok: false, error: 'UNKNOWN_INPUT_KEY' };
+      }
+      const desc = Object.getOwnPropertyDescriptor(rawInput, key);
+      if (!desc) return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+      if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
+      if (desc.enumerable !== true) return { ok: false, error: 'NON_ENUMERABLE_PROPERTY_FORBIDDEN' };
+      if (desc.value !== undefined) fields[key] = desc.value;
+    }
+    const keysAgain = Reflect.ownKeys(rawInput);
+    if (keysAgain.length !== keys.length || keysAgain.some((k, i) => k !== keys[i])) {
+      return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+    }
+    for (const key of keys) {
+      const desc = Object.getOwnPropertyDescriptor(rawInput, key);
+      if (!desc || 'get' in desc || 'set' in desc) return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+      if (desc.value !== undefined && desc.value !== fields[key]) {
+        return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+      }
+      if (rawInput[key] !== desc.value) return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+    }
+    return { ok: true, fields };
+  } catch {
+    return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+  }
+}
+
+const has = (fields, key) => Object.prototype.hasOwnProperty.call(fields, key);
+const present = (fields, key) => has(fields, key) && fields[key] !== null;
+
+/** 문자열 배열 스냅샷: sparse/accessor/custom iterator/중복/Proxy 불일치 거부. */
+function snapshotStringArray(arr, maxLen = MAX_CONSUMED_TX) {
+  try {
+    if (!Array.isArray(arr)) return { ok: false, error: 'INVALID_ARRAY' };
+    if (Object.getPrototypeOf(arr) !== Array.prototype) return { ok: false, error: 'INVALID_ARRAY' };
+    const keys = Reflect.ownKeys(arr);
+    const lenDesc = Object.getOwnPropertyDescriptor(arr, 'length');
+    if (!lenDesc || 'get' in lenDesc || 'set' in lenDesc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
+    const len = lenDesc.value;
+    if (!isStrictNonNegInt(len, maxLen)) return { ok: false, error: 'ARRAY_LENGTH_INVALID' };
+    for (const key of keys) {
+      if (typeof key !== 'string') return { ok: false, error: 'CUSTOM_ITERATOR_FORBIDDEN' };
+      if (key !== 'length' && !/^(0|[1-9]\d*)$/.test(key)) return { ok: false, error: 'UNKNOWN_ARRAY_KEY' };
+    }
+    if (keys.length !== len + 1) return { ok: false, error: 'SPARSE_ARRAY_FORBIDDEN' };
+    const out = [];
+    const seen = new Set();
+    for (let i = 0; i < len; i++) {
+      const desc = Object.getOwnPropertyDescriptor(arr, String(i));
+      if (!desc) return { ok: false, error: 'SPARSE_ARRAY_FORBIDDEN' };
+      if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
+      if (desc.enumerable !== true) return { ok: false, error: 'NON_ENUMERABLE_PROPERTY_FORBIDDEN' };
+      if (!isStrictString(desc.value)) return { ok: false, error: 'INVALID_ARRAY_ELEMENT' };
+      if (seen.has(desc.value)) return { ok: false, error: 'DUPLICATE_ARRAY_ELEMENT' };
+      seen.add(desc.value);
+      out.push(desc.value);
+    }
+    // Proxy 일관성 재확인
+    const lenAgain = Object.getOwnPropertyDescriptor(arr, 'length');
+    if (!lenAgain || lenAgain.value !== len) return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+    for (let i = 0; i < len; i++) {
+      const desc = Object.getOwnPropertyDescriptor(arr, String(i));
+      if (!desc || desc.value !== out[i] || arr[i] !== out[i]) {
+        return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+      }
+    }
+    return { ok: true, value: out };
+  } catch {
+    return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+  }
+}
+
 function seededUnit(seed, salt) {
   let h = (seed ^ Math.imul(salt + 1, 0x9e3779b1)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x85ebca6b) >>> 0;
@@ -81,157 +190,514 @@ function seededUnit(seed, salt) {
   return h / 0x100000000;
 }
 
-function snapshotStringArray(arr, maxLen = MAX_CONSUMED_TX) {
-  try {
-    if (!Array.isArray(arr)) return { ok: false, error: 'INVALID_ARRAY' };
-    if (Object.getOwnPropertyDescriptor(arr, Symbol.iterator)) return { ok: false, error: 'CUSTOM_ITERATOR_FORBIDDEN' };
-    const lenDesc = Object.getOwnPropertyDescriptor(arr, 'length');
-    if (!lenDesc || 'get' in lenDesc || 'set' in lenDesc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
-    const len = lenDesc.value;
-    if (!isStrictNonNegInt(len, maxLen)) return { ok: false, error: 'ARRAY_LENGTH_INVALID' };
-    const out = [];
-    const seen = new Set();
-    for (let i = 0; i < len; i++) {
-      const desc = Object.getOwnPropertyDescriptor(arr, String(i));
-      if (!desc) return { ok: false, error: 'SPARSE_ARRAY_FORBIDDEN' };
-      if ('get' in desc || 'set' in desc) return { ok: false, error: 'ACCESSOR_PROPERTY_FORBIDDEN' };
-      if (!isStrictString(desc.value)) return { ok: false, error: 'INVALID_ARRAY_ELEMENT' };
-      if (seen.has(desc.value)) return { ok: false, error: 'DUPLICATE_ARRAY_ELEMENT' };
-      seen.add(desc.value);
-      out.push(desc.value);
-    }
-    return { ok: true, value: out };
-  } catch {
-    return { ok: false, error: 'PROXY_OR_TRAP_ERROR' };
+/**
+ * 공통 결속 증거 검증: txId·expectedRevision(revision alias)·
+ * accountId·characterId·consumedTxIds.
+ * required=true면 전부 필수, false면 제공된 것만 검증하되
+ * account/character/revision은 부분 제공을 거부한다.
+ */
+function readBinding(fields, { required }) {
+  if (!present(fields, 'txId') || !isStrictString(fields.txId)) {
+    return { ok: false, error: 'INVALID_TX_ID' };
   }
+  const hasExpected = present(fields, 'expectedRevision');
+  const hasRevision = present(fields, 'revision');
+  if (hasExpected && hasRevision && fields.expectedRevision !== fields.revision) {
+    return { ok: false, error: 'REVISION_CONFLICT' };
+  }
+  const hasAccount = present(fields, 'accountId');
+  const hasCharacter = present(fields, 'characterId');
+  const hasRev = hasExpected || hasRevision;
+  if (required && !(hasAccount && hasCharacter && hasRev)) {
+    return { ok: false, error: 'MISSING_BINDING_EVIDENCE' };
+  }
+  if (!required && (hasAccount || hasCharacter || hasRev) && !(hasAccount && hasCharacter && hasRev)) {
+    return { ok: false, error: 'PARTIAL_BINDING_EVIDENCE' };
+  }
+  if (hasAccount && !isStrictString(fields.accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
+  if (hasCharacter && !isStrictString(fields.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
+  const expectedRevision = hasRev ? (hasExpected ? fields.expectedRevision : fields.revision) : null;
+  if (hasRev && !isStrictNonNegInt(expectedRevision, MAX_REVISION - 1)) {
+    return { ok: false, error: 'REVISION_EXHAUSTED' };
+  }
+
+  let consumedTxIds = null;
+  if (present(fields, 'consumedTxIds')) {
+    const snap = snapshotStringArray(fields.consumedTxIds);
+    if (!snap.ok) return { ok: false, error: snap.error };
+    consumedTxIds = snap.value;
+    if (consumedTxIds.includes(fields.txId)) return { ok: false, error: 'DUPLICATE_TX_ID' };
+    if (consumedTxIds.length >= MAX_CONSUMED_TX) return { ok: false, error: 'TX_LEDGER_FULL' };
+  } else if (has(fields, 'consumedTxIds') && fields.consumedTxIds !== null) {
+    return { ok: false, error: 'INVALID_ARRAY' };
+  }
+
+  return {
+    ok: true,
+    txId: fields.txId,
+    accountId: hasAccount ? fields.accountId : null,
+    characterId: hasCharacter ? fields.characterId : null,
+    expectedRevision,
+    nextRevision: hasRev ? expectedRevision + 1 : null,
+    consumedTxIds,
+    evidenceComplete: hasAccount && hasCharacter && hasRev,
+  };
 }
 
+function makeHostCasCandidate(kind, binding, payload) {
+  return Object.freeze({
+    kind,
+    accountId: binding.accountId,
+    characterId: binding.characterId,
+    txId: binding.txId,
+    expectedRevision: binding.expectedRevision,
+    nextRevision: binding.nextRevision,
+    ...payload,
+    evidenceComplete: binding.evidenceComplete,
+    applied: false,
+    verified: false,
+    requiresHostCas: true,
+  });
+}
+
+/**
+ * 곱셈 전 상한 검사: qty·단가·tx 골드 상한을 먼저 확인한 뒤에만 곱한다.
+ * 반환 { ok, total } 또는 { ok:false, error }
+ */
+function checkedTotal(unitPriceGold, qty) {
+  if (!isStrictPosInt(qty, MAX_QTY)) return { ok: false, error: 'INVALID_QTY' };
+  if (!isStrictPosInt(unitPriceGold, MAX_TX_GOLD)) return { ok: false, error: 'INVALID_UNIT_PRICE' };
+  if (qty > Math.floor(MAX_TX_GOLD / unitPriceGold)) return { ok: false, error: 'TX_GOLD_CAP_EXCEEDED' };
+  const total = unitPriceGold * qty;
+  if (!Number.isSafeInteger(total) || total > MAX_TX_GOLD || total > MAX_GOLD) {
+    return { ok: false, error: 'GOLD_OVERFLOW' };
+  }
+  return { ok: true, total };
+}
+
+/** skillId 정본 조회. 없으면 null, 형식이 틀리면 'invalid'. */
+function lookupSkill(fields) {
+  if (!present(fields, 'skillId')) return { skill: null };
+  if (!isStrictString(fields.skillId)) return { error: 'INVALID_SKILL_ID' };
+  if (!Object.prototype.hasOwnProperty.call(SKILL_CATALOG, fields.skillId)) {
+    return { error: 'UNKNOWN_SKILL_ID', detail: fields.skillId };
+  }
+  return { skill: SKILL_CATALOG[fields.skillId] };
+}
+
+/** shop itemId 정본 조회. 없으면 null, 형식이 틀리면 error. */
+function lookupShopItem(fields) {
+  if (!present(fields, 'itemId')) return { item: null };
+  if (!isStrictString(fields.itemId)) return { error: 'INVALID_ITEM_ID' };
+  if (!Object.prototype.hasOwnProperty.call(SHOP_CATALOG, fields.itemId)) {
+    return { error: 'NOT_SOLD_IN_SHOP', detail: fields.itemId };
+  }
+  return { item: SHOP_CATALOG[fields.itemId] };
+}
+
+/** 호출자가 준 rarity는 대조용: 정본 등급이 아니거나 도출 등급과 다르면 거부. */
+function checkCallerRarity(fields, derivedRarity) {
+  if (!present(fields, 'rarity')) return { ok: true };
+  if (!isStrictString(fields.rarity) || !CANONICAL_RARITIES.includes(fields.rarity)) {
+    return { ok: false, error: 'INVALID_RARITY', detail: isStrictString(fields.rarity) ? fields.rarity : null };
+  }
+  if (fields.rarity !== derivedRarity) {
+    return { ok: false, error: 'RARITY_MISMATCH', detail: { claimed: fields.rarity, canonical: derivedRarity } };
+  }
+  return { ok: true };
+}
+
+const PURCHASE_KEYS = Object.freeze([
+  'itemId', 'skillId', 'rarity', 'qty', 'currentGold',
+  'txId', 'expectedRevision', 'revision', 'accountId', 'characterId', 'consumedTxIds',
+]);
+
 export function purchaseFromShop(rawInput) {
-  if (!safeIsPlainObject(rawInput)) return FAIL('INVALID_INPUT');
-  const itemR = safeReadOwnData(rawInput, 'itemId');
-  const qtyR = safeReadOwnData(rawInput, 'qty');
-  const goldR = safeReadOwnData(rawInput, 'currentGold');
-  const txR = safeReadOwnData(rawInput, 'txId');
-  const revR = safeReadOwnData(rawInput, 'revision');
-  const txListR = safeReadOwnData(rawInput, 'consumedTxIds');
-  for (const r of [itemR, qtyR, goldR, txR, revR, txListR]) {
-    if (!r.ok) return FAIL(r.error);
+  const read = readInput(rawInput, PURCHASE_KEYS);
+  if (!read.ok) return FAIL(read.error);
+  const fields = read.fields;
+
+  const binding = readBinding(fields, { required: true });
+  if (!binding.ok) return FAIL(binding.error);
+
+  const skillR = lookupSkill(fields);
+  if (skillR.error) return FAIL(skillR.error, skillR.detail ?? null);
+  const itemR = lookupShopItem(fields);
+  if (itemR.error) return FAIL(itemR.error, itemR.detail ?? null);
+  const skill = skillR.skill;
+  const item = itemR.item;
+  if (!skill && !item) return FAIL('MISSING_SKILL_OR_ITEM_ID');
+
+  // 정본 도출: skillId는 shop source 스킬만 구매 가능하고,
+  // itemId와 함께 오면 등급·종류가 서로 일치해야 한다.
+  let itemId;
+  let kind;
+  let rarity;
+  let unitPriceGold;
+  let nameKo;
+  if (skill) {
+    if (skill.source !== 'shop' || !Object.prototype.hasOwnProperty.call(SKILL_BOOK_SHOP_PRICES, skill.rarity)) {
+      return FAIL('NOT_SOLD_IN_SHOP', skill.id);
+    }
+    rarity = skill.rarity;
+    unitPriceGold = SKILL_BOOK_SHOP_PRICES[skill.rarity];
+    itemId = `book_${skill.rarity}`;
+    kind = 'skill_book';
+    nameKo = skill.nameKo;
+  }
+  if (item) {
+    if (skill && (item.kind !== 'skill_book' || item.rarity !== skill.rarity)) {
+      return FAIL('ITEM_SKILL_MISMATCH', { itemId: item.id, skillId: skill.id });
+    }
+    itemId = item.id;
+    kind = item.kind;
+    rarity = item.rarity;
+    unitPriceGold = item.priceGold;
+    if (!skill) nameKo = item.nameKo;
   }
 
-  if (!itemR.exists || !isStrictString(itemR.value)) return FAIL('INVALID_ITEM_ID');
-  if (!Object.prototype.hasOwnProperty.call(SHOP_CATALOG, itemR.value)) return FAIL('NOT_SOLD_IN_SHOP', itemR.value);
-  if (!qtyR.exists || !isStrictPosInt(qtyR.value, MAX_QTY)) return FAIL('INVALID_QTY');
-  if (!goldR.exists || !isStrictNonNegInt(goldR.value, MAX_GOLD)) return FAIL('INVALID_GOLD');
-  if (!txR.exists || !isStrictString(txR.value)) return FAIL('INVALID_TX_ID');
-  const revision = revR.exists ? revR.value : 0;
-  if (!isStrictNonNegInt(revision, MAX_REVISION - 1)) return FAIL('REVISION_EXHAUSTED');
+  const rarityCheck = checkCallerRarity(fields, rarity);
+  if (!rarityCheck.ok) return FAIL(rarityCheck.error, rarityCheck.detail ?? null);
 
-  let consumedTxIds = [];
-  if (txListR.exists) {
-    const snap = snapshotStringArray(txListR.value);
-    if (!snap.ok) return FAIL(snap.error);
-    consumedTxIds = snap.value;
+  if (!present(fields, 'qty') || !isStrictPosInt(fields.qty, MAX_QTY)) return FAIL('INVALID_QTY');
+  if (!present(fields, 'currentGold') || !isStrictNonNegInt(fields.currentGold, MAX_GOLD)) {
+    return FAIL('INVALID_GOLD');
   }
-  if (consumedTxIds.includes(txR.value)) return FAIL('DUPLICATE_TX_ID');
-  if (consumedTxIds.length >= MAX_CONSUMED_TX) return FAIL('TX_LEDGER_FULL');
+  const totalR = checkedTotal(unitPriceGold, fields.qty);
+  if (!totalR.ok) return FAIL(totalR.error);
+  const totalCostGold = totalR.total;
+  if (fields.currentGold < totalCostGold) {
+    return FAIL('INSUFFICIENT_GOLD', { needed: totalCostGold, have: fields.currentGold });
+  }
+  const remainingGold = fields.currentGold - totalCostGold;
 
-  const item = SHOP_CATALOG[itemR.value];
-  const totalCost = item.priceGold * qtyR.value;
-  if (!Number.isSafeInteger(totalCost) || totalCost > MAX_GOLD) return FAIL('GOLD_OVERFLOW');
-  if (goldR.value < totalCost) return FAIL('INSUFFICIENT_GOLD', { needed: totalCost, have: goldR.value });
+  const hostCasCandidate = makeHostCasCandidate('purchase', binding, {
+    channel: 'shop',
+    itemId,
+    skillId: skill ? skill.id : null,
+    kind,
+    rarity,
+    qty: fields.qty,
+    unitPriceGold,
+    totalCostGold,
+    goldDelta: -totalCostGold,
+    currentGold: fields.currentGold,
+    resultingGold: remainingGold,
+  });
 
   return Object.freeze({
     ok: true,
     channel: 'shop',
-    itemId: item.id,
-    nameKo: item.nameKo,
-    qty: qtyR.value,
-    unitPriceGold: item.priceGold,
-    totalCostGold: totalCost,
-    remainingGold: goldR.value - totalCost,
-    nextRevision: revision + 1,
-    consumedTxIds: Object.freeze([...consumedTxIds, txR.value]),
+    itemId,
+    skillId: skill ? skill.id : null,
+    kind,
+    rarity,
+    nameKo,
+    qty: fields.qty,
+    unitPriceGold,
+    totalCostGold,
+    currentGold: fields.currentGold,
+    remainingGold,
+    resultingGold: remainingGold,
+    accountId: binding.accountId,
+    characterId: binding.characterId,
+    txId: binding.txId,
+    expectedRevision: binding.expectedRevision,
+    revision: binding.expectedRevision,
+    nextRevision: binding.nextRevision,
+    consumedTxIds: binding.consumedTxIds
+      ? Object.freeze([...binding.consumedTxIds, binding.txId])
+      : null,
+    hostCasCandidate,
     applied: false,
     verified: false,
     requiresHostCas: true,
   });
 }
 
+const DROP_KEYS = Object.freeze([
+  'source', 'seed', 'salt', 'branchId', 'bookBaseClass', 'baseClass',
+  'auraElement', 'category', 'rarity', 'requestedRarity',
+  'txId', 'expectedRevision', 'revision', 'accountId', 'characterId', 'consumedTxIds',
+]);
+
 export function rollDropBook(rawInput) {
-  if (!safeIsPlainObject(rawInput)) return FAIL('INVALID_INPUT');
-  const srcR = safeReadOwnData(rawInput, 'source');
-  const seedR = safeReadOwnData(rawInput, 'seed');
-  const saltR = safeReadOwnData(rawInput, 'salt');
-  const classR = safeReadOwnData(rawInput, 'bookBaseClass');
-  const auraR = safeReadOwnData(rawInput, 'auraElement');
-  const txR = safeReadOwnData(rawInput, 'txId');
-  for (const r of [srcR, seedR, saltR, classR, auraR, txR]) {
-    if (!r.ok) return FAIL(r.error);
+  const read = readInput(rawInput, DROP_KEYS);
+  if (!read.ok) return FAIL(read.error, null, { dropped: false, hold: true, noDrop: true });
+  const fields = read.fields;
+  const hold = (error, detail = null) => FAIL(error, detail, { dropped: false, hold: true, noDrop: true });
+
+  const binding = readBinding(fields, { required: false });
+  if (!binding.ok) return hold(binding.error);
+
+  if (!present(fields, 'source') || !isStrictString(fields.source)
+    || !Object.prototype.hasOwnProperty.call(DROP_TABLE_BY_SOURCE, fields.source)) {
+    return hold('INVALID_DROP_SOURCE');
+  }
+  if (!present(fields, 'seed') || !isStrictNonNegInt(fields.seed, 0xffffffff)) {
+    return hold('INVALID_SEED');
+  }
+  const salt = present(fields, 'salt') ? fields.salt : 0;
+  if (!isStrictNonNegInt(salt, 1_000_000)) return hold('INVALID_SALT');
+
+  // 필터 정규화 (alias 충돌 거부)
+  const hasBase = present(fields, 'bookBaseClass');
+  const hasBaseAlias = present(fields, 'baseClass');
+  if (hasBase && hasBaseAlias && fields.bookBaseClass !== fields.baseClass) {
+    return hold('BASE_CLASS_CONFLICT');
+  }
+  const baseClass = hasBase ? fields.bookBaseClass : hasBaseAlias ? fields.baseClass : null;
+  if (baseClass !== null && (!isStrictString(baseClass) || !BASE_CLASSES.includes(baseClass))) {
+    return hold('INVALID_DROP_BOOK_CLASS');
   }
 
-  if (!srcR.exists || !isStrictString(srcR.value) || !Object.prototype.hasOwnProperty.call(DROP_TABLE_BY_SOURCE, srcR.value)) {
-    return FAIL('INVALID_DROP_SOURCE');
+  const branchId = present(fields, 'branchId') ? fields.branchId : null;
+  if (branchId !== null && (!isStrictString(branchId) || !BRANCH_IDS.includes(branchId))) {
+    return hold('INVALID_BRANCH_ID');
   }
-  if (!seedR.exists || !isStrictNonNegInt(seedR.value, 0xffffffff)) return FAIL('INVALID_SEED');
-  const salt = saltR.exists ? saltR.value : 0;
-  if (!isStrictNonNegInt(salt, 1_000_000)) return FAIL('INVALID_SALT');
-  if (!txR.exists || !isStrictString(txR.value)) return FAIL('INVALID_TX_ID');
 
-  const isAura = auraR.exists && auraR.value !== null;
-  if (isAura) {
-    if (!isStrictString(auraR.value) || !ALLOWED_AURA_ELEMENTS.includes(auraR.value)) return FAIL('UNKNOWN_AURA_ELEMENT');
-  } else {
-    if (!classR.exists || !isStrictString(classR.value) || !['warrior', 'archer', 'mage', 'rogue'].includes(classR.value)) {
-      return FAIL('INVALID_DROP_BOOK_CLASS');
+  const auraElement = present(fields, 'auraElement') ? fields.auraElement : null;
+  if (auraElement !== null
+    && (!isStrictString(auraElement) || !ALLOWED_AURA_ELEMENTS.includes(auraElement))) {
+    return hold('UNKNOWN_AURA_ELEMENT');
+  }
+
+  const category = present(fields, 'category') ? fields.category : null;
+  if (category !== null && category !== 'branch' && category !== 'shared_aura') {
+    return hold('INVALID_CATEGORY');
+  }
+  if (auraElement !== null && category === 'branch') return hold('CATEGORY_FILTER_CONFLICT');
+  if (auraElement !== null && (branchId !== null || baseClass !== null)) {
+    return hold('AURA_FILTER_CONFLICT');
+  }
+
+  const hasRarity = present(fields, 'rarity');
+  const hasRequested = present(fields, 'requestedRarity');
+  if (hasRarity && hasRequested && fields.rarity !== fields.requestedRarity) {
+    return hold('RARITY_CONFLICT');
+  }
+  const requestedRarity = hasRarity ? fields.rarity : hasRequested ? fields.requestedRarity : null;
+  if (requestedRarity !== null && !isStrictString(requestedRarity)) {
+    return hold('INVALID_RARITY');
+  }
+  // mythic 등 정본에 없는 등급은 아래 풀 필터에서 빈 풀이 되어
+  // EMPTY_DROP_POOL no-drop/HOLD로 떨어진다.
+
+  const allowedRarities = DROP_TABLE_BY_SOURCE[fields.source];
+  const pool = ALL_SKILLS.filter((skill) => {
+    if (skill.source !== 'drop') return false;
+    if (!allowedRarities.includes(skill.rarity)) return false;
+    if (requestedRarity !== null && skill.rarity !== requestedRarity) return false;
+    if (auraElement !== null) {
+      return skill.category === 'shared_aura' && skill.element === auraElement;
     }
+    if (category !== null && skill.category !== category) return false;
+    if (branchId !== null && skill.branchId !== branchId) return false;
+    if (baseClass !== null && skill.baseClass !== baseClass) return false;
+    return true;
+  });
+
+  if (pool.length === 0) {
+    return hold('EMPTY_DROP_POOL', {
+      source: fields.source,
+      requestedRarity,
+      branchId,
+      baseClass,
+      auraElement,
+      category,
+      allowedRarities: Object.freeze([...allowedRarities]),
+    });
   }
 
-  const pool = DROP_TABLE_BY_SOURCE[srcR.value];
-  const u = seededUnit(seedR.value, salt);
+  const u = seededUnit(fields.seed, salt);
   const idx = Math.min(pool.length - 1, Math.floor(u * pool.length));
-  const rarity = pool[idx];
+  const skill = pool[idx];
+  const isAura = skill.category === 'shared_aura';
+  const poolSkillIds = Object.freeze(pool.map((s) => s.id));
+
+  const hostCasCandidate = makeHostCasCandidate('drop', binding, {
+    channel: 'drop',
+    source: fields.source,
+    skillId: skill.id,
+    rarity: skill.rarity,
+    branchId: skill.branchId,
+    baseClass: skill.baseClass,
+    category: skill.category,
+    auraElement: isAura ? skill.element : null,
+    qty: 1,
+  });
 
   return Object.freeze({
     ok: true,
+    dropped: true,
+    hold: false,
+    noDrop: false,
     channel: 'drop',
-    source: srcR.value,
-    txId: txR.value,
+    source: fields.source,
+    dropSource: fields.source,
+    skillSource: skill.source,
+    skillId: skill.id,
+    nameKo: skill.nameKo,
     dropKind: isAura ? 'shared_aura_book' : 'class_skill_book',
-    rarity,
-    bookBaseClass: isAura ? null : classR.value,
-    auraElement: isAura ? auraR.value : null,
+    category: skill.category,
+    rarity: skill.rarity,
+    branchId: skill.branchId,
+    baseClass: skill.baseClass,
+    bookBaseClass: skill.baseClass,
+    auraElement: isAura ? skill.element : null,
+    poolSize: pool.length,
+    poolSkillIds,
     crossClassAllowed: true,
     transferableToSharedStash: true,
     sellableToNpc: true,
+    accountId: binding.accountId,
+    characterId: binding.characterId,
+    txId: binding.txId,
+    expectedRevision: binding.expectedRevision,
+    nextRevision: binding.nextRevision,
+    consumedTxIds: binding.consumedTxIds
+      ? Object.freeze([...binding.consumedTxIds, binding.txId])
+      : null,
+    hostCasCandidate,
     applied: false,
     verified: false,
     requiresHostCas: true,
   });
 }
 
-export function sellBookToNpc(rawInput) {
-  if (!safeIsPlainObject(rawInput)) return FAIL('INVALID_INPUT');
-  const rarityR = safeReadOwnData(rawInput, 'rarity');
-  const qtyR = safeReadOwnData(rawInput, 'qty');
-  const goldR = safeReadOwnData(rawInput, 'currentGold');
-  for (const r of [rarityR, qtyR, goldR]) {
-    if (!r.ok) return FAIL(r.error);
-  }
-  const SELL_PRICES = Object.freeze({ common: 40, uncommon: 110, rare: 260, epic: 620, legendary: 1500, mythic: 3200 });
-  if (!rarityR.exists || !isStrictString(rarityR.value) || !Object.prototype.hasOwnProperty.call(SELL_PRICES, rarityR.value)) {
-    return FAIL('INVALID_RARITY');
-  }
-  if (!qtyR.exists || !isStrictPosInt(qtyR.value, MAX_QTY)) return FAIL('INVALID_QTY');
-  if (!goldR.exists || !isStrictNonNegInt(goldR.value, MAX_GOLD)) return FAIL('INVALID_GOLD');
+const SELL_KEYS = Object.freeze([
+  'itemId', 'skillId', 'rarity', 'qty', 'currentGold',
+  'itemUid', 'itemUids',
+  'txId', 'expectedRevision', 'revision', 'accountId', 'characterId', 'consumedTxIds',
+]);
 
-  const gain = SELL_PRICES[rarityR.value] * qtyR.value;
-  if (!Number.isSafeInteger(goldR.value + gain) || goldR.value + gain > MAX_GOLD) return FAIL('GOLD_OVERFLOW');
+export function sellBookToNpc(rawInput) {
+  const read = readInput(rawInput, SELL_KEYS);
+  if (!read.ok) return FAIL(read.error);
+  const fields = read.fields;
+
+  const binding = readBinding(fields, { required: true });
+  if (!binding.ok) return FAIL(binding.error);
+
+  const skillR = lookupSkill(fields);
+  if (skillR.error) return FAIL(skillR.error, skillR.detail ?? null);
+  const itemR = lookupShopItem(fields);
+  if (itemR.error) return FAIL(itemR.error, itemR.detail ?? null);
+  const skill = skillR.skill;
+  const item = itemR.item;
+  if (!skill && !item) return FAIL('MISSING_SKILL_OR_ITEM_ID');
+
+  // 등급·가격은 정본에서만 도출한다. mythic은 정본·매도표에 없어
+  // 어떤 경로로도 매도 후보가 되지 않는다.
+  let itemId;
+  let kind;
+  let rarity;
+  if (skill) {
+    rarity = skill.rarity;
+    kind = 'skill_book';
+    itemId = skill.source === 'shop' ? `book_${skill.rarity}` : `skill_book:${skill.id}`;
+  }
+  if (item) {
+    if (skill && (item.kind !== 'skill_book' || item.rarity !== skill.rarity)) {
+      return FAIL('ITEM_SKILL_MISMATCH', { itemId: item.id, skillId: skill.id });
+    }
+    itemId = item.id;
+    kind = item.kind;
+    rarity = item.rarity;
+  }
+  if (!Object.prototype.hasOwnProperty.call(NPC_SELL_PRICES, rarity)) {
+    return FAIL('INVALID_RARITY', rarity);
+  }
+  const unitPriceGold = NPC_SELL_PRICES[rarity];
+
+  const rarityCheck = checkCallerRarity(fields, rarity);
+  if (!rarityCheck.ok) return FAIL(rarityCheck.error, rarityCheck.detail ?? null);
+
+  if (!present(fields, 'qty') || !isStrictPosInt(fields.qty, MAX_QTY)) return FAIL('INVALID_QTY');
+  if (!present(fields, 'currentGold') || !isStrictNonNegInt(fields.currentGold, MAX_GOLD)) {
+    return FAIL('INVALID_GOLD');
+  }
+
+  // 재고 증거: itemUid(단수, qty=1) 또는 itemUids(qty와 개수 일치·유일).
+  let itemUids = null;
+  if (present(fields, 'itemUids')) {
+    const snap = snapshotStringArray(fields.itemUids, MAX_QTY);
+    if (!snap.ok) return FAIL(snap.error);
+    itemUids = snap.value;
+    if (itemUids.length !== fields.qty) {
+      return FAIL('ITEM_UID_COUNT_MISMATCH', { qty: fields.qty, itemUidCount: itemUids.length });
+    }
+  }
+  let itemUid = null;
+  if (present(fields, 'itemUid')) {
+    if (!isStrictString(fields.itemUid)) return FAIL('INVALID_ITEM_UID');
+    itemUid = fields.itemUid;
+    if (itemUids) {
+      if (!itemUids.includes(itemUid)) return FAIL('ITEM_UID_MISMATCH');
+    } else {
+      if (fields.qty !== 1) return FAIL('ITEM_UID_COUNT_MISMATCH', { qty: fields.qty, itemUidCount: 1 });
+      itemUids = [itemUid];
+    }
+  }
+  if (!itemUids || itemUids.length === 0) return FAIL('MISSING_ITEM_UID');
+  if (itemUid === null) itemUid = itemUids[0];
+  const frozenItemUids = Object.freeze([...itemUids]);
+
+  const totalR = checkedTotal(unitPriceGold, fields.qty);
+  if (!totalR.ok) return FAIL(totalR.error);
+  const goldGained = totalR.total;
+  // 덧셈 전에 오버플로를 차단한다.
+  if (goldGained > MAX_GOLD - fields.currentGold) return FAIL('GOLD_OVERFLOW');
+  const newGold = fields.currentGold + goldGained;
+
+  const hostCasCandidate = makeHostCasCandidate('sell', binding, {
+    channel: 'npc_sell',
+    itemId,
+    skillId: skill ? skill.id : null,
+    kind,
+    rarity,
+    itemUid,
+    itemUids: frozenItemUids,
+    qty: fields.qty,
+    unitPriceGold,
+    goldGained,
+    goldDelta: goldGained,
+    currentGold: fields.currentGold,
+    resultingGold: newGold,
+    inventoryEvidence: Object.freeze({
+      itemUid,
+      itemUids: frozenItemUids,
+      expectedRevision: binding.expectedRevision,
+      accountId: binding.accountId,
+      characterId: binding.characterId,
+    }),
+  });
+
   return Object.freeze({
     ok: true,
-    rarity: rarityR.value,
-    qty: qtyR.value,
-    goldGained: gain,
-    newGold: goldR.value + gain,
+    channel: 'npc_sell',
+    itemId,
+    skillId: skill ? skill.id : null,
+    kind,
+    rarity,
+    itemUid,
+    itemUids: frozenItemUids,
+    qty: fields.qty,
+    unitPriceGold,
+    goldGained,
+    currentGold: fields.currentGold,
+    newGold,
+    resultingGold: newGold,
+    accountId: binding.accountId,
+    characterId: binding.characterId,
+    txId: binding.txId,
+    expectedRevision: binding.expectedRevision,
+    revision: binding.expectedRevision,
+    nextRevision: binding.nextRevision,
+    consumedTxIds: binding.consumedTxIds
+      ? Object.freeze([...binding.consumedTxIds, binding.txId])
+      : null,
+    hostCasCandidate,
     applied: false,
     verified: false,
     requiresHostCas: true,

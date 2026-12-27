@@ -109,3 +109,7 @@ node --test medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs  # → 5/5 
 - 휴대 Node v20.18.1 런타임에 `npm` CLI 가 없어 `npm test` 는 `scripts.test` 명령(`node --test qa/test_batch12.mjs`) 직접 실행으로 대체 확인.
 - 영속 host CAS·저장소 연동은 모듈 범위 밖(`requiresHostCas:true`).
 - PR #1 인계 코멘트는 본 Draft PR 등록 후 CHOCO가 게시 · 송정우 님 피클 회신은 메인 처리.
+
+## v1.1.0 보완 (MUSE, DOT 8115139547)
+- QA 5/5 (반례 묶음 포함), 모듈별 자체 프로브 promotion 72 · book 68 · shop 43(1500 seed) · stash 98 · catalog 전수.
+- Draft 유지, 본편 미배선, host CAS/실기기 미검증, verified/applied=false.
