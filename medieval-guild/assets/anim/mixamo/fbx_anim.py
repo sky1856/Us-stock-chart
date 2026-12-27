@@ -85,9 +85,22 @@ class FbxClip:
                 if axis in ('d|X','d|Y','d|Z'):
                     ax = axis[-1]
                     self.curve_map.setdefault((muid, prop), {})[ax] = (t, v)
-                self.times = t if self.times is None else self.times
         self.names = list(self.by_name.keys())
-        if self.times is None: raise ValueError('no curves')
+        if not self.curve_map: raise ValueError('no curves')
+        # master timeline = full 30fps uniform grid over the clip duration.
+        # Longbow pack (Pro Longbow Pack) FBX files carry keyframe-reduced *connected* curves
+        # (e.g. 57 keys over 154 frames; irregular key times) while the unreduced 30fps curves sit in
+        # Objects as unconnected leftovers. The FBX node order puts a sparse curve first, so the old
+        # 'first curve wins' rule produced an 11fps timeline. Take the clip end from ALL curves and
+        # resample every channel on the 30fps grid (knight SwordAndShield FBX: all curves already 30fps
+        # uniform -> identical output to before).
+        t_end = 0.0
+        for n in nodes:
+            if n['name'] != 'AnimationCurve': continue
+            kt = find(n, 'KeyTime')
+            if not kt or not kt[0]['props'][0]: continue
+            t_end = max(t_end, float(kt[0]['props'][0][-1]) / TICKS)
+        self.times = np.linspace(0.0, t_end, int(round(t_end * 30.0)) + 1)
         self.nframes = len(self.times)
         self.fps = 1.0 / np.mean(np.diff(self.times)) if len(self.times) > 1 else 30.0
 
