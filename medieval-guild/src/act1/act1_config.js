@@ -123,8 +123,11 @@
     ]
   };
 
-  /* 단계별 공격력 보너스(유품 기준) · 빛깔 · 강화 비용. 1단계는 획득만(무료). */
-  ACT1.TIER_ATK = [0, 8, 22, 46, 84];
+  /* 단계별 공격력 보너스(유품 기준) · 빛깔 · 강화 비용. 1단계는 획득만(무료).
+   * 2026-12-27 정본 정렬 — 기획서 `notes/darksalt-lantern-pilgrimage-plan.md` 아버지의 유품 5단계 전투 능력치
+   *   (Lv 1 +18 · Lv 12 +52 · Lv 24 +115 · Lv 36 +210 · Lv 45 +340).
+   *   이 표가 팝업 표시·가방 시그·실제 스탯(equipBonus)의 단일 진실 원천이다. */
+  ACT1.TIER_ATK = [18, 52, 115, 210, 340];
   ACT1.TIER_GLOW = ['#c9a44c', '#e8eef8', '#7fb2ff', '#ffd76a', '#ffb347'];
   ACT1.TIER_LABEL = ['Lv 1', 'Lv 12', 'Lv 24', 'Lv 36', 'Lv 45'];
   ACT1.UPGRADE_COSTS = {

@@ -1862,7 +1862,7 @@
         actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '완료', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       } else if (A1.upgradeReady()) {
         note = '<span class="ok">강화 가능</span> — 재료가 다 모였군! 지금 바로 유품을 벼려 줄 수 있네. · ' + need;
-        actions = npcTalkBtn('npcActSmithUpgrade', true, 'hammer', '유품 연마 · 강화', '공격력 +8', false) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
+        actions = npcTalkBtn('npcActSmithUpgrade', true, 'hammer', '유품 연마 · 강화', '공격력 +' + CFG.TIER_ATK[1], false) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
       } else {
         note = '<span class="ng">강화 불가 — 재료 부족</span> · ' + need;
         actions = npcTalkBtn('npcActSmithUpgrade', false, 'hammer', '유품 연마 · 강화', '재료 부족', true) + npcTalkBtn('npcActSmithBag', false, 'bag', '가방 열기', '', false);
@@ -2047,7 +2047,7 @@
     S.gold -= c.gold;
     S.upgraded = true;
     S.heirloom = { stage: 2 };
-    refreshHeirloomItem();   // 장착/보관 중인 유품 아이템을 2단계(공격력 +8)로 교체 → 스탯·3D·가방 단일 경로 갱신
+    refreshHeirloomItem();   // 장착/보관 중인 유품 아이템을 2단계(공격력 +CFG.TIER_ATK[1])로 교체 → 스탯·3D·가방 단일 경로 갱신
     afterEquipmentChange();
     sfx('forge');
     questProgress(2, 1);
@@ -2441,7 +2441,11 @@
     dungeon_elite: { url: './assets/models/batch14/b14-mob-orc-warrior-sf3d.glb', h: 1.9 },
     dungeon_boss: { url: './assets/models/batch14/b14-mob-stone-golem-sf3d.glb', h: 2.6 }
   };
-  var MOB_GLB_CACHE = {};   // url → 'loading' | 'ready' | 'err'
+  var MOB_GLB_CACHE = {};   // url → 'loading' | { scene } | 'err'
+  var MOB_GLB_WAIT = {};    // url → [{ root, proc }] — 'loading' 중에 스폰된 같은 타입 몹들(로드 완료 시 일괄 교체)
+  function applyMobGlb(root, proc, srcScene, def) {
+    root.add(normalizeMobGlb(srcScene, def)); proc.visible = false;
+  }
   function normalizeMobGlb(srcScene, def) {
     var obj = srcScene.clone(true);
     obj.rotation.y = Math.PI;   /* SF3D 원본 정면(−Z) → 게임 +Z 정면 (act1_east_field_darkengine normalizeFieldGlb 와 동일) */
@@ -2462,21 +2466,31 @@
     var st = MOB_GLB_CACHE[def.url];
     if (st === 'err') return false;
     if (st && st.scene) {
-      try { root.add(normalizeMobGlb(st.scene, def)); proc.visible = false; return true; } catch (e) { return false; }
+      try { applyMobGlb(root, proc, st.scene, def); return true; } catch (e) { return false; }
     }
-    if (st === 'loading') return true;   /* 로드 중 — 완료되면 이 자리에 넣는다 */
+    if (st === 'loading') {
+      /* 로드 중 — 대기열에 넣어 두면 완료 콜백이 이 자리에도 .glb 를 붙이고 절차 폴백을 숨긴다.
+       * (2026-12-27 수정: 이전엔 첫 몹만 교체되고 같은 타입의 2번째 이후 몹은 상자 폴백이 영원히 남았다) */
+      (MOB_GLB_WAIT[def.url] = MOB_GLB_WAIT[def.url] || []).push({ root: root, proc: proc });
+      return true;
+    }
     MOB_GLB_CACHE[def.url] = 'loading';
+    MOB_GLB_WAIT[def.url] = [{ root: root, proc: proc }];
     try {
       var loader = new T.GLTFLoader();
       loader.load(def.url, function (gltf) {
         try {
           var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-          if (!sc) { MOB_GLB_CACHE[def.url] = 'err'; return; }
+          if (!sc) { MOB_GLB_CACHE[def.url] = 'err'; MOB_GLB_WAIT[def.url] = null; return; }
           MOB_GLB_CACHE[def.url] = { scene: sc };
-          root.add(normalizeMobGlb(sc, def)); proc.visible = false;
-        } catch (e) { MOB_GLB_CACHE[def.url] = 'err'; }
-      }, undefined, function () { MOB_GLB_CACHE[def.url] = 'err'; });
-    } catch (e) { MOB_GLB_CACHE[def.url] = 'err'; return false; }
+          var wait = MOB_GLB_WAIT[def.url] || []; MOB_GLB_WAIT[def.url] = null;
+          for (var wi = 0; wi < wait.length; wi++) {
+            var w = wait[wi]; if (!w || !w.root) continue;
+            try { applyMobGlb(w.root, w.proc, sc, def); } catch (ew) { /* 개별 실패는 폴백 유지 */ }
+          }
+        } catch (e) { MOB_GLB_CACHE[def.url] = 'err'; MOB_GLB_WAIT[def.url] = null; }
+      }, undefined, function () { MOB_GLB_CACHE[def.url] = 'err'; MOB_GLB_WAIT[def.url] = null; });
+    } catch (e) { MOB_GLB_CACHE[def.url] = 'err'; MOB_GLB_WAIT[def.url] = null; return false; }
     return true;
   }
   function buildMobMesh(type, enemyType) {

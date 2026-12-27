@@ -523,7 +523,9 @@ export const SPAWNS = Object.freeze({
     Object.freeze({ id: 'slime-2', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 28.6, z: 6.4 }),
     Object.freeze({ id: 'slime-3', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 34.4, z: 5.6 }),
     Object.freeze({ id: 'wolf-1', type: 'young_wolf', zone: 'pinehill', label: '어린 늑대', x: 71.8, z: 3.0 }),
-    Object.freeze({ id: 'wolf-2', type: 'young_wolf', zone: 'pinehill', label: '어린 늑대', x: 74.6, z: -1.6 }),
+    /* 2026-12-27 wolf-2 좌표 보정 — 옛 (74.6, −1.6) 은 ① 야영지 안전지대 원(r 7.4) 안이고 ② 기본 카메라(남동 뒤)에서
+     * 바로 앞 소나무(76, 11) 수관 뒤로 놓여 잎에 얹힌 것처럼 보였다 → 길 북쪽 열린 잔디(수관·길·다른 몹과 2m+ 여유)로 이동 */
+    Object.freeze({ id: 'wolf-2', type: 'young_wolf', zone: 'pinehill', label: '어린 늑대', x: 59.0, z: -2.5 }),
     Object.freeze({ id: 'goblin-1', type: 'goblin', zone: 'pinehill', label: '고블린', x: 59.6, z: 4.4 }),
     Object.freeze({ id: 'goblin-2', type: 'goblin', zone: 'pinehill', label: '고블린', x: 80.4, z: 3.6 })
   ])
