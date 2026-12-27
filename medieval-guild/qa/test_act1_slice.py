@@ -243,7 +243,7 @@ def record_hud_contract(prefix, hc, coverage_max=0.24):
     orbit_r_ok = True
     if len(orbit) == 4:
         rr = [((f['cx'] - atk.get('cx', 0)) ** 2 + (f['cy'] - atk.get('cy', 0)) ** 2) ** 0.5 for f in orbit]
-        orbit_r_ok = (max(rr) - min(rr)) <= 0.6 and min(r - (atk.get('size', 0) + f['size']) / 2 for r, f in zip(rr, orbit)) >= 13.5
+        orbit_r_ok = (max(rr) - min(rr)) <= 1.0 and min(r - (atk.get('size', 0) + f['size']) / 2 for r, f in zip(rr, orbit)) >= 12.5   # hudRectInfo 정수 반올림(±0.5px) 여유
     dodge_ok = len(dodge) == 1 and dodge[0]['id'] == 'tDodge' and len(orbit) == 4 and all(dodge[0]['id'] != f['id'] for f in orbit)
     record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(orbit) == 4 and set(orbit_ids) == {'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy'} and orbit_r_ok and dodge_ok and sep_ok,
            '공격=%dpx(파란 발광 링) · 공격 스킬 호 4[%s] 동일 반지름/간격14+=%s · 회피 단독(dodge)=%s · 원 간격 분리=%s · 중심(%s,%s)' % (atk.get('size', 0), ','.join(orbit_ids), orbit_r_ok, dodge_ok, sep_ok, atk.get('cx'), atk.get('cy')))

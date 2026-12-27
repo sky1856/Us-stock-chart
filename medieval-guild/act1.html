@@ -1092,7 +1092,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=6';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=7';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
