@@ -659,8 +659,10 @@ def run_desktop(p, base):
         pg.evaluate("() => { window.A1.trackQuest('m1'); const p = window.A1.player; p.x = 3.0; p.z = 1.6; }")
         pg.wait_for_timeout(600)
         gd = pg.evaluate("() => { window.A1.refreshGuide(); const s = window.A1.debugState(); return { guide: s.guide, goddess: s.goddess, tgt: s.interactTarget, prompt: document.getElementById('a1Prompt').textContent.replace(/\\s+/g, ' ').trim() }; }")
-        record('D6.goddess-shrine-built', gd['goddess']['built'] and gd['goddess']['texLoaded'] and not gd['goddess']['error'] and gd['goddess']['glbPath'] is None and gd['goddess']['hookRegistered'] is True and abs(gd['goddess']['x'] - 4.0) < 1e-6,
-               '여신 초코 사당 built=%s 텍스처=%s glbPath=%s 위치=(%.1f, %.2f) 훅=%s' % (gd['goddess']['built'], gd['goddess']['texLoaded'], gd['goddess']['glbPath'], gd['goddess']['x'], gd['goddess']['z'], gd['goddess']['hookRegistered']))
+        gok = gd['goddess']
+        ghp = gok.get('hair') or {}
+        record('D6.goddess-shrine-built', gok['built'] and gok['glbLoaded'] and gok['partsLoaded']['head'] and gok['partsLoaded']['body'] and gok['sprite'] is False and ghp.get('hasHeadTable') and ghp.get('ribbonCount', 0) > 0 and not gok['error'] and gok['hookRegistered'] is True and abs(gok['x'] - 4.0) < 1e-6,
+               '여신 초코 사당 built=%s GLB 두상/몸체=%s/%s 스프라이트=%s 헤어=%s(리본 %s) 높이=%sm 위치=(%.1f, %.2f) 훅=%s' % (gok['built'], gok['partsLoaded']['head'], gok['partsLoaded']['body'], gok['sprite'], ghp.get('style'), ghp.get('ribbonCount'), gok.get('heightM'), gok['x'], gok['z'], gok['hookRegistered']))
         record('D6.trail-outdoor', gd['guide']['trailVisible'] and gd['guide']['mode'] == 'outdoor' and gd['guide']['key'] == 'm1' and gd['guide']['trailLen'] > 5 and gd['guide']['markers'] >= 1,
                '금줄(실외) → 초보 사냥터 · 길이 %.1fm · 마커 %d · key=%s' % (gd['guide']['trailLen'], gd['guide']['markers'], gd['guide']['key']))
         record('D6.goddess-interact-popup', gd['tgt'] == 'goddess' and '여신' in gd['prompt'],

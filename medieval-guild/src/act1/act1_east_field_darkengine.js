@@ -520,7 +520,9 @@ export const SPAWNS = Object.freeze({
     Object.freeze({ id: 'mouse-2', type: 'field_mouse', zone: 'meadow', label: '들쥐', x: 21.4, z: 5.8 }),
     Object.freeze({ id: 'mouse-3', type: 'field_mouse', zone: 'meadow', label: '들쥐', x: 31.0, z: 0.2 }),
     Object.freeze({ id: 'slime-1', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 22.0, z: 4.4 }),
-    Object.freeze({ id: 'slime-2', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 28.6, z: 6.4 }),
+    /* 2026-12-27 slime-2 좌표 보정 — 옛 (28.6, 6.4) 는 기본 쿼터뷰에서 slime-1 과 싸울 때 화면 우하단 스킬 버튼(11시 자리) 바로 뒤로 겹쳐 보였다
+     * → 같은 초원 안에서 왼쪽·앞쪽으로 2m 여유(26.6, 5.4)로 이동 (slime-1 과 4.7m · slime-3 과 7.8m 간격 유지) */
+    Object.freeze({ id: 'slime-2', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 26.6, z: 5.4 }),
     Object.freeze({ id: 'slime-3', type: 'ash_slime', zone: 'meadow', label: '잿빛 슬라임', x: 34.4, z: 5.6 }),
     Object.freeze({ id: 'wolf-1', type: 'young_wolf', zone: 'pinehill', label: '어린 늑대', x: 71.8, z: 3.0 }),
     /* 2026-12-27 wolf-2 좌표 보정 — 옛 (74.6, −1.6) 은 ① 야영지 안전지대 원(r 7.4) 안이고 ② 기본 카메라(남동 뒤)에서

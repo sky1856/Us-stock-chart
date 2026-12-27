@@ -243,16 +243,25 @@
   ];
 
   /* ------------------------------------------------------ 여신 초코 사당 (광장 모닥불 곁)
-   * · 지금은 ethereal-v3 실사 이미지에서 배경을 제거한 알파 빌보드(goddess-choco-ethereal-v3-sprite.png).
-   * · 00:05 SF3D 2K GLB 가 오면 아래 glbPath 한 줄만 채우면 스프라이트가 GLB 로 교체된다. */
+   * 2026-12-27 (#35) — 2D 평면 이미지 제거 · 3D 정본 여신 v3 3파츠 조립:
+   *   두상 .glb(goddess-choco-v3-head-sf3d) + 몸체 .glb(goddess-choco-v3-body-sf3d) + 다크엔진 절차 헤어(hair_darkengine.js · 달빛 백금 long)
+   *   좌표·스케일은 viewer-heroine-3part.html CHARACTERS.goddess 와 1:1 (목선 스냅 정렬 · 두 피벗 rotation.y = π). */
   ACT1.GODDESS = {
     id: 'choco-goddess',
     name: '여신 초코',
     x: 4.0, z: 0.35, r: 2.35,
     autoR: 4.0,   // 2026-12-25 지시: 강림 시네마 자동 트리거는 '마을 입구'가 아니라 광장 중앙 여신 성소 바로 앞 반경 ~4m 도달 시
-    spriteTex: './assets/refs/goddess-choco-ethereal-v3-sprite.png',
-    glbPath: null, // ← 한 줄 교체: './assets/models/...-sf3d.glb'
-    height: 2.85,
+    parts: {
+      head: './assets/models/goddess-choco-v3-head-sf3d.glb',
+      body: './assets/models/goddess-choco-v3-body-sf3d.glb'
+    },
+    hair: { style: 'long', color: 'platinum', wind: true },
+    bodyScale: 1.551, bodyY: 0.770, bodyZ: 0.0,
+    headScale: 0.470, headY: 1.4905, headZ: 0.0825,
+    frame: { cx: 0.000, cy: 0.160, cz: -0.090, rx: 0.220, ry: 0.286, rz: 0.202, napeZ: 0.104, collarZ: 0.142, backZ: 0.164, tipZ: 0.194, shoulderZ: -0.232, chestZ: -0.336 },
+    skinColor: 0xEBDDD2,
+    faceYaw: -1.533,   /* 광장 중앙(0, 0.5)을 향해 서서 기도하는 이를 내려다보는 방향 (조립체 정면 = +Z) */
+    height: 2.85,     /* 사당 조각상 실측 키 — 기존 성소 안내·카메라 높이 기준 유지 */
     bob: 0.035,
     blessing: '그 등불은 아직 꺼지지 않았어. 내가 네 길을 비춰 줄게.'
   };

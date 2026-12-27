@@ -23,6 +23,7 @@ import {
 import * as Stats from './player_stats_speed.js';
 import { createSaveSystem, createRespawnSystem, snapshotValuables, verifyNoLoss, DEFAULT_CHECKPOINTS, RESPAWN_RULES } from './save_and_respawn.js';
 import * as EnemyAI from './enemy_ai_balance.js';
+import { attachWeaponFX, computeWeaponFXFit, detectWeaponFXType, detectWeaponFXElement, resolveWeaponFXElement, resolveWeaponFXRarity, WEAPONFX_RARITIES, WEAPONFX_ELEMENTS, WEAPONFX_STANDARD, WEAPONFX_TYPE_ORDER, WEAPONFX_ELEMENT_ORDER } from './glb_toolkit_darkengine.js';
 
 export const MODULE_ID = 'act1_wired_bridge';
 export const MODULE_VERSION = '1.0.0';
@@ -128,9 +129,16 @@ const playerStats = {
   STAT_INFO: Stats.STAT_INFO
 };
 
+/* ── ⑦ PR #865 · glb_toolkit v2.4.0 — 무기 전체 공통 발광/불꽃 attachWeaponFX (#24/#28 본편 무기 소켓 실연결) ── */
+const weaponFX = {
+  MODULE_ID: 'glb_toolkit_darkengine', MODULE_VERSION: '2.4.0',
+  attachWeaponFX, computeWeaponFXFit, detectWeaponFXType, detectWeaponFXElement, resolveWeaponFXElement, resolveWeaponFXRarity,
+  WEAPONFX_RARITIES, WEAPONFX_ELEMENTS, WEAPONFX_STANDARD, WEAPONFX_TYPE_ORDER, WEAPONFX_ELEMENT_ORDER
+};
+
 const API = {
   MODULE_ID, MODULE_VERSION,
-  landscape, ceremony, mount, stats, playerStats, save, respawn, enemyAI, speed,
+  landscape, ceremony, mount, stats, playerStats, save, respawn, enemyAI, speed, weaponFX,
   computeMoveSpeed: Stats.computeMoveSpeed,
   computeAttackSpeed: Stats.computeAttackSpeed,
   formatMoveSpeed: Stats.formatMoveSpeed,

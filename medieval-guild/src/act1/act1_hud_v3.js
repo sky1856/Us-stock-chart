@@ -425,7 +425,8 @@ export function mountHudV3(root, callbacks, options) {
     expPct: DEFAULT_STATE.expPct,
     quest: { index: DEFAULT_STATE.quest.index, total: DEFAULT_STATE.quest.total, title: DEFAULT_STATE.quest.title },
     potions: { hp: DEFAULT_STATE.potions.hp, mp: DEFAULT_STATE.potions.mp },
-    portrait: '', interact: false
+    portrait: '', interact: false,
+    autoHunt: { enabled: false, active: false, state: 'off', reason: 'off', autoUlt: false }
   };
   if (opt.initial && typeof opt.initial === 'object') {
     var ini = opt.initial;
@@ -481,6 +482,7 @@ export function mountHudV3(root, callbacks, options) {
       '<span class="hv3-mini-cmp hv3-mini-cmp--w" aria-hidden="true"><i>W</i></span>' +
       '<span class="hv3-mini-label" aria-hidden="true">작은 고향 마을</span>' +
     '</div>' +
+    '<button type="button" class="hv3-autohunt" id="hv3AutoHunt" aria-pressed="false" aria-label="자동사냥 AUTO — 켜면 가까운 적을 자동 사냥"><i class="hv3-autohunt__dot" aria-hidden="true"></i><b>AUTO</b><span class="hv3-autohunt__sub">자동사냥</span></button>' +
     '<div class="hv3-gold" data-hv3id="gold" aria-label="골드">' +
       '<span class="hv3-gold__coin" id="hv3GoldCoin">' + COIN_ICON + '</span>' +
       '<b id="a1Gold">0</b><span class="hv3-gold__unit">G</span>' +
@@ -543,6 +545,7 @@ export function mountHudV3(root, callbacks, options) {
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
     quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
+    autoHunt: $('hv3AutoHunt'),
     slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
     atk: $('tAtk'), potHp: $('pBtnHp'), potMp: $('pBtnMp'),
@@ -921,6 +924,21 @@ export function mountHudV3(root, callbacks, options) {
     els.minimap.style.top = m.mmTop + 'px';
     els.minimap.style.width = m.mmSize + 'px';
     els.minimap.style.height = m.mmSize + 'px';
+    /* #26 자동사냥 AUTO 토글 — 미니맵 바로 아래 좌측 정렬 (좌하단 조이스틱 홈·중앙 개방영역과 겹침 0) */
+    if (els.autoHunt) {
+      var ahH = Math.round(Math.max(26, 28 * m.u));
+      if (!m.desk) ahH = Math.max(34, Math.round(36 * m.u));   /* 모바일 터치 — 다른 터치 버튼(≥40px)처럼 누르기 쉬운 높이 */
+      els.autoHunt.style.left = m.mmLeft + 'px';
+      els.autoHunt.style.top = (m.mmTop + m.mmSize + Math.round(8 * m.u)) + 'px';
+      els.autoHunt.style.height = ahH + 'px';
+      els.autoHunt.style.padding = '0 ' + Math.round((m.desk ? 10 : 12) * m.u) + 'px 0 ' + Math.round((m.desk ? 8 : 10) * m.u) + 'px';
+      els.autoHunt.style.gap = Math.round(5 * m.u) + 'px';
+      els.autoHunt.style.fontSize = Math.round(Math.max(10, (m.desk ? 11.5 : 12.5) * m.u)) + 'px';
+      var ahSub = els.autoHunt.querySelector('.hv3-autohunt__sub');
+      if (ahSub) ahSub.style.fontSize = Math.round(Math.max(8, (m.desk ? 9.5 : 10.5) * m.u)) + 'px';
+      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
+      if (ahDot) { var ads = Math.round(Math.max(6, 7 * m.u)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
+    }
     var back = Math.max(160, Math.round(m.mmSize * 2));
     if (els.minimapCv.width !== back) { els.minimapCv.width = back; els.minimapCv.height = back; }
 
@@ -1230,6 +1248,13 @@ export function mountHudV3(root, callbacks, options) {
   bindClick('a1MenuQuests', function () { if (cb.onQuest) cb.onQuest(); });
   bindClick('a1MenuSettings', function () { if (cb.onMenu) cb.onMenu(); });
   bindClick('a1QuestToggle', function () { if (cb.onQuest) cb.onQuest(); });
+  /* #26 자동사냥 AUTO 토글 — 기본 OFF. 클릭 시 cb.onAutoHuntToggle() → act1_combat.toggleAutoHunt */
+  bindClick('hv3AutoHunt', function () {
+    var cur = !!state.autoHunt.enabled;
+    if (typeof cb.onAutoHuntToggle === 'function') { try { cb.onAutoHuntToggle(!cur); } catch (e) {} }
+    else setAutoHunt({ enabled: !cur });
+    try { dom.dispatchEvent(new CustomEvent('hv3-auto-hunt-toggle', { detail: { enabled: !!state.autoHunt.enabled } })); } catch (e) {}
+  });
 
   /* 물약 2개(HP · MP)도 ↓ 스와이프 / 길게 누르기 / 우클릭으로 자동 먹기 ON·OFF */
   bindSwipeAuto(els.potHp, 'hp');
@@ -1349,6 +1374,35 @@ export function mountHudV3(root, callbacks, options) {
   }
   function setMinimapPainter(fn) { minimapPainter = (typeof fn === 'function') ? fn : null; drawMinimap(); return api; }
 
+  /* ── #26 자동사냥 AUTO 토글 상태 표시 ──
+   *  info = { enabled, active, state, reason, autoUlt } — enabled = 사용자가 켠 토글(기본 OFF),
+   *  active = 지금 실제로 자동 전투 중(안전지대·수동 입력·대상 없음이면 false). */
+  var AH_LAST = '';
+  var AH_SUB = { off: '자동사냥', paused: '정지', searching: '탐색', hunting: '사냥 중', manual: '수동', dead: '정지', travel: '이동' };
+  function setAutoHunt(info) {
+    if (!info || typeof info !== 'object') return api;
+    var cur = state.autoHunt;
+    if (info.enabled != null) cur.enabled = !!info.enabled;
+    if (info.active != null) cur.active = !!info.active;
+    if (info.state != null) cur.state = String(info.state);
+    if (info.reason != null) cur.reason = String(info.reason);
+    if (info.autoUlt != null) cur.autoUlt = !!info.autoUlt;
+    var key = (cur.enabled ? '1' : '0') + '|' + (cur.active ? '1' : '0') + '|' + cur.state + '|' + cur.autoUlt;
+    if (AH_LAST === key) return api;
+    AH_LAST = key;
+    var e = els.autoHunt;
+    if (!e) return api;
+    e.classList.toggle('is-on', cur.enabled);
+    e.classList.toggle('is-active', cur.enabled && cur.active);
+    e.setAttribute('aria-pressed', cur.enabled ? 'true' : 'false');
+    e.setAttribute('data-state', cur.state);
+    e.setAttribute('data-auto-ult', cur.autoUlt ? '1' : '0');
+    var sub = e.querySelector('.hv3-autohunt__sub');
+    if (sub) sub.textContent = cur.enabled ? (AH_SUB[cur.state] || (cur.active ? '사냥 중' : '대기')) : '자동사냥';
+    e.setAttribute('aria-label', '자동사냥 AUTO ' + (cur.enabled ? ('켜짐 — ' + (AH_SUB[cur.state] || '사냥 중')) : '꺼짐') + ' · 필살기 자동 ' + (cur.autoUlt ? '켜짐' : '꺼짐'));
+    return api;
+  }
+
   var api = {
     MODULE_ID: MODULE_ID,
     MODULE_VERSION: MODULE_VERSION,
@@ -1368,6 +1422,8 @@ export function mountHudV3(root, callbacks, options) {
     setInteract: setInteract,
     setSkillLocks: setSkillLocks,
     setUlt: setUlt,
+    setAutoHunt: setAutoHunt,
+    getAutoHunt: function () { return { enabled: !!state.autoHunt.enabled, active: !!state.autoHunt.active, state: state.autoHunt.state, reason: state.autoHunt.reason, autoUlt: !!state.autoHunt.autoUlt }; },
     setCooldown: setCooldown,
     setSlots: setSlots,
     setMinimapPainter: setMinimapPainter,

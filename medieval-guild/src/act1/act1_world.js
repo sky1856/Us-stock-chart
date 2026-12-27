@@ -58,7 +58,7 @@
 
   /* 다크엔진 3D 촌장집 실내(PR #762 act1_chief_house_darkengine.js · Three r169 ES 모듈) —
    * 오두막과 같은 2레이어 구조: r169 렌더러가 #a1Chief3D 에 그리고, r147 레이어(#a1Canvas)는 플레이어·리본·마커만 겹친다.
-   * 촌장님 알파 누끼 빌보드(npc-village-chief-sprite.png)를 앵커 chief(책상 뒤)에 세우고,
+   * 촌장님 실제 .glb(npc-village-chief.glb)를 앵커 chief(책상 뒤)에 세우고,
    * 상호작용 시 「아버지의 편지」 수령 팝업 → 주퀘스트 갱신(전투 모듈). */
   var CHIEF3D = {
     enabled: true, loading: false, ready: false, error: null, house: null, scene: null, camera: null,
@@ -587,7 +587,7 @@
 
     WORLD.cam = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 220);
 
-    /* 여신 초코 사당 — 광장 모닥불(1.45, 0.75) 곁, ethereal-v3 실사 알파 빌보드 + 광휘 + 바닥 금문양 */
+    /* 여신 초코 사당 — 광장 모닥불(1.45, 0.75) 곁, 여신 v3 3파츠 .glb(두상+몸체+다크엔진 헤어) + 광휘 + 바닥 금문양 */
     buildGoddessShrine(scene);
   }
 
@@ -962,10 +962,11 @@
       var li2 = WORLD.fires[i].lightObj;
       if (li2) li2.intensity = WORLD.fires[i].light * (0.88 + Math.sin(t * 9 + i * 2.7) * 0.12);
     }
-    /* 여신 초코 사당 — 알파 빌보드 둥실거림 · 광휘 맥박 · 바닥 금문양 */
+    /* 여신 초코 사당 — 3D 조립체 둥실거림 · 다크엔지 헤어 바람 · 광휘 맥박 · 바닥 금문양 */
     if (GODDESS.grp) {
       var GD = CFG.GODDESS || {};
-      if (GODDESS.fig) GODDESS.fig.position.y = GD.height * 0.5 + 0.08 + Math.sin(t * 1.15) * (GD.bob || 0);
+      if (GODDESS.fig) GODDESS.fig.position.y = (GODDESS.fig.userData.baseY || 0) + Math.sin(t * 1.15) * (GD.bob || 0);
+      if (GODDESS.hair) GODDESS.hair.update(t);
       if (GODDESS.aura) GODDESS.aura.material.opacity = 0.42 + 0.12 * Math.sin(t * 1.7);
       if (GODDESS.ring) GODDESS.ring.material.opacity = 0.36 + 0.14 * Math.sin(t * 2.1);
       if (GODDESS.ring2) GODDESS.ring2.material.opacity = 0.2 + 0.1 * Math.sin(t * 1.3 + 1.0);
@@ -1176,7 +1177,7 @@
   /* ============================================== 다크엔진 3D 촌장집 실내 부트 (ES 모듈 · Three r169)
    * act1_chief_house_darkengine.js 의 createDarkEngineChiefHouse(THREE, opts) — 8.0×6.8m 촌장의 서재:
    * 반목조 회벽 · 강돌 아치 벽난로 3겹 GLSL 불꽃 · 아덴 지도 책상 · 봉랍 아버지의 편지(금빛 잔광) · 출입문.
-   * + 촌장님 알파 누끼 빌보드(npc-village-chief-sprite.png · 274×640) 를 책상 뒤 anchors.chief 에 세운다. */
+   * + 촌장님 실제 .glb(npc-village-chief.glb)를 책상 뒤 anchors.chief 에 세운다. */
   function makeChiefPortalTexture(T3) {
     var cv = document.createElement('canvas'); cv.width = 64; cv.height = 128;
     var c2 = cv.getContext('2d');
@@ -1410,21 +1411,66 @@
     }).catch(function () {});
   }
 
-  /* ============================================== 여신 초코 사당 (광장 모닥불 곁 · ethereal-v3 알파 빌보드)
-   * config GODDESS.glbPath 한 줄만 채우면 스프라이트 대신 SF3D GLB 로 교체된다(접지·높이 자동 스케일). */
-  var GODDESS = { grp: null, fig: null, aura: null, ring: null, ring2: null, tex: null, light: null, glb: null, error: null, source: 'sprite' };
+  /* ============================================== 여신 초코 사당 (광장 모닥불 곁 · 여신 v3 3파츠 .glb 조립)
+   * 2026-12-27 (#35) — 2D 평면 이미지 제거. viewer-heroine-3part.html CHARACTERS.goddess 와 같은 정본 조립:
+   *   · 몸체 피벗(rotation.y = π · bodyScale 1.551 · y 0.770) + 두상 피벗(rotation.y = π · headScale 0.470 · y 1.4905 · z 0.0825)
+   *   · 다크엔진 절차 헤어(hair_darkengine.js · 달빛 백금 long · 바람 sway)를 두상 피벗 로컬(두상 모델 단위)에 부착
+   *   · 두 파츠가 모두 붙으면 조립체 전체를 G.height(2.85m)에 맞춰 자동 스케일·접지(발 y=0) */
+  var GODDESS = { grp: null, fig: null, asm: null, bodyPivot: null, headPivot: null, aura: null, ring: null, ring2: null, light: null, glb: null, hair: null,
+    parts: { head: false, body: false }, errors: [], error: null, source: 'glb', scale: 1, heightM: 0 };
   WORLD.goddess3d = GODDESS;
 
   function makeGlowTexture() {
     var cv = document.createElement('canvas'); cv.width = cv.height = 128;
-    var c2 = cv.getContext('2d');
-    var g = c2.createRadialGradient(64, 64, 2, 64, 64, 62);
+    var c2 = cv.getContext('2d'); var g = c2.createRadialGradient(64, 64, 2, 64, 64, 62);
     g.addColorStop(0, 'rgba(255,238,196,0.95)');
     g.addColorStop(0.35, 'rgba(255,208,124,0.55)');
     g.addColorStop(0.7, 'rgba(224,150,66,0.16)');
     g.addColorStop(1, 'rgba(224,150,66,0)');
     c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
     var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
+  }
+
+  /* 파츠 재질 다듬기 — viewer-heroine-3part.html styleMaterials 와 같은 값(두상 베이크 노멀맵 제거 · 몸체 노멀 스케일 보정) */
+  function styleGoddessPart(root, kind) {
+    root.traverse(function (o) {
+      if (!o.isMesh) return;
+      o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+      var mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(function (m) {
+        if (!m) return;
+        m.side = THREE.DoubleSide;
+        if (kind === 'head') {
+          m.roughness = 0.84; m.metalness = 0.0; m.envMapIntensity = 0.16;
+          m.normalMap = null;
+        } else {
+          m.roughness = 0.92; m.metalness = 0.04; m.envMapIntensity = 0.18;
+          if (m.normalMap && m.normalScale) m.normalScale.set(0.7, -0.7);
+        }
+        if (m.map) { try { m.map.anisotropy = 4; m.map.needsUpdate = true; } catch (e) {} }
+        m.needsUpdate = true;
+      });
+    });
+  }
+
+  /* 두상·몸체(·헤어)가 모두 붙으면 조립체를 사당 높이 G.height 에 맞추고 발을 지면에 접지 */
+  function fitGoddessAssembly() {
+    var G = CFG.GODDESS || {};
+    if (!GODDESS.fig || !GODDESS.asm || !GODDESS.parts.head || !GODDESS.parts.body) return;
+    try {
+      GODDESS.fig.scale.setScalar(1); GODDESS.fig.position.y = 0;
+      GODDESS.fig.updateMatrixWorld(true);
+      var gy = GODDESS.grp ? GODDESS.grp.position.y : 0;
+      var bb = new THREE.Box3().setFromObject(GODDESS.asm);
+      var size = new THREE.Vector3(); bb.getSize(size);
+      var k = (G.height || 2.85) / Math.max(0.01, size.y);
+      GODDESS.fig.scale.setScalar(k);
+      GODDESS.fig.position.y = -(bb.min.y - gy) * k;
+      GODDESS.fig.userData.baseY = GODDESS.fig.position.y;
+      GODDESS.scale = Math.round(k * 1000) / 1000;
+      GODDESS.heightM = Math.round(size.y * k * 100) / 100;
+      if (WORLD.village) WORLD.village.forceRender = true;
+    } catch (e) { GODDESS.errors.push('fit:' + String((e && e.message) || e)); GODDESS.error = 'fit-failed'; }
   }
 
   function buildGoddessShrine(scene) {
@@ -1434,7 +1480,7 @@
     var grp = new THREE.Group(); grp.name = 'GoddessChocoShrine';
     grp.position.set(G.x, gy, G.z);
     var auraMat = new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffd89a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-    var aura = new THREE.Sprite(auraMat); aura.scale.set(G.height * 1.62, G.height * 1.8, 1); aura.position.set(0, G.height * 0.55, 0); aura.renderOrder = 2; grp.add(aura); GODDESS.aura = aura;
+    var aura = new THREE.Sprite(auraMat); aura.scale.set(G.height * 1.62, G.height * 1.8, 1); aura.position.set(0, G.height * 0.55, 0); aura.renderOrder = 2; aura.visible = false; grp.add(aura); GODDESS.aura = aura;
     var ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.46, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
     var ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.06, 48), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.renderOrder = 2; grp.add(ring); GODDESS.ring = ring;
     var ringMat2 = ringMat.clone(); ringMat2.opacity = 0.24;
@@ -1442,50 +1488,65 @@
     var light = new THREE.PointLight('#ffd28a', 0.85, 6.5, 2); light.position.set(0, G.height * 0.55, 0); grp.add(light); GODDESS.light = light;
     scene.add(grp);
     GODDESS.grp = grp;
-    if (G.glbPath) {
-      GODDESS.source = 'glb';
-      loadGLB(G.glbPath, function (g) {
+    GODDESS.source = 'glb';
+
+    /* ── 여신 v3 정본 3파츠 조립 — viewer-heroine-3part.html 과 같은 피벗·스케일·좌표 ── */
+    var fig = new THREE.Group(); fig.name = 'GoddessChoco3D';
+    fig.rotation.y = (typeof G.faceYaw === 'number') ? G.faceYaw : 0;
+    grp.add(fig); GODDESS.fig = fig;
+    var asm = new THREE.Group(); asm.name = 'GoddessAssembly'; fig.add(asm); GODDESS.asm = asm;
+    var bp = new THREE.Group(); bp.name = 'goddess-body-pivot';
+    bp.rotation.y = Math.PI; bp.scale.setScalar(G.bodyScale); bp.position.set(0, G.bodyY, G.bodyZ); asm.add(bp); GODDESS.bodyPivot = bp;
+    var hp = new THREE.Group(); hp.name = 'goddess-head-pivot';
+    hp.rotation.y = Math.PI; hp.scale.setScalar(G.headScale); hp.position.set(0, G.headY, G.headZ); asm.add(hp); GODDESS.headPivot = hp;
+
+    var parts = G.parts || {};
+    if (parts.body) {
+      loadGLB(parts.body, function (gb) {
         try {
-          var obj = (g.scene || (g.scenes && g.scenes[0]));
-          if (!obj) return;
-          var bb = new THREE.Box3().setFromObject(obj);
-          var size = new THREE.Vector3(); bb.getSize(size);
-          obj.scale.multiplyScalar(G.height / Math.max(0.01, size.y));
-          bb.setFromObject(obj);
-          obj.position.y -= bb.min.y;
-          var wrap = new THREE.Group(); wrap.add(obj); grp.add(wrap);
-          GODDESS.glb = wrap;
-          if (GODDESS.fig) GODDESS.fig.visible = false;
-          if (GODDESS.aura) GODDESS.aura.visible = false;
-        } catch (e) { /* 실패 → 스프라이트 유지 */ }
-      }, function () { /* 없거나 실패 → 스프라이트 유지 */ });
+          var bobj = gb.scene || (gb.scenes && gb.scenes[0]);
+          if (!bobj) { GODDESS.errors.push('body-empty'); return; }
+          styleGoddessPart(bobj, 'body');
+          bp.add(bobj); GODDESS.parts.body = true; GODDESS.glb = fig;
+          fitGoddessAssembly();
+        } catch (e) { GODDESS.errors.push('body:' + String((e && e.message) || e)); GODDESS.error = 'body-failed'; }
+      }, function () { GODDESS.errors.push('body-load-failed'); GODDESS.error = 'body-load-failed'; });
     }
-    var sprMat = new THREE.SpriteMaterial({ map: null, transparent: true, opacity: 1, depthWrite: false, alphaTest: 0.02 });
-    var spr = new THREE.Sprite(sprMat);
-    spr.position.set(0, G.height * 0.5 + 0.08, 0);
-    spr.scale.set(G.height * (431 / 640), G.height, 1);
-    spr.renderOrder = 3; spr.name = 'GoddessChocoSprite';
-    grp.add(spr); GODDESS.fig = spr;
-    if (G.spriteTex) {
-      new THREE.TextureLoader().load(G.spriteTex, function (tex) {
-        tex.encoding = THREE.sRGBEncoding;
-        tex.anisotropy = 4;
-        tex.needsUpdate = true;
-        GODDESS.tex = tex;
-        sprMat.map = tex; sprMat.needsUpdate = true;
-        var iw = (tex.image && tex.image.width) || 431, ih = (tex.image && tex.image.height) || 640;
-        spr.scale.set(G.height * (iw / ih), G.height, 1);
-      }, undefined, function () { GODDESS.error = 'sprite-load-failed'; });
+    if (parts.head) {
+      loadGLB(parts.head, function (gh) {
+        try {
+          var hobj = gh.scene || (gh.scenes && gh.scenes[0]);
+          if (!hobj) { GODDESS.errors.push('head-empty'); return; }
+          styleGoddessPart(hobj, 'head');
+          /* 다크엔진 절차 헤어 — 두상 메쉬 표면 샘플링(부착 전 · 두상 모델 로컬 좌표계) → 두상 피벗에 부착 */
+          if (window.HairDarkEngine && typeof window.HairDarkEngine.create === 'function') {
+            try {
+              var hairc = G.hair || {};
+              var hair = window.HairDarkEngine.create({ THREE: THREE, frame: G.frame, skinColor: G.skinColor, maxAniso: 4, headScene: hobj });
+              hair.setStyle(hairc.style || 'long'); hair.setColor(hairc.color || 'platinum'); hair.setWind(hairc.wind !== false); hair.setHelmet(false);
+              hp.add(hair.group); GODDESS.hair = hair;
+            } catch (e) { GODDESS.errors.push('hair:' + String((e && e.message) || e)); }
+          }
+          hp.add(hobj); GODDESS.parts.head = true; GODDESS.glb = fig;
+          fitGoddessAssembly();
+        } catch (e) { GODDESS.errors.push('head:' + String((e && e.message) || e)); GODDESS.error = 'head-failed'; }
+      }, function () { GODDESS.errors.push('head-load-failed'); GODDESS.error = 'head-load-failed'; });
     }
     return GODDESS;
   }
 
   WORLD.goddessInfo = function () {
     var G = CFG.GODDESS || {};
+    var hs = null;
+    try { if (GODDESS.hair && GODDESS.hair.getState) hs = GODDESS.hair.getState(); } catch (e) {}
     return {
       id: G.id, name: G.name, x: G.x, z: G.z, r: G.r, height: G.height, blessing: G.blessing,
-      glbPath: G.glbPath || null, source: GODDESS.source, built: !!GODDESS.grp, texLoaded: !!GODDESS.tex,
-      error: GODDESS.error, hookRegistered: !!(window.ACT1_HOOKS && typeof window.ACT1_HOOKS.playGoddessDescent === 'function'),
+      source: GODDESS.source, built: !!GODDESS.grp, glbLoaded: !!(GODDESS.parts.head && GODDESS.parts.body),
+      partsLoaded: { head: !!GODDESS.parts.head, body: !!GODDESS.parts.body }, parts: G.parts || null,
+      hair: hs, hairEngine: !!(window.HairDarkEngine),
+      scale: GODDESS.scale, heightM: GODDESS.heightM, faceYaw: G.faceYaw,
+      texLoaded: false, sprite: false, errors: GODDESS.errors.slice(), error: GODDESS.error,
+      hookRegistered: !!(window.ACT1_HOOKS && typeof window.ACT1_HOOKS.playGoddessDescent === 'function'),
       hookName: 'playGoddessDescent', videoSrc: (window.ACT1_HOOKS && window.ACT1_HOOKS.goddessDescentVideoSrc) || null
     };
   };
