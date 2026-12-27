@@ -1,6 +1,24 @@
 // ai_glb_lod_policy_v1.js
 // Pure ES module (0 external dependencies, no unseeded RNG)
-// Per-scene .glb triangle budgets & LOD selection policy — v1.3.0
+// Per-scene .glb triangle budgets & LOD selection policy — v1.4.0
+//
+// v1.4.0 (DOT 8114745497 declared-evidence boundary fix):
+// - NONE_STAT_ONLY availability is exclusive: a stat-only slot whose
+//   declared availableLodLevels is anything other than exactly
+//   ['NONE_STAT_ONLY'] (e.g. mixed with LOD0_ORIGINAL, visual-only, or [])
+//   carries 3D-availability evidence contradicting stat-only and HOLDs
+//   (STAT_ONLY_EVIDENCE_CONFLICT / STAT_ONLY_AVAILABILITY_NOT_EXCLUSIVE)
+//   instead of confirming STAT_ONLY_WITHIN_BUDGET. Symmetrically, a visual
+//   asset declaring NONE_STAT_ONLY in availableLodLevels (alone or mixed
+//   with visual LODs) is an evidence contradiction HOLD.
+// - The receipt-bound evidence tuple now also binds shared-resource meta:
+//   assetCategory, declared availableLodLevels (as a set), and per-instance
+//   textureBytes/memoryBytes. Rows sharing one receipt/asset/generation/
+//   index but declaring differing meta (e.g. texture/memory bytes 1 vs
+//   99,999,999, or declared vs omitted) HOLD every sharer; only identical
+//   meta may share a receipt. No byte counts are estimated or inferred:
+//   declared values are compared as-is, and real render-host proof remains
+//   separate (verified/applied=false).
 //
 // v1.3.0 (DOT 8107496500 declared-evidence boundary fix):
 // - A loadReceiptId is bound to one evidence tuple: selected asset id +
@@ -70,7 +88,7 @@
 //   / extra own properties / Proxy traps that throw all fail closed.
 
 export const MODULE_ID = 'ai_glb_lod_policy_v1';
-export const MODULE_VERSION = '1.3.0';
+export const MODULE_VERSION = '1.4.0';
 export const MAX_SAFE_TRIS = 50000000;
 export const MAX_ASSET_ENTRIES = 100000;
 export const MAX_INSTANCE_COUNT = 10000;
@@ -110,6 +128,8 @@ export const EVIDENCE_POLICY = Object.freeze({
     'loadReceiptId',
     'loadRuntimeGeneration',
     'receiptBoundToSingleEvidenceTuple',
+    'receiptBoundToSharedResourceMeta',
+    'statOnlyAvailabilityExclusiveNone',
   ]),
   missingEvidence: 'hold_evidence_incomplete',
   contradictoryEvidence: 'hold_effective_lod_null',
@@ -531,10 +551,21 @@ function resolveAsset(scene, fields, present) {
       && !availableLodLevels.includes('NONE_STAT_ONLY')) {
       accHoldReasons.push('AVAILABLE_LOD_CONTRADICTS_MEASURED');
     }
+    // NONE_STAT_ONLY availability is exclusive: any declared availability
+    // other than exactly ['NONE_STAT_ONLY'] (mixed with a visual LOD,
+    // visual-only, or empty) is 3D-availability evidence contradicting a
+    // stat-only slot, never a STAT_ONLY confirmation.
+    const accAvailabilityNotExclusive = availableLodLevels !== null
+      && !(availableLodLevels.length === 1 && availableLodLevels[0] === 'NONE_STAT_ONLY');
+    if (accAvailabilityNotExclusive) {
+      accHoldReasons.push('STAT_ONLY_AVAILABILITY_NOT_EXCLUSIVE');
+    }
+    const accDeclaresVisualLod = availableLodLevels !== null
+      && availableLodLevels.some((l) => l !== 'NONE_STAT_ONLY');
     if (loadReceiptId !== null && loadStatus !== 'loaded') {
       accHoldReasons.push('LOAD_RECEIPT_CONTRADICTS_STATUS');
     }
-    if (loadStatus === 'loaded' || selectedLodAssetId !== null
+    if (accDeclaresVisualLod || loadStatus === 'loaded' || selectedLodAssetId !== null
       || selectedLodAssetVersion !== null || loadReceiptId !== null
       || loadRuntimeGeneration !== null
       || (textureBytesPerInstance !== null && textureBytesPerInstance > 0)
@@ -614,7 +645,12 @@ function resolveAsset(scene, fields, present) {
     && availableLodLevels !== null && !availableLodLevels.includes(measuredLodLevel);
   const receiptContradicts = (loadReceiptId !== null && loadStatus !== 'loaded')
     || (loadRuntimeGeneration !== null && loadReceiptId === null);
-  const contradiction = availabilityContradicts || measuredAvailabilityContradicts || receiptContradicts;
+  // NONE_STAT_ONLY is exclusive to stat-only slots: a visual asset
+  // declaring it (alone or mixed with visual LODs) contradicts itself.
+  const statOnlyAvailabilityDeclared = availableLodLevels !== null
+    && availableLodLevels.includes('NONE_STAT_ONLY');
+  const contradiction = availabilityContradicts || measuredAvailabilityContradicts
+    || receiptContradicts || statOnlyAvailabilityDeclared;
 
   const missingEvidence = [];
   if (hasMeasured) {
@@ -640,6 +676,7 @@ function resolveAsset(scene, fields, present) {
     evidenceStatus = 'contradiction';
     if (measuredAvailabilityContradicts) holdReasons.push('AVAILABLE_LOD_CONTRADICTS_MEASURED');
     else if (availabilityContradicts) holdReasons.push('AVAILABLE_LOD_EXCLUDES_SELECTED');
+    if (statOnlyAvailabilityDeclared) holdReasons.push('AVAILABLE_LOD_INCLUDES_STAT_ONLY');
     if (receiptContradicts) holdReasons.push('LOAD_RECEIPT_CONTRADICTS_STATUS');
   } else if (hasMeasured && measuredLodLevel !== null && measuredLodLevel !== lodLevel) {
     lodAssetStatus = 'measured_different_lod';
@@ -806,9 +843,12 @@ export function evaluateSceneBudget(sceneId, assets) {
     resolved.push(pick);
   }
 
-  // Cross-row receipt binding: one receipt = one evidence tuple. Identical
-  // tuples may share (shared resource); any differing field holds all rows
-  // sharing that receipt. Measured numbers are preserved.
+  // Cross-row receipt binding: one receipt = one evidence tuple, including
+  // shared-resource meta (category, declared availability set, per-instance
+  // texture/memory bytes). Identical tuples may share (shared resource);
+  // any differing field — declared vs omitted included — holds all rows
+  // sharing that receipt. Measured numbers are preserved; no byte count is
+  // estimated or inferred from another row.
   {
     const byReceipt = new Map();
     resolved.forEach((row, idx) => {
@@ -817,6 +857,9 @@ export function evaluateSceneBudget(sceneId, assets) {
         row.selectedLodAssetId, row.selectedLodAssetVersion,
         row.measuredLodLevel, row.actualIndexCountPerInstance,
         row.loadRuntimeGeneration, row.loadStatus,
+        row.assetCategory,
+        row.availableLodLevels === null ? null : [...row.availableLodLevels].sort(),
+        row.textureBytesPerInstance, row.memoryBytesPerInstance,
       ]);
       if (!byReceipt.has(row.loadReceiptId)) byReceipt.set(row.loadReceiptId, { tuples: new Set(), idxs: [] });
       const g = byReceipt.get(row.loadReceiptId);

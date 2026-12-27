@@ -1,4 +1,4 @@
-// Regression QA for ai_glb_lod_policy_v1 v1.3.0 (DOT 8107496500 declared-evidence boundary fix).
+// Regression QA for ai_glb_lod_policy_v1 v1.4.0 (DOT 8114745497 declared-evidence boundary fix).
 // Run: node --test qa/test_batch9_lod_fix.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,9 +24,9 @@ const fullEvidence = (lodLevel, tris, suffix = '1') => ({
   loadRuntimeGeneration: 'gen-test-1',
 });
 
-test('version/meta: v1.3.0, verified/applied false', () => {
-  assert.equal(MODULE_VERSION, '1.3.0');
-  assert.equal(MODULE_META.version, '1.3.0');
+test('version/meta: v1.4.0, verified/applied false', () => {
+  assert.equal(MODULE_VERSION, '1.4.0');
+  assert.equal(MODULE_META.version, '1.4.0');
   assert.equal(MODULE_META.verified, false);
   assert.equal(MODULE_META.applied, false);
   const r = selectLodForAsset({ sceneId: 'act1_small', assetCategory: 'armor', distanceMeters: 5 });
@@ -523,4 +523,107 @@ test('DOT2-2: stat-only accessory with visual-load evidence holds, not STAT_ONLY
   const plain = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1', textureBytes: 0 }]);
   assert.equal(plain.budgetVerdict, 'STAT_ONLY_WITHIN_BUDGET');
   assert.equal(plain.withinBudget, true);
+});
+
+test('DOT3-1: stat-only slot with mixed 3D availability holds, not STAT_ONLY pass', () => {
+  // Exact DOT counterexample, both orders and every visual level.
+  for (const availableLodLevels of [
+    ['NONE_STAT_ONLY', 'LOD0_ORIGINAL'],
+    ['LOD0_ORIGINAL', 'NONE_STAT_ONLY'],
+    ['NONE_STAT_ONLY', 'LOD1_MEDIUM'],
+    ['NONE_STAT_ONLY', 'LOD2_LIGHTWEIGHT'],
+    ['LOD0_ORIGINAL'],
+  ]) {
+    const b = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1', availableLodLevels }]);
+    assert.equal(b.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION', JSON.stringify(availableLodLevels));
+    assert.equal(b.withinBudget, null);
+    assert.equal(b.withinBudgetConfirmed, false);
+    assert.equal(b.resolved[0].confirmed, false);
+    assert.equal(b.resolved[0].hold, true);
+    assert.equal(b.resolved[0].holdReasons.includes('STAT_ONLY_EVIDENCE_CONFLICT'), true);
+    assert.equal(b.resolved[0].holdReasons.includes('STAT_ONLY_AVAILABILITY_NOT_EXCLUSIVE'), true);
+    const r = selectLodForAsset({ sceneId: 'act2_siege', slotId: 'ring1', availableLodLevels });
+    assert.equal(r.hold, true);
+    assert.equal(r.confirmed, false);
+  }
+  // Empty declared availability is not an exclusive NONE declaration.
+  const empty = evaluateSceneBudget('act2_siege', [{ slotId: 'ring1', availableLodLevels: [] }]);
+  assert.equal(empty.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+  assert.equal(empty.withinBudget, null);
+  assert.equal(empty.resolved[0].holdReasons.includes('STAT_ONLY_AVAILABILITY_NOT_EXCLUSIVE'), true);
+  // Exclusive NONE (or no declaration) still confirms stat-only.
+  for (const row of [{ slotId: 'ring1', availableLodLevels: ['NONE_STAT_ONLY'] }, { slotId: 'ring1' }]) {
+    const b = evaluateSceneBudget('act2_siege', [row]);
+    assert.equal(b.budgetVerdict, 'STAT_ONLY_WITHIN_BUDGET');
+    assert.equal(b.withinBudget, true);
+  }
+  // Symmetric: visual asset declaring NONE_STAT_ONLY, mixed or alone, holds
+  // even with otherwise complete evidence.
+  const asset = {
+    assetId: 'armor-1', assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD2_LIGHTWEIGHT', 1000),
+  };
+  for (const availableLodLevels of [['NONE_STAT_ONLY', 'LOD2_LIGHTWEIGHT'], ['NONE_STAT_ONLY']]) {
+    const b = evaluateSceneBudget('act2_siege', [{ ...asset, availableLodLevels }]);
+    assert.equal(b.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION', JSON.stringify(availableLodLevels));
+    assert.equal(b.withinBudget, null);
+    assert.equal(b.measuredTotalTris, 1000); // numbers preserved
+    assert.equal(b.resolved[0].confirmed, false);
+    assert.equal(b.resolved[0].effectiveLodLevel, null);
+    assert.equal(b.resolved[0].holdReasons.includes('AVAILABLE_LOD_INCLUDES_STAT_ONLY'), true);
+  }
+});
+
+test('DOT3-2: shared receipt with differing texture/memory meta holds all sharers', () => {
+  const mk = (id, over) => ({
+    assetId: id, assetCategory: 'armor', distanceMeters: 5,
+    ...fullEvidence('LOD2_LIGHTWEIGHT', 1000, 'shared'),
+    ...over,
+  });
+  // Exact DOT counterexample: same receipt/asset/generation/index, bytes
+  // 1 vs 99,999,999. Neither row may confirm.
+  const dot = evaluateSceneBudget('act2_siege', [
+    mk('armor-a', { textureBytes: 1, memoryBytes: 1 }),
+    mk('armor-b', { textureBytes: 99999999, memoryBytes: 99999999 }),
+  ]);
+  assert.equal(dot.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION');
+  assert.equal(dot.withinBudget, null);
+  assert.equal(dot.withinBudgetConfirmed, false);
+  assert.equal(dot.measuredTotalTris, 2000); // numbers preserved, not estimated
+  for (const row of dot.resolved) {
+    assert.equal(row.confirmed, false);
+    assert.equal(row.hold, true);
+    assert.equal(row.holdReasons.includes('LOAD_RECEIPT_TUPLE_CONFLICT'), true);
+    assert.equal(row.effectiveLodLevel, null);
+  }
+  // Texture-only, memory-only, declared-vs-omitted, category and
+  // availability-set meta mismatches under one receipt all hold.
+  for (const [a, bRow] of [
+    [{ textureBytesPerInstance: 1 }, { textureBytesPerInstance: 2 }],
+    [{ memoryBytesPerInstance: 1 }, { memoryBytesPerInstance: 2 }],
+    [{ textureBytes: 1 }, {}],
+    [{}, { memoryBytes: 1 }],
+    [{}, { assetCategory: 'weapon' }],
+    [{ availableLodLevels: ['LOD2_LIGHTWEIGHT', 'LOD0_ORIGINAL'] }, {}],
+  ]) {
+    const b = evaluateSceneBudget('act2_siege', [mk('armor-a', a), mk('armor-b', bRow)]);
+    assert.equal(b.budgetVerdict, 'HOLD_EVIDENCE_CONTRADICTION', JSON.stringify([a, bRow]));
+    assert.equal(b.withinBudget, null);
+    assert.equal(b.resolved.every((r) => !r.confirmed && r.hold), true);
+  }
+  // Identical shared-resource meta may share a receipt and confirm;
+  // availability order is a set, not a mismatch.
+  const shared = evaluateSceneBudget('act2_siege', [
+    mk('armor-a', {
+      textureBytes: 4096, memoryBytes: 8192,
+      availableLodLevels: ['LOD0_ORIGINAL', 'LOD2_LIGHTWEIGHT'],
+    }),
+    mk('armor-b', {
+      textureBytesPerInstance: 4096, memoryBytesPerInstance: 8192,
+      availableLodLevels: ['LOD2_LIGHTWEIGHT', 'LOD0_ORIGINAL'],
+    }),
+  ]);
+  assert.equal(shared.budgetVerdict, 'MEASURED_WITHIN_BUDGET');
+  assert.equal(shared.withinBudget, true);
+  assert.equal(shared.resolved.every((r) => r.confirmed), true);
 });

@@ -143,3 +143,12 @@ LOD 모듈만 v1.3.0 (타 4모듈 v1.1.0 유지), `verified/applied=false`, Draf
 - 장신구 stat-only 충돌: ring1 등 `NONE_STAT_ONLY` 슬롯에 실제 시각 로드 증거(loaded, 선택 LOD 자산/버전, receipt/generation, 0 아닌 texture/memory bytes)가 붙으면 `STAT_ONLY_EVIDENCE_CONFLICT` HOLD — `STAT_ONLY_WITHIN_BUDGET` 확정 금지. 선언 증거 검사이며 실제 렌더 호스트 증거 검증과는 구분 (`verified/applied=false` 유지).
 
 QA: LOD 회귀 22/22 (DOT2 반례 2건 포함).
+
+## v1.4.0 LOD 보완 (MUSE, DOT 8114745497 선언 증거 경계 2건 대응)
+
+LOD 모듈만 v1.4.0 (타 4모듈 v1.1.0 유지), `verified/applied=false`, Draft 유지·머지 금지·본편 0줄.
+
+- stat-only 가용성 배타성: ring1 등 `NONE_STAT_ONLY` 슬롯의 선언 `availableLodLevels`가 정확히 `['NONE_STAT_ONLY']`가 아니면(예: `['NONE_STAT_ONLY','LOD0_ORIGINAL']` 혼재, 시각 LOD만, `[]`) 3D 가용 증거 혼재로 `STAT_ONLY_AVAILABILITY_NOT_EXCLUSIVE`(+시각 LOD 선언 시 `STAT_ONLY_EVIDENCE_CONFLICT`) HOLD — `STAT_ONLY_WITHIN_BUDGET` 확정 금지, 집계 `HOLD_EVIDENCE_CONTRADICTION`·`withinBudget=null`. 대칭으로 시각 자산이 `availableLodLevels`에 `NONE_STAT_ONLY`를 선언하면(혼재·단독 모두) `AVAILABLE_LOD_INCLUDES_STAT_ONLY` 모순 HOLD·`effectiveLodLevel=null`.
+- 공유 자원 동일 메타 계약: receipt 결속 튜플에 `assetCategory`, 선언 `availableLodLevels`(집합 비교), 인스턴스당 `textureBytes`/`memoryBytes`를 추가. 같은 receipt·자산·generation·index 행끼리 메타가 다르면(예: bytes 1 vs 99,999,999, 선언 vs 누락 포함) 공유 행 전부 `LOAD_RECEIPT_TUPLE_CONFLICT` HOLD. 동일 메타만 receipt 공유 허용. 숫자 추정·타 행 값 추론 없음(선언값 그대로 비교, 실측 수치 보존), 실제 호스트 증거는 별도이며 `verified/applied=false` 유지.
+
+QA: Batch9 전체 81/81 (LOD 회귀 24/24, DOT3 반례 2건 포함).
