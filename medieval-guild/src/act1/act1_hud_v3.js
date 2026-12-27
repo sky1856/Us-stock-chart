@@ -24,7 +24,9 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.4.1';
+export const MODULE_VERSION = '1.5.0';
+/* 1.5.0 (2026-12-28) — #68 등불 필살기 전용 프레임 · #69 AUTO 앤틱 브론즈 메달리온 · #70 안전 구역 전투 버튼 자동 숨김
+ *   · #71 반투명 둥근 네모 미니맵 + 전체 지도 모달 · #72 원형 앤틱 골드 초상화 메달(확대) + 루비/사파이어 슬림 바 */
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -68,37 +70,44 @@ const SVG_DEFS =
   '<stop offset="0" stop-color="#ffecc2"/><stop offset=".48" stop-color="#d2a866"/>' +
   '<stop offset="1" stop-color="#7c5a2e"/>' +
   '</linearGradient>' +
+  /* #68 12시 필살기 등불 전용 프레임 — 각인 앤틱 골드 */
+  '<linearGradient id="hv3-ult-gold" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#fff8e2"/><stop offset=".24" stop-color="#f9dd9a"/>' +
+  '<stop offset=".52" stop-color="#dcaa55"/><stop offset=".78" stop-color="#9c6a2c"/>' +
+  '<stop offset="1" stop-color="#5a3815"/>' +
+  '</linearGradient>' +
+  '<linearGradient id="hv3-ult-gold-hi" x1="0" y1="0" x2="1" y2="1">' +
+  '<stop offset="0" stop-color="#fffbe9"/><stop offset=".5" stop-color="#f4cf86"/>' +
+  '<stop offset="1" stop-color="#c08a3c"/>' +
+  '</linearGradient>' +
+  /* #69 AUTO 버튼 앤틱 브론즈 메달리온 */
+  '<linearGradient id="hv3-auto-bronze" x1="0" y1="0" x2="0" y2="1">' +
+  '<stop offset="0" stop-color="#ffe4b4"/><stop offset=".28" stop-color="#d9a25a"/>' +
+  '<stop offset=".58" stop-color="#9a6630"/><stop offset=".82" stop-color="#5e3c1d"/>' +
+  '<stop offset="1" stop-color="#2e1d0e"/>' +
+  '</linearGradient>' +
+  '<radialGradient id="hv3-auto-core" cx=".5" cy=".38" r=".72">' +
+  '<stop offset="0" stop-color="#4a3520"/><stop offset=".55" stop-color="#261a10"/>' +
+  '<stop offset="1" stop-color="#0c0805"/>' +
+  '</radialGradient>' +
   '</defs></svg>';
 
-/* 메뉴 4종 — #63 앤틱 골드/웜브론즈 금속 글리프 (다크 에스프레소 외곽선 + 금속 그라데이션 + 상단 하이라이트)
- *  · 평면 흰 실버 라인 → 다크 에스프레소 메달리온(배경·금테·베벨·그림자는 CSS .hv3-mbtn) 위의 입체 금속 아이콘 */
-const MENU_STROKE = '#1a1008';
-const MENU_ICONS = {
-  bag:
-    '<path d="M22 22V17c0-5.2 4.2-9 10-9s10 3.8 10 9v5" fill="none" stroke="' + MENU_STROKE + '" stroke-width="8.4" stroke-linecap="round"/>' +
-    '<path d="M22 22V17c0-5.2 4.2-9 10-9s10 3.8 10 9v5" fill="none" stroke="url(#hv3-gold-hi)" stroke-width="4.6" stroke-linecap="round"/>' +
-    '<path d="M13 24h38c3.4 0 6 2.7 6 6v21c0 3.4-2.7 6-6 6H13c-3.4 0-6-2.6-6-6V30c0-3.3 2.6-6 6-6z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
-    '<path d="M12 29.4c8 2.6 16 3.9 24 3.9s16-1.3 24-3.9" fill="none" stroke="rgba(255,246,214,.62)" stroke-width="2.2" stroke-linecap="round"/>' +
-    '<path d="M7 33c7 5.4 16 8.4 25 8.4S50 38.4 57 33" fill="none" stroke="' + MENU_STROKE + '" stroke-width="2.8" stroke-linecap="round"/>' +
-    '<rect x="27" y="30" width="10" height="11.5" rx="2.6" fill="url(#hv3-gold-hi)" stroke="' + MENU_STROKE + '" stroke-width="2.4"/>',
-  helm:
-    '<path d="M12 36C12 18 20.5 6 32 6s20 12 20 30v17l-7 5V35H19v23l-7-5V36z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
-    '<path d="M19 27h26v7H34.6v13h-5.2V34H19v-7z" fill="' + MENU_STROKE + '"/>' +
-    '<path d="M15.4 34.5c1.1-11 4.6-19.6 11.4-24.4" fill="none" stroke="rgba(255,248,222,.72)" stroke-width="2.6" stroke-linecap="round"/>' +
-    '<path d="M40 13.6c3.6 3.4 6.4 9.4 7.4 16" fill="none" stroke="rgba(92,58,22,.62)" stroke-width="2.2" stroke-linecap="round"/>',
-  quest:
-    '<path d="M8 15c8-4.4 16-4.4 24 0 8-4.4 16-4.4 24 0v33c-8-4.4-16-4.4-24 0-8-4.4-16-4.4-24 0V15z" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="3" stroke-linejoin="round"/>' +
-    '<path d="M32 15.4v32.8" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
-    '<path d="M11 17.2c7-3.4 14-3.7 21-1.2" fill="none" stroke="rgba(255,248,222,.62)" stroke-width="2" stroke-linecap="round"/>' +
-    '<path d="M14.6 25c0-4.4 3-7.4 6.8-7.4 3.8 0 6.6 2.8 6.6 6.6 0 3.4-3 4.4-4.8 6.2-1 1-1.4 1.8-1.4 3.2" fill="none" stroke="' + MENU_STROKE + '" stroke-width="3.6" stroke-linecap="round"/>' +
-    '<circle cx="21.6" cy="41" r="2.6" fill="' + MENU_STROKE + '"/>' +
-    '<path d="M39 22h11M39 28h11M39 34h8" fill="none" stroke="' + MENU_STROKE + '" stroke-width="2.8" stroke-linecap="round"/>',
-  menu:
-    '<rect x="8" y="13" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
-    '<rect x="8" y="28" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
-    '<rect x="8" y="43" width="48" height="8.4" rx="4.2" fill="url(#hv3-gold-metal)" stroke="' + MENU_STROKE + '" stroke-width="2.8"/>' +
-    '<path d="M13 15.2h34M13 30.2h34M13 45.2h34" fill="none" stroke="rgba(255,246,214,.6)" stroke-width="1.6" stroke-linecap="round"/>'
+/* 메뉴 4종 — 실사 채색 3D 앤틱 골드 메달리온 PNG (256×256 투명 RGBA · assets/icons/hud/)
+ *  · 2026-12-28 박지훈 님 승인 ("지금 잘뽑았네") — 상단 4버튼을 실사 메달리온 아이콘으로 교체.
+ *  · PNG 자체가 금테 메달리온(베벨·징·내부 아이콘)까지 포함하므로 버튼 CSS 는 테두리·배경 없이 PNG 만 크게 보여준다(중복 테두리 0). */
+function menuAsset(file) {
+  try { return new URL('../../assets/icons/hud/' + file, import.meta.url).href; }
+  catch (e) { return './assets/icons/hud/' + file; }
+}
+const MENU_ICON_SRC = {
+  bag: menuAsset('hud-bag.png'),     /* 가방 — 가죽 배낭 + 두루마리 */
+  helm: menuAsset('hud-helm.png'),   /* 직위 — 각인 강철 투구 */
+  codex: menuAsset('hud-codex.png'), /* 퀘스트/도감 — 붉은 가죽 마법서 */
+  menu: menuAsset('hud-menu.png')    /* 메뉴 — 앤틱 골드 3줄 각인 */
 };
+function menuIcon(key) {
+  return '<img class="hv3-mbtn__img" src="' + MENU_ICON_SRC[key] + '" alt="" aria-hidden="true" draggable="false">';
+}
 
 /* ── 컬러 스킬/물약 아이콘 — 저장소 최신 PNG (medieval-guild/assets/skills/*.png) ──
  *  단색 라인 SVG 대신 이미 저장소에 있는 컬러 아이콘을 원형 버튼 안에 꽉 차게(object-fit:cover) 넣는다.
@@ -145,6 +154,68 @@ const COIN_ICON =
   '<path d="M12 22 C16 12 25 7 34 7" fill="none" stroke="rgba(255,255,240,.65)" stroke-width="3" stroke-linecap="round"/>' +
   '</svg>';
 
+/* ── #69 AUTO 앤틱 브론즈 메달리온 전용 SVG — 앤틱 브론즈 베젤 링 + 4방향 다이아몬드 징 + ON 시 도는 금빛 화살표 링 ──
+ *  · 정적 베젤/징은 그대로 두고 화살표 두 줄기(g.hv3-autohunt__arrows)만 회전한다 */
+const AUTO_RING_SVG =
+  '<circle cx="32" cy="32" r="27" fill="none" stroke="url(#hv3-auto-bronze)" stroke-width="2.6"/>' +
+  '<circle cx="32" cy="32" r="24.2" fill="none" stroke="rgba(18,11,6,.9)" stroke-width="1.3"/>' +
+  '<circle cx="32" cy="32" r="22.9" fill="none" stroke="rgba(255,226,170,.28)" stroke-width=".8"/>' +
+  '<g class="hv3-autohunt__arrows" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round">' +
+    '<path d="M14.38 17.21 A23 23 0 0 1 53.61 24.13"/>' +
+    '<path d="M49.62 46.79 A23 23 0 0 1 10.39 39.87"/>' +
+  '</g>' +
+  '<g class="hv3-autohunt__heads" fill="currentColor">' +
+    '<polygon points="55.66,29.77 50.09,23.81 56.11,21.63"/>' +
+    '<polygon points="8.34,34.23 13.91,40.19 7.89,42.37"/>' +
+  '</g>' +
+  '<g fill="url(#hv3-ult-gold-hi)" stroke="#1a1008" stroke-width=".9" stroke-linejoin="round">' +
+    '<path d="M32 1.2 L35.4 4.9 L32 8.6 L28.6 4.9 Z"/>' +
+    '<path d="M32 62.8 L35.4 59.1 L32 55.4 L28.6 59.1 Z"/>' +
+    '<path d="M1.2 32 L4.9 28.6 L8.6 32 L4.9 35.4 Z"/>' +
+    '<path d="M62.8 32 L59.1 28.6 L55.4 32 L59.1 35.4 Z"/>' +
+  '</g>';
+
+/* ── #68 12시 필살기 《등불》 전용 화려한 프레임 — 각인 앤틱 골드 이중 링 + 4방향 다이아몬드 포인트 ──
+ *  · 일반 스킬 원(가는 금테)과 확실히 구분되는 장식 프레임. 버튼 밖으로 10% 넓게 둘러 포인트가 바깥으로 솟는다.
+ *  · 충전 상태는 CSS 변수 --ult(0..1)로 후광·불광 세기를 조절한다(setUlt). */
+const ULT_FRAME_SVG =
+  '<circle cx="50" cy="50" r="48.4" fill="none" stroke="rgba(24,14,6,.9)" stroke-width="2.2"/>' +
+  '<circle class="hv3-ultframe__ring" cx="50" cy="50" r="46" fill="none" stroke="url(#hv3-ult-gold)" stroke-width="3.2"/>' +
+  '<circle cx="50" cy="50" r="42.4" fill="none" stroke="rgba(255,242,206,.62)" stroke-width=".9"/>' +
+  '<circle cx="50" cy="50" r="49.4" fill="none" stroke="rgba(255,236,190,.5)" stroke-width=".8"/>' +
+  /* 각인 눈금 — 대각 4곳 + 상하좌우 짧은 스크래치 */
+  '<g stroke="rgba(255,240,204,.78)" stroke-width="1.1" stroke-linecap="round">' +
+    '<path d="M15.9 15.9 L19.2 19.2 M84.1 15.9 L80.8 19.2 M15.9 84.1 L19.2 80.8 M84.1 84.1 L80.8 80.8"/>' +
+    '<path d="M50 9.2 L50 13.4 M50 86.6 L50 90.8 M9.2 50 L13.4 50 M86.6 50 L90.8 50"/>' +
+  '</g>' +
+  '<g class="hv3-ultframe__pts" fill="url(#hv3-ult-gold-hi)" stroke="#1a1008" stroke-width="1.2" stroke-linejoin="round">' +
+    '<path d="M50 0.4 L55.8 6.4 L50 12.4 L44.2 6.4 Z"/>' +
+    '<path d="M50 99.6 L55.8 93.6 L50 87.6 L44.2 93.6 Z"/>' +
+    '<path d="M0.4 50 L6.4 44.2 L12.4 50 L6.4 55.8 Z"/>' +
+    '<path d="M99.6 50 L93.6 44.2 L87.6 50 L93.6 55.8 Z"/>' +
+  '</g>' +
+  '<g fill="rgba(255,246,216,.9)">' +
+    '<circle cx="50" cy="5.8" r="1.05"/><circle cx="50" cy="94.2" r="1.05"/><circle cx="5.8" cy="50" r="1.05"/><circle cx="94.2" cy="50" r="1.05"/>' +
+  '</g>';
+
+/* ── #71 전체 지도 — 1막 1:1 방위 계약 지도(v4) · 현재 위치 핀 좌표(%) ── */
+function worldMapAsset(file) {
+  try { return new URL('../../assets/' + file, import.meta.url).href; }
+  catch (e) { return './assets/' + file; }
+}
+const WORLD_MAP_SRC = worldMapAsset('act1-world-map-v4.png');
+const MAP_PIN = {
+  cabin:   { x: 9.4,  y: 78.4, label: '외진 오두막' },
+  village: { x: 28.5, y: 80.2, label: '작은 고향 마을' },
+  chief:   { x: 24.0, y: 72.6, label: '촌장집' },
+  inn:     { x: 20.6, y: 73.8, label: '여관 「잿빛 멧돼지」' },
+  well:    { x: 30.4, y: 83.2, label: '우물 아래 비밀 수로' },
+  east:    { x: 51.0, y: 67.0, label: '동쪽 초원 사냥터' },
+  dungeon: { x: 59.6, y: 57.2, label: '사냥터 북쪽 던전' },
+  arden:   { x: 71.0, y: 14.0, label: '아덴 성' }
+};
+const MAP_FALLBACK = 'village';
+
 /* 좌상단 HP/MP 바 왼쪽 시작점 아이콘 힌트 — 방패(HP) · 물방울(MP) */
 const SHIELD_ICON =
   '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
@@ -158,9 +229,6 @@ const DROP_ICON =
   '<path d="M6 10.4c.2 1.5 1.1 2.4 2.4 2.6" fill="none" stroke="rgba(224,244,255,.75)" stroke-width="1.1" stroke-linecap="round"/>' +
   '</svg>';
 
-function silverSvg(inner) {
-  return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
-}
 function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
@@ -257,6 +325,8 @@ function paintMinimapBackdrop(ctx, S, mode) {
   var i, a, r, x, y;
   ctx.save();
   ctx.clearRect(0, 0, S, S);
+  /* #71 반투명 지도 — 지형 실루엣만 62% 불투명으로 깔아 게임 화면이 비쳐 보인다(마커는 painter 가 불투명하게) */
+  ctx.globalAlpha = 0.52;
   if (!mode || mode === 'outdoor' || mode === 'village') {
     /* ── 야외 마을 ── */
     var base = ctx.createRadialGradient(cx, cy, S * 0.04, cx, cy, S * 0.78);
@@ -388,7 +458,7 @@ export function mountHudV3(root, callbacks, options) {
     expPct: DEFAULT_STATE.expPct,
     quest: { index: DEFAULT_STATE.quest.index, total: DEFAULT_STATE.quest.total, title: DEFAULT_STATE.quest.title },
     potions: { hp: DEFAULT_STATE.potions.hp, mp: DEFAULT_STATE.potions.mp },
-    portrait: '', interact: false,
+    portrait: '', interact: false, interactLabel: '',
     autoHunt: { enabled: false, active: false, state: 'off', reason: 'off', autoUlt: false }
   };
   if (opt.initial && typeof opt.initial === 'object') {
@@ -437,24 +507,23 @@ export function mountHudV3(root, callbacks, options) {
         '</div>' +
       '</div>' +
     '</div>' +
-    '<div class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" role="img" aria-label="미니맵">' +
-      '<canvas id="a1MinimapCv" width="256" height="256"></canvas>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--n" aria-hidden="true"><i>N</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--e" aria-hidden="true"><i>E</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--s" aria-hidden="true"><i>S</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--w" aria-hidden="true"><i>W</i></span>' +
-      '<span class="hv3-mini-label" aria-hidden="true">작은 고향 마을</span>' +
-    '</div>' +
-    '<button type="button" class="hv3-autohunt" id="hv3AutoHunt" aria-pressed="false" aria-label="자동사냥 AUTO — 켜면 가까운 적을 자동 사냥"><i class="hv3-autohunt__dot" aria-hidden="true"></i><b>AUTO</b><span class="hv3-autohunt__sub">자동사냥</span></button>' +
+    /* #71 반투명 둥근 네모 미니맵 — N/E/S/W 알약·라벨 제거 · 누르면 전체 지도(모달) */
+    '<button type="button" class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" aria-label="미니맵 — 누르면 전체 지도 열기" aria-haspopup="dialog">' +
+      '<canvas id="a1MinimapCv" width="256" height="256" aria-hidden="true"></canvas>' +
+    '</button>' +
+    /* #69 AUTO — 앤틱 브론즈 메달리온(회피/스킬보다 15~20% 아담) · OFF 차분한 브론즈 / ON 금빛 회전 화살표 링 발광 */
+    '<button type="button" class="hv3-autohunt" id="hv3AutoHunt" aria-pressed="false" aria-label="자동사냥 AUTO — 켜면 가까운 적을 자동 사냥">' +
+      '<svg class="hv3-autohunt__medal" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + AUTO_RING_SVG + '</svg>' +
+      '<b>AUTO</b><span class="hv3-autohunt__sub">자동사냥</span></button>' +
     '<div class="hv3-gold" data-hv3id="gold" aria-label="골드">' +
       '<span class="hv3-gold__coin" id="hv3GoldCoin">' + COIN_ICON + '</span>' +
       '<b id="a1Gold">0</b><span class="hv3-gold__unit">G</span>' +
     '</div>' +
     '<div class="hv3-menu" id="a1MiniWrap" data-hv3id="menu" role="toolbar" aria-label="상단 메뉴">' +
-      '<button type="button" class="hv3-mbtn" id="a1BagBtn" data-hv3="bag" aria-label="가방">' + silverSvg(MENU_ICONS.bag) + '</button>' +
-      '<button type="button" class="hv3-mbtn" id="a1MenuRank" data-hv3="rank" aria-label="직위">' + silverSvg(MENU_ICONS.helm) + '<i class="hv3-mbtn__badge hv3-sr" id="a1RankLv">1</i></button>' +
-      '<button type="button" class="hv3-mbtn" id="a1MenuQuests" data-hv3="quest-menu" aria-label="퀘스트">' + silverSvg(MENU_ICONS.quest) + '</button>' +
-      '<button type="button" class="hv3-mbtn" id="a1MenuSettings" data-hv3="menu" aria-label="메뉴">' + silverSvg(MENU_ICONS.menu) + '</button>' +
+      '<button type="button" class="hv3-mbtn" id="a1BagBtn" data-hv3="bag" aria-label="가방">' + menuIcon('bag') + '</button>' +
+      '<button type="button" class="hv3-mbtn" id="a1MenuRank" data-hv3="rank" aria-label="직위">' + menuIcon('helm') + '<i class="hv3-mbtn__badge hv3-sr" id="a1RankLv">1</i></button>' +
+      '<button type="button" class="hv3-mbtn" id="a1MenuQuests" data-hv3="skills" aria-label="스킬" title="스킬">' + menuIcon('codex') + '</button>' +
+      '<button type="button" class="hv3-mbtn" id="a1MenuSettings" data-hv3="menu" aria-label="메뉴">' + menuIcon('menu') + '</button>' +
     '</div>' +
     '<button type="button" class="hv3-quest" id="a1QuestToggle" data-hv3id="quest" aria-label="퀘스트 추적기">' +
       '<b id="a1QCnt">1/4</b><span id="a1QCur">촌장님의 편지</span>' +
@@ -474,8 +543,13 @@ export function mountHudV3(root, callbacks, options) {
       pngIcon(SKILL_ICON.skill1) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
       '<span class="hv3-cbtn__lock" aria-hidden="true"></span>' +
     '</button>' +
+    /* #68 12시 필살기 《등불》 — 낡은 철제 등불 아이콘 유지 + 각인 앤틱 골드 4방향 다이아몬드 프레임 + 충전 발광 */
     '<button type="button" class="hv3-cbtn hv3-cbtn--ult" id="hv3-tSkill3" data-hv3="ult" aria-label="필살기 — 등불 각성기">' +
-      pngIcon(SKILL_ICON.ult) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      '<span class="hv3-ult-aura" aria-hidden="true"></span>' +
+      pngIcon(SKILL_ICON.ult) +
+      '<span class="hv3-ult-ember" aria-hidden="true"></span>' +
+      '<svg class="hv3-ultframe" viewBox="0 0 100 100" aria-hidden="true" focusable="false">' + ULT_FRAME_SVG + '</svg>' +
+      '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
       '<span class="hv3-cbtn__thr hv3-cbtn__thr--ult" data-val="0%" aria-hidden="true"></span>' +
       '<span class="hv3-cbtn__lock" aria-hidden="true"></span>' +
     '</button>' +
@@ -488,15 +562,44 @@ export function mountHudV3(root, callbacks, options) {
     '<button type="button" class="hv3-cbtn hv3-cbtn--pot" id="pBtnMp" data-hv3="potion-mp" aria-label="마나 물약">' +
       pngIcon(SKILL_ICON.potionMp, 'hv3-cbtn__img--pot') + '<i class="hv3-cbtn__cnt" id="pCntMp">1</i><span class="hv3-cbtn__thr" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
+    /* #70 안전 구역 상황별 원형 메달 버튼 — [대화]/[들어가기]/[나가기]/[열기]/[가호]/[이동] 짧은 라벨 */
     '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" aria-label="상호작용">' +
-      lineSvg(INTERACT_ICON) + '<span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+      lineSvg(INTERACT_ICON) + '<span class="hv3-cbtn__label" id="hv3ActLabel" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<div class="hv3-joy" id="a1Stick" data-hv3id="joystick" aria-hidden="true"><div class="hv3-joy__knob" id="a1StickKnob"></div></div>' +
     '<div class="hv3-toast" id="hv3Toast" role="status" aria-live="polite"></div>' +
     '<div class="hv3-exp" id="a1ExpBar" data-hv3id="exp" role="progressbar" aria-label="경험치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">' +
       '<div class="hv3-exp__track" id="barExp"><i></i></div><span class="hv3-exp__ticks" aria-hidden="true"></span><em id="txtExp" class="hv3-sr">EXP 0%</em>' +
+    '</div>' +
+    /* #71 전체 지도 모달 — 미니맵 터치로 열린다 */
+    '<div class="hv3-mapmodal" id="hv3MapModal" role="dialog" aria-modal="true" aria-label="전체 지도" aria-hidden="true">' +
+      '<div class="hv3-mapmodal__dim" data-map-close></div>' +
+      '<div class="hv3-mapmodal__frame" role="document">' +
+        '<div class="hv3-mapmodal__head">' +
+          '<div class="hv3-mapmodal__title"><b>아덴 왕국 전도</b><span id="hv3MapLoc">작은 고향 마을</span></div>' +
+          '<button type="button" class="hv3-mapmodal__x" id="hv3MapClose" aria-label="전체 지도 닫기">×</button>' +
+        '</div>' +
+        '<div class="hv3-mapmodal__stage">' +
+          '<img class="hv3-mapmodal__img" id="hv3MapImg" src="' + WORLD_MAP_SRC + '" alt="아덴 왕국 전체 지도" draggable="false">' +
+          '<i class="hv3-mapmodal__pin" id="hv3MapPin" aria-hidden="true"></i>' +
+        '</div>' +
+        '<div class="hv3-mapmodal__hint">미니맵·바깥을 누르거나 닫기 버튼으로 돌아간다</div>' +
+      '</div>' +
+    '</div>' +
+    /* 스킬 패널 — 우상단 3번째 책 메달리온(스킬)으로 열린다. 현재 직업·장착 스킬 목록 + 65종/스킬책 확장 안내 */
+    '<div class="hv3-skillpanel" id="hv3SkillPanel" role="dialog" aria-modal="true" aria-label="스킬" aria-hidden="true">' +
+      '<div class="hv3-skillpanel__dim" data-skill-close></div>' +
+      '<div class="hv3-skillpanel__frame" role="document">' +
+        '<div class="hv3-skillpanel__head">' +
+          '<div class="hv3-skillpanel__title"><b>스킬</b><span id="hv3SkillClass">모험자</span></div>' +
+          '<button type="button" class="hv3-mapmodal__x" id="hv3SkillClose" aria-label="스킬 창 닫기">×</button>' +
+        '</div>' +
+        '<div class="hv3-skillpanel__list" id="hv3SkillList"></div>' +
+        '<div class="hv3-skillpanel__future"><b>스킬 65종 · 스킬책</b><span>직업별 65종 스킬과 스킬책으로 배우는 스킬은 차례로 이 창에 펼쳐진다. 지금은 장착 중인 스킬만 보인다.</span></div>' +
+      '</div>' +
     '</div>';
   host.appendChild(dom);
+  dom.setAttribute('data-combat', 'combat');
 
   function $(id) { return dom.querySelector('#' + id); }
   var els = {
@@ -504,14 +607,16 @@ export function mountHudV3(root, callbacks, options) {
     lv: $('a1Emblem'), lvText: $('a1LvBadge'), portrait: $('a1PortraitImg'),
     bars: dom.querySelector('.hv3-bars'), barHp: $('barHp'), barMp: $('barMp'),
     txtHp: $('txtHp'), txtMp: $('txtMp'), hpVal: $('hv3HpVal'), mpVal: $('hv3MpVal'),
-    minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'), miniLabel: dom.querySelector('.hv3-mini-label'),
+    minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'),
+    mapModal: $('hv3MapModal'), mapClose: $('hv3MapClose'), mapImg: $('hv3MapImg'), mapPin: $('hv3MapPin'), mapLoc: $('hv3MapLoc'),
+    skillPanel: $('hv3SkillPanel'), skillClose: $('hv3SkillClose'), skillList: $('hv3SkillList'), skillClass: $('hv3SkillClass'),
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
     quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
     autoHunt: $('hv3AutoHunt'),
     slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
-    atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'),
+    atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'), act: $('tAct'), actLabel: $('hv3ActLabel'),
     exp: $('a1ExpBar'), expFill: dom.querySelector('#barExp > i'), txtExp: $('txtExp'),
     stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast')
   };
@@ -568,6 +673,11 @@ export function mountHudV3(root, callbacks, options) {
   var metrics = null;
   var minimapPainter = null;
   var slotClickSuppressUntil = 0;
+  var combatMode = true;              /* #70 전투 구역 = true · 안전 구역 = false (전투 버튼 자동 숨김) */
+  var mapOpen = false;
+  var mapCurrent = { key: MAP_FALLBACK, label: MAP_PIN[MAP_FALLBACK].label };
+  var skillsOpen = false;
+  var skillInfo = null;              /* { className, classId, skills: [{ slot, name, desc, icon, locked }] } — combat 이 setSkillInfo 로 넘긴다 */
   var swipe = { id: null, key: null, el: null, x0: 0, y0: 0, armed: false, timer: 0 };
 
   /* ── 자동 먹기 상태 (localStorage 저장 · 기본: 물약 HP/MP ON · 슬롯 그룹 OFF) ── */
@@ -738,17 +848,21 @@ export function mountHudV3(root, callbacks, options) {
     if (desk) {
       var u = Math.max(0.72, Math.min(1.25, Math.min(vw / 1344, vh / 756)));
       m.u = u;
-      m.lvD = Math.round(53 * u);
-      m.lvFont = Math.round(20 * u);
+      /* #72 원형 앤틱 골드 초상화 메달 — 기존 팔각 53u 보다 +17% 큰 62u(얼굴이 프레임에 꽉 차게 확대 크롭) */
+      m.lvD = Math.round(62 * u);
+      m.lvFont = Math.round(22 * u);
+      m.lvBadgeH = Math.max(13, Math.round(m.lvD * 0.25));
+      m.lvBadgeFont = Math.max(10, Math.round(m.lvD * 0.185));
+      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);   /* 메달 하단에 걸치는 Lv.1 배지 돌출 */
       m.stLeft = Math.round(s.left + 24 * u);
       m.stTop = Math.round(s.top + 18 * u);
-      m.barW = Math.round(172 * u);
-      m.hpH = Math.max(11, Math.round(14 * u));
-      m.mpH = Math.max(10, Math.round(13 * u));
-      m.barGap = Math.max(3, Math.round(3 * u));
-      m.mmSize = Math.round(134 * u);
+      m.barW = Math.round(178 * u);
+      m.hpH = Math.max(12, Math.round(15 * u));
+      m.mpH = Math.max(11, Math.round(14 * u));
+      m.barGap = Math.max(3, Math.round(4 * u));
+      m.mmSize = Math.round(144 * u);
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + Math.round(17 * u);      m.goldTop = Math.round(s.top + 23 * u);
+      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.round(10 * u);      m.goldTop = Math.round(s.top + 23 * u);
       m.goldH = Math.round(29 * u);
       m.goldFont = Math.round(20 * u);
       m.goldIcon = Math.round(22 * u);
@@ -779,7 +893,7 @@ export function mountHudV3(root, callbacks, options) {
       m.atkMarginB = Math.round(46 * u);   /* 퀵슬롯 줄 중심선과 시선 균형(하단 베젤에서 46u 올림) */
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(10 * u);
       m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 퀵슬롯 높이와 균형(≈106%) · 하단 기준선 정렬 */
-      m.autoSize = Math.round(38 * u);         /* 컴팩트 원형 AUTO 미니 버튼 — 슬롯 줄 오른쪽 */
+      m.autoSize = Math.round(m.skill * 0.84);  /* #69 AUTO 메달리온 — 회피/스킬(44u)보다 16% 아담 */
       m.autoGap = Math.round(12 * u);          /* 슬롯 줄 ↔ AUTO 간격 */
       m.dodge = m.skill;                       /* 회피 버튼 — 스킬 버튼과 같은 지름(호에서 분리된 단독 버튼) */
       m.dodgeGap = Math.round(10 * u);         /* AUTO ↔ 회피 간격 */
@@ -791,17 +905,21 @@ export function mountHudV3(root, callbacks, options) {
     } else {
       var k = Math.max(0.88, Math.min(1.18, short / 390));
       m.u = k;
-      m.lvD = Math.round(40 * k);
-      m.lvFont = Math.round(15 * k);
+      /* #72 원형 앤틱 골드 초상화 메달 — 기존 40k 보다 +17.5% 큰 47k */
+      m.lvD = Math.round(47 * k);
+      m.lvFont = Math.round(17 * k);
+      m.lvBadgeH = Math.max(12, Math.round(m.lvD * 0.25));
+      m.lvBadgeFont = Math.max(9, Math.round(m.lvD * 0.185));
+      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);
       m.stLeft = Math.round(s.left + 8 * k);
       m.stTop = Math.round(s.top + 8 * k);
-      m.barW = Math.round(Math.max(110, Math.min(150, 128 * k)));
-      m.hpH = Math.round(Math.max(12, 13 * k));
-      m.mpH = Math.round(Math.max(12, 13 * k));
-      m.barGap = Math.max(2, Math.round(2 * k));
-      m.mmSize = Math.round(88 * k);   /* 78 → 88 — HiDPI 와 함께 상향해 작은 화면에서도 지형이 읽히게 */
+      m.barW = Math.round(Math.max(110, Math.min(150, 132 * k)));
+      m.hpH = Math.round(Math.max(13, 14 * k));
+      m.mpH = Math.round(Math.max(13, 14 * k));
+      m.barGap = Math.max(2, Math.round(3 * k));
+      m.mmSize = Math.round(98 * k);   /* 88 → 98 — 얇은 둥근 네모 경계선·실루엣이 읽히게 소폭 상향 */
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + Math.round(16 * k);
+      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.round(8 * k);
       m.goldTop = Math.round(s.top + 4 * k);
       m.goldH = Math.round(25 * k);
       m.goldFont = Math.round(16 * k);
@@ -834,7 +952,7 @@ export function mountHudV3(root, callbacks, options) {
       m.atkMarginB = Math.round(52 * k);
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(6 * k);
       m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 44→36px(82%) · 요리/비약/탐험 칸과 한 줄 균형 · 하단 기준선 정렬 */
-      m.autoSize = Math.round(42 * k);         /* 컴팩트 원형 AUTO 미니 버튼 42px */
+      m.autoSize = Math.round(m.skill * 0.84);  /* #69 AUTO 메달리온 — 회피/스킬(42k)보다 16% 아담(35px) */
       m.autoGap = Math.round(12 * k);          /* 슬롯 줄 ↔ AUTO 간격 */
       m.dodge = m.skill;                       /* 회피 버튼 — 스킬 버튼과 같은 지름 42px */
       m.dodgeGap = Math.round(10 * k);         /* AUTO ↔ 회피 간격 */
@@ -858,6 +976,30 @@ export function mountHudV3(root, callbacks, options) {
 
   var joy = { active: false, id: null, ox: 0, oy: 0, dx: 0, dy: 0, vec: { x: 0, y: 0 }, len: 0, engages: 0, releases: 0, deadzone: 0.12 };
 
+  /* #70 상호작용 버튼 배치 — 전투 구역: 부채꼴 바깥 128° · 안전 구역: 우하단 메달 자리(공격 버튼 자리)에 상황별 메달 1개 */
+  function placeInteract() {
+    var m = metrics; var actNode = els.act || $('tAct'); if (!m || !actNode) return;
+    if (!combatMode) {
+      placeBtn(actNode, m.atkCx, m.atkCy, m.atk);
+      actNode.removeAttribute('data-deg'); actNode.removeAttribute('data-orbit-r');
+      actNode.setAttribute('data-placement', 'safe-context');
+      actNode.style.setProperty('--actLabel', Math.round(m.atk * 0.165) + 'px');
+      var acd0 = actNode.querySelector('.hv3-cbtn__cd');
+      if (acd0) acd0.style.fontSize = Math.round(m.atk * 0.24) + 'px';
+    } else {
+      var actR = m.orbitR + m.skill + Math.round(10 * m.u);
+      var actA = TACT_DEG * Math.PI / 180;
+      var actCx = m.atkCx + Math.cos(actA) * actR;
+      var actCy = m.atkCy - Math.sin(actA) * actR;
+      placeBtn(actNode, actCx, actCy, m.skill);
+      actNode.setAttribute('data-deg', String(TACT_DEG));
+      actNode.setAttribute('data-orbit-r', String(Math.round(actR * 100) / 100));
+      actNode.removeAttribute('data-placement');
+      var acd = actNode.querySelector('.hv3-cbtn__cd');
+      if (acd) acd.style.fontSize = Math.round(m.skill * 0.26) + 'px';
+    }
+  }
+
   function layout() {
     if (!dom.isConnected) return metrics;
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -868,14 +1010,18 @@ export function mountHudV3(root, callbacks, options) {
     m.atkCy = Math.round(vh - s.bottom - m.atkMarginB - m.atk / 2);
     metrics = m;
 
-    /* ① 좌상단 — 메달리온 + 슬림 HP/MP 바 */
+    /* ① 좌상단 — 원형 앤틱 골드 초상화 메달 + 하단 작은 Lv.1 배지 + 슬림 루비/사파이어 HP/MP 바 (#72) */
     els.status.style.left = m.stLeft + 'px';
     els.status.style.top = m.stTop + 'px';
     els.lv.style.width = m.lvD + 'px';
     els.lv.style.height = m.lvD + 'px';
     els.lv.style.fontSize = m.lvFont + 'px';
+    els.lv.style.setProperty('--lvb', m.lvBadgeOver + 'px');
+    els.lv.style.setProperty('--lvbh', m.lvBadgeH + 'px');
+    els.lv.style.setProperty('--lvbf', m.lvBadgeFont + 'px');
     els.bars.style.width = m.barW + 'px';
     els.bars.style.gap = m.barGap + 'px';
+    els.bars.style.marginLeft = (-Math.round(m.lvD * 0.10)) + 'px';
     els.barHp.style.height = m.hpH + 'px';
     els.barMp.style.height = m.mpH + 'px';
     var tipHp = Math.round(m.hpH * 0.58), tipMp = Math.round(m.mpH * 0.58);
@@ -891,12 +1037,11 @@ export function mountHudV3(root, callbacks, options) {
       if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
     });
 
-    /* ① 아래 — 사각 미니맵 (HiDPI: devicePixelRatio 최소 2배 · 1.5배 슈퍼샘플 → 흐릿함/계단 제거) */
+    /* ① 아래 — 반투명 둥근 네모 미니맵 (HiDPI: devicePixelRatio 최소 2배 · 1.5배 슈퍼샘플 → 흐릿함/계단 제거) */
     els.minimap.style.left = m.mmLeft + 'px';
     els.minimap.style.top = m.mmTop + 'px';
     els.minimap.style.width = m.mmSize + 'px';
     els.minimap.style.height = m.mmSize + 'px';
-    if (els.miniLabel) els.miniLabel.style.fontSize = (Math.round((m.desk ? 8.5 : 7) * m.u * 10) / 10) + 'px';
     var hidpi = Math.max(2, Math.min(4, window.devicePixelRatio || 1));
     var back = Math.max(256, Math.round(m.mmSize * hidpi * 1.5));
     if (els.minimapCv.width !== back) { els.minimapCv.width = back; els.minimapCv.height = back; }
@@ -954,9 +1099,7 @@ export function mountHudV3(root, callbacks, options) {
     var autoCx = m.slotRowRight + m.autoGap + m.autoSize / 2;
     if (els.autoHunt) {
       placeBtn(els.autoHunt, autoCx, autoCy, m.autoSize);
-      els.autoHunt.style.fontSize = Math.round(Math.max(9, m.autoSize * 0.26)) + 'px';
-      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
-      if (ahDot) { var ads = Math.round(Math.max(5, m.autoSize * 0.16)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
+      els.autoHunt.style.fontSize = Math.round(Math.max(8, m.autoSize * 0.235)) + 'px';
       m.autoCx = autoCx; m.autoCy = autoCy; m.autoR = m.autoSize / 2;
     }
     var dodgeCy = rowBottom - m.dodge / 2;
@@ -1031,17 +1174,8 @@ export function mountHudV3(root, callbacks, options) {
         cntEl.style.bottom = -Math.round(m.skill * 0.09) + 'px';
       }
     }
-    var actNode = $('tAct');
-    if (actNode) {
-      var actA = TACT_DEG * Math.PI / 180;
-      var actCx = m.atkCx + Math.cos(actA) * actR;
-      var actCy = m.atkCy - Math.sin(actA) * actR;
-      placeBtn(actNode, actCx, actCy, m.skill);
-      actNode.setAttribute('data-deg', String(TACT_DEG));
-      actNode.setAttribute('data-orbit-r', String(Math.round(actR * 100) / 100));
-      var actCd = actNode.querySelector('.hv3-cbtn__cd');
-      if (actCd) actCd.style.fontSize = Math.round(m.skill * 0.26) + 'px';
-    }
+    /* 동적 상호작용(tAct) — 전투 구역: 부채꼴 바깥 128° 호 버튼 · 안전 구역: 우하단 메달 자리(공격 버튼 중심)에 단독 메달(placeInteract) */
+    placeInteract();
     /* 장식 호 — 수학 82°~208° 구간만 은은한 원호 + 스킬 눈금 4개(42° 등간격) — 회피는 호 밖 단독 버튼 */
     var pad = Math.round(10 * m.u);
     var rs = Math.ceil((arcR + m.skill / 2 + pad) * 2);
@@ -1151,6 +1285,10 @@ export function mountHudV3(root, callbacks, options) {
     var act = $('tAct');
     if (!act) return;
     act.classList.toggle('is-hidden', !state.interact);
+    var lab = els.actLabel || $('hv3ActLabel');
+    if (lab) lab.textContent = state.interactLabel || '';
+    if (state.interact && state.interactLabel) act.setAttribute('aria-label', '상호작용 — ' + state.interactLabel);
+    else act.setAttribute('aria-label', '상호작용');
   }
 
   /* ── 조이스틱 (플로팅 · 평소 숨김 · 터치 지점에 떠오름) ── */
@@ -1247,7 +1385,8 @@ export function mountHudV3(root, callbacks, options) {
   bindClick('pBtnMp', function () { if (cb.onPotion) cb.onPotion('mp'); });
   bindClick('a1BagBtn', function () { if (cb.onBag) cb.onBag(); });
   bindClick('a1MenuRank', function () { if (cb.onRank) cb.onRank(); });
-  bindClick('a1MenuQuests', function () { if (cb.onQuest) cb.onQuest(); });
+  /* 2026-12-28 박지훈 님 확정 ("책은 스킬이지" · "스킬 종류 많으니") — 3번째 책 메달리온 = 스킬 패널. 퀘스트는 우측 퀘스트 배너(a1QuestToggle)에서만. */
+  bindClick('a1MenuQuests', function () { if (skillsOpen) closeSkills(); else openSkills(); if (cb.onSkills) cb.onSkills(); });
   bindClick('a1MenuSettings', function () { if (cb.onMenu) cb.onMenu(); });
   bindClick('a1QuestToggle', function () { if (cb.onQuest) cb.onQuest(); });
   /* #26 자동사냥 AUTO 토글 — 기본 OFF. 클릭 시 cb.onAutoHuntToggle() → act1_combat.toggleAutoHunt */
@@ -1261,6 +1400,121 @@ export function mountHudV3(root, callbacks, options) {
   /* 물약 2개(HP · MP)도 ↓ 스와이프 / 길게 누르기 / 우클릭으로 자동 먹기 ON·OFF */
   bindSwipeAuto(els.potHp, 'hp');
   bindSwipeAuto(els.potMp, 'mp');
+
+  /* ── #71 미니맵 터치 → 전체 지도 모달 · #70 안전 구역 전투 버튼 숨김 ── */
+  function syncMapPin() {
+    var p = MAP_PIN[mapCurrent.key] || MAP_PIN[MAP_FALLBACK];
+    if (els.mapPin) { els.mapPin.style.left = p.x + '%'; els.mapPin.style.top = p.y + '%'; }
+    if (els.mapLoc) els.mapLoc.textContent = mapCurrent.label || p.label;
+  }
+  function openMap() {
+    if (!els.mapModal) return api;
+    if (skillsOpen) closeSkills();
+    mapOpen = true;
+    syncMapPin();
+    els.mapModal.classList.add('is-open');
+    els.mapModal.setAttribute('aria-hidden', 'false');
+    if (els.minimap) els.minimap.setAttribute('aria-expanded', 'true');
+    return api;
+  }
+  function closeMap() {
+    if (!els.mapModal) return api;
+    mapOpen = false;
+    els.mapModal.classList.remove('is-open');
+    els.mapModal.setAttribute('aria-hidden', 'true');
+    if (els.minimap) els.minimap.setAttribute('aria-expanded', 'false');
+    return api;
+  }
+
+  /* ── 스킬 패널 (3번째 책 메달리온) — 현재 직업·장착 스킬 목록 + 향후 65종/스킬책 확장 안내 ── */
+  function defaultSkillInfo() {
+    function aria(id) { var e = $(id); return e ? (e.getAttribute('aria-label') || '') : ''; }
+    function img(id) { var e = $(id); var i = e ? e.querySelector('img.hv3-cbtn__img') : null; return i ? i.getAttribute('src') : ''; }
+    return {
+      className: '모험자',
+      classId: '',
+      skills: [
+        { slot: '기본 공격', name: '기본 공격', desc: '무기로 베어내는 기본 공격', icon: img('tAtk'), locked: false },
+        { slot: '10시 강공격', name: '강공격', desc: '한 박자 묵직한 강공격', icon: img('tHeavy'), locked: false },
+        { slot: '9시 주력', name: aria('hv3-tSkill1') || '주력 스킬', desc: '기본 기술서로 익히는 주력 스킬', icon: img('hv3-tSkill1'), locked: false },
+        { slot: '11시 주력 2', name: aria('hv3-tSkill2') || '주력 스킬 2', desc: '두 번째 주력 스킬', icon: img('hv3-tSkill2'), locked: false },
+        { slot: '12시 필살기', name: '등불 각성기', desc: '등불 불씨 100%에서 발동하는 필살기', icon: img('hv3-tSkill3'), locked: false },
+        { slot: '회피', name: '회피 구르기', desc: '빠르게 굴러 공격을 흘린다', icon: img('tDodge'), locked: false }
+      ]
+    };
+  }
+  function renderSkillPanel() {
+    if (!els.skillList) return;
+    var info = skillInfo || defaultSkillInfo();
+    if (els.skillClass) els.skillClass.textContent = info.className || '모험자';
+    var rows = (info.skills || []).map(function (sk) {
+      var ic = sk.icon ? '<img class="hv3-skillpanel__ico" src="' + sk.icon + '" alt="" aria-hidden="true" draggable="false">' : '';
+      return '<div class="hv3-skillpanel__row' + (sk.locked ? ' is-locked' : '') + '">' +
+        '<span class="hv3-skillpanel__pic">' + ic + '</span>' +
+        '<span class="hv3-skillpanel__txt"><b>' + (sk.name || '') + '</b><em>' + (sk.desc || '') + '</em></span>' +
+        '<i class="hv3-skillpanel__slot">' + (sk.locked ? '미습득' : (sk.slot || '')) + '</i>' +
+      '</div>';
+    }).join('');
+    els.skillList.innerHTML = rows;
+  }
+  function openSkills() {
+    if (!els.skillPanel) return api;
+    if (mapOpen) closeMap();
+    skillsOpen = true;
+    renderSkillPanel();
+    els.skillPanel.classList.add('is-open');
+    els.skillPanel.setAttribute('aria-hidden', 'false');
+    return api;
+  }
+  function closeSkills() {
+    if (!els.skillPanel) return api;
+    skillsOpen = false;
+    els.skillPanel.classList.remove('is-open');
+    els.skillPanel.setAttribute('aria-hidden', 'true');
+    return api;
+  }
+  function setSkillInfo(info) {
+    if (!info || typeof info !== 'object') return api;
+    skillInfo = { className: String(info.className || '모험자'), classId: String(info.classId || ''), skills: Array.isArray(info.skills) ? info.skills.slice() : [] };
+    if (skillsOpen) renderSkillPanel();
+    return api;
+  }
+  if (els.skillClose) els.skillClose.addEventListener('click', function (e) { e.preventDefault(); closeSkills(); });
+  if (els.skillPanel) els.skillPanel.addEventListener('click', function (e) {
+    if (e.target === els.skillPanel || (e.target && e.target.closest && e.target.closest('[data-skill-close]'))) closeSkills();
+  });
+  if (els.minimap) {
+    els.minimap.addEventListener('click', function (e) {
+      e.preventDefault();
+      if (typeof cb.onMap === 'function') { try { cb.onMap(); } catch (err) {} }
+      if (mapOpen) closeMap(); else openMap();
+    });
+  }
+  if (els.mapClose) els.mapClose.addEventListener('click', function (e) { e.preventDefault(); closeMap(); });
+  if (els.mapModal) els.mapModal.addEventListener('click', function (e) {
+    if (e.target === els.mapModal || (e.target && e.target.closest && e.target.closest('[data-map-close]'))) closeMap();
+  });
+  function onMapKey(e) { if (e.key === 'Escape') { if (mapOpen) closeMap(); if (skillsOpen) closeSkills(); } }
+  window.addEventListener('keydown', onMapKey);
+
+  function setCombatMode(on) {
+    on = !!on;
+    if (combatMode === on) return api;
+    combatMode = on;
+    dom.setAttribute('data-combat', on ? 'combat' : 'safe');
+    placeInteract();   /* 우하단 자리(전투 부채꼴 ↔ 안전 구역 메달 자리) 재배치 */
+    try { dom.dispatchEvent(new CustomEvent('hv3-combat-mode', { detail: { combat: on } })); } catch (e) {}
+    return api;
+  }
+  function setMapCurrent(key, label) {
+    key = String(key || '');
+    if (!MAP_PIN[key]) key = MAP_FALLBACK;
+    var lab = label != null ? String(label) : MAP_PIN[key].label;
+    if (mapCurrent.key === key && mapCurrent.label === lab) return api;
+    mapCurrent = { key: key, label: lab };
+    if (mapOpen) syncMapPin();
+    return api;
+  }
 
   var onResize = function () { layout(); };
   window.addEventListener('resize', onResize);
@@ -1294,6 +1548,7 @@ export function mountHudV3(root, callbacks, options) {
     }
     if (patch.portrait != null) state.portrait = String(patch.portrait);
     if (patch.interact != null) state.interact = !!patch.interact;
+    if (patch.interactLabel != null) state.interactLabel = String(patch.interactLabel);
     renderAll();
     maybeAutoPotion();
     return api;
@@ -1336,7 +1591,7 @@ export function mountHudV3(root, callbacks, options) {
   }
 
   function setPortrait(url) { state.portrait = url ? String(url) : ''; renderPortrait(); return api; }
-  function setInteract(on) { state.interact = !!on; renderInteract(); return api; }
+  function setInteract(on, label) { state.interact = !!on; if (label != null) state.interactLabel = String(label); renderInteract(); return api; }
 
   /* ── 2026-12-26 1막 3단계 스토리 해금 UI ──
    *  setSkillLocks({ attack, skill1, ult }) — true = 아직 안 배운 자리(잠금) · false = 해금
@@ -1451,6 +1706,19 @@ export function mountHudV3(root, callbacks, options) {
     setSkillLocks: setSkillLocks,
     setUlt: setUlt,
     setAutoHunt: setAutoHunt,
+    /* #70 안전 구역 전투 버튼 숨김 · #71 전체 지도 모달 / 현재 위치 핀 */
+    setCombatMode: setCombatMode,
+    getCombatMode: function () { return combatMode; },
+    openMap: openMap,
+    closeMap: closeMap,
+    isMapOpen: function () { return mapOpen; },
+    setMapCurrent: setMapCurrent,
+    /* 스킬 패널 — 3번째 책 메달리온(스킬) */
+    setSkillInfo: setSkillInfo,
+    openSkills: openSkills,
+    closeSkills: closeSkills,
+    isSkillsOpen: function () { return skillsOpen; },
+    getMapPin: function () { var p = MAP_PIN[mapCurrent.key] || MAP_PIN[MAP_FALLBACK]; return { key: mapCurrent.key, label: mapCurrent.label, x: p.x, y: p.y }; },
     getAutoHunt: function () { return { enabled: !!state.autoHunt.enabled, active: !!state.autoHunt.active, state: state.autoHunt.state, reason: state.autoHunt.reason, autoUlt: !!state.autoHunt.autoUlt }; },
     setCooldown: setCooldown,
     setSlots: setSlots,
@@ -1483,6 +1751,7 @@ export function mountHudV3(root, callbacks, options) {
     destroy: function () {
       clearTimeout(toastTimer);
       cancelSwipe();
+      window.removeEventListener('keydown', onMapKey);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('pointerdown', onPointerDown, true);

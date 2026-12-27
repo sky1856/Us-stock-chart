@@ -393,7 +393,7 @@ body.a1-wake-cine #a1Prompt, body.a1-wake-cine #a1Upgrade{opacity:0;}
 body.a1-wake-cine #a1Zone{opacity:0 !important;transition:none;}
 body.a1-wake-cine #a1Toast{opacity:0;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=4">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=5">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -832,7 +832,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_world.js?v=8"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=6"></script>
 <script src="./src/act1/act1_audio.js?v=3"></script>
-<script src="./src/act1/act1_combat.js?v=16"></script>
+<script src="./src/act1/act1_combat.js?v=17"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1092,7 +1092,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=7';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=8';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
@@ -1106,6 +1106,7 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=7';
     onBag: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.openBag) a.openBag(); } },
     onRank: function () { call('toggleMenu', 'rank'); },
     onQuest: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(); } },
+    onSkills: function () { var a = window.A1; if (a && a.closeMenu) a.closeMenu(); },   /* 우상단 3번째 책 메달리온 = 스킬 패널(HUD 내장) · 퀘스트는 퀘스트 배너에서 */
     onMenu: function () { call('toggleMenu', 'menu'); },
     onSlot: function (i) { call('onSlot', i); },
     onJoystick: function (v) { call('onHudJoystick', v); },

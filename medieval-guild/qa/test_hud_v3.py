@@ -81,11 +81,11 @@ MEASURE_JS = r"""() => {
   add('exp', '#a1ExpBar'); add('stick', '#a1Stick'); add('ring', '#hv3ClusterRing');
   add('hv3AutoHunt', '#hv3AutoHunt');
 
-  const menuStyle = menuBtns.map(el => { const cs = getComputedStyle(el); const svg = el.querySelector('svg'); const sr = svg ? svg.getBoundingClientRect() : null;
+  const menuStyle = menuBtns.map(el => { const cs = getComputedStyle(el); const img = el.querySelector('img.hv3-mbtn__img'); const ir = img ? img.getBoundingClientRect() : null; const ic = img ? getComputedStyle(img) : null;
     return { id: el.id, bg: cs.backgroundColor, bgImg: cs.backgroundImage, bw: cs.borderTopWidth, bt: cs.borderTopStyle, bcol: cs.borderTopColor,
-      radius: cs.borderTopLeftRadius, shadow: cs.boxShadow, svgW: sr ? +sr.width.toFixed(1) : null, svgH: sr ? +sr.height.toFixed(1) : null,
-      svgStroke: svg ? Array.from(svg.querySelectorAll('[stroke]')).map(n => n.getAttribute('stroke')).slice(0, 8) : [],
-      svgFill: svg ? Array.from(svg.querySelectorAll('[fill]')).map(n => n.getAttribute('fill')).slice(0, 8) : [] }; });
+      radius: cs.borderTopLeftRadius, shadow: cs.boxShadow, filter: cs.filter, svgCount: el.querySelectorAll('svg').length,
+      img: img ? { src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0, nw: img.naturalWidth, nh: img.naturalHeight,
+        w: ir ? +ir.width.toFixed(1) : null, h: ir ? +ir.height.toFixed(1) : null, radius: ic.borderTopLeftRadius, fit: ic.objectFit, op: +parseFloat(ic.opacity).toFixed(2) } : null }; });
   const orbitIds = ['tHeavy','hv3-tSkill1','hv3-tSkill2','hv3-tSkill3','tDodge','pBtnHp','pBtnMp'];
   const orbitTexts = orbitIds.map(id => {
     const el = document.getElementById(id);
@@ -122,18 +122,46 @@ MEASURE_JS = r"""() => {
   const lvText = document.getElementById('a1LvBadge');
   const hpValEl = document.getElementById('hv3HpVal'), mpValEl = document.getElementById('hv3MpVal');
   const miniLabel = document.querySelector('.hv3-mini-label');
+  const lvCs = lvEl ? getComputedStyle(lvEl) : null;
+  const porEl = document.getElementById('a1PortraitImg');
+  const mmEl = document.getElementById('a1Minimap'); const mmCs = mmEl ? getComputedStyle(mmEl) : null;
+  const mmR = mmEl ? R(mmEl) : null;
+  let mmPixA = null;
+  try { const cv = document.getElementById('a1MinimapCv'); const cx = cv.getContext('2d'); const d8 = cx.getImageData(6, 6, 1, 1).data; mmPixA = d8[3]; } catch (e) {}
   const topLeft = {
     oct: lvFrame ? getComputedStyle(lvFrame).clipPath : null,
+    frameClip: lvFrame ? getComputedStyle(lvFrame).clipPath : null,
+    frameRadius: lvFrame ? getComputedStyle(lvFrame).borderTopLeftRadius : null,
+    lvRadius: lvCs ? lvCs.borderTopLeftRadius : null,
+    lvD: lvEl ? +R(lvEl).w.toFixed(1) : null,
     rivets: lvEl ? lvEl.querySelectorAll('.hv3-lv__rivet').length : 0,
     lvText: lvText ? lvText.textContent : null,
     lvTextRect: lvText ? R(lvText) : null,
+    portraitTransform: porEl ? getComputedStyle(porEl).transform : null,
+    portraitRadius: porEl ? getComputedStyle(porEl).borderTopLeftRadius : null,
     hpVal: hpValEl ? hpValEl.textContent : null, mpVal: mpValEl ? mpValEl.textContent : null,
     hpValSize: hpValEl ? +parseFloat(getComputedStyle(hpValEl).fontSize).toFixed(1) : null,
     hpIco: !!(document.querySelector('#barHp .hv3-bar__ico svg')), mpIco: !!(document.querySelector('#barMp .hv3-bar__ico svg')),
     ticks: document.querySelectorAll('.hv3-bar__ticks').length,
+    cmpCount: document.querySelectorAll('.hv3-mini-cmp').length,
     cmp: Array.from(document.querySelectorAll('.hv3-mini-cmp')).map(e => e.textContent.trim()),
     miniLabel: miniLabel ? miniLabel.textContent.trim() : null,
-    miniLabelRect: miniLabel ? R(miniLabel) : null
+    mmTag: mmEl ? mmEl.tagName : null,
+    mmRadius: mmCs ? mmCs.borderTopLeftRadius : null,
+    mmRadiusPct: (mmCs && mmR && mmR.w > 0) ? +(parseFloat(mmCs.borderTopLeftRadius) / mmR.w * 100).toFixed(1) : null,
+    mmBorderW: mmCs ? parseFloat(mmCs.borderTopWidth) : null,
+    mmPointer: mmCs ? mmCs.pointerEvents : null,
+    mmPixAlpha: mmPixA,
+    ultFrame: (() => { const u = document.getElementById('hv3-tSkill3'); const f = u ? u.querySelector('svg.hv3-ultframe') : null;
+      return f ? { exists: true, pts: f.querySelectorAll('g.hv3-ultframe__pts path').length, rings: f.querySelectorAll('circle').length,
+        diamonds4: (() => { const pts = f.querySelectorAll('g.hv3-ultframe__pts path'); if (pts.length !== 4) return false;
+          const bb = Array.from(pts).map(p => p.getBBox()); const hasTop = bb.some(b => b.y < 2), hasBot = bb.some(b => b.y + b.height > 98), hasL = bb.some(b => b.x < 2), hasR = bb.some(b => b.x + b.width > 98);
+          return hasTop && hasBot && hasL && hasR; })() } : { exists: false, pts: 0, rings: 0, diamonds4: false }; })(),
+    ultAura: !!document.querySelector('#hv3-tSkill3 .hv3-ult-aura'),
+    ultEmber: !!document.querySelector('#hv3-tSkill3 .hv3-ult-ember'),
+    autoMedal: (() => { const a = document.getElementById('hv3AutoHunt'); const svg = a ? a.querySelector('svg.hv3-autohunt__medal') : null;
+      return { hasSvg: !!svg, arrows: svg ? svg.querySelectorAll('g.hv3-autohunt__arrows path').length : 0, heads: svg ? svg.querySelectorAll('g.hv3-autohunt__heads polygon').length : 0,
+        studs: svg ? svg.querySelectorAll('g:not(.hv3-autohunt__arrows):not(.hv3-autohunt__heads) path').length : 0, hasDot: !!(a && a.querySelector('.hv3-autohunt__dot')) }; })()
   };
   const m = (window.__hud && window.__hud.getMetrics) ? window.__hud.getMetrics() : null;
   const st = document.getElementById('a1Stick'); const stCs = st ? getComputedStyle(st) : null;
@@ -168,6 +196,9 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     """한 화면(데스크톱/모바일) 검증 + 캡처."""
     pg.goto(base + PAGE, wait_until='domcontentloaded', timeout=60000)
     pg.wait_for_function('() => window.__hudV3Ready === true', timeout=20000)
+    # #72 원형 초상화 메달 검증 — 실게임과 같은 초상화(전사 남)를 넣어 얼굴 확대 크롭·하단 Lv.1 배지까지 실측
+    pg.evaluate("() => window.__hud.setPortrait('./assets/portraits/act1-hero-warrior-m.jpg')")
+    pg.wait_for_function("() => { const i = document.getElementById('a1PortraitImg'); return i && i.complete && i.naturalWidth > 0; }", timeout=10000)
     pg.wait_for_timeout(220)
     if mobile:
         # 실기기 safe-area 와 동일한 CSS 변수(노치 L/R 59 · 홈바 B 21)를 주입하고 재배치
@@ -281,30 +312,48 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(mm['t'] >= it['bars']['b'] - 0.5 and mm['t'] >= st['b'] + 4, '미니맵이 HP/MP 바 바로 아래가 아님 (gap %.1f)' % (mm['t'] - st['b']))
     chk(abs(mm['l'] - st['l']) <= 2.0, '미니맵 좌측 정렬 아님 (%.1f vs %.1f)' % (mm['l'], st['l']))
     chk(mm['b'] <= h - sB, '미니맵 세로 이탈')
-    # ①-2 확정 2안 좌상단 — 팔각 금속 초상화 프레임 · 리본 Lv · 테이퍼드 HP/MP 바(수치·아이콘·눈금) · N/E/S/W 미니맵
+    # ①-2 #72 좌상단 통일 — 원형 앤틱 골드 초상화 메달(기존보다 +15~20% 확대 · 얼굴 확대 크롭) + 하단 Lv.1 배지 + 루비/사파이어 바
     tl = m['topLeft']
-    chk('polygon(' in (tl['oct'] or ''), '초상화 프레임이 팔각 clip-path 아님: %s' % (tl['oct'],))
+    chk(tl['frameClip'] in ('none', None), '#72 초상화 프레임이 원형이 아님(팔각 clip-path 잔존): %s' % (tl['frameClip'],))
+    chk(tl['lvRadius'] == '50%' and tl['frameRadius'] == '50%', '#72 초상화 메달 원형 아님 radius %s / %s' % (tl['lvRadius'], tl['frameRadius']))
     chk(tl['rivets'] == 4, '초상화 다이아몬드 징 %s개 (4 기대)' % tl['rivets'])
+    lv_min = 62 if not mobile else 46
+    chk(tl['lvD'] is not None and tl['lvD'] >= lv_min, '#72 초상화 메달 %.1fpx (< %d — 기존보다 15~20%% 확대 기대)' % (tl['lvD'] or 0, lv_min))
+    chk(tl['portraitRadius'] == '50%', '#72 초상화 이미지 원형 아님 %s' % tl['portraitRadius'])
+    chk(tl['portraitTransform'] not in (None, 'none', 'matrix(1, 0, 0, 1, 0, 0)'), '#72 초상화 확대 크롭(scale) 없음: %s' % (tl['portraitTransform'],))
     chk(tl['lvText'] == 'Lv.1', 'Lv 배지 텍스트 %r' % (tl['lvText'],))
+    chk(tl['lvTextRect'] is not None and tl['lvTextRect']['t'] >= it['lv']['b'] - it['lv']['h'] * 0.35 and tl['lvTextRect']['b'] > it['lv']['b'] - 1, '#72 Lv.1 배지가 메달 하단에 걸쳐 있지 않음 %s vs lv.b %.1f' % (tl['lvTextRect'], it['lv']['b']))
+    chk(tl['lvTextRect']['b'] <= mm['t'] - 1, '#72 Lv.1 배지가 미니맵과 겹침/붙음 badge.b %.1f mm.t %.1f' % (tl['lvTextRect']['b'], mm['t']))
+    gap_badge_mm = mm['t'] - tl['lvTextRect']['b']
+    chk(2.0 <= gap_badge_mm <= 22.0, '#72 Lv.1 배지 ↔ 미니맵 세로 간격 %.1fpx (2~22 기대)' % gap_badge_mm)
     chk(tl['hpVal'] == '100/100' and tl['mpVal'] == '60/60', 'HP/MP 수치 표시 %s / %s' % (tl['hpVal'], tl['mpVal']))
     chk(tl['hpValSize'] and tl['hpValSize'] >= 8, 'HP 수치 글자 크기 %s' % tl['hpValSize'])
     chk(tl['hpIco'] and tl['mpIco'] and tl['ticks'] == 2, 'HP/MP 아이콘·눈금 %s %s %s' % (tl['hpIco'], tl['mpIco'], tl['ticks']))
-    chk(tl['cmp'] == ['N', 'E', 'S', 'W'], '미니맵 나침반 각인 %s' % (tl['cmp'],))
-    chk(tl['miniLabel'] == '작은 고향 마을', '미니맵 한글 라벨 %r' % (tl['miniLabel'],))
+    # ①-3 #71 반투명 미니맵 — 둥근 네모 · 얇은 경계선 · N/E/S/W 0 · 터치 가능(전체 지도)
+    chk(tl['cmpCount'] == 0 and tl['cmp'] == [], '#71 N/E/S/W 나침반 알약 잔존 %d개 %s' % (tl['cmpCount'], tl['cmp']))
+    chk(tl['miniLabel'] is None, '#71 미니맵 라벨 잔존 %r' % (tl['miniLabel'],))
+    chk(tl['mmRadiusPct'] is not None and 8.0 <= tl['mmRadiusPct'] <= 26.0, '#71 미니맵 둥근 네모 반경 %.1f%%' % (tl['mmRadiusPct'] or 0))
+    chk(tl['mmBorderW'] is not None and tl['mmBorderW'] <= 1.05, '#71 미니맵 경계선 두께 %.2fpx (얇은 1px 기대)' % (tl['mmBorderW'] or 0))
+    chk(tl['mmPixAlpha'] is not None and 40 <= tl['mmPixAlpha'] <= 190, '#71 미니맵 반투명 아님 — 캔버스 픽셀 알파 %s (40~190 기대)' % tl['mmPixAlpha'])
+    chk(tl['mmPointer'] == 'auto', '#71 미니맵 터치 불가 pointer-events %s' % tl['mmPointer'])
+    out[name]['minimapStyle'] = {k: tl[k] for k in ('mmRadiusPct', 'mmBorderW', 'mmPixAlpha', 'mmPointer', 'lvD', 'lvTextRect')}
     # ② 상단 중앙 골드 뱃지
     g = it['gold']
     chk(abs(g['cx'] - w / 2) <= 2.0, '골드 뱃지 중앙 정렬 아님 (cx %.1f / %.1f)' % (g['cx'], w / 2))
     chk(g['t'] < 60, '골드 뱃지가 상단이 아님 (t %.1f)' % g['t'])
     chk(m['texts']['gold'] == '23' and m['texts']['lv'] == 'Lv.1', '초기 텍스트 %s / %s' % (m['texts']['gold'], m['texts']['lv']))
-    # ③ 우상단 #63 앤틱 골드 금속 메달리온 4개(다크 에스프레소 배경 + 골드 테 + 베벨·그림자) + 바로 아래 퀘스트 1줄
+    # ③ 우상단 실사 3D 앤틱 골드 메달리온 4종 (assets/icons/hud/hud-*.png 256×256 투명 RGBA) + 바로 아래 퀘스트 1줄
+    menuWant = {'a1BagBtn': 'hud-bag.png', 'a1MenuRank': 'hud-helm.png', 'a1MenuQuests': 'hud-codex.png', 'a1MenuSettings': 'hud-menu.png'}
     chk(m['menuCount'] == 4, '우상단 아이콘 %d개 (4 기대)' % m['menuCount'])
     for ms in m['menuStyle']:
-        chk('radial-gradient' in (ms.get('bgImg') or ''), '#63 메뉴 메달리온 배경 그라데이션 없음: %s' % (ms.get('bgImg', ''))[:80])
-        chk(ms['bw'] == '1px' and ms['bt'] == 'solid', '#63 메뉴 메달리온 골드 테 없음: %s %s' % (ms['bw'], ms['bt']))
-        chk(ms['radius'] == '50%', '#63 메뉴 메달리온 원형 아님: %s' % ms['radius'])
-        chk(ms['shadow'] != 'none' and 'inset' in ms['shadow'], '#63 메뉴 메달리온 베벨/그림자 없음: %s' % (ms['shadow'] or '')[:80])
-        chk(ms['svgW'] is not None and 22 <= ms['svgW'] <= 30, '#63 메뉴 글리프 크기 %s (22~30 기대)' % ms['svgW'])
-        chk(any('hv3-gold-metal' in (x or '') or 'hv3-gold-hi' in (x or '') for x in (ms['svgStroke'] + ms['svgFill'])), '#63 메뉴 글리프가 앤틱 골드 그라데이션 아님: %s' % ((ms['svgStroke'] + ms['svgFill'])[:4],))
+        im = ms.get('img')
+        chk(im is not None and im['ok'] and im['nw'] == 256 and im['nh'] == 256, '상단 메달리온 PNG 256×256 로드 실패: %s' % (im,))
+        chk(im is not None and ('/assets/icons/hud/' + menuWant.get(ms['id'], '?')) in (im['src'] or ''), '상단 메달리온 PNG 경로 %s (기대 %s)' % (im and im['src'], menuWant.get(ms['id'])))
+        chk(im is not None and im['fit'] == 'contain' and im['radius'] == '50%' and im['op'] >= 0.99, '상단 메달리온 img 규격 %s' % (im,))
+        chk(ms['bw'] == '0px' and ms['bgImg'] == 'none' and ms['shadow'] == 'none' and ms['svgCount'] == 0, '중복 테두리/배경/SVG 잔존: %s' % ({k: ms[k] for k in ('bw', 'bgImg', 'shadow', 'svgCount')},))
+        chk(ms['radius'] == '50%' and 'drop-shadow' in (ms['filter'] or ''), '메달리온 버튼 원형/그림자 %s / %s' % (ms['radius'], ms['filter'][:60]))
+        bi = it.get('menu' + str(m['menuStyle'].index(ms)))
+        chk(im is not None and bi is not None and abs(im['w'] - bi['w']) <= 1.0 and abs(im['h'] - bi['h']) <= 1.0, '메달리온 img 가 버튼을 꽉 채우지 않음 %s vs %s' % ((im and im['w']), bi and bi['w']))
     mb = [it['menu0'], it['menu1'], it['menu2'], it['menu3']]
     chk(all(mb[i]['r'] <= mb[i + 1]['l'] + 0.5 for i in range(3)), '메뉴 아이콘 가로 순서/간격 겹침')
     chk(abs(mb[3]['r'] - (w - sR)) <= 32, '메뉴 우측 정렬 이탈 (%.1f vs %.1f)' % (mb[3]['r'], w - sR))
@@ -323,7 +372,10 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         # 스킬 아이콘 = 저장소 PNG(스킬/무기 glb 실사 아이콘 모두 허용 — 필살기 《등불 각성기》는 relic-lantern PNG)
         chk(('/assets/skills/' in (ot['imgSrc'] or '')) or ('/assets/icons/glb/' in (ot['imgSrc'] or '')), '%s 아이콘이 저장소 PNG 아님: %s' % (ot['id'], ot['imgSrc']))
         chk(ot['imgCover'] == 'cover', '%s 아이콘 object-fit %s (cover 기대)' % (ot['id'], ot['imgCover']))
-        chk(not ot['hasSvg'], '%s 에 구형 라인 SVG 잔존' % ot['id'])
+        if ot['id'] != 'hv3-tSkill3':
+            chk(not ot['hasSvg'], '%s 에 구형 라인 SVG 잔존' % ot['id'])
+        else:
+            chk(ot['hasSvg'], '#68 필살기 등불 전용 프레임 SVG 없음')
         chk(ot['aria'], '%s 버튼 aria-label 없음' % ot['id'])
         if ot['id'] == 'pBtnHp' or ot['id'] == 'pBtnMp':
             chk(ot['hasCnt'], '%s 물약 수 뱃지 없음' % ot['id'])
@@ -369,8 +421,14 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(8.0 <= gap_slot_auto <= 20.0, '퀵슬롯 줄 ↔ AUTO 간격 %.1fpx (8~20 기대)' % gap_slot_auto)
     gap_auto_dodge = dod['l'] - aut['r']
     chk(6.0 <= gap_auto_dodge <= 18.0, 'AUTO ↔ 회피 간격 %.1fpx (6~18 기대)' % gap_auto_dodge)
-    chk(dod['w'] >= 40 and aut['w'] >= 36, '회피 %s / AUTO %s 크기 부족' % (dod['w'], aut['w']))
-    out[name]['standalone'] = {'dodgeAtkGap': round(d_atk, 1), 'dodgeFanGap': round(d_fan, 1), 'slotAutoGap': round(gap_slot_auto, 1), 'autoDodgeGap': round(gap_auto_dodge, 1)}
+    chk(dod['w'] >= 40 and aut['w'] >= 32, '회피 %s / AUTO %s 크기 부족' % (dod['w'], aut['w']))
+    # #69 AUTO 메달리온 — 회피/스킬보다 15~20% 아담
+    auto_ratio = aut['w'] / dod['w']
+    chk(0.78 <= auto_ratio <= 0.88, '#69 AUTO 크기 비 %.3f (회피/스킬 대비 15~20%% 작아야 — 0.78~0.88)' % auto_ratio)
+    am = m['topLeft']['autoMedal']
+    chk(am['hasSvg'] and am['arrows'] == 2 and am['heads'] == 2 and am['studs'] == 4, '#69 AUTO 앤틱 브론즈 메달 SVG(화살표 2·촉 2·징 4) 아님: %s' % (am,))
+    chk(not am['hasDot'], '#69 AUTO 평면 회색 점(.hv3-autohunt__dot) 잔존')
+    out[name]['standalone'] = {'dodgeAtkGap': round(d_atk, 1), 'dodgeFanGap': round(d_fan, 1), 'slotAutoGap': round(gap_slot_auto, 1), 'autoDodgeGap': round(gap_auto_dodge, 1), 'autoRatio': round(auto_ratio, 3)}
     # ② 물약 2개 — 부채꼴 밖 독립 트랙(퀵슬롯 줄 바로 왼쪽 · 하단 정렬)
     sr0 = m['slotRow']
     for pid in ('pBtnHp', 'pBtnMp'):
@@ -425,10 +483,37 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
       ['tAtk','tHeavy','tDodge','hv3-tSkill1','hv3-tSkill2','hv3-tSkill3','pBtnHp','pBtnMp','a1BagBtn','a1MenuRank','a1MenuQuests','a1MenuSettings','a1QuestToggle'].forEach(click);
       return JSON.parse(JSON.stringify(window.__hudV3Hits));
     }""")
-    exp_hits = {'attack': 1, 'heavy': 1, 'dodge': 1, 'skill1': 1, 'skill2': 1, 'skill3': 1, 'potionHp': 1, 'potionMp': 1, 'bag': 1, 'rank': 1, 'quest': 2, 'menu': 1}
+    exp_hits = {'attack': 1, 'heavy': 1, 'dodge': 1, 'skill1': 1, 'skill2': 1, 'skill3': 1, 'potionHp': 1, 'potionMp': 1, 'bag': 1, 'rank': 1, 'quest': 1, 'menu': 1}
     for k, v in exp_hits.items():
         chk(hits.get(k) == v, '콜백 %s %s회 (기대 %d)' % (k, hits.get(k), v))
     out[name]['hits'] = hits
+
+    # ── 5-2. 우상단 3번째 책 메달리온 = 스킬 패널 (2026-12-28 확정 "책은 스킬이지") · 퀘스트는 퀘스트 배너에서 ──
+    sp = pg.evaluate("""() => { const b = document.getElementById('a1MenuQuests'); const p = document.getElementById('hv3SkillPanel');
+      return { open: p.classList.contains('is-open'), aria: b.getAttribute('aria-label'), title: b.getAttribute('title'), data: b.getAttribute('data-hv3'),
+        rows: p.querySelectorAll('.hv3-skillpanel__row').length, cls: document.getElementById('hv3SkillClass').textContent,
+        future: p.querySelector('.hv3-skillpanel__future').textContent, names: Array.from(p.querySelectorAll('.hv3-skillpanel__row b')).map(e => e.textContent),
+        imgs: Array.from(p.querySelectorAll('.hv3-skillpanel__row img')).map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
+        pc: getComputedStyle(p.querySelector('.hv3-skillpanel__frame')).backgroundImage.slice(0, 70),
+        pr: (() => { const r = p.querySelector('.hv3-skillpanel__frame').getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })(),
+        questBtn: !!document.getElementById('a1QuestToggle') }; }""")
+    out[name]['skillsPanel'] = sp
+    chk(sp['open'] is True, '책 메달리온 클릭 → 스킬 패널이 열리지 않음')
+    chk(sp['aria'] == '스킬' and sp['title'] == '스킬' and sp['data'] == 'skills', '3번째 책 버튼이 스킬 버튼이 아님 aria=%r title=%r data=%r' % (sp['aria'], sp['title'], sp['data']))
+    chk(sp['rows'] >= 6, '스킬 패널 목록 행 수 %s (6 기대)' % sp['rows'])
+    chk('기본 공격' in sp['names'] and '회피 구르기' in sp['names'] and any('등불' in n for n in sp['names']), '스킬 패널 장착 스킬 이름 %s' % (sp['names'],))
+    chk('65종' in (sp['future'] or '') and '스킬책' in (sp['future'] or ''), '스킬 패널 65종/스킬책 확장 안내 누락: %r' % ((sp['future'] or '')[:80],))
+    chk('linear-gradient' in (sp['pc'] or ''), '스킬 패널 다크/앤틱골드 프레임 아님: %s' % (sp['pc'],))
+    chk(sp['pr']['l'] >= -0.6 and sp['pr']['r'] <= w + 0.6 and sp['pr']['t'] >= -0.6 and sp['pr']['b'] <= h + 0.6, '스킬 패널이 화면 밖 %s' % (sp['pr'],))
+    chk(sp['questBtn'] is True, '퀘스트 배너(a1QuestToggle)가 사라짐')
+    if not mobile:
+        pg.screenshot(path=os.path.join(DOWNLOADS, 'hud-v3-desktop-skills.png'), timeout=60000)
+    pg.evaluate("() => document.getElementById('hv3SkillClose').click()")
+    pg.wait_for_timeout(200)
+    chk(pg.evaluate("() => !window.__hud.isSkillsOpen() && !document.getElementById('hv3SkillPanel').classList.contains('is-open')"), '스킬 패널 닫기 실패')
+    # 퀘스트 배너 클릭은 여전히 퀘스트 콜백(quest)만 호출한다
+    qh = pg.evaluate("() => { document.getElementById('a1QuestToggle').click(); return { q: window.__hudV3Hits.quest, skills: window.__hud.isSkillsOpen() }; }")
+    chk(qh['q'] == 2 and qh['skills'] is False, '퀘스트 배너 클릭이 퀘스트만 열지 않음 %s' % (qh,))
 
     # ── 6. 상태 갱신 API ──
     st2 = pg.evaluate("""() => {
@@ -492,6 +577,58 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk('is-locked' not in lock['attack']['cls'] and lock['attack']['imgOp'] == 1, '#53 공격 버튼이 잠금으로 보임(해제 상태여야 함) %s' % (lock['attack'],))
     pg.evaluate("() => window.__hud.setSkillLocks({ attack: false, skill1: false, ult: false })")
     pg.wait_for_timeout(80)
+
+    # ── 6-1. #68 12시 필살기 《등불》 전용 프레임 + 충전 발광 단계 ──
+    ULT_SNAP = """() => { const e = document.getElementById('hv3-tSkill3');
+      const aura = e.querySelector('.hv3-ult-aura'), frame = e.querySelector('svg.hv3-ultframe'), ember = e.querySelector('.hv3-ult-ember');
+      return { cls: e.className, ult: e.style.getPropertyValue('--ult'), thr: e.querySelector('.hv3-cbtn__thr--ult').getAttribute('data-val'),
+        auraOp: +parseFloat(getComputedStyle(aura).opacity).toFixed(2), frameOp: +parseFloat(getComputedStyle(frame).opacity).toFixed(2),
+        emberOp: +parseFloat(getComputedStyle(ember).opacity).toFixed(2), frameFilter: getComputedStyle(frame).filter,
+        readyAnim: getComputedStyle(e).animationName, frameAnim: getComputedStyle(frame).animationName }; }"""
+    ultst = {}
+    pg.evaluate("() => window.__hud.setUlt(0, 'charging')"); pg.wait_for_timeout(380)
+    ultst['zero'] = pg.evaluate(ULT_SNAP)
+    pg.evaluate("() => window.__hud.setUlt(62, 'charging')"); pg.wait_for_timeout(380)
+    ultst['mid'] = pg.evaluate(ULT_SNAP)
+    pg.evaluate("() => window.__hud.setUlt(100, 'ready')"); pg.wait_for_timeout(420)
+    ultst['ready'] = pg.evaluate(ULT_SNAP)
+    pg.evaluate("() => { window.__hud.setSkillLocks({ ult: true }); window.__hud.setUlt(0, 'locked'); }"); pg.wait_for_timeout(420)
+    ultst['locked'] = pg.evaluate(ULT_SNAP)
+    pg.evaluate("() => { window.__hud.setSkillLocks({ ult: false }); window.__hud.setUlt(0, 'charging'); }"); pg.wait_for_timeout(320)
+    out[name]['ultStates'] = ultst
+    tl0 = m['topLeft']
+    chk(tl0['ultFrame']['exists'] and tl0['ultFrame']['pts'] == 4 and tl0['ultFrame']['diamonds4'], '#68 등불 전용 프레임 4방향 다이아몬드 아님: %s' % (tl0['ultFrame'],))
+    chk(tl0['ultFrame']['rings'] >= 3, '#68 등불 프레임 이중 링 부족 circles=%s' % tl0['ultFrame']['rings'])
+    chk(tl0['ultAura'] and tl0['ultEmber'], '#68 등불 후광/불광 레이어 없음')
+    chk('is-ult-charging' in ultst['zero']['cls'] and ultst['zero']['ult'] == '0.000', '#68 0%% 충전 상태 %s' % (ultst['zero'],))
+    chk(ultst['zero']['auraOp'] <= 0.03 and ultst['zero']['emberOp'] <= 0.03, '#68 0%% 인데 후광이 켜짐 aura %s ember %s' % (ultst['zero']['auraOp'], ultst['zero']['emberOp']))
+    chk(0.30 <= ultst['zero']['frameOp'] <= 0.55, '#68 0%% 프레임 밝기 %.2f (어두운 0.42 기대)' % ultst['zero']['frameOp'])
+    chk(ultst['mid']['ult'] == '0.620' and 0.30 <= ultst['mid']['auraOp'] <= 0.50 and 0.28 <= ultst['mid']['emberOp'] <= 0.62 and 0.72 <= ultst['mid']['frameOp'] <= 0.86,
+        '#68 62%% 충전 불광 단계 %s' % (ultst['mid'],))
+    chk('is-ult-ready' in ultst['ready']['cls'] and ultst['ready']['ult'] == '1.000' and ultst['ready']['thr'] == '100%', '#68 100%% 준비 상태 %s' % (ultst['ready'],))
+    chk(ultst['ready']['auraOp'] >= 0.70 and ultst['ready']['frameOp'] >= 0.99, '#68 100%% 금빛 후광 %.2f / 프레임 %.2f' % (ultst['ready']['auraOp'], ultst['ready']['frameOp']))
+    chk('drop-shadow' in (ultst['ready']['frameFilter'] or '') and 'hv3UltReady' in (ultst['ready']['readyAnim'] or '') and 'hv3UltFrameGlow' in (ultst['ready']['frameAnim'] or ''), '#68 100%% 일렁임/발광 애니 없음 %s / %s / %s' % (ultst['ready']['frameFilter'][:60], ultst['ready']['readyAnim'], ultst['ready']['frameAnim']))
+    chk(ultst['locked']['frameOp'] <= 0.02 and ultst['locked']['auraOp'] <= 0.02, '#68 잠금 상태에 장식 프레임이 보임 frame %.2f aura %.2f' % (ultst['locked']['frameOp'], ultst['locked']['auraOp']))
+
+    # ── 6-1b. #69 AUTO 앤틱 브론즈 메달리온 — OFF 차분한 브론즈 / ON 금빛 회전 화살표 링 발광 ──
+    AUTO_SNAP = """() => { const a = document.getElementById('hv3AutoHunt'); const ar = a.querySelector('.hv3-autohunt__arrows'); const hd = a.querySelector('.hv3-autohunt__heads'); const cs = getComputedStyle(a); const ac = getComputedStyle(ar);
+      return { cls: a.className, arrowOp: +parseFloat(ac.opacity).toFixed(2), arrowColor: ac.color, arrowAnim: ac.animationName, headOp: +parseFloat(getComputedStyle(hd).opacity).toFixed(2),
+        border: cs.borderTopColor, bg: cs.backgroundImage.slice(0, 80), shadow: cs.boxShadow.slice(0, 120), textColor: getComputedStyle(a.querySelector('b')).color }; }"""
+    autost = {}
+    pg.evaluate("() => window.__hud.setAutoHunt({ enabled: false, active: false, state: 'off', autoUlt: false })"); pg.wait_for_timeout(360)
+    autost['off'] = pg.evaluate(AUTO_SNAP)
+    pg.evaluate("() => window.__hud.setAutoHunt({ enabled: true, active: false, state: 'searching', autoUlt: false })"); pg.wait_for_timeout(360)
+    autost['on'] = pg.evaluate(AUTO_SNAP)
+    pg.evaluate("() => window.__hud.setAutoHunt({ enabled: true, active: true, state: 'hunting', autoUlt: false })"); pg.wait_for_timeout(360)
+    autost['active'] = pg.evaluate(AUTO_SNAP)
+    pg.evaluate("() => window.__hud.setAutoHunt({ enabled: false, active: false, state: 'off', autoUlt: false })"); pg.wait_for_timeout(200)
+    out[name]['autoHuntStates'] = autost
+    chk(autost['off']['arrowOp'] <= 0.05 and autost['off']['headOp'] <= 0.05, '#69 AUTO OFF 인데 화살표 링이 보임 %s' % (autost['off'],))
+    chk('is-on' in autost['on']['cls'] and autost['on']['arrowOp'] >= 0.9 and autost['on']['headOp'] >= 0.9, '#69 AUTO ON 금빛 화살표 링 발광 %s' % (autost['on'],))
+    chk('hv3AutoRingSpin' in (autost['on']['arrowAnim'] or ''), '#69 AUTO ON 회전 애니메이션 없음 %s' % (autost['on']['arrowAnim'],))
+    chk('255, 210, 122' in (autost['on']['arrowColor'] or '') or '255, 210' in (autost['on']['arrowColor'] or ''), '#69 AUTO ON 화살표 금빛 아님 %s' % (autost['on']['arrowColor'],))
+    chk('is-active' in autost['active']['cls'] and autost['active']['arrowOp'] >= 0.99, '#69 AUTO 사냥 중 상태 %s' % (autost['active'],))
+    chk('radial-gradient' in (autost['off']['bg'] or '') and 'rgba(190, 140, 80' in (autost['off']['border'] or ''), '#69 AUTO OFF 차분한 브론즈 메달 아님 %s / %s' % (autost['off']['border'], autost['off']['bg']))
 
     # 동적 상호작용 버튼(tAct) + 퀵슬롯 채움 + 초상화
     dyn = pg.evaluate("""() => {
@@ -624,6 +761,87 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         }""")
         chk(not right, '오른쪽 절반 터치에 조이스틱이 열림')
         out[name]['joystickRightBlocked'] = not right
+
+    # ── 9. #71 미니맵 터치 → 전체 지도 모달 ──
+    pg.evaluate("() => { window.__hud.setMapCurrent('village', '작은 고향 마을'); }")
+    pg.evaluate("() => document.getElementById('a1Minimap').click()")
+    pg.wait_for_timeout(420)
+    mapo = pg.evaluate("""() => { const m = document.getElementById('hv3MapModal'); const img = document.getElementById('hv3MapImg'); const pin = document.getElementById('hv3MapPin');
+      const stage = img ? img.getBoundingClientRect() : null; const pr = pin ? pin.getBoundingClientRect() : null; const cs = getComputedStyle(m);
+      return { open: m.classList.contains('is-open'), display: cs.display, ariaHidden: m.getAttribute('aria-hidden'), pointer: cs.pointerEvents,
+        imgSrc: img ? img.getAttribute('src') : null, imgOk: !!(img && img.complete && img.naturalWidth > 0), imgW: img ? img.naturalWidth : 0, imgH: img ? img.naturalHeight : 0,
+        stage: stage ? { l: +stage.left.toFixed(1), t: +stage.top.toFixed(1), r: +stage.right.toFixed(1), b: +stage.bottom.toFixed(1) } : null,
+        pin: pr ? { l: +pr.left.toFixed(1), t: +pr.top.toFixed(1), r: +pr.right.toFixed(1), b: +pr.bottom.toFixed(1) } : null,
+        loc: document.getElementById('hv3MapLoc').textContent, title: m.querySelector('.hv3-mapmodal__title b').textContent,
+        modalRect: (() => { const r = m.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; })() }; }""")
+    out[name]['mapOpen'] = mapo
+    chk(mapo['open'] and mapo['display'] == 'flex' and mapo['ariaHidden'] == 'false', '#71 미니맵 터치로 전체 지도가 열리지 않음 %s' % (mapo,))
+    chk(mapo['imgOk'] and mapo['imgW'] == 1344 and mapo['imgH'] == 756, '#71 전체 지도 이미지(v4 1344×756) 로드 실패 %s' % ({k: mapo[k] for k in ('imgSrc', 'imgOk', 'imgW', 'imgH')},))
+    chk(mapo['stage'] and mapo['stage']['l'] >= -0.6 and mapo['stage']['r'] <= w + 0.6 and mapo['stage']['t'] >= -0.6 and mapo['stage']['b'] <= h + 0.6, '#71 전체 지도가 화면 밖 %s' % (mapo['stage'],))
+    chk(mapo['pin'] and mapo['stage'] and mapo['pin']['l'] >= mapo['stage']['l'] and mapo['pin']['r'] <= mapo['stage']['r'] and mapo['pin']['t'] >= mapo['stage']['t'] and mapo['pin']['b'] <= mapo['stage']['b'], '#71 현재 위치 핀이 지도 밖 %s' % (mapo['pin'],))
+    chk('작은 고향 마을' in (mapo['loc'] or ''), '#71 현재 위치 라벨 %r' % (mapo['loc'],))
+    pg.evaluate("() => document.getElementById('hv3MapClose').click()")
+    pg.wait_for_timeout(220)
+    mapc = pg.evaluate("() => ({ open: document.getElementById('hv3MapModal').classList.contains('is-open'), api: window.__hud.isMapOpen() })")
+    chk(not mapc['open'] and not mapc['api'], '#71 전체 지도 닫기 실패 %s' % (mapc,))
+    pg.evaluate("() => { window.__hud.openMap(); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); }")
+    pg.wait_for_timeout(160)
+    chk(not pg.evaluate("() => window.__hud.isMapOpen()"), '#71 Escape 로 전체 지도 닫기 실패')
+    if not mobile:
+        pg.evaluate("() => window.__hud.openMap()"); pg.wait_for_timeout(320)
+        pg.screenshot(path=os.path.join(DOWNLOADS, 'hud-v3-desktop-map.png'), timeout=60000)
+        pg.evaluate("() => window.__hud.closeMap()")
+
+    # ── 10. #70 안전 구역 전투 버튼 자동 숨김 — 공격·스킬·회피·AUTO 만 숨기고 상호작용·물약·퀵슬롯 유지 ──
+    SAFE_SNAP = """() => { const q = (id) => document.getElementById(id); const cs = (id) => { const e = q(id); const c = getComputedStyle(e); const r = e.getBoundingClientRect(); return { op: +parseFloat(c.opacity).toFixed(2), vis: c.visibility, pe: c.pointerEvents, w: Math.round(r.width), h: Math.round(r.height), cx: +((r.left + r.right) / 2).toFixed(1), cy: +((r.top + r.bottom) / 2).toFixed(1), disp: c.display }; };
+      const lab = q('hv3ActLabel');
+      return { mode: document.getElementById('a1HudV3').getAttribute('data-combat'), api: window.__hud.getCombatMode(),
+        atk: cs('tAtk'), ult: cs('hv3-tSkill3'), sk2: cs('hv3-tSkill2'), heavy: cs('tHeavy'), sk1: cs('hv3-tSkill1'), dodge: cs('tDodge'), auto: cs('hv3AutoHunt'), ring: cs('hv3ClusterRing'),
+        act: cs('tAct'), pot: cs('pBtnHp'), slot: cs('hv3-q0'), actLabel: lab ? lab.textContent : null, actLabelDisp: lab ? getComputedStyle(lab).display : null,
+        actAria: q('tAct').getAttribute('aria-label'), actPlacement: q('tAct').getAttribute('data-placement'), mAtk: window.__hud.getMetrics().atk, mSkill: window.__hud.getMetrics().skill }; }"""
+    # 안전 구역 — 평소 우하단 완전 비움 (interact false)
+    pg.evaluate("() => { window.__hud.setSkillLocks({ attack: false, skill1: false, ult: false }); window.__hud.setInteract(false); window.__hud.setCombatMode(false); }")
+    pg.wait_for_timeout(430)
+    safe0 = pg.evaluate(SAFE_SNAP)
+    out[name]['safeEmpty'] = safe0
+    chk(safe0['mode'] == 'safe' and safe0['api'] is False, '#70 안전 구역 데이터 상태 %s / %s' % (safe0['mode'], safe0['api']))
+    for k in ('atk', 'ult', 'sk2', 'heavy', 'sk1', 'dodge', 'auto', 'ring'):
+        chk(safe0[k]['op'] <= 0.02 and safe0[k]['pe'] == 'none', '#70 안전 구역에서 %s 가 그대로 보임/터치됨 %s' % (k, safe0[k]))
+    chk(safe0['act']['op'] <= 0.02 and safe0['act']['vis'] == 'hidden' and safe0['act']['pe'] == 'none', '#70 안전 구역에서 대상 없을 때 상호작용 메달이 숨겨있지 않음 %s' % (safe0['act'],))
+    # NPC·문·상자 앞 — 그 자리(우하단 공격 자리)에 상황별 원형 메달 1개 + 라벨
+    pg.evaluate("() => window.__hud.setInteract(true, '대화')")
+    pg.wait_for_timeout(950)
+    saf = pg.evaluate(SAFE_SNAP)
+    out[name]['safeZone'] = saf
+    chk(saf['act']['op'] >= 0.99 and saf['act']['vis'] == 'visible' and saf['act']['pe'] != 'none', '#70 안전 구역에서 상호작용 메달이 나타나지 않음 %s' % (saf['act'],))
+    chk(saf['actLabel'] == '대화' and saf['actLabelDisp'] == 'block' and '대화' in (saf['actAria'] or ''), '#70 안전 구역 컨텍스트 라벨 [대화] %r disp=%s aria=%r' % (saf['actLabel'], saf['actLabelDisp'], saf['actAria']))
+    chk(abs(saf['act']['cx'] - saf['atk']['cx']) <= 1.0 and abs(saf['act']['cy'] - saf['atk']['cy']) <= 1.0, '#70 안전 구역 메달이 우하단 공격 자리(%.1f,%.1f)가 아님 (%.1f,%.1f)' % (saf['atk']['cx'], saf['atk']['cy'], saf['act']['cx'], saf['act']['cy']))
+    chk(abs(saf['act']['w'] - saf['mAtk']) <= 1.0 and abs(saf['act']['h'] - saf['mAtk']) <= 1.0, '#70 안전 구역 메달 지름 %.1f (공격 버튼 자리 %.1f 기대)' % (saf['act']['w'], saf['mAtk']))
+    chk(saf['actPlacement'] == 'safe-context', '#70 안전 구역 메달 배치 표식 %r' % (saf['actPlacement'],))
+    for lbl in ('열기', '들어가기', '나가기', '가호', '이동'):
+        l0 = pg.evaluate("(l) => { window.__hud.setInteract(true, l); return document.getElementById('hv3ActLabel').textContent; }", lbl)
+        chk(l0 == lbl, '#70 컨텍스트 라벨 %r 반영 실패 %r' % (lbl, l0))
+    pg.evaluate("() => window.__hud.setInteract(true, '대화')")
+    pg.evaluate("() => { window.__hud.setInteract(false); }")
+    pg.wait_for_timeout(950)
+    chk(pg.evaluate("() => { const e = document.getElementById('tAct'); return +parseFloat(getComputedStyle(e).opacity).toFixed(2) === 0 && getComputedStyle(e).pointerEvents === 'none'; }"), '#70 안전 구역 상호작용 대상 이탈 시 메달 페이드 아웃 실패')
+    chk(saf['pot']['op'] >= 0.99 and saf['slot']['op'] >= 0.99, '#70 안전 구역에서 물약/퀵슬롯이 숨겨짐 %s / %s' % (saf['pot'], saf['slot']))
+    pg.evaluate("() => { window.__hud.setCombatMode(true); window.__hud.setInteract(false); }")
+    pg.wait_for_timeout(900)
+    cmb = pg.evaluate(SAFE_SNAP)
+    out[name]['combatZone'] = cmb
+    chk(cmb['mode'] == 'combat' and cmb['api'] is True, '#70 전투 구역 복귀 상태 %s / %s' % (cmb['mode'], cmb['api']))
+    for k in ('atk', 'ult', 'sk2', 'heavy', 'sk1', 'dodge', 'auto', 'ring'):
+        chk(cmb[k]['op'] >= 0.99 and cmb[k]['vis'] == 'visible', '#70 전투 구역 복귀 실패 %s %s' % (k, cmb[k]))
+    # 전투 구역의 상호작용 버튼은 기존처럼 호 바깥 128° · 라벨 숨김
+    pg.evaluate("() => window.__hud.setInteract(true, '대화')")
+    pg.wait_for_timeout(700)
+    cmb2 = pg.evaluate(SAFE_SNAP)
+    chk(cmb2['actLabelDisp'] == 'none' and abs(cmb2['act']['w'] - cmb2['mSkill']) <= 1.0, '#70 전투 구역 상호작용 버튼은 라벨 없는 호 버튼이어야 함 %s / w %s' % (cmb2['actLabelDisp'], cmb2['act']['w']))
+    pg.evaluate("() => window.__hud.setInteract(false)")
+    pg.wait_for_timeout(200)
+    # 미니맵 터치가 조이스틱을 열지 않는다 (버튼)
+    chk(pg.evaluate("() => document.getElementById('a1Minimap').tagName === 'BUTTON'"), '#71 미니맵이 버튼 요소가 아님')
 
 
 def run_auto_suite(pw, base, fails, out):
