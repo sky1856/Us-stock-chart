@@ -398,6 +398,7 @@
       else if (kind === 'pickup') { o.type = 'sine'; o.frequency.setValueAtTime(660, t0); o.frequency.exponentialRampToValueAtTime(990, t0 + 0.12); g.gain.setValueAtTime(0.035, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.2); o.start(t0); o.stop(t0 + 0.21); }
       else if (kind === 'door') { o.type = 'sawtooth'; o.frequency.setValueAtTime(90, t0); o.frequency.linearRampToValueAtTime(60, t0 + 0.3); g.gain.setValueAtTime(0.03, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.35); o.start(t0); o.stop(t0 + 0.36); }
       else if (kind === 'forge') { o.type = 'square'; o.frequency.setValueAtTime(220, t0); o.frequency.setValueAtTime(180, t0 + 0.12); o.frequency.setValueAtTime(260, t0 + 0.24); g.gain.setValueAtTime(0.05, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.45); o.start(t0); o.stop(t0 + 0.46); }
+      else if (kind === 'heirloom') { [73.42, 146.83, 220, 293.66, 440, 587.33].forEach(function (f, i) { var o2 = AC.createOscillator(), g2 = AC.createGain(); o2.type = i < 2 ? 'triangle' : 'sine'; o2.frequency.setValueAtTime(f, t0); g2.gain.setValueAtTime(0.0001, t0); g2.gain.exponentialRampToValueAtTime(i === 0 ? 0.06 : 0.035, t0 + 0.05 + i * 0.04); g2.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.55); o2.connect(g2); g2.connect(AC.destination); o2.start(t0 + i * 0.05); o2.stop(t0 + 1.6); }); }
     } catch (e) { /* 사운드 실패는 무시 */ }
   }
 
@@ -946,11 +947,20 @@
     fx.push({ mesh: m, t: 0, dur: 0.9, kind: 'ring' });
   }
 
-  /* ------------------------------------------------------ 아이템 팝업(유품 수령) */
+  /* ------------------------------------------------------ 아이템 팝업(유품 수령) — 2026-12-27 모던 리뉴얼
+   *  · 실사 GLB 아이콘 PNG(가방과 동일한 HEIRLOOM_GLB 매핑: 전사 장검 · 마법사 지팡이 · 도적 단검 · 궁수 활)를 중앙 스테이지에 크게 표시
+   *  · 등급 배지(Lv 1 · 아버지의 유품) · 이름 · 핵심 스탯 칩(1단계 유품 · 공격력 +18)만 시선 흐름에 맞춰 정리
+   *  · 수령/닫기/진행 콜백(cb) 흐름은 기존과 동일 */
   function showHeirloomPopup(cb) {
     var h = CFG.HEIRLOOM[S.classId][0];
-    el('popName').innerHTML = icoSvg(classIco()) + ' ' + h.name;
-    el('popTier').textContent = '1단계 유품 · 공격력 +' + CFG.TIER_ATK[0];
+    var g = HEIRLOOM_GLB[S.classId] || 'wpn-longsword';
+    var iconSrc = glbPath(g) + '?v=1';
+    var img = el('popIcon');
+    if (img) { img.src = iconSrc; img.alt = ''; }
+    var sheen = el('popSheen');
+    if (sheen) { try { sheen.style.setProperty('--heir-mask', 'url("' + iconSrc + '")'); } catch (e) { /* noop */ } }
+    el('popName').textContent = h.name;
+    el('popTier').innerHTML = '<span class="a1-heir-chip a1-heir-chip--stage">1단계 유품</span><span class="a1-heir-sep" aria-hidden="true">·</span><span class="a1-heir-chip a1-heir-chip--stat">공격력 <b>+' + CFG.TIER_ATK[0] + '</b></span>';
     el('popDesc').textContent = h.desc;
     var pop = el('a1ItemPop');
     pop.classList.remove('a1-hidden');
@@ -1085,7 +1095,8 @@
   function receiveHeirloom() {
     S.heirloom = { stage: 1 };
     grantGear(heirloomItem());   // 무기 슬롯이 비어 있으면 자동 장착(가방·스탯·3D 손 반영), 이미 차 있으면 가방 보관
-    sfx('pickup');
+    /* 2026-12-27 — 싼 단발 전자음(pickup 660→990Hz) → 다크 판타지 획득 사운드(heirloom: 저음 드론 + 5도·옥타브 하프 아르페지오 + 종 + 고역 잔향) */
+    sfx('heirloom');
     questProgress(0, 1);
     toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
     /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 */
@@ -7898,6 +7909,8 @@
       document.body.dataset.heroName = S.heroName;
       document.body.dataset.gender = S.gender;
       bindFlashback();
+      /* 2026-12-27 — 유품 팝업 실사 아이콘 선로딩(팝업이 열리는 순간 빈 스테이지 0) */
+      try { var preHeirIcon = new Image(); preHeirIcon.src = glbPath(HEIRLOOM_GLB[cls] || 'wpn-longsword') + '?v=1'; } catch (e) { /* noop */ }
       /* 촌장님 「아버지의 편지」 팝업 버튼(수령) — 열기 전에 바인딩 */
       if (el('letterOk')) el('letterOk').addEventListener('click', function () { closeLetterPopup(true); });
       if (el('a1LetterPop')) el('a1LetterPop').addEventListener('click', function (e) { if (e.target === el('a1LetterPop')) closeLetterPopup(true); });
