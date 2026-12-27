@@ -186,7 +186,7 @@ HUD_CONTRACT_JS = r"""() => {
   const clusterImg = clusterIds.map(id => { const e = $(id); const im = e ? e.querySelector('img.hv3-cbtn__img') : null; return (im && im.complete && im.naturalWidth > 0) ? 1 : 0; });
   const extHref = Array.from(document.querySelectorAll('#a1HudV3 svg')).filter(s => s.querySelector('[href], image')).length;
   const menuBtns = ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings'].map(id => $(id)).filter(Boolean);
-  const menuBox = menuBtns.map(el => { const cs = getComputedStyle(el); return { id: el.id, bg: cs.backgroundColor, bw: cs.borderTopWidth, bt: cs.borderTopStyle, shadow: cs.boxShadow, w: Math.round(el.getBoundingClientRect().width), svg: !!el.querySelector('svg') }; });
+  const menuBox = menuBtns.map(el => { const cs = getComputedStyle(el); return { id: el.id, bg: cs.backgroundColor, bgImg: cs.backgroundImage, bw: cs.borderTopWidth, bt: cs.borderTopStyle, bcol: cs.borderTopColor, shadow: cs.boxShadow, radius: cs.borderTopLeftRadius, w: Math.round(el.getBoundingClientRect().width), svg: !!el.querySelector('svg') }; });
   const stats = document.querySelector('#a1HudV3 [data-hv3id="status"]');
   const mm = $('a1Minimap');
   return {
@@ -232,14 +232,21 @@ def record_hud_contract(prefix, hc, coverage_max=0.24):
     sizes_ok = atk.get('size', 0) >= 64 and all(f['size'] >= 40 for f in orbit)
     anchor_ok = atk.get('cx', 0) > hc['vw'] * 0.5 and atk.get('cy', 0) > hc['vh'] * 0.5
     sep_ok = True
-    allc = [f for f in fan if f.get('group') in ('atk', 'orbit', 'tray')]
+    dodge = [f for f in fan if f.get('group') == 'dodge']
+    allc = [f for f in fan if f.get('group') in ('atk', 'orbit', 'dodge', 'tray')]
     for i in range(len(allc)):
         for j in range(i + 1, len(allc)):
             d = ((allc[i]['cx'] - allc[j]['cx']) ** 2 + (allc[i]['cy'] - allc[j]['cy']) ** 2) ** 0.5
             if d < (allc[i]['size'] + allc[j]['size']) / 2 + 1.5:
                 sep_ok = False
-    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(orbit) == 5 and set(orbit_ids) == {'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy', 'tDodge'} and sep_ok,
-           '공격=%dpx(파란 발광 링) · 부채꼴 5[%s] · 원 간격 분리=%s · 중심(%s,%s)' % (atk.get('size', 0), ','.join(orbit_ids), sep_ok, atk.get('cx'), atk.get('cy')))
+    # #52 (2026-12-28) — 공격 스킬 호 4개(82°·124°·166°·208° · orbitR = atk/2 + skill/2 + 14px) + 회피는 호 밖 단독(dodge)
+    orbit_r_ok = True
+    if len(orbit) == 4:
+        rr = [((f['cx'] - atk.get('cx', 0)) ** 2 + (f['cy'] - atk.get('cy', 0)) ** 2) ** 0.5 for f in orbit]
+        orbit_r_ok = (max(rr) - min(rr)) <= 0.6 and min(r - (atk.get('size', 0) + f['size']) / 2 for r, f in zip(rr, orbit)) >= 13.5
+    dodge_ok = len(dodge) == 1 and dodge[0]['id'] == 'tDodge' and len(orbit) == 4 and all(dodge[0]['id'] != f['id'] for f in orbit)
+    record(prefix + '.fan-radial', sizes_ok and anchor_ok and len(orbit) == 4 and set(orbit_ids) == {'hv3-tSkill1', 'hv3-tSkill2', 'hv3-tSkill3', 'tHeavy'} and orbit_r_ok and dodge_ok and sep_ok,
+           '공격=%dpx(파란 발광 링) · 공격 스킬 호 4[%s] 동일 반지름/간격14+=%s · 회피 단독(dodge)=%s · 원 간격 분리=%s · 중심(%s,%s)' % (atk.get('size', 0), ','.join(orbit_ids), orbit_r_ok, dodge_ok, sep_ok, atk.get('cx'), atk.get('cy')))
     tray = list(hc['tray'])
     tray_ids = [f['id'] for f in tray]
     tray_ok = tray_ids == ['pBtnHp', 'pBtnMp'] and all(f['size'] >= 40 and f['cy'] > hc['vh'] * 0.5 and f['cx'] < hc['vw'] * 0.5 for f in tray)
@@ -256,13 +263,13 @@ def record_hud_contract(prefix, hc, coverage_max=0.24):
     port = hd.get('portrait') or {}
     rk = hd.get('rank') or {}
     mb = hc.get('menuBox') or []
-    mb_ok = len(mb) == 4 and all(b['svg'] and b['bg'] == 'rgba(0, 0, 0, 0)' and (b['bw'] == '0px' or b['bt'] == 'none') and b['shadow'] == 'none' and b['w'] >= 40 for b in mb)
+    mb_ok = len(mb) == 4 and all(b['svg'] and 'radial-gradient' in (b.get('bgImg') or '') and b['bw'] == '1px' and b['bt'] == 'solid' and 'inset' in (b['shadow'] or '') and b['w'] >= 40 for b in mb)
     ep2_ok = (hd.get('bridgeReady') is True and hd.get('itemIcons') == 34 and hd.get('menuIcons') == 5
               and (hd.get('menuButtons') or []) == ['a1BagBtn', 'a1MenuRank', 'a1MenuQuests', 'a1MenuSettings']
               and hc.get('menuBtnCount') == 4 and mb_ok
               and port.get('complete') is True and port.get('w') == 256 and port.get('h') == 256 and '/assets/portraits/act1-hero-' in (port.get('src') or '')
               and rk.get('rankId') == 'youth' and rk.get('rankLevel') == 1 and rk.get('rankNameKo') == '고향의 청년' and rk.get('titleCount') == 8)
-    record(prefix + '.ep2-portrait-menu', ep2_ok, '초상화=%s(%sx%s) · 실버 아이콘 4개(박스 0·svg·40px+)=%s · 직위 Lv%s %s' % ((port.get('src') or '').split('/')[-1], port.get('w'), port.get('h'), mb_ok, rk.get('rankLevel'), rk.get('rankNameKo')))
+    record(prefix + '.ep2-portrait-menu', ep2_ok, '초상화=%s(%sx%s) · #63 앤틱 골드 금속 메달리온 4개(다크 에스프레소·골드 테·베벨·svg·40px+)=%s · 직위 Lv%s %s' % ((port.get('src') or '').split('/')[-1], port.get('w'), port.get('h'), mb_ok, rk.get('rankLevel'), rk.get('rankNameKo')))
 
 
 

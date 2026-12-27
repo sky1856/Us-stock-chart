@@ -241,17 +241,18 @@
     }
   };
   var ULT_DEF = { id: 'lantern_judgment', name: '등불 각성기', castName: '등불 심판의 낙하', radius: 7.5, mult: 4.2, knock: 3.6 };
-  /* ── 직업별 스킬 아이콘 — HUD v3 부채꼴이 장착 직업의 실제 스킬(SKILL_DEFS §위)과 1:1 맞도록 매칭 (2026-12-27 "직업에 맞게") ──
-   *  heavy(10시 강공격) · skill1(9시 주력 스킬) · skill2(11시 주력 스킬 2) · 전부 저장소 기존 PNG 재사용
-   *  warrior: 회전 베기(whirlwind) · 돌진 강타(flame greatsword) · 강공격(blood claymore)
-   *  mage: 화염 폭발(fireball) · 서리 파동(frost meteor) · 강공격(wpn-staff)
-   *  rogue: 그림자 연격(twinblade-shadow) · 독 단검 투척(poison dagger) · 강공격(assassin twin)
-   *  ranger: 관통 사격(silver arrow) · 연속 사격(multishot) · 강공격(bone bow) */
+  /* ── 직업별 스킬 아이콘 — HUD v3 부채꼴이 장착 직업의 실제 스킬(SKILL_DEFS §위)과 1:1 맞도록 매칭 (2026-12-27 "직업에 맞게")
+   *  heavy(10시 강공격) · skill1(9시 주력 스킬) · skill2(11시 주력 스킬 2)
+   *  #61 2026-12-28 — 무기 아이템 PNG("칼 그림만 3개") → 어두운 원형 스킬 버튼용 '액션 아이콘'으로 교체 (assets/skills/*.png)
+   *  warrior: 회전 베기(whirlwind) · 돌진 강타(warrior_charge) · 강공격(warrior_slam)
+   *  mage: 화염 폭발(fireball) · 서리 파동(frost_meteor) · 강공격(mage_slam)
+   *  rogue: 그림자 연격(rogue_shadow) · 독 단검 투척(poison_dagger) · 강공격(rogue_slam)
+   *  ranger: 관통 사격(ranger_pierce) · 연속 사격(multishot) · 강공격(ranger_slam) */
   var CLASS_SKILL_ICONS = {
-    warrior: { heavy: './assets/icons/glb/b18-wpn-blood-claymore.png', skill1: './assets/skills/whirlwind.png', skill2: './assets/icons/glb/my-flame-greatsword.png' },
-    mage: { heavy: './assets/icons/glb/wpn-staff.png', skill1: './assets/skills/fireball.png', skill2: './assets/skills/frost_meteor.png' },
-    rogue: { heavy: './assets/icons/glb/b11-wpn-assassin-twin.png', skill1: './assets/icons/glb/b22-wpn-twinblade-shadow.png', skill2: './assets/skills/poison_dagger.png' },
-    ranger: { heavy: './assets/icons/glb/b11-wpn-bone-bow.png', skill1: './assets/icons/glb/b21-ammo-silver-arrow.png', skill2: './assets/skills/multishot.png' }
+    warrior: { heavy: './assets/skills/warrior_slam.png', skill1: './assets/skills/whirlwind.png', skill2: './assets/skills/warrior_charge.png' },
+    mage: { heavy: './assets/skills/mage_slam.png', skill1: './assets/skills/fireball.png', skill2: './assets/skills/frost_meteor.png' },
+    rogue: { heavy: './assets/skills/rogue_slam.png', skill1: './assets/skills/rogue_shadow.png', skill2: './assets/skills/poison_dagger.png' },
+    ranger: { heavy: './assets/skills/ranger_slam.png', skill1: './assets/skills/ranger_pierce.png', skill2: './assets/skills/multishot.png' }
   };
   A1.classSkillIcons = function () { return CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior; };
   var HFAC = null;
@@ -4467,10 +4468,14 @@
     document.body.classList.toggle('a1-desk', !!m.desk);
     HUD.joy = m.joyBase; HUD.slot = m.slotSize; HUD.atk = m.atk; HUD.mm = m.mmSize; HUD.joyTravel = m.joyTravel || 0;
     HUD.viewport = { w: m.vw, h: m.vh, safe: m.safe, desk: m.desk };
-    positionCamToggle(m);   /* 카메라 시점 3단 토글 버튼 — 미니맵 바로 옆 */
-    var fanIds = ['tAtk', 'hv3-tSkill2', 'tHeavy', 'hv3-tSkill1', 'hv3-tSkill3', 'tDodge', 'tAct'];
+    positionCamToggle(m);   /* 카메라 시점 3단 토글 버튼 — 우상단 아이콘 줄 [가방] 왼쪽 컴팩트 [📷 2/3] (#62) */
+    /* #52 2026-12-28 — 공격 스킬 호 4개(orbit: 필살기·스킬2·강공격·스킬1) · 회피(tDodge)는 호에서 분리된 단독 버튼(dodge) */
+    var fanIds = ['tAtk', 'hv3-tSkill3', 'hv3-tSkill2', 'tHeavy', 'hv3-tSkill1', 'tDodge', 'tAct'];
     HUD.fan = []; HUD.tray = [];
-    fanIds.forEach(function (id) { var info = hudRectInfo(id, id === 'tAtk' ? 'atk' : (id === 'tAct' ? 'act' : 'orbit')); if (info) HUD.fan.push(info); });
+    fanIds.forEach(function (id) {
+      var grp = id === 'tAtk' ? 'atk' : (id === 'tAct' ? 'act' : (id === 'tDodge' ? 'dodge' : 'orbit'));
+      var info = hudRectInfo(id, grp); if (info) HUD.fan.push(info);
+    });
     ['pBtnHp', 'pBtnMp'].forEach(function (id) { var info = hudRectInfo(id, 'tray'); if (info) { HUD.tray.push(info); HUD.fan.push(info); } });
     /* 프롬프트·강화 버튼 — 하단 퀵슬롯 8칸 바로 위(겹침 0) */
     var above = Math.round(m.safe.bottom + m.slotsBottom + m.slotSize + 8);
@@ -7249,19 +7254,21 @@
   }
   function cycleCamView() { return applyCamView(camView + 1); }
   function positionCamToggle(m) {
-    var btn = el('a1CamToggle'), mm = el('a1Minimap');
-    if (!btn || !mm) return false;
-    var r = mm.getBoundingClientRect();
+    var btn = el('a1CamToggle'), bag = el('a1BagBtn');
+    if (!btn || !bag) return false;
+    /* #62 2026-12-28 — 좌상단 미니맵 옆 → 우상단 아이콘 줄 [가방] 바로 왼쪽 컴팩트 [📷 2/3] 알약
+     *  (퀘스트 배너가 펼쳐져도 충돌 0 · 좌상단 HP/MP 바 오른쪽 4링 자리는 비워 둔다) */
+    btn.classList.add('is-ready');
+    var r = bag.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
     var vw = window.innerWidth || 1280;
-    var safeR = (m && m.safe && m.safe.right) || 0;
-    var bw = btn.offsetWidth || 118;
-    /* 미니맵 테두리와의 여유 14px — '기본 쿼터뷰' 토글이 지도 테두리에 붙어 보이지 않게 */
-    var left = Math.round(r.right + 14);
-    if (left + bw > vw - safeR - 4) left = Math.round(Math.max(safeR + 4, vw - safeR - bw - 4));
-    var top = Math.round(r.top + 2);
+    var safeL = (m && m.safe && m.safe.left) || 0;
+    var bw = btn.offsetWidth || 62, bh = btn.offsetHeight || 28;
+    var gap = Math.max(6, Math.round(r.height * 0.22));
+    var left = Math.round(r.left - gap - bw);
+    if (left < safeL + 4) left = Math.round(safeL + 4);
+    var top = Math.round(r.top + (r.height - bh) / 2);
     btn.style.left = left + 'px'; btn.style.top = top + 'px';
-    btn.classList.add('is-ready');
     return true;
   }
   function applyCamZoom(f) {
@@ -7942,10 +7949,10 @@
       if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); if (h0.setSkillIcons) h0.setSkillIcons(CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior); }
       /* 탐험 퀵슬롯(4번칸) = 주인공 개인 귀환 포탈(PR #821) — 푸른 차원 균열 문양 */
       if (h0 && h0.setSlots) {
-        /* 탐험 퀵슬롯 4·5번 — 기존 저장소 실사 PNG 재사용(2026-12-27):
-         *  4번 = 주인공 개인 귀환 포탈 → 푸른 차원 균열 오브(b22-wpn-orb-sapphire.png)
+        /* 탐험 퀵슬롯 4·5번 — 2026-12-28:
+         *  4번 = 주인공 개인 귀환 포탈 → #59 전용 푸른 소용돌이 포탈 아이콘(assets/skills/portal_return.png)
          *  5번 = 군마 호루라기(소환·탑승·하차) → 야생 군마(b20-wild-dappled-horse.png) */
-        var portalIco = '<img class="hv3-slot__img" src="./assets/icons/glb/b22-wpn-orb-sapphire.png" alt="" aria-hidden="true" draggable="false">';
+        var portalIco = '<img class="hv3-slot__img" src="./assets/skills/portal_return.png" alt="" aria-hidden="true" draggable="false">';
         var whistleIco = '<img class="hv3-slot__img" src="./assets/icons/glb/b20-wild-dappled-horse.png" alt="" aria-hidden="true" draggable="false">';
         var sl = []; for (var si = 0; si < 8; si++) sl.push(null);
         sl[4] = { icon: portalIco, count: '' };

@@ -281,19 +281,30 @@
   text-shadow:0 1px 1px rgba(0,0,0,.95), 0 2px 6px rgba(0,0,0,.7);
 }
 
-/* ═══ ③ 우상단: 실버 라인 아이콘 4개 (네모 박스 0) ═══════════════════════ */
+/* ═══ ③ 우상단: #63 앤틱 골드 금속 메달리온 4개 (다크 에스프레소 배경 + 골드 테 + 베벨) ════
+ *   2026-12-28 박지훈 님 "위에 가방투구 아이콘 고급화" — 평면 흰 실버 라인 → 금속 메달리온 */
 .hv3-menu{position:absolute; z-index:32; display:flex; align-items:center;}
 .hv3-mbtn{
   position:relative; display:flex; align-items:center; justify-content:center;
-  border-radius:50%; pointer-events:auto; background:transparent; border:0; box-shadow:none;
-  transition:transform .12s ease, filter .15s ease;
+  border-radius:50%; pointer-events:auto;
+  background:
+    radial-gradient(circle at 36% 22%, #6d5230 0%, #3d2c18 40%, #1c130c 76%, #0c0906 100%);
+  border:1px solid rgba(222,186,116,.82);
+  box-shadow:
+    0 0 0 1.5px rgba(6,5,4,.95),
+    0 3px 8px rgba(0,0,0,.62),
+    inset 0 1px 1px rgba(255,232,186,.36),
+    inset 0 -5px 9px rgba(0,0,0,.62),
+    inset 0 0 0 1px rgba(120,86,42,.5);
+  transition:transform .12s ease, filter .15s ease, box-shadow .16s ease;
 }
+.hv3-mbtn:hover{box-shadow:0 0 0 1.5px rgba(6,5,4,.95), 0 3px 10px rgba(0,0,0,.62), 0 0 12px rgba(242,196,110,.42), inset 0 1px 1px rgba(255,236,196,.42), inset 0 -5px 9px rgba(0,0,0,.6), inset 0 0 0 1px rgba(150,108,52,.6);}
 .hv3-mbtn svg{
-  display:block; width:var(--msvg, 32px); height:var(--msvg, 32px);
-  filter:drop-shadow(0 2px 2px rgba(0,0,0,.82)) drop-shadow(0 0 6px rgba(0,0,0,.42));
+  display:block; width:var(--msvg, 26px); height:var(--msvg, 26px);
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.92)) drop-shadow(0 0 3px rgba(255,186,84,.30));
   transition:filter .15s ease;
 }
-.hv3-mbtn:hover svg{filter:brightness(1.16) drop-shadow(0 2px 3px rgba(0,0,0,.85)) drop-shadow(0 0 8px rgba(255,240,200,.4));}
+.hv3-mbtn:hover svg{filter:brightness(1.16) drop-shadow(0 1px 1px rgba(0,0,0,.92)) drop-shadow(0 0 5px rgba(255,206,120,.5));}
 .hv3-mbtn:active{transform:scale(.9);}
 .hv3-mbtn__badge{
   position:absolute; right:2px; top:2px; min-width:15px; height:15px; padding:0 3px; border-radius:8px;
@@ -512,6 +523,14 @@
 }
 
 /* 동적 상호작용 버튼(대상 근처일 때만 열린다 · 기본 숨김) */
+.hv3-cbtn--dodge{
+  border-color:rgba(186,160,240,.85);
+  box-shadow:
+    0 0 0 1px rgba(8,7,5,.96),
+    0 0 12px 1px rgba(150,112,232,.32),
+    0 4px 10px rgba(0,0,0,.6),
+    inset 0 0 12px rgba(96,64,180,.28);
+}
 .hv3-cbtn--act{
   border-color:rgba(246,220,160,.95);
   background:radial-gradient(120% 120% at 36% 26%, rgba(120,104,70,.8) 0%, rgba(62,52,34,.84) 46%, rgba(24,20,14,.92) 100%);
@@ -523,24 +542,23 @@
 }
 .hv3-cbtn.is-hidden{display:none;}
 
-/* ═══ 2026-12-26 1막 3단계 스토리 해금 — 잠금 실루엣(기본 기술서 전 · 여신의 등불 전) + 12시 필살기 불씨 게이지/발광 ═══
- *  186°(9시) hv3-tSkill1 = 주력 스킬(기본 기술서로 해금) · 274.4°(12시) hv3-tSkill3 = 필살기 《등불 각성기》
- *  잠금 상태는 아이콘을 어두운 윤곽으로 덮고 자물쇠 배지(CSS 배경 데이터 URI — DOM <svg> 아님)를 띄운다 */
+/* ═══ 2026-12-26 1막 3단계 스토리 해금 — #53 미습득 스킬 빈 원(조용한 자리) + 12시 필살기 불씨 게이지/발광 ═══
+ *  82°(12시) hv3-tSkill3 = 필살기 《등불 각성기》 · 208°(8시) hv3-tSkill1 = 주력 스킬(기본 기술서로 해금)
+ *  #53 2026-12-28 — 미습득 스킬 칸은 자물쇠(🔒)·검은 소용돌이 아이콘 제거 → 테두리만 은은한 조용한 빈 원으로 자리만 유지 */
 .hv3-cbtn__lock{
   position:absolute; inset:0; z-index:5; display:none; pointer-events:none;
   background-repeat:no-repeat; background-position:center 54%; background-size:38% 38%;
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.95));
 }
-.hv3-cbtn.is-locked .hv3-cbtn__lock{display:block;}
-/* 2026-12-27 — 잠금 실루엣이 '검은 구멍'처럼 보이지 않게: 아이콘은 회색 톤으로 또렷하게 유지 */
-.hv3-cbtn.is-locked .hv3-cbtn__img{filter:grayscale(1) brightness(.82) contrast(1.06) opacity(.8);}
+.hv3-cbtn.is-locked .hv3-cbtn__lock{display:none;}
+.hv3-cbtn.is-locked .hv3-cbtn__img{opacity:0; filter:none;}
 .hv3-cbtn.is-locked{
-  border-color:rgba(158,144,114,.7);
-  background:radial-gradient(120% 120% at 38% 26%, #4a453c 0%, #2a2721 56%, #15120f 100%);
-  box-shadow:0 0 0 1px rgba(8,7,5,.96), 0 3px 8px rgba(0,0,0,.55);
+  border-color:rgba(176,164,138,.42);
+  background:radial-gradient(120% 120% at 38% 26%, rgba(62,56,46,.42) 0%, rgba(30,27,22,.46) 56%, rgba(14,12,10,.58) 100%);
+  box-shadow:0 0 0 1px rgba(8,7,5,.82), inset 0 0 14px rgba(0,0,0,.55);
   filter:none;
 }
-.hv3-cbtn.is-locked > svg.hv3-ic{opacity:.42;}
+.hv3-cbtn.is-locked > svg.hv3-ic{opacity:0;}
 .hv3-cbtn.is-locked::before{opacity:0 !important;}
 .hv3-cbtn.is-locked .hv3-cbtn__cd,
 .hv3-cbtn.is-locked .hv3-cbtn__thr{opacity:0 !important;}
@@ -552,7 +570,7 @@
   filter:none;
 }
 .hv3-cbtn--atk.is-locked::after{animation:none; opacity:.22; box-shadow:none;}
-.hv3-cbtn--atk.is-locked > .hv3-cbtn__img{filter:grayscale(.9) brightness(.92) contrast(1.05) opacity(.86);}
+.hv3-cbtn--atk.is-locked > .hv3-cbtn__img{opacity:.86; filter:grayscale(.9) brightness(.92) contrast(1.05);}
 /* 12시 필살기 — 《등불 각성기》 */
 .hv3-cbtn--ult{border-color:rgba(214,178,106,.9);}
 .hv3-cbtn--ult::after{
