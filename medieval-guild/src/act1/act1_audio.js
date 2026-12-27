@@ -1,12 +1,12 @@
 /* ============================================================================
- * 《꺼져가는 등불의 순례》 1막 — act1_audio.js (v1.1.0 · 2탄)
+ * 《꺼져가는 등불의 순례》 1막 — act1_audio.js (v1.2.0 · 2탄)
  * ① 8곡 필드별 BGM — 장소 자동 크로스페이드(1.4초) + 음소거 토글(#a1MuteBtn)
  *    downloads/bgm-*.mp3 → assets/audio/ 로 복사한 8곡:
  *      bgm-act1-village.mp3 · bgm-act1-village-night.mp3 · bgm-act1-inn.mp3 · bgm-act1-field.mp3
  *      bgm-dungeon1-wolf-den.mp3 · bgm-dungeon2-ore-vein.mp3 · bgm-dungeon3-crypt.mp3 · bgm-boss-scout-captain.mp3
  * ② 0원 Web Audio 무지연 합성 SFX — 베기(swing) · 타격(hit) · 강타(heavy) · 스킬(skill) · 방패 가드(guard) ·
  *    회피(dodge) · 드랍(drop) · 줍기(pickup) · 물약(potion) · 상자 열기(chest) · 레벨업(levelup) · 포탈(portal) ·
- *    피격(hurt) · 문(door) · 화덕(forge)
+ *    피격(hurt) · 문(door) · 화덕(forge) · 유품 획득(heirloom — 2026-12-27: 저음 드론 + 5도·옥타브 하프 아르페지오 + 종 + 고역 잔향)
  * ③ iOS 터치 언락 — 첫 touchstart/pointerdown/keydown 에서 AudioContext resume + 대기 중 BGM 재생
  * ④ QA·디버그 — window.Act1Audio.debugState() (트랙·재생 상태·음소거·SFX 호출 수·언락 여부)
  *
@@ -16,7 +16,7 @@
   'use strict';
 
   var A = {
-    version: '1.1.0-act1', MODULE_ID: 'act1_audio',
+    version: '1.2.0-act1', MODULE_ID: 'act1_audio',
     BASE: './assets/audio/',
     CROSSFADE_SEC: 1.4,
     /* 8곡 — zone id → 파일·라벨·기본 볼륨 (2탄: 여관 「잿빛 멧돼지」 추가) */
@@ -255,7 +255,7 @@
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.1));
-    osc.connect(g); g.connect(ac.destination);
+    osc.connect(g); g.connect(o.dest || ac.destination);
     osc.start(t0); osc.stop(t0 + (o.dur || 0.1) + 0.02);
   }
   function synthNoise(t0, o) {
@@ -270,10 +270,10 @@
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.15));
-    src.connect(flt); flt.connect(g); g.connect(ac.destination);
+    src.connect(flt); flt.connect(g); g.connect(o.dest || ac.destination);
     src.start(t0); src.stop(t0 + (o.dur || 0.15) + 0.02);
   }
-  /* 합성 레시피 — 전부 0.06~0.65초 짧은 무지연 합성 */
+  /* 합성 레시피 — 대부분 0.06~0.65초 짧은 무지연 합성 (heirloom 만 약 1.75초 획득 연출) */
   var RECIPES = {
     swing: function (t) {   /* 베기 — 바람을 가르는 날카로운 휘두름 */
       synthNoise(t, { f0: 2400, f1: 520, dur: 0.16, gain: 0.07, q: 1.0 });
@@ -348,6 +348,46 @@
       synthTone(t + 0.11, { type: 'square', f0: 180, dur: 0.10, gain: 0.05 });
       synthTone(t + 0.22, { type: 'square', f0: 260, dur: 0.18, gain: 0.055 });
       synthTone(t + 0.22, { type: 'triangle', f0: 1760, f1: 1500, dur: 0.2, gain: 0.03 });
+    },
+    heirloom: function (t) { /* 유품 획득(2026-12-27 모던 리뉴얼) — 낮은 공명 드론 + 5도·옥타브 하프 아르페지오 + 맑은 종 + 부드러운 고역 반짝임 잔향 (약 1.75초 페이드아웃 · 클리핑 0 마스터 버스) */
+      var ac = A.ac; if (!ac) return;
+      /* 마스터 버스 — 게인 + 컴프레서(합산 피크 억제) + 1.15→1.75초 페이드아웃 */
+      var bus = ac.createGain();
+      bus.gain.setValueAtTime(1.4, t);
+      bus.gain.setValueAtTime(1.4, t + 1.15);
+      bus.gain.linearRampToValueAtTime(0.0001, t + 1.75);
+      var comp = null;
+      try { comp = ac.createDynamicsCompressor ? ac.createDynamicsCompressor() : null; } catch (e) { comp = null; }
+      if (comp) {
+        comp.threshold.value = -22; comp.knee.value = 24; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.24;
+        bus.connect(comp); comp.connect(ac.destination);
+      } else bus.connect(ac.destination);
+      /* ① 낮은 공명 드론 — D1(73.42Hz)·D2·A2(5도) 사인/트라이앵글, 0.28초 스웰 */
+      synthTone(t, { type: 'sine', f0: 73.42, dur: 1.74, gain: 0.105, attack: 0.28, dest: bus });
+      synthTone(t, { type: 'triangle', f0: 146.83, dur: 1.72, gain: 0.05, attack: 0.24, dest: bus });
+      synthTone(t, { type: 'sine', f0: 220.0, dur: 1.68, gain: 0.032, attack: 0.30, dest: bus });
+      synthTone(t, { type: 'sine', f0: 73.42 * 1.006, dur: 1.6, gain: 0.03, attack: 0.34, dest: bus });   /* 미세한 맥놀이(공명) */
+      /* ② 하프 아르페지오 — D3 → A3(5도) → D4(옥타브) → F#4(3도) → A4(5도) → D5(옥타브) 상승 */
+      var harp = [146.83, 220.0, 293.66, 369.99, 440.0, 587.33];
+      harp.forEach(function (f, i) {
+        var t1 = t + 0.05 + i * 0.085;
+        synthTone(t1, { type: 'triangle', f0: f, dur: 1.26 - i * 0.05, gain: 0.06 - i * 0.004, attack: 0.008, dest: bus });
+        synthTone(t1, { type: 'sine', f0: f * 2, dur: 0.8, gain: 0.016, attack: 0.008, dest: bus });   /* 옥타브 배음 */
+      });
+      /* ③ 맑은 종 — 5도(A5)·옥타브(D6·D5) 화음 종, 비배음 부분음(2.76x)으로 종의 금속 배음 */
+      var chime = function (f, t1, gain, dur) {
+        synthTone(t1, { type: 'sine', f0: f, dur: dur, gain: gain, attack: 0.005, dest: bus });
+        synthTone(t1, { type: 'sine', f0: f * 2.0, dur: dur * 0.62, gain: gain * 0.34, attack: 0.005, dest: bus });
+        synthTone(t1, { type: 'sine', f0: f * 2.76, dur: dur * 0.42, gain: gain * 0.2, attack: 0.004, dest: bus });
+      };
+      chime(880.0, t + 0.46, 0.05, 1.28);     /* A5 — 5도 */
+      chime(1174.66, t + 0.58, 0.042, 1.16);  /* D6 — 옥타브 */
+      chime(587.33, t + 0.40, 0.034, 1.34);   /* D5 — 옥타브 아래 몸통 */
+      /* ④ 부드러운 고역 반짝임 잔향 — 하이 밴드 노이즈 스웰 + 작은 고음 핑 4개 */
+      synthNoise(t + 0.42, { type: 'bandpass', f0: 5200, f1: 7600, dur: 1.3, gain: 0.02, q: 1.8, attack: 0.26, dest: bus });
+      [1760.0, 2349.32, 2637.02, 3135.96].forEach(function (f, i) {
+        synthTone(t + 0.72 + i * 0.13, { type: 'sine', f0: f, dur: 0.46, gain: 0.013 - i * 0.0015, attack: 0.012, dest: bus });
+      });
     },
     ui: function (t) { synthTone(t, { type: 'sine', f0: 740, f1: 900, dur: 0.06, gain: 0.03 }); }
   };
