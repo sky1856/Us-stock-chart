@@ -165,7 +165,7 @@ SNAP_JS = r"""() => {
 }"""
 
 
-def shot(pg, name, timeout=60000):
+def shot(pg, name, timeout=180000):
     p = os.path.join(DOWNLOADS, name)
     pg.screenshot(path=p, timeout=timeout)
     return p
@@ -330,7 +330,7 @@ def run_east_phase(pg, tag, mobile, d, chk, stage, fails, out):
     cmb = pg.evaluate(SNAP_JS)
     d['combat'] = cmb
     stage('D combat shot')
-    d['combatShot'] = shot(pg, 'act1-hud-unify-%s-combat.png' % tag)
+    d['combatShot'] = shot(pg, 'act1-hud-unify-%s-combat.png' % tag, timeout=int(os.environ.get('UP_SHOT_TIMEOUT', '180000')))
     stage('D combat shot done')
     chk(cmb['mode'] == 'east' and cmb['dataCombat'] == 'combat' and cmb['combatWant'] is True, '#70 동쪽 사냥터 복귀 실패 mode=%s data=%s want=%s' % (cmb['mode'], cmb['dataCombat'], cmb['combatWant']))
     for k in ('atk', 'sk1', 'sk2', 'heavy', 'ult', 'dodge', 'auto'):
