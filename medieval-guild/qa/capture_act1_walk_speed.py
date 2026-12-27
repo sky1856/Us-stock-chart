@@ -126,7 +126,9 @@ def measure(pg, label, hold_ms, direction=(1, 0)):
     use = free if len(free) >= 3 else mv
     if not use:
         return {'label': label, 'ok': False, 'reason': 'no_move_frames', 'frames': len(inst)}
-    actual = statistics.median([r['v_game'] for r in use])
+    # 헤드리스 저fps로 프레임이 1~2개뿐일 때 벽에 닿은 마지막 프레임이 섞이면 중앙값이 깎인다 → 상위 75% 값 사용
+    vs = sorted(r['v_game'] for r in use)
+    actual = statistics.median(vs) if len(free) >= 3 else vs[min(len(vs) - 1, int(round(0.75 * (len(vs) - 1))))]
     actual_wall = statistics.median([r['v'] for r in use])
     speed = statistics.median([r['speed'] for r in use])
     intended = statistics.median([r['intended'] for r in use])
@@ -188,13 +190,14 @@ def run():
         # 건물 밖으로 세이프 스폿 찾기 — 실내는 오른쪽(+x)으로 갈 수 있는 최대 공간 확인
         cab = info['cabin']
         probe['cabin_bounds'] = cab
+        # 오두막 실내 통로(문 z 라인) — 식탁(-2.2,1.7)·침대(2.3,-1.9)·화덕(-2.4,-2.2)을 피해 x=-1.0 → +x 로 직진
         spot = pg.evaluate("""() => { const p = window.A1.player; const W = window.Act1Config.WORLD.cabin;
-            const zc = W.door ? W.door.z : p.z; p.x = (W.minX != null ? W.minX : -2) + 0.9; p.z = zc; return { x: p.x, z: p.z, W: W }; }""")
+            p.x = -1.0; p.z = W.door ? W.door.z : 1.45; return { x: p.x, z: p.z }; }""")
         probe['cabin_spot'] = spot
         pg.wait_for_timeout(300)
 
         # ① 실내(오두막) — 시작 장비(천 신발 · 일반 +4%)
-        m_in = measure(pg, '실내(오두막)·시작 신발(일반 +4%)', 800)
+        m_in = measure(pg, '실내(오두막)·시작 신발(일반 +4%)', 1200)
         probe['indoor_default'] = m_in
         save_probe(probe)
 
@@ -233,7 +236,9 @@ def run():
             pg.wait_for_function("() => window.A1.debugState().mode === 'indoor'", timeout=15000)
         except Exception:
             pass
-        m_in_myth = measure(pg, '실내(오두막)·신화 신발(+20%)', 800)
+        pg.evaluate("() => { const p = window.A1.player; const W = window.Act1Config.WORLD.cabin; p.x = -1.0; p.z = W.door ? W.door.z : 1.45; }")
+        pg.wait_for_timeout(150)
+        m_in_myth = measure(pg, '실내(오두막)·신화 신발(+20%)', 1200)
         probe['indoor_mythic'] = m_in_myth
         save_probe(probe)
 
