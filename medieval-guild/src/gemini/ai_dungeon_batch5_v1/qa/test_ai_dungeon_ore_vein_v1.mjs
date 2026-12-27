@@ -41,7 +41,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.9.1');
+  assert.equal(VERSION, '1.9.2');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -758,10 +758,10 @@ test('#780 P0: 같은 원장 재진입 차단 + 호스트 indeterminate는 readb
           revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] }
         : { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
           revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
-          inventory: ['wind_boots'] };
+          inventory: ['wind_boots'], ownershipTokens: ['exec-owner'] };
     },
   };
-  const recovered = defeat(boundState(), 'host-ind', landedLedger);
+  const recovered = defeatToken(boundState(), 'host-ind', landedLedger, 'exec-owner');
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovered, true);
   assert.deepEqual(recovered.state.drops, ['wind_boots']);
@@ -928,7 +928,7 @@ test('닷 8087683767 P0: timeout인데 readback 착지 -> not_committed 금지, 
     },
     readback: (q) => inner.readback(q),
   };
-  const first = defeat(boundState('day_1', 2), 't-1', host);
+  const first = defeatToken(boundState('day_1', 2), 't-1', host, 'exec-t1');
   assert.equal(first.ok, true);
   assert.equal(first.commitOutcome, 'confirmed');
   assert.equal(first.recovered, true);
@@ -936,13 +936,13 @@ test('닷 8087683767 P0: timeout인데 readback 착지 -> not_committed 금지, 
   assert.equal(first.events.filter((e) => e === 'DROP:wind_boots').length, 1);
   assert.ok(first.events.includes('ORE_VEIN_REWARD_RECOVERED'));
   // 복제 초기 save 재전송은 확정적 충돌로 재지급 없음 (복원 확정은 1회뿐).
-  const replay = defeat(boundState('day_1', 2), 't-1', host);
+  const replay = defeatToken(boundState('day_1', 2), 't-1', host, 'exec-t1');
   assert.equal(replay.ok, false);
   assert.equal(replay.commitOutcome, 'not_committed');
   assert.equal(replay.retryable, false);
   // prefix가 있는 day_2 timeout 착지도 같은 tx만 복원 확정된다.
   const day2 = stepOreVein(first.state, { action: 'daily_reset', dayKey: 'day_2' }).state;
-  const second = defeat(day2, 't-2', host);
+  const second = defeatToken(day2, 't-2', host, 'exec-t2');
   assert.equal(second.ok, true);
   assert.equal(second.recovered, true);
   assert.deepEqual(second.state.rewardReceipts.map((r) => r.receiptId), ['t-1', 't-2']);
@@ -1036,7 +1036,7 @@ test('닷 8087683767 P0: timeout 미착지 입증 시에만 not_committed, 입�
     },
     readback: (q) => inner2.readback(q),
   };
-  const recovered = defeat(boundState('day_1', 2), 't-gw', gatewayHost);
+  const recovered = defeatToken(boundState('day_1', 2), 't-gw', gatewayHost, 'exec-gw');
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovered, true);
   assert.deepEqual(recovered.state.drops, ['wind_boots']);
@@ -1052,7 +1052,7 @@ test('닷 8087683767 P0: timeout 미착지 입증 시에만 not_committed, 입�
     },
     readback: (q) => inner3.readback(q),
   };
-  const lying = defeat(boundState('day_1', 2), 't-lie', lyingHost);
+  const lying = defeatToken(boundState('day_1', 2), 't-lie', lyingHost, 'exec-lie');
   assert.equal(lying.ok, true);
   assert.equal(lying.commitOutcome, 'confirmed');
   assert.equal(lying.recovered, true);
@@ -1114,7 +1114,7 @@ test('닷 8088482410 P0: 착지 후 확정 거절 문자열 false -> readback �
       readback: (q) => inner.readback(q),
     };
     const receiptId = `landed-${negative.reason}`;
-    const first = defeat(boundState('day_1', 2), receiptId, host);
+    const first = defeatToken(boundState('day_1', 2), receiptId, host, 'exec-owner');
     assert.equal(first.ok, true, negative.reason);
     assert.equal(first.commitOutcome, 'confirmed', negative.reason);
     assert.equal(first.recovered, true, negative.reason);
@@ -1127,7 +1127,7 @@ test('닷 8088482410 P0: 착지 후 확정 거절 문자열 false -> readback �
     assert.deepEqual([...rb.dayKeys], ['day_1'], negative.reason);
     assert.deepEqual([...rb.inventory], ['wind_boots'], negative.reason);
     // 복제 초기 save 재전송: 재지급도, retryable 재시도 허용도 없다.
-    const replay = defeat(boundState('day_1', 2), receiptId, host);
+    const replay = defeatToken(boundState('day_1', 2), receiptId, host, 'exec-owner');
     assert.equal(replay.ok, false, negative.reason);
     assert.equal(replay.commitOutcome, 'not_committed', negative.reason);
     assert.equal(replay.retryable, false, negative.reason);
@@ -1358,7 +1358,7 @@ test('닷 8089623060 동일 tx 재생: 모든 응답 형태에서 compareAndComm
         compareAndCommit: (req) => { cached = inner.compareAndCommit(req); return cached; },
         readback: (q) => inner.readback(q),
       };
-      assert.equal(defeat(boundState('day_1', 2), 'tx', granting).ok, true, mode);
+      assert.equal(defeatToken(boundState('day_1', 2), 'tx', granting, 'exec-owner').ok, true, mode);
       let cleared = false;
       let calls = 0;
       const host = {
@@ -1373,14 +1373,14 @@ test('닷 8089623060 동일 tx 재생: 모든 응답 형태에서 compareAndComm
             : { ...r, recoveryRequired: true, pendingReceiptId: 'tx' };
         },
       };
-      const resolved = defeat(boundState('day_1', 2), 'tx', host);
+      const resolved = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
       assert.equal(calls, 1, `${mode}/${clears}`);
       if (clears) {
         assert.equal(resolved.ok, true, mode);
         assert.equal(resolved.commitOutcome, 'confirmed', mode);
         assert.deepEqual(resolved.events.filter((e) => e.startsWith('DROP:')),
           [`DROP:${UNIQUE_DROP_ID}`], mode);
-        const replay = defeat(boundState('day_1', 2), 'tx', host);
+        const replay = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
         assert.equal(replay.ok, false, mode);
         assert.equal(replay.commitOutcome, 'not_committed', mode);
         assert.equal(replay.events, undefined, mode);
@@ -1530,7 +1530,7 @@ test('v1.9.0: alreadyCommitted 패자는 착지 입증에도 DROP 없음, 응답
         return { ok: false, reason: 'LEDGER_PERSIST_FAILED' };
       },
     };
-    const owner = defeat(boundState('day_1', 2), 'tx', host);
+    const owner = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
     assert.equal(owner.ok, true, mode);
     assert.equal(owner.recovered, true, mode);
     assert.deepEqual(drops(owner), [`DROP:${UNIQUE_DROP_ID}`], mode);
@@ -1560,11 +1560,11 @@ test('v1.9.0: pending 해소 중 동일 tx 재진입은 패자, 해소 확정 DR
       return { ok: false, reason: 'SAVE_REVISION_CONFLICT' };
     },
   };
-  const first = defeat(boundState('day_1', 2), 'tx', host);
+  const first = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
   assert.equal(first.ok, false);
   assert.equal(first.commitOutcome, 'indeterminate');
   assert.equal(first.events, undefined); // pending 중 DROP 없음
-  const resolved = defeat(boundState('day_1', 2), 'tx', host);
+  const resolved = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
   assert.equal(nested.ok, false);
   assert.equal(nested.reason, 'LEDGER_COMMIT_IN_PROGRESS');
   assert.equal(nested.events, undefined);
@@ -1767,4 +1767,141 @@ test('v1.9.1: pending resume은 exact 토큰 소유자만 확정, 타 실행자 
     assert.equal(restored.ok, true);
     assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED']);
   }
+});
+
+test('v1.9.2 닷 8114083609: 패자 응답 유실(throw/Promise/undefined 등)도 DROP 재발행 없음', async () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  const alias = await import('../modules/ai_dungeon_ore_vein_v1.js?alias=b780v192');
+  // alias inner(exec-inner)가 먼저 착지하고 outer CAS는
+  // alreadyCommitted/ownership:other를 돌려주지만, 호스트 래퍼가 그
+  // 응답을 버리고 다른 형태로 바꾼다. 착지만으로 outer를 recovered
+  // 확정하면 DROP이 2회다: readback 소유권으로 패자를 끝내야 한다.
+  const shapes = {
+    throw: () => { throw new Error('ack lost'); },
+    promise: () => Promise.resolve({ ok: false, alreadyCommitted: true }),
+    undefined: () => undefined,
+    false: () => ({ ok: false, reason: 'LEDGER_PERSIST_FAILED' }),
+    indeterminate: () => ({ ok: false, outcome: 'indeterminate' }),
+    'success-copy': (cached) => cached,
+    mismatch: () => ({ ok: true }),
+  };
+  for (const [shape, respond] of Object.entries(shapes)) {
+    const inner = createOreVeinRewardLedgerReference();
+    let nested = null;
+    let outerCas = null;
+    let innerCas = null;
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        const aliasState = alias.createOreVeinState('day_1', 2,
+          { accountId: ACCOUNT_ID }).state;
+        nested = alias.stepOreVein(aliasState, {
+          action: 'defeat_boss',
+          hostReceipt: {
+            ...hostReceipt('day_1', 'tx', 0), ownershipToken: 'exec-inner',
+          },
+        }, { rewardLedger: {
+          readback: (q) => inner.readback(q),
+          compareAndCommit: (r) => { innerCas = inner.compareAndCommit(r); return innerCas; },
+        } });
+        outerCas = inner.compareAndCommit(req);
+        return respond(innerCas);
+      },
+    };
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-outer');
+    assert.equal(nested.ok, true, shape);
+    assert.equal(outerCas.alreadyCommitted, true, shape);
+    assert.equal(outerCas.ownership, 'other', shape);
+    assert.equal(outer.ok, false, shape);
+    assert.equal(outer.alreadyCommitted, true, shape);
+    assert.equal(outer.ownership, 'other', shape);
+    assert.equal(outer.commitOutcome, 'not_committed', shape);
+    assert.equal(outer.retryable, false, shape);
+    assert.equal(outer.events, undefined, shape);
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], shape);
+    const rb = inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID });
+    assert.equal(rb.revision, 1, shape);
+    assert.deepEqual(rb.ownershipTokens, ['exec-inner'], shape);
+    // 패자 동기화는 restore-only만 허용된다.
+    const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', 'tx', 0) }, { rewardLedger: inner });
+    assert.equal(restored.ok, true, shape);
+    assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED'], shape);
+  }
+  // 한쪽 토큰만 있는 unknown 착지 + 응답 유실도 패자 확정이다.
+  for (const [innerToken, outerToken] of [[null, 'exec-outer'], ['exec-inner', null]]) {
+    const inner = createOreVeinRewardLedgerReference();
+    let nested = null;
+    // 같은 모듈 재진입 선점을 피하려고 inner는 alias 인스턴스로 분리한다.
+    const aliasState = alias.createOreVeinState('day_1', 2,
+      { accountId: ACCOUNT_ID }).state;
+    const host2 = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        nested = alias.stepOreVein(aliasState, {
+          action: 'defeat_boss',
+          hostReceipt: {
+            ...hostReceipt('day_1', 'tx', 0), ownershipToken: innerToken,
+          },
+        }, { rewardLedger: inner });
+        inner.compareAndCommit(req);
+        throw new Error('ack lost');
+      },
+    };
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host2, outerToken);
+    assert.equal(nested.ok, true, String([innerToken, outerToken]));
+    assert.equal(outer.ok, false, String([innerToken, outerToken]));
+    assert.equal(outer.alreadyCommitted, true, String([innerToken, outerToken]));
+    assert.equal(outer.ownership, 'unknown', String([innerToken, outerToken]));
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], String([innerToken, outerToken]));
+  }
+  // 소유권 증거가 전혀 없는 모호한 응답은 recovered가 아니라 HOLD다.
+  // (토큰 없는 ack-loss는 소유자를 입증할 수 없어 restore-only만 허용)
+  {
+    const inner = createOreVeinRewardLedgerReference();
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        inner.compareAndCommit(req);
+        throw new Error('ack lost');
+      },
+    };
+    const held = defeat(boundState('day_1', 2), 'tx', host);
+    assert.equal(held.ok, false);
+    assert.equal(held.commitOutcome, 'indeterminate');
+    assert.equal(held.ownership, 'unknown');
+    assert.equal(held.retryable, false);
+    assert.equal(held.recoveryRequired, true);
+    assert.equal(held.events, undefined);
+    const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', 'tx', 0) }, { rewardLedger: inner });
+    assert.equal(restored.ok, true);
+    assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED']);
+  }
+  // 재시작(새 원장 인스턴스) 후에도 영속 소유권으로 패자를 판정한다.
+  {
+    let blob = null;
+    const store = { read: () => blob, write: (v) => { blob = v; return true; } };
+    const winner = defeatToken(boundState('day_1', 2), 'tx',
+      createOreVeinRewardLedgerReference(store), 'exec-inner');
+    assert.equal(winner.ok, true);
+    const restarted = createOreVeinRewardLedgerReference(store);
+    const host = {
+      readback: (q) => restarted.readback(q),
+      compareAndCommit: (req) => {
+        restarted.compareAndCommit(req);
+        return undefined; // 패자 응답 유실
+      },
+    };
+    // pre-landed라 커밋 호출 자체가 없어야 하며 DROP도 없다.
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-outer');
+    assert.equal(outer.ok, false);
+    assert.equal(outer.events, undefined);
+    assert.deepEqual([...drops(winner), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`]);
+  }
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.readback.includes('ownershipTokens'));
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.eventOwnership.includes('discards'));
 });

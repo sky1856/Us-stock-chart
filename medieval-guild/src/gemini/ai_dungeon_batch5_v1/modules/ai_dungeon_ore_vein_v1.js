@@ -1,4 +1,18 @@
-// ai_dungeon_ore_vein_v1 v1.9.1 — 반복 던전 순수 모듈 (본편 미배선)
+// ai_dungeon_ore_vein_v1 v1.9.2 — 반복 던전 순수 모듈 (본편 미배선)
+// v1.9.2 (#780 패자 응답 유실, 닷 8114083609): alias inner가 먼저
+//   착지하고 outer CAS가 alreadyCommitted/ownership:other를 돌려줘도
+//   호스트 래퍼가 그 응답을 버리고 throw/Promise/undefined로 바꾸면,
+//   종전 indeterminate()가 착지 여부만 보고 outer를 recovered 확정해
+//   DROP이 2회 발행됐다. 착지 증거는 이벤트 소유권 증거가 아니다:
+//   호스트 readback은 receipt/day/revision 위치에 결속된
+//   ownershipTokens를 함께 돌려줘야 하며, 사후 분류는 그 토큰으로
+//   owner/other/unknown/none을 판정한다. other/unknown 착지는 응답
+//   형태(throw/thenable/undefined/false/indeterminate/성공 복사)와
+//   무관하게 DROP 없는 무소유 확정(패자 restore-only)이고, 소유권
+//   증거가 전혀 없는(none) 모호한 응답은 recovered 확정이 아니라
+//   indeterminate HOLD다. exact 토큰 owner의 ack-loss와 pending
+//   resume만 1회 recovered 확정하며, 정확한 success 응답은 소유권
+//   반대 증거가 없을 때만 확정한다. verified/applied=false 유지.
 // v1.9.1 (#780 alias 교차 인스턴스, 닷 8092364110): 같은 파일을
 //   normal+?alias로 import한 별도 모듈 인스턴스는 v1.9.0의 모듈 단위
 //   선점을 공유하지 못한다. outer compareAndCommit이 alias step을 먼저
@@ -84,7 +98,7 @@
 //   가짜 PASS로 치지 않는다. 지급 확률(35%)·정본 정책 무변경,
 //   verified/applied=false 유지.
 export const MODULE_ID = 'ai_dungeon_ore_vein_v1';
-export const VERSION = '1.9.1';
+export const VERSION = '1.9.2';
 
 // Canonical IDs (main DUNGEON_META.ore_vein). Legacy aliases
 // ('hidden_ore_vein' / 'rusty_pickaxe_giant' / 'wind_ripper_boots')
@@ -131,9 +145,12 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
   onFailure: 'no-reward, state unchanged, host rolls back partial writes',
   persistence: 'host durable store required; in-memory reference is contract-test only',
   readback: 'ports.rewardLedger.readback({accountId,dungeonId}) -> '
-    + '{ ok:true, accountId, dungeonId, revision, savedRevision, receiptIds, dayKeys, inventory, ledgerDigest } '
+    + '{ ok:true, accountId, dungeonId, revision, savedRevision, receiptIds, dayKeys, inventory, ownershipTokens, ledgerDigest } '
     + 'canonical requery before/after commit and after restart, bound to the '
-    + 'expected receipt/day/inventory prefix + digest; prefix mismatch = '
+    + 'expected receipt/day/inventory prefix + digest; ownershipTokens is '
+    + 'parallel to receiptIds/dayKeys (same index = same account/dungeon/'
+    + 'day/receipt/revision) and records which execution owns the DROP '
+    + 'event for that receipt; prefix mismatch = '
     + 'no-change rejection before commit, unprovable after commit = HOLD, never re-grant',
   // 커밋 결과는 세 가지뿐이며 반환값이 아니라 readback 증거가 결정한다.
   commitOutcomes: Object.freeze(['confirmed', 'not_committed', 'indeterminate']),
@@ -217,7 +234,16 @@ export const ORE_VEIN_LEDGER_CONTRACT = Object.freeze({
     + 'owner ack-loss recovery, a different or missing token returns '
     + 'alreadyCommitted:true with ownership other/unknown as a '
     + 'definitive no-ownership response, and landing alone never grants '
-    + 'this call payout rights (restore-only sync for the loser)',
+    + 'this call payout rights (restore-only sync for the loser). The '
+    + 'same ownership verdict is re-derived from readback ownershipTokens '
+    + 'after every commit call, so a host wrapper that discards the '
+    + 'alreadyCommitted response and throws, returns a Promise, or '
+    + 'returns undefined/false/an indeterminate or copied success still '
+    + 'cannot turn the loser into a recovered DROP: other/unknown '
+    + 'landing is a duplicate rejection, an ambiguous response with no '
+    + 'ownership evidence at all is an indeterminate HOLD, and only an '
+    + 'exact-token owner ack-loss or pending resume confirms recovered '
+    + 'exactly once',
   // 미검증 범위 명시: 참조 원장 통과는 실제 호스트 영속 CAS나 오두막
   // 소비+save 원자 연동의 검증이 아니다.
   unverified: Object.freeze([
@@ -1101,6 +1127,7 @@ export function createOreVeinRewardLedgerReference(durableStore = undefined) {
       if (!record) {
         return deepFreeze({ ok: true, accountId: q.accountId, dungeonId: q.dungeonId,
           revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [],
+          ownershipTokens: [],
           ledgerDigest: computeLedgerDigest(q.accountId, 0, [], [], []),
           ...recovery });
       }
@@ -1108,6 +1135,8 @@ export function createOreVeinRewardLedgerReference(durableStore = undefined) {
         revision: record.revision, savedRevision: record.savedRevision,
         receiptIds: [...record.receiptIds], dayKeys: [...record.dayKeys],
         inventory: [...record.inventory],
+        ownershipTokens: [...(record.ownershipTokens
+          ?? Array(record.revision).fill(null))],
         ledgerDigest: computeLedgerDigest(q.accountId, record.revision,
           [...record.receiptIds], [...record.dayKeys], record.inventory),
         ...recovery });
@@ -1331,7 +1360,7 @@ export function recoverOreVeinRewardState(state, input, ports = undefined) {
 function parseReadbackResult(result, accountId) {
   if (isThenable(result)) return null;
   const res = snapshotFields(result, ['ok', 'accountId', 'dungeonId', 'revision',
-    'savedRevision', 'receiptIds', 'dayKeys', 'inventory',
+    'savedRevision', 'receiptIds', 'dayKeys', 'inventory', 'ownershipTokens',
     'recoveryRequired', 'pendingReceiptId', 'ledgerDigest'], { requireAll: false });
   if (!res || res.ok !== true || res.accountId !== accountId || res.dungeonId !== DUNGEON_ID
     || !Number.isSafeInteger(res.revision) || res.revision < 0
@@ -1352,13 +1381,25 @@ function parseReadbackResult(result, accountId) {
     || inventory.length > 1 || inventory.some((x) => x !== UNIQUE_DROP_ID)) {
     return null;
   }
+  // 소유권 증거: 제시하면 receiptIds와 나란한 배열이어야 한다. 같은
+  // 인덱스가 같은 account/dungeon/day/receipt/revision의 DROP 이벤트
+  // 소유 실행을 가리키며, 각 항목은 null(미기록) 또는 토큰 문자열이다.
+  // 손상된 소유권 증거는 readback 전체를 무효로 만든다 (fail-closed).
+  let ownershipTokens;
+  if (res.ownershipTokens !== undefined) {
+    ownershipTokens = snapshotArray(res.ownershipTokens, 100000);
+    if (!ownershipTokens || ownershipTokens.length !== res.revision
+      || ownershipTokens.some((x) => x !== null
+        && (typeof x !== 'string' || !x || x.length > 128))) return null;
+  }
   // digest를 제시하면 정본 prefix와 정확히 맞아야 한다 (위조 readback 차단).
   const ledgerDigest = computeLedgerDigest(
     accountId, res.revision, receiptIds, dayKeys, inventory,
   );
   if (res.ledgerDigest !== undefined && res.ledgerDigest !== ledgerDigest) return null;
   return {
-    revision: res.revision, receiptIds, dayKeys, inventory, ledgerDigest,
+    revision: res.revision, receiptIds, dayKeys, inventory, ownershipTokens,
+    ledgerDigest,
     // pendingReceiptId만 있어도 pending이다: 플래그 누락으로 확정 경로를
     // 우회하지 못하게 여기서 recoveryRequired로 정규화한다.
     recoveryRequired: res.recoveryRequired === true
@@ -1390,8 +1431,17 @@ function isThenable(value) {
 // - unprovable: readback 실패/손상/prefix 불일치/부분 착지 등 그 외 전부
 function classifyCommitReadback(ledger, request) {
   const read = callLedgerReadback(ledger, request.accountId);
-  if (!read.ok) return { classification: 'unprovable', underlying: 'unprovable', pending: false, read, rb: null };
+  if (!read.ok) return { classification: 'unprovable', underlying: 'unprovable', pending: false, ownership: 'none', read, rb: null };
   const rb = read.parsed;
+  // 이 tx 위치(expectedSaveRevision)의 영속 소유권 판정. 착지와
+  // 소유권은 별개다: exact 토큰 일치만 owner, 토큰 불일치는 other,
+  // 한쪽만 있으면 unknown, 증거 자체가 없으면 none이다.
+  const storedToken = rb.ownershipTokens
+    ? rb.ownershipTokens[request.expectedSaveRevision] ?? null : null;
+  const mineToken = request.ownershipToken ?? null;
+  const ownership = storedToken !== null && mineToken !== null
+    ? (storedToken === mineToken ? 'owner' : 'other')
+    : (storedToken !== null || mineToken !== null ? 'unknown' : 'none');
   const pending = rb.recoveryRequired === true || rb.pendingReceiptId !== undefined;
   const prefixReceiptsMatch = arraysEqual(
     rb.receiptIds.slice(0, request.expectedSaveRevision), request.expectedReceiptIds,
@@ -1405,7 +1455,7 @@ function classifyCommitReadback(ledger, request) {
     && rb.receiptIds[request.expectedSaveRevision] === request.receiptId
     && rb.dayKeys[request.expectedSaveRevision] === request.dayKey
     && arraysEqual(rb.inventory, afterInventory)) {
-    return { classification: pending ? 'pending' : 'landed', underlying: 'landed', pending, read, rb };
+    return { classification: pending ? 'pending' : 'landed', underlying: 'landed', pending, ownership, read, rb };
   }
   if (rb.revision === request.expectedSaveRevision
     && arraysEqual(rb.receiptIds, request.expectedReceiptIds)
@@ -1414,9 +1464,9 @@ function classifyCommitReadback(ledger, request) {
     && rb.ledgerDigest === request.expectedLedgerDigest
     && !rb.receiptIds.includes(request.receiptId)
     && !rb.dayKeys.includes(request.dayKey)) {
-    return { classification: pending ? 'pending' : 'not_committed', underlying: 'not_committed', pending, read, rb };
+    return { classification: pending ? 'pending' : 'not_committed', underlying: 'not_committed', pending, ownership, read, rb };
   }
-  return { classification: pending ? 'pending' : 'unprovable', underlying: 'unprovable', pending, read, rb };
+  return { classification: pending ? 'pending' : 'unprovable', underlying: 'unprovable', pending, ownership, read, rb };
 }
 
 function readbackProvesCommit(ledger, request) {
@@ -1449,10 +1499,35 @@ function commitRewardToLedger(ports, request) {
     return { ok: false, reason: 'REWARD_LEDGER_REQUIRED',
       commitOutcome: 'not_committed', retryable: false, recoveryRequired: false };
   }
-  const indeterminate = (reason, ledgerReason) => (readbackProvesCommit(ledger, request)
-    ? { ok: true, recovered: true }
-    : { ok: false, reason, ledgerReason, commitOutcome: 'indeterminate',
-      retryable: false, recoveryRequired: true });
+  // 착지한 tx의 지급 권리 판정 (닷 8114083609). 착지 증거만으로는
+  // 확정하지 않는다: readback 소유권이 other/unknown이면 응답 형태와
+  // 무관하게 DROP 없는 무소유 확정(패자 restore-only)이고, 소유권
+  // 증거가 전혀 없는(none) 모호한 응답은 indeterminate HOLD다.
+  // exact 토큰 owner의 ack-loss만 recovered 확정이며, 정확한 success
+  // 응답은 소유권 반대 증거가 없을 때만 확정한다.
+  const landedDecision = (post, exactSuccess = false) => {
+    if (post.classification !== 'landed') return null;
+    if (post.ownership === 'other' || post.ownership === 'unknown') {
+      return { ok: false, reason: 'LEDGER_COMMIT_REJECTED',
+        ledgerReason: 'RECEIPT_ALREADY_COMMITTED',
+        commitOutcome: 'not_committed', retryable: false,
+        recoveryRequired: false, alreadyCommitted: true,
+        ownership: post.ownership };
+    }
+    if (post.ownership === 'owner' || exactSuccess) {
+      return { ok: true, recovered: !exactSuccess };
+    }
+    return { ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
+      ledgerReason: 'OWNERSHIP_UNCONFIRMED',
+      commitOutcome: 'indeterminate', retryable: false,
+      recoveryRequired: true, ownership: 'unknown' };
+  };
+  const indeterminate = (reason, ledgerReason) => {
+    const post = classifyCommitReadback(ledger, request);
+    return landedDecision(post)
+      ?? { ok: false, reason, ledgerReason, commitOutcome: 'indeterminate',
+        retryable: false, recoveryRequired: true };
+  };
   // 커밋 전 정본 대조를 compareAndCommit 접근보다 먼저 한다: 원장이
   // 이미 다른 이력이거나 동일 tx가 깨끗하게 착지해 있으면 커밋 메서드를
   // 읽지도/부르지도 않아 상대 원장과 지급 이벤트를 건드리지 않는다.
@@ -1601,8 +1676,9 @@ function commitRewardToLedger(ports, request) {
       // 여기 도달하는 pre는 not_committed(이번 호출에서 착지)이거나
       // 자기 pending+착지 입증(이번 호출이 pending을 지움)뿐이다.
       // 깨끗한 착지는 pre에서 이미 중복 거부로 끝났으므로, 거절
-      // 문자열과 무관하게 복원 확정은 정확히 1회만 지급한다.
-      return { ok: true, recovered: true };
+      // 문자열과 무관하게 소유권 판정으로만 확정한다: owner만
+      // recovered 1회, other/unknown은 무소유 확정, 증거 없음은 HOLD.
+      return landedDecision(post);
     }
     // 미착지 입증: 커밋 전 prefix 그대로이거나, prefix를 유지한 채 다른
     // tx가 먼저 착지해 revision이 앞섰고 이번 receipt가 원장에 없다.
@@ -1663,10 +1739,13 @@ function commitRewardToLedger(ports, request) {
   // 커밋 응답만 믿지 않는다: 정본 readback이 receipt/day/inventory까지
   // 증명해야 지급을 확정한다. 증명 못 하면 실패로 단정하지 않고
   // indeterminate HOLD이며, 재지급은 readback 복원 경로로만 가능하다.
-  if (!readbackProvesCommit(ledger, request)) {
+  const post = classifyCommitReadback(ledger, request);
+  const decision = landedDecision(post, true);
+  if (!decision) {
     return { ok: false, reason: 'LEDGER_READBACK_MISMATCH',
       commitOutcome: 'indeterminate', retryable: false, recoveryRequired: true };
   }
+  if (!decision.ok) return decision;
   return { ok: true, recovered: res.recovered === true };
 }
 
@@ -1784,7 +1863,7 @@ export function stepOreVein(state, input, ports = undefined) {
         recovered: false,
         ...(commit.alreadyCommitted === true
           ? { alreadyCommitted: true, ownership: commit.ownership }
-          : {}),
+          : (commit.ownership ? { ownership: commit.ownership } : {})),
       });
     }
     commitRecovered = commit.recovered === true;
