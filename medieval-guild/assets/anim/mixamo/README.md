@@ -1,13 +1,14 @@
-# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립 + 마법사 「Pro Magic Pack」 16클립
+# Mixamo 모션캡처 리타게팅 데이터 — 전사 「Sword And Shield」 17클립(?v=11) + 궁수 「Pro Longbow Pack」 16클립 + 마법사 「Pro Magic Pack」 16클립 + 도적 「Action Adventure Pack」·단일 7클립 16클립
 
-`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`, 마법사는 `mage-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
+`viewer-apose.html?v=11` 전용(전사). 궁수는 경량 프리뷰 `archer-anim-preview.html`, 마법사는 `mage-anim-preview.html`, 도적은 `rogue-anim-preview.html`에서 확인한다. GLB(`warrior-apose-rigged.glb`)·기존 46개 UAL 클립·머티리얼/UV/가중치는 손대지 않았고, 아래 JSON만 추가로 읽는다.
 
 ## 파일
 - `knight-mixamo-retarget.json` — 전사 리타게팅 결과 (30fps, **17클립**, DEF-* 52본 로컬 쿼터니언 + DEF-hips 위치, **int16 base64 양자화**). 뷰어가 `THREE.AnimationClip`으로 만든다. **463,533 B (452.7 KB)** — v10(7클립 534,691 B)보다 작다.
 - `archer-mixamo-retarget.json` — 궁수 리타게팅 결과 (30fps, **16클립**, 같은 형식). **486,698 B (475.3 KB)**. `archer-anim-preview.html`이 읽는다.
 - `mage-mixamo-retarget.json` — 마법사 리타게팅 결과 (30fps, **16클립**, 같은 형식). **690,310 B (674.1 KB)**. `mage-anim-preview.html`이 읽는다.
-- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer` / `--pack mage`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
-- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`, 마법사 56종(Pro Magic Pack)은 `work/mixamo-packs/magic/`에 보관.
+- `rogue-mixamo-retarget.json` — 도적 리타게팅 결과 (30fps, **16클립**, 같은 형식). **543,634 B (530.9 KB)**. `rogue-anim-preview.html`이 읽는다.
+- `retarget.py` — 생성 스크립트(재현용). `--pack knight`(기본, 출력은 이전과 **바이트 동일**) / `--pack archer` / `--pack mage` / `--pack rogue`. `fbx_anim.py`(FBX 7.7 바이너리 리더), `glb_rig.py`(GLB 노드 리더) 사용.
+- 원본 FBX: 전사 17종(`SwordAndShield_*.fbx`)은 저장소 밖 `work/mixamo-sword-shield/`, 궁수 39종(Pro Longbow Pack)은 `work/mixamo-packs/longbow/`, 마법사 56종(Pro Magic Pack)은 `work/mixamo-packs/magic/`, 도적은 `work/mixamo-packs/rogue/`(Action Adventure Pack 22클립 + `single/` 단일 7클립)에 보관.
 
 ## v11 양자화 형식 (JSON)
 - 최상위 `qScale: 32767`, `posScale: 20000`, `enc: "b64-i16le"`.
@@ -153,3 +154,50 @@ python3 retarget.py --pack mage    # work/mixamo-packs/magic/*.fbx   → mage-mi
 - Pro Magic Pack FBX도 궁수 팩과 같은 **키프레임 축약 연결 커브** 문제를 갖는다. 이미 궁수 작업에서 수정된 `fbx_anim.py`(모든 커브 끝 시각 기준 30fps 균등 그리드)로 56/56클립 프레임 수가 `work/mixamo-packs/MANIFEST.md`와 정확히 일치함을 확인했다(수정 전에는 예: `Standing 1H Magic Attack 01` 70f → 54f·24.5fps로 읽힘).
 - `retarget.py`: `--pack mage` 프로파일 추가(`MAGE_CLIPS` 16종, `l_finger_keep 1.0`, `body_clamp {'Mg_Death': 'prone'}`). 전사(`python3 retarget.py`)·궁수(`--pack archer`) 출력이 기존 커밋 JSON과 `cmp` **바이트 동일**임을 재확인.
 - `medieval-guild/assets/anim/mixamo/`·`mage-anim-preview.html` 외 파일 변경 없음 — `viewer-apose.html`, `act1.html`, `knight-mixamo-retarget.json`, `archer-mixamo-retarget.json`, GLB 모두 무수정.
+
+---
+
+# 도적 — Mixamo 「Action Adventure Pack」 9클립 + 단일 7클립 = 16클립 (`rogue-mixamo-retarget.json`)
+
+`work/mixamo-packs/rogue/`의 **`single/` 단일 7클립 전부 + `action-adventure-pack/` 22클립 중 9클립**을 전사·궁수와 **같은 `retarget.py` 파이프라인**으로 DEF-* 뼈대에 리타게팅. JSON 형식·양자화(`qScale 32767`, `posScale 20000`, `enc "b64-i16le"`)·본 순서는 `knight-mixamo-retarget.json`과 동일하다. 기존 `knight`·`archer` JSON과 `act1.html`·`viewer-apose.html`은 무수정.
+
+- 파일: **543,634 B (530.9 KB)**, 16클립 · 합계 910프레임(29.8s) · 30fps.
+- 프리뷰: `rogue-anim-preview.html` — 경량 프리뷰(공용 GLB + 이 JSON + 뷰어와 같은 분리형 머리 소켓). 클립 버튼 16개, 드래그 회전·휠 확대, `clean=1`로 HUD 숨김. QA API `__roguePauseAt(clip, frac)` · `__rogueSetCam` · `__rogueState` · `__rogueBoneY` · `__rogueBonePos` · `__roguePlay`.
+- 동작 시트: `downloads/rogue-mixamo-preview.png` (1524×2678, 30컷).
+
+## 클립 16종 (원본 FBX → 클립명)
+
+| # | 원본 (`work/mixamo-packs/rogue/`) | 클립명 | 프레임 | 길이 | 루프 | 잠금 | 비고 |
+|---|---|---|---:|---:|---|---|---|
+| 1 | `single/Double Dagger Stab.fbx` | `Rg_Dagger_Stab` | 93 | 3.067s | 1회 | Z | 쌍단검 2연 찌르기 (원본 Z 23.2cm 반환형 → 잠금) |
+| 2 | `single/Stabbing_Knife_RearHand_ReverseGrip.fbx` | `Rg_Reverse_Stab` | 80 | 2.633s | 1회 | Z | 역수 그립 후방 손 찌르기 (원본 Z 25.2cm → 잠금) |
+| 3 | `single/Crouched Walking.fbx` | `Rg_Crouch_Walk` | 32 | 1.033s | 루프 | – | **잠행 걷기** — 뷰어 In-Place 체크로 받은 원본 그대로(in-place) · dot 1.0000 |
+| 4 | `single/Stand To Roll.fbx` | `Rg_Roll` | 72 | 2.367s | 1회 | **XZ** | 서서 앞구르기 회피 (원본 Z 452.5cm) + 전신 지면 클램프 22.3cm |
+| 5 | `single/Sprinting Forward Roll.fbx` | `Rg_Sprint_Roll` | 36 | 1.167s | 1회 | **XZ** | 질주 앞구르기 (원본 Z 580.1cm) + 전신 클램프 18.2cm |
+| 6 | `single/Backflip_Standing.fbx` | `Rg_Backflip` | 66 | 2.167s | 1회 | – | 제자리 백플립 (hips Y 0.578→1.285m, 착지 후 시작점 복귀 0.1mm) |
+| 7 | `single/Dodging Back.fbx` | `Rg_Dodge_Back` | 81 | 2.667s | 1회 | **XZ** | 뒤로 점프 회피 (원본 Z 233.7cm) |
+| 8 | `action-adventure-pack/idle.fbx` | `Rg_Idle` | 121 | 4.000s | 루프 | – | 대기 (in-place, 루프 dot 0.9996 · hips 끝 2.1mm) |
+| 9 | `action-adventure-pack/walking.fbx` | `Rg_Walk` | 32 | 1.033s | 루프 | Z | 걷기 (원본 Z 184.5cm 잠금) · dot 1.0000 |
+| 10 | `action-adventure-pack/running.fbx` | `Rg_Run` | 22 | 0.700s | 루프 | Z | 달리기 (원본 Z 332.4cm 잠금) · dot 1.0000 |
+| 11 | `action-adventure-pack/idle (4).fbx` | `Rg_Crouch_Idle` | 78 | 2.567s | 루프 | – | 잠행 대기 — 웅크린 idle (hips 0.507m · head 최저 1.122m, in-place) · dot 1.0000 |
+| 12 | `action-adventure-pack/crouched sneaking left.fbx` | `Rg_Sneak_Left` | 39 | 1.267s | 루프 | **XZ** | 잠행 좌측 (원본 X 134.3cm 잠금) · dot 1.0000 |
+| 13 | `action-adventure-pack/crouched sneaking right.fbx` | `Rg_Sneak_Right` | 34 | 1.100s | 루프 | **XZ** | 잠행 우측 (원본 X 120.7cm 잠금) · dot 0.9935(왼발 14.9° 잔차) |
+| 14 | `action-adventure-pack/falling to roll.fbx` | `Rg_Fall_Roll` | 55 | 1.800s | 1회 | **XZ** | 낙하 후 구르기 (원본 Z 301.6cm) + 전신 클램프 16.2cm |
+| 15 | `action-adventure-pack/jumping up.fbx` | `Rg_Jump` | 8 | 0.233s | 1회 | – | 점프 도약 (in-place, 원본 이동폭 X 5.0·Z 6.5cm, 끝 8.5cm 전진) |
+| 16 | `action-adventure-pack/hard landing.fbx` | `Rg_Land` | 61 | 2.000s | 1회 | **XZ** | 하드 랜딩 (원본 Z 38.5cm + X 17.8cm) — 착지 크라우치 → 기립 |
+
+- **잠금**: `single/` 7클립 중 `Crouched Walking`만 Mixamo 뷰어에서 In-Place 체크로 받았고 나머지 6클립과 Action Adventure Pack 9클립은 루트 모션이 들어 있다. `retarget.py` `lock` 규칙대로 **걷기·달리기 Z**, **잠행 좌우(X 134.3/120.7cm)·구르기 3종·후퇴 회피·착지 XZ**, **찌르기 2종 Z**를 프레임0 값으로 고정. 잠금 클립의 Hips 월드 X/Z 이동폭은 0.000m, 비잠금 in-place 클립은 `Rg_Idle` 3.1/2.1cm · `Rg_Crouch_Walk` 3.3/3.6cm · `Rg_Crouch_Idle` 0.2/0.2cm.
+- **전신 지면 클램프 (`roll`) — 이번에 추가**: `Rg_Roll`·`Rg_Sprint_Roll`·`Rg_Fall_Roll`은 구르는 동안 어깨·등·머리·무릎·팔·손이 바닥을 지난다. DEF 리그 토르소가 Mixamo X Bot보다 길어 기존 발·발끝 클램프만으로는 **머리·목·척추·어깨 15~22cm가 지면을 뚫었다**(`dbg_pen` 실측: `Rg_Roll` 목 22.1cm·`Rg_Sprint_Roll` 목 18.0cm·`Rg_Fall_Roll` 척추 15.9cm). → `body_clamp`에 `'roll'` 종류를 추가해 허벅지·정강이(무릎) 0.12m, 골반 0.115m, 척추 0.12~0.14m, 목 0.13m, 머리 0.11m, 쇄골 0.12m, 상박 0.10m, 전완 0.06m, 손 0.05m를 접지면으로 삼았다. 상승 보정은 각각 **22.3 / 18.2 / 16.2cm**, 보정 후 전체 20개 접지 본이 기준 반경 이상(5mm 미만 침투 0프레임). 보정 후 최저 높이 — `Rg_Roll` hips 0.217·head 0.112m, `Rg_Sprint_Roll` hips 0.206·head 0.124m, `Rg_Fall_Roll` hips 0.186·head 0.201m.
+- **그 외 클램프**: 발·발끝 클램프 최대 `Rg_Backflip` 4.6cm(착지), `Rg_Land` 3.2cm, `Rg_Run` 2.0cm, `Rg_Sneak_Right` 1.8cm.
+- **루프 7종**: `Rg_Idle` 0.9996(hips 끝 2.1mm) · `Rg_Walk` 1.0000(3.2mm) · `Rg_Run` 1.0000(0.0mm) · `Rg_Crouch_Idle` 1.0000(0.0mm) · `Rg_Crouch_Walk` 1.0000(0.1mm) · `Rg_Sneak_Left` 1.0000(0.0mm) · `Rg_Sneak_Right` **0.9935**(3.1mm). `Rg_Sneak_Right`만 첫/끝에서 왼발이 14.9° 어긋난다 — 원본 `crouched sneaking right.fbx` 자체가 시작·끝 발이 정확히 겹치지 않는 사이클이다(보간·잠금 후에도 잔차 유지). 루프 재생 시 0.08~0.12s 크로스페이드 권장.
+- **양자화 오차(q_err)**: 전 클립 max \|Δq\| 1.7e-5~2.1e-5 (회전각 환산 0.0029~0.0033°), hips 위치 ≤0.025mm.
+- **손가락**: 도적은 양손 단검 그립이므로 전사의 방패 팔 완화(`L_FINGER_KEEP 0.45`)를 쓰지 않고 모캡 그립 그대로(`1.0`).
+- **미포함 후보(13클립)**: `stand to cover (2)/stand to cover`·`cover to stand (2)/cover to stand`(엄폐 진입/이탈), `left cover sneak`·`right cover sneak`(입선 잠행 — 선 자세), `left turn`·`right turn`(제자리 90° 회전), `run to stop`, `falling idle`(낙하 루프), `idle (2)`(10s)·`idle (3)`(3.27s, Z 24.9cm 이동)·`idle (5)`(2.27s).
+- **시각적 한계**: 전용 도적 리깅 모델이 없어 프리뷰·시트는 공용 `warrior-apose-rigged.glb`(기사 리그)+분리형 머리 소켓에 도적 모션을 입힌 것이다. **쌍단검·단검 프롭은 표시하지 않는다**(손 그립 모양만 모캡). `Rg_Roll`·`Rg_Sprint_Roll`·`Rg_Fall_Roll`은 토르소 길이 차이를 전신 클램프로 보정해 원본보다 hips가 16~22cm 높게(구를 때 0.19~0.22m) 지나간다 — 기사 사망(10.7cm)·궁수 다이브(26.2cm)와 같은 방식. In-Place 잠금 클립은 제자리에서 구르므로 실제 전방 이동은 컨트롤러 몫이다. `Rg_Jump`는 8프레임(0.233s) 도약 시작만 있고 상승/체공 루프 클립은 없다(필요 시 `falling idle` 추가 가능). 실기기 iPhone Safari 실측은 불가(헤드리스 Chromium SwiftShader만 검증).
+
+## 재생성
+```
+python3 retarget.py --pack rogue    # work/mixamo-packs/rogue/**/*.fbx → rogue-mixamo-retarget.json (16클립, 530.9KB)
+python3 retarget.py                 # knight — 바이트 동일 유지 확인(추가 프로파일·'roll' 클램프 분기는 다른 프로파일 출력에 영향 없음)
+python3 retarget.py --pack archer   # archer — 바이트 동일 유지 확인
+```
