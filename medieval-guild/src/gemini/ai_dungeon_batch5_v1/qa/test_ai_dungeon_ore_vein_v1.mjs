@@ -16,6 +16,7 @@ import {
   readOreVeinLedgerState,
   recoverOreVeinRewardState,
   oreVeinLedgerDigest,
+  oreVeinOwnershipDigest,
 } from '../modules/ai_dungeon_ore_vein_v1.js';
 
 const ACCOUNT_ID = 'acct-1';
@@ -41,7 +42,7 @@ function defeat(state, receiptId, ledger) {
 }
 
 test('Canonical IDs, version, and 35% rate', () => {
-  assert.equal(VERSION, '1.9.2');
+  assert.equal(VERSION, '1.9.3');
   assert.equal(DUNGEON_ID, 'ore_vein');
   assert.equal(BOSS_ID, 'boss_rustpick');
   assert.equal(UNIQUE_DROP_ID, 'wind_boots');
@@ -551,9 +552,11 @@ test('#780 P0: write false/throw/undefined인데 blob 저장 -> readback 복원 
 test('#780 P0: readback이 증명 못 하면 indeterminate 잠금 -> 해소 후 정확히 같은 요청만 복원', () => {
   let blob = null;
   let corruptRead = false;
+  let corruptOnWrite = true;
   const store = {
     read: () => (corruptRead ? '{bad' : blob),
-    write: (v) => { blob = v; corruptRead = true; return false; }, // 저장됐지만 readback 불가
+    // 저장됐지만 readback 불가. 해소 뒤 claim 전이 write는 깨끗하다.
+    write: (v) => { blob = v; if (corruptOnWrite) corruptRead = true; return false; },
   };
   const ledger = createOreVeinRewardLedgerReference(store);
   const s = boundState();
@@ -585,6 +588,7 @@ test('#780 P0: readback이 증명 못 하면 indeterminate 잠금 -> 해소 후 
   assert.equal(pendingHold.recoveryRequired, true);
   // 다른 요청은 여전히 잠금, 정확히 같은 요청만 1회 recovered 확정.
   assert.equal(defeat(s, 'ind-other', ledger).reason, 'LEDGER_RECOVERY_REQUIRED');
+  corruptOnWrite = false;
   const recovered = defeat(s, 'ind-1', ledger);
   assert.equal(recovered.ok, true);
   assert.equal(recovered.recovered, true);
@@ -748,17 +752,35 @@ test('#780 P0: 같은 원장 재진입 차단 + 호스트 indeterminate는 readb
   // 커밋 전에는 미착지, 호출 뒤 착지한 경우만 복원 확정이다. 커밋 전부터
   // 착지한 동일 tx 재생은 닷 8089623060 테스트에서 중복 거부로 분리한다.
   let landedReads = 0;
+  let landedAttempt = null;
+  let landedClaimed = false;
   const landedLedger = {
-    compareAndCommit: () => ({ ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
-      outcome: 'indeterminate', recoveryRequired: true }),
+    compareAndCommit: (req) => {
+      landedAttempt = req.attemptId;
+      if (landedReads > 1) landedClaimed = true; // claim 전이 호출
+      return { ok: false, reason: 'LEDGER_COMMIT_INDETERMINATE',
+        outcome: 'indeterminate', recoveryRequired: true };
+    },
     readback: () => {
       landedReads += 1;
-      return landedReads === 1
-        ? { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
-          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [] }
-        : { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
-          revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
-          inventory: ['wind_boots'], ownershipTokens: ['exec-owner'] };
+      if (landedReads === 1) {
+        return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+          revision: 0, savedRevision: 0, receiptIds: [], dayKeys: [], inventory: [],
+          ownershipTokens: [], attemptIds: [], eventClaims: [],
+          claimAttemptIds: [],
+          ownershipDigest: oreVeinOwnershipDigest(ACCOUNT_ID, 0, [], [], [],
+            [], [], [], []) };
+      }
+      const claims = [landedClaimed ? 'claimed' : 'unclaimed'];
+      const claimAttempts = [landedClaimed ? landedAttempt : null];
+      return { ok: true, accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID,
+        revision: 1, savedRevision: 1, receiptIds: ['host-ind'], dayKeys: ['day_1'],
+        inventory: ['wind_boots'], ownershipTokens: ['exec-owner'],
+        attemptIds: [landedAttempt], eventClaims: claims,
+        claimAttemptIds: claimAttempts,
+        ownershipDigest: oreVeinOwnershipDigest(ACCOUNT_ID, 1, ['host-ind'],
+          ['day_1'], ['wind_boots'], ['exec-owner'], [landedAttempt],
+          claims, claimAttempts) };
     },
   };
   const recovered = defeatToken(boundState(), 'host-ind', landedLedger, 'exec-owner');
@@ -1376,10 +1398,11 @@ test('닷 8089623060 동일 tx 재생: 모든 응답 형태에서 compareAndComm
       const resolved = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
       assert.equal(calls, 1, `${mode}/${clears}`);
       if (clears) {
-        assert.equal(resolved.ok, true, mode);
-        assert.equal(resolved.commitOutcome, 'confirmed', mode);
-        assert.deepEqual(resolved.events.filter((e) => e.startsWith('DROP:')),
-          [`DROP:${UNIQUE_DROP_ID}`], mode);
+        // granting 단계에서 이미 claimed된 발행권은 pending 해소
+        // 형태로도 재발행되지 않는다 (single-claim, DROP 총 1회).
+        assert.equal(resolved.ok, false, mode);
+        assert.equal(resolved.commitOutcome, 'not_committed', mode);
+        assert.equal(resolved.events, undefined, mode);
         const replay = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
         assert.equal(replay.ok, false, mode);
         assert.equal(replay.commitOutcome, 'not_committed', mode);
@@ -1556,8 +1579,8 @@ test('v1.9.0: pending 해소 중 동일 tx 재진입은 패자, 해소 확정 DR
       phase += 1;
       if (phase === 1) return inner.compareAndCommit(req);
       nested = defeat(boundState('day_1', 2), 'tx', inner);
-      pending = false; // 같은 요청 호출이 pending을 지운다
-      return { ok: false, reason: 'SAVE_REVISION_CONFLICT' };
+      pending = false; // 같은 요청 호출이 pending을 지우고 claim 전이한다
+      return inner.compareAndCommit(req);
     },
   };
   const first = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
@@ -1649,7 +1672,7 @@ test('v1.9.1 닷 8092364110: alias 별도 모듈 인스턴스 선착지 시 oute
     assert.equal(outerCas.retryable, false, String(tokens));
     assert.equal(outer.ok, false, String(tokens));
     assert.equal(outer.alreadyCommitted, true, String(tokens));
-    assert.equal(outer.ownership, tokens[0] ? 'other' : 'unknown', String(tokens));
+    assert.equal(outer.ownership, tokens[0] ? 'other' : 'claimed', String(tokens));
     assert.equal(outer.events, undefined, String(tokens)); // 패자 DROP 없음
     assert.deepEqual([...drops(nested), ...drops(outer)],
       [`DROP:${UNIQUE_DROP_ID}`], String(tokens));
@@ -1711,9 +1734,10 @@ test('v1.9.1: pending resume은 exact 토큰 소유자만 확정, 타 실행자 
   {
     let blob = null;
     let corruptRead = false;
+    let corruptOnWrite = true;
     const store = {
       read: () => (corruptRead ? '{bad' : blob),
-      write: (v) => { blob = v; corruptRead = true; return false; },
+      write: (v) => { blob = v; if (corruptOnWrite) corruptRead = true; return false; },
     };
     const ledger = createOreVeinRewardLedgerReference(store);
     const denied = defeatToken(boundState('day_1', 2), 'tx', ledger, 'exec-owner');
@@ -1728,6 +1752,7 @@ test('v1.9.1: pending resume은 exact 토큰 소유자만 확정, 타 실행자 
     assert.equal(other.ok, false);
     assert.equal(other.reason, 'LEDGER_RECOVERY_REQUIRED');
     assert.equal(other.events, undefined);
+    corruptOnWrite = false;
     const resumed = defeatToken(boundState('day_1', 2), 'tx', ledger, 'exec-owner');
     assert.equal(resumed.ok, true);
     assert.equal(resumed.recovered, true);
@@ -1904,4 +1929,216 @@ test('v1.9.2 닷 8114083609: 패자 응답 유실(throw/Promise/undefined 등)�
   }
   assert.ok(ORE_VEIN_LEDGER_CONTRACT.readback.includes('ownershipTokens'));
   assert.ok(ORE_VEIN_LEDGER_CONTRACT.eventOwnership.includes('discards'));
+});
+
+test('v1.9.3 닷 8114988620 A/B/C: 동일 토큰·영수증 복사·readback 위조도 DROP 총 1회', async () => {
+  const drops = (r) => (r.events ?? []).filter((e) => e.startsWith('DROP:'));
+  const alias = await import('../modules/ai_dungeon_ore_vein_v1.js?alias=b780v193');
+  const nestedStep = (ledger, token) => alias.stepOreVein(
+    alias.createOreVeinState('day_1', 2, { accountId: ACCOUNT_ID }).state,
+    { action: 'defeat_boss',
+      hostReceipt: { ...hostReceipt('day_1', 'tx', 0), ownershipToken: token } },
+    { rewardLedger: ledger });
+
+  // (A) inner/outer 같은 ownershipToken='same', outer 응답 유실/복사.
+  // 토큰이 같아도 inner가 claimed한 발행권은 outer attempt의 것이 아니다.
+  for (const shape of ['throw', 'false', 'undefined', 'success-copy']) {
+    const inner = createOreVeinRewardLedgerReference();
+    let nested = null;
+    let innerClaim = null;
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        nested = nestedStep({
+          readback: (q) => inner.readback(q),
+          compareAndCommit: (r) => {
+            innerClaim = inner.compareAndCommit(r);
+            return innerClaim;
+          },
+        }, 'same');
+        inner.compareAndCommit(req);
+        if (shape === 'throw') throw new Error('ack lost');
+        if (shape === 'false') return { ok: false, reason: 'LEDGER_PERSIST_FAILED' };
+        if (shape === 'undefined') return undefined;
+        return innerClaim; // inner 성공 영수증 복사
+      },
+    };
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host, 'same');
+    assert.equal(nested.ok, true, shape);
+    assert.equal(outer.ok, false, shape);
+    assert.equal(outer.alreadyCommitted, true, shape);
+    assert.equal(outer.ownership, 'claimed', shape);
+    assert.equal(outer.events, undefined, shape);
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], shape);
+    const rb = inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID });
+    assert.equal(rb.revision, 1, shape);
+    assert.deepEqual(rb.eventClaims, ['claimed'], shape);
+    assert.equal(rb.ownershipDigest, oreVeinOwnershipDigest(ACCOUNT_ID, 1,
+      rb.receiptIds, rb.dayKeys, rb.inventory, rb.ownershipTokens,
+      rb.attemptIds, rb.eventClaims, rb.claimAttemptIds), shape);
+  }
+
+  // (B) 양쪽 ownershipToken=null, inner 성공 영수증을 outer에 복사.
+  // 결속 필드를 지운 복사본도 claimed readback이 막는다.
+  for (const strip of [false, true]) {
+    const inner = createOreVeinRewardLedgerReference();
+    let nested = null;
+    let innerClaim = null;
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        nested = nestedStep({
+          readback: (q) => inner.readback(q),
+          compareAndCommit: (r) => {
+            innerClaim = inner.compareAndCommit(r);
+            return innerClaim;
+          },
+        }, null);
+        inner.compareAndCommit(req);
+        if (!strip) return innerClaim;
+        const { attemptId, ownershipToken, eventClaim, claimAttemptId,
+          ...rest } = innerClaim;
+        return rest;
+      },
+    };
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host, null);
+    assert.equal(nested.ok, true, String(strip));
+    assert.equal(outer.ok, false, String(strip));
+    assert.equal(outer.alreadyCommitted, true, String(strip));
+    assert.equal(outer.ownership, 'claimed', String(strip));
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], String(strip));
+  }
+
+  // (C) 실제 원장 inner='owner-a'인데 host readback이 ownershipTokens만
+  // ['owner-b']로 잘못 반환(ledgerDigest 그대로)하면 ownershipDigest
+  // 불일치로 HOLD다. claim까지 unclaimed로 위조해도 마찬가지이고,
+  // digest를 다시 계산해도 claimed-other attempt라 패자다.
+  for (const lie of ['token', 'token+claim', 'token+digest', 'strip-claim']) {
+    const inner = createOreVeinRewardLedgerReference();
+    let nested = null;
+    const host = {
+      readback: (q) => {
+        const rb = inner.readback(q);
+        if (rb.revision !== 1) return rb;
+        if (lie === 'token') return { ...rb, ownershipTokens: ['owner-b'] };
+        if (lie === 'token+claim') {
+          return { ...rb, ownershipTokens: ['owner-b'],
+            eventClaims: ['unclaimed'], claimAttemptIds: [null] };
+        }
+        if (lie === 'strip-claim') {
+          const { ownershipTokens, attemptIds, eventClaims, claimAttemptIds,
+            ownershipDigest, ...rest } = rb;
+          return rest;
+        }
+        return { ...rb, ownershipTokens: ['owner-b'],
+          ownershipDigest: oreVeinOwnershipDigest(ACCOUNT_ID, 1, rb.receiptIds,
+            rb.dayKeys, rb.inventory, ['owner-b'], rb.attemptIds,
+            rb.eventClaims, rb.claimAttemptIds) };
+      },
+      compareAndCommit: (req) => {
+        nested = nestedStep(inner, 'owner-a');
+        inner.compareAndCommit(req);
+        throw new Error('ack lost');
+      },
+    };
+    const outer = defeatToken(boundState('day_1', 2), 'tx', host, 'owner-b');
+    assert.equal(nested.ok, true, lie);
+    assert.equal(outer.ok, false, lie);
+    assert.equal(outer.events, undefined, lie);
+    assert.deepEqual([...drops(nested), ...drops(outer)],
+      [`DROP:${UNIQUE_DROP_ID}`], lie);
+    if (lie === 'token+digest') {
+      assert.equal(outer.alreadyCommitted, true, lie);
+      assert.equal(outer.ownership, 'claimed', lie);
+    } else {
+      assert.equal(outer.commitOutcome, 'indeterminate', lie);
+      assert.equal(outer.recoveryRequired, true, lie);
+    }
+    assert.deepEqual(
+      inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+        .ownershipTokens, ['owner-a'], lie);
+    const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', 'tx', 0) }, { rewardLedger: inner });
+    assert.equal(restored.ok, true, lie);
+    assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED'], lie);
+  }
+
+  // 정상 owner ack-loss는 unclaimed에서 claim 전이를 거쳐 1회 확정되고,
+  // claim 전이가 실패해 HOLD였던 owner는 resume으로 1회만 확정된다.
+  {
+    const inner = createOreVeinRewardLedgerReference();
+    let calls = 0;
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => {
+        calls += 1;
+        if (calls === 1) { inner.compareAndCommit(req); throw new Error('ack lost'); }
+        if (calls === 2) return { ok: false, reason: 'LEDGER_PERSIST_FAILED' };
+        return inner.compareAndCommit(req);
+      },
+    };
+    const held = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
+    assert.equal(held.ok, false);
+    assert.equal(held.commitOutcome, 'indeterminate');
+    assert.deepEqual(inner.readback({ accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID })
+      .eventClaims, ['unclaimed']);
+    const resumed = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
+    assert.equal(resumed.ok, true);
+    assert.equal(resumed.recovered, true);
+    assert.deepEqual([...drops(held), ...drops(resumed)],
+      [`DROP:${UNIQUE_DROP_ID}`]);
+    const replay = defeatToken(boundState('day_1', 2), 'tx', host, 'exec-owner');
+    assert.equal(replay.ok, false);
+    assert.equal(replay.events, undefined);
+  }
+
+  // 참조 원장 직접: claimed 뒤 같은 토큰·다른 attempt는 패자,
+  // 같은 attempt·같은 토큰만 발행권 재확인, 토큰이 다르면 other다.
+  {
+    const inner = createOreVeinRewardLedgerReference();
+    let captured = null;
+    const host = {
+      readback: (q) => inner.readback(q),
+      compareAndCommit: (req) => { captured = req; return inner.compareAndCommit(req); },
+    };
+    assert.equal(defeatToken(boundState('day_1', 2), 'tx', host, 'same').ok, true);
+    const sameAttempt = inner.compareAndCommit(captured);
+    assert.equal(sameAttempt.ok, true);
+    assert.equal(sameAttempt.eventClaim, 'claimed');
+    const otherAttempt = inner.compareAndCommit(
+      { ...captured, attemptId: 'att-other' });
+    assert.equal(otherAttempt.ok, false);
+    assert.equal(otherAttempt.alreadyCommitted, true);
+    assert.equal(otherAttempt.ownership, 'claimed');
+    const otherToken = inner.compareAndCommit(
+      { ...captured, ownershipToken: 'exec-other' });
+    assert.equal(otherToken.ok, false);
+    assert.equal(otherToken.ownership, 'other');
+  }
+
+  // 구 payload(claim 필드 없음)는 claimed로 복원돼 재발행되지 않는다.
+  {
+    const blob = JSON.stringify([[`${ACCOUNT_ID}|${DUNGEON_ID}`, {
+      revision: 1, savedRevision: 1, receiptIds: ['tx'], dayKeys: ['day_1'],
+      inventory: ['wind_boots'], ownershipTokens: ['exec-owner'],
+    }]]);
+    const store = { read: () => blob, write: () => true };
+    const restarted = createOreVeinRewardLedgerReference(store);
+    assert.deepEqual(restarted.readback(
+      { accountId: ACCOUNT_ID, dungeonId: DUNGEON_ID }).eventClaims, ['claimed']);
+    const replay = defeatToken(boundState('day_1', 2), 'tx', restarted, 'exec-owner');
+    assert.equal(replay.ok, false);
+    assert.equal(replay.events, undefined);
+    const restored = recoverOreVeinRewardState(boundState('day_1', 2),
+      { hostReceipt: hostReceipt('day_1', 'tx', 0) },
+      { rewardLedger: restarted });
+    assert.equal(restored.ok, true);
+    assert.deepEqual(restored.events, ['ORE_VEIN_REWARD_RECOVERED']);
+  }
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.eventOwnership.includes('Single-claim'));
+  assert.ok(ORE_VEIN_LEDGER_CONTRACT.readback.includes('ownershipDigest'));
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.verified, false);
+  assert.equal(ORE_VEIN_LEDGER_CONTRACT.applied, false);
 });
