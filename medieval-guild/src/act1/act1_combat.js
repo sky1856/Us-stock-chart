@@ -11,6 +11,17 @@
   var WORLD = window.Act1World;
   var T = window.THREE;
 
+  /* ── r147 ↔ r169 셰이더 청크 이름 호환 (2026-12-27 #24/#28) ──
+   * glb_toolkit v2.4 attachWeaponFX 의 셰이더(three r169 모듈 · "#include <colorspace_fragment>")를
+   * 본편 r147 렌더러에서 그대로 컴파일하도록 r147 THREE.ShaderChunk 에 별칭을 추가한다 (r147 = encodings_fragment). */
+  (function () {
+    try {
+      var sc = window.THREE && window.THREE.ShaderChunk;
+      if (sc && !sc.colorspace_fragment && sc.encodings_fragment) sc.colorspace_fragment = sc.encodings_fragment;
+      if (sc && !sc.colorspace_pars_fragment && sc.encodings_pars_fragment) sc.colorspace_pars_fragment = sc.encodings_pars_fragment;
+    } catch (e) { /* noop */ }
+  })();
+
   var A1 = { booted: false, mode: 'indoor', _bootError: null };
   window.A1 = A1;
 
@@ -1835,9 +1846,10 @@
     portal: '차원 귀환 포탈로 들어가기',
     cabin: '오두막으로 들어가기',
     chiefDoor: '촌장집에 들어가기',
-    chief: '촌장님께 말 걸기',
-    chiefAfter: '촌장님과 이야기 나누기',
+    chief: '촌장님과 대화하기',
+    chiefAfter: '촌장님과 대화하기',
     chiefDoorOut: '촌장집 밖으로 나가기',
+    chiefExit: '마을로 나가기',
     'npc:blacksmith': '대장장이 브란에게 말 걸기',
     'npc:generalMerchant': '잡화상 마를렌에게 말 걸기',
     'npc:innkeeper': '여관 주인 헬레나에게 말 걸기',
@@ -1883,6 +1895,8 @@
     if (target === 'door' && WORLD.INDOOR.doorOpen) key = 'exit';
     if (target === 'forge' && A1.upgradeReady()) key = 'forge_up';
     if (target === 'chiefDoorOut') key = 'chiefDoorOut';
+    /* 2026-12-27 — 촌장집 안의 같은 대상 'chiefDoor' 는 나가는 문이다: 안에서 「촌장집에 들어가기」 대신 「마을로 나가기」로 안내 */
+    if (target === 'chiefDoor' && A1.mode === 'chief') key = 'chiefExit';
     if (key === lastInteractKey) return;
     lastInteractKey = key;
     var btn = el('tAct'), pr = el('a1Prompt');
@@ -2315,6 +2329,7 @@
       var stand = !S.dead && !moving && heroPeaceful() && player.combatT <= 0 && player.swingT <= 0 && player.heavyWindupT <= 0 && !mobThreatNear();
       rig.setStandIdle(stand);
     }
+    updateWeaponFX(dt);
     rig.update(dt);
   }
   function heroInfo() {
@@ -3164,6 +3179,230 @@
   }
   A1.usePotion = usePotion;
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-27 (#26) — 자동사냥 AUTO + 주력 스킬 자동 시전 (확정 규칙)
+   *  · 기본 OFF. AUTO 토글 ON →
+   *      ① 가까운 적(활성 존 · 22m) 자동 추적 → 무기 사거리 안에서 기본 공격
+   *      ② 주력 스킬(9~11시 · skill1 → skill2 순): 쿨타임 종료 & MP ≥ 20% 이면 자동 시전 (부족 시 기본 공격으로 MP 절약)
+   *      ③ 필살기(12시): 기본 자동 OFF · 옵션(AUTO.autoUlt) ON 일 때만 발동
+   *      ④ HP < 35% → 회복 물약 자동 사용
+   *      ⑤ 조이스틱/스틱 터치·이동 키 입력 시 수동 우선(자동 이동·시전 정지)
+   *      ⑥ 마을·실내·야영지 안전지대에서는 자동 정지
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var AUTO = {
+    enabled: false, autoUlt: false,
+    state: 'off', reason: 'off',
+    manualT: 0, mpSkillMin: 0.20, hpPotionMax: 0.35, potionReadyAt: 0,
+    searchR: 22.0, meleeStopPad: 0.28, rangedMin: 2.0,
+    targetId: null, targetDist: null, targetType: null,
+    casts: { basic: 0, skill1: 0, skill2: 0, ult: 0, potion: 0 },
+    last: null, lastAt: 0, enabledAt: 0, steps: 0, manualBlocks: 0, safeBlocks: 0
+  };
+  function autoSafeZoneNow() {
+    if (A1.mode === 'outdoor' || A1.mode === 'inn' || A1.mode === 'well' || A1.mode === 'indoor' || A1.mode === 'chief') return true;   /* 마을·실내 = 안전지대 자동 정지 */
+    if (A1.mode === 'east') return eastSafeNow(player.x, player.z);
+    if (A1.mode === 'dungeon') return false;
+    return true;
+  }
+  function autoSyncHud() {
+    var h = hudApi(); if (h && h.setAutoHunt) h.setAutoHunt({ enabled: AUTO.enabled, active: AUTO.state === 'hunting', state: AUTO.state, reason: AUTO.reason, autoUlt: AUTO.autoUlt });
+  }
+  function autoSetState(st, reason) { AUTO.state = st; AUTO.reason = reason || st; }
+  function setAutoHunt(on) {
+    on = !!on;
+    if (AUTO.enabled === on) { autoSyncHud(); return AUTO.enabled; }
+    AUTO.enabled = on;
+    AUTO.manualT = 0; AUTO.targetId = null; AUTO.targetDist = null;
+    if (on) { AUTO.enabledAt = nowMs(); AUTO.last = { event: 'on', at: nowMs() }; toast(icoSvg('sword') + ' 자동사냥 AUTO 켜짐 — 가까운 적을 사냥한다'); }
+    else { autoSetState('off', 'off'); AUTO.last = { event: 'off', at: nowMs() }; toast(icoSvg('sword') + ' 자동사냥 AUTO 꺼짐'); }
+    autoSyncHud();
+    return AUTO.enabled;
+  }
+  function toggleAutoHunt(force) { return setAutoHunt(force == null ? !AUTO.enabled : !!force); }
+  function setAutoUlt(on) { AUTO.autoUlt = !!on; autoSyncHud(); toast(icoSvg('lantern') + ' 필살기(12시) 자동 발동 ' + (AUTO.autoUlt ? '켜짐' : '꺼짐')); return AUTO.autoUlt; }
+  A1.setAutoHunt = setAutoHunt;
+  A1.toggleAutoHunt = toggleAutoHunt;
+  A1.setAutoUlt = setAutoUlt;
+
+  function autoSkillInRange(def, d) {
+    if (!def) return false;
+    if (def.kind === 'aoe') return d <= (def.r || 3.2) + 0.5;
+    if (def.kind === 'arc') return d <= (def.range || 2.6) + 0.3;
+    if (def.kind === 'dash') return d <= (def.dist || 2.4) + (def.range || 2.7) - 0.3;
+    if (def.kind === 'proj' || def.kind === 'multi') return d <= 16.0;
+    return false;
+  }
+  /* 한 프레임 자동사냥 정책 실행 — 반환: 카메라 기준 이동 입력 {x, y} 또는 null(이동 안 함) */
+  function autoHuntStep(dt) {
+    AUTO.steps++;
+    if (!AUTO.enabled) { autoSetState('off', 'off'); autoSyncHud(); return null; }
+    if (S.dead) { autoSetState('dead', 'dead'); autoSyncHud(); return null; }
+    if (EXT.travel && EXT.travel.busy) { autoSetState('travel', 'travel'); autoSyncHud(); return null; }
+    if (autoSafeZoneNow()) { AUTO.safeBlocks++; autoSetState('paused', 'safe-zone'); AUTO.targetId = null; AUTO.targetDist = null; autoSyncHud(); return null; }
+    /* ⑤ 수동 입력 우선 — 조이스틱 터치(onHudJoystick) · 이동 키(WASD/방향키) */
+    var movingKey = !!(keys['KeyW'] || keys['KeyA'] || keys['KeyS'] || keys['KeyD'] || keys['ArrowUp'] || keys['ArrowDown'] || keys['ArrowLeft'] || keys['ArrowRight']);
+    if (movingKey) AUTO.manualT = Math.max(AUTO.manualT, 0.5);
+    if (AUTO.manualT > 0) { AUTO.manualT = Math.max(0, AUTO.manualT - dt); AUTO.manualBlocks++; autoSetState('manual', 'manual-input'); autoSyncHud(); return null; }
+    var tnow = nowMs();
+    /* ④ HP < 35% → 회복 물약 자동 사용 (재사용 1.5초) */
+    if (S.maxHp > 0 && S.hp < S.maxHp * AUTO.hpPotionMax && (S.potions.hp || 0) > 0 && tnow >= AUTO.potionReadyAt) {
+      AUTO.potionReadyAt = tnow + 1500;
+      var hpBefore = S.hp; usePotion('hp'); AUTO.casts.potion++; AUTO.last = { event: 'potion', hpBefore: Math.round(hpBefore), hpAfter: Math.round(S.hp), at: tnow };
+    }
+    /* ① 가까운 적 탐색 — 활성 존 · 복귀 중(무적) 제외 */
+    var cand = nearestAutoTarget(AUTO.searchR);
+    if (!cand) { AUTO.targetId = null; AUTO.targetDist = null; AUTO.targetType = null; autoSetState('searching', 'no-target'); autoSyncHud(); return null; }
+    var m = cand.m, d = cand.d;
+    AUTO.targetId = m.aiId; AUTO.targetDist = Math.round(d * 100) / 100; AUTO.targetType = m.enemyType || m.type;
+    var spec = weaponAtkSpec(false);
+    var reach = spec.range;                                  /* 판정 사거리 (근접 2.2~3.4m · 원거리 11~14m) */
+    var stopDist = spec.ranged ? Math.max(AUTO.rangedMin, reach * 0.8) : Math.max(0.9, reach - AUTO.meleeStopPad);
+    var inRange = d <= stopDist;
+    if (inRange) {
+      /* ② 주력 스킬(9~11시) — 쿨타임 종료 & MP ≥ 20% 자동 시전 */
+      var mpPct = S.maxMp > 0 ? (S.mp / S.maxMp) : 0;
+      for (var n = 1; n <= 2; n++) {
+        var def = skillDef(n);
+        if (!def || skillLockReason(n)) continue;
+        var cdKey = n === 1 ? 'skill1Cd' : 'skill2Cd';
+        if (player[cdKey] > 0) continue;
+        if (S.mp < def.mp) continue;
+        if (mpPct < AUTO.mpSkillMin - 1e-9) continue;
+        if (!autoSkillInRange(def, d)) continue;
+        if (pressSkill(n)) {
+          AUTO.casts[n === 1 ? 'skill1' : 'skill2']++;
+          AUTO.last = { event: 'skill' + n, id: def.id, mp: Math.round(S.mp), mpPct: Math.round(mpPct * 100) / 100, targetId: m.aiId, at: tnow };
+          autoSetState('hunting', 'cast-skill' + n); autoSyncHud();
+          return null;
+        }
+      }
+      /* ③ 필살기(12시) — 기본 자동 OFF · 옵션 ON 일 때만 */
+      if (AUTO.autoUlt && S.unlocked.ult && S.relic && S.ultGauge >= HF.gauge.max && d <= ULT_DEF.radius) {
+        if (castUlt()) { AUTO.casts.ult++; AUTO.last = { event: 'ult', targetId: m.aiId, at: tnow }; autoSetState('hunting', 'cast-ult'); autoSyncHud(); return null; }
+      }
+      /* ① 기본 공격 */
+      if (player.atkCd <= 0) {
+        doAttack(false);
+        AUTO.casts.basic++;
+        AUTO.last = { event: 'basic', targetId: m.aiId, dist: AUTO.targetDist, at: tnow };
+      }
+      autoSetState('hunting', 'in-range'); autoSyncHud();
+      return null;
+    }
+    /* ① 추적 이동 — 카메라 기준 입력의 역변환 (updatePlayer 의 mx/mz 식과 1:1) */
+    var dx = m.group.position.x - player.x, dz = m.group.position.z - player.z;
+    var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
+    var ux = dx / dl, uz = dz / dl;
+    if (spec.ranged && d < AUTO.rangedMin) { ux = -ux; uz = -uz; }   /* 원거리 — 너무 붙으면 살짝 물러선다 */
+    var ix = ux * Math.cos(camYaw) - uz * Math.sin(camYaw);
+    var iy = ux * Math.sin(camYaw) + uz * Math.cos(camYaw);
+    autoSetState('hunting', 'approach'); autoSyncHud();
+    return { x: ix, y: iy };
+  }
+  A1.autoHuntState = function () {
+    return {
+      enabled: AUTO.enabled, autoUlt: AUTO.autoUlt, state: AUTO.state, reason: AUTO.reason,
+      active: AUTO.state === 'hunting',
+      targetId: AUTO.targetId, targetDist: AUTO.targetDist, targetType: AUTO.targetType,
+      mpSkillMinPct: Math.round(AUTO.mpSkillMin * 100), hpPotionMaxPct: Math.round(AUTO.hpPotionMax * 100),
+      searchR: AUTO.searchR, manualT: Math.round(AUTO.manualT * 100) / 100,
+      casts: JSON.parse(JSON.stringify(AUTO.casts)), last: AUTO.last, lastAt: AUTO.lastAt,
+      steps: AUTO.steps, manualBlocks: AUTO.manualBlocks, safeBlocks: AUTO.safeBlocks,
+      ultAutoDefault: false, hudAutoHunt: (hudApi() && hudApi().getAutoHunt) ? hudApi().getAutoHunt() : null
+    };
+  };
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-27 (#24/#28) — glb_toolkit v2.4.0 attachWeaponFX() 본편 무기 소켓(DEF-hand.R) 실연결
+   *  · 장착 무기 등급(영웅 이상 약하게 ON · 세트·전설·유니크·신화 상시 발광/불꽃) + 5속성(flame·frost·lightning·holy·venom)
+   *  · 무기 FX 는 무기 자체 레이어만 — 캐릭터 오라(별도)와 섞지 않는다
+   *  · 공격·스킬 순간 setBoost(0→1) 고조 · 일반~희귀(및 유품 1~3단계)는 OFF
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var WFX = { fx: null, root: null, sig: '', rarity: null, element: null, type: null, active: false, boost: 0, setBoostAt: 0, attaches: 0, detaches: 0, updates: 0, error: null, last: null };
+  function weaponFxRarityFor(it) {
+    if (!it) return 'common';
+    if (it.kind === 'heirloom') {
+      var st = (S.heirloom && S.heirloom.stage) || it.stage || 1;
+      /* 유품: 1~3단계 무광 · 4단계(등불을 품은 성검) 황금 · 5단계(여명의 대성검) 주황 화염 */
+      return st >= 5 ? 'unique' : (st >= 4 ? 'legendary' : (st >= 3 ? 'rare' : 'common'));
+    }
+    return rarityKey(it.rarity);
+  }
+  function weaponFxElementFor(it) {
+    if (!it) return 'flame';
+    if (it.element) return String(it.element);
+    if (it.kind === 'heirloom') { var st = (S.heirloom && S.heirloom.stage) || it.stage || 1; return st >= 5 ? 'flame' : 'holy'; }
+    var hint = [it.name, it.tagline, it.desc, it.glb].concat((it.opt || []).map(function (o) { return o.n + ' ' + o.d; })).join(' ');
+    var rules = [
+      ['frost', /(서리|빙결|얼음|냉기|frost|ice |snow)/],
+      ['lightning', /(뇌전|번개|전기|전격|lightning|thunder|storm)/],
+      ['holy', /(신성|성광|천상|성스|holy|sacred|divine|radiant)/],
+      ['venom', /(독기|맹독|암흑|저주|venom|poison|shadow|dark)/],
+      ['flame', /(화염|불꽃|불길|용암|화덕|flame|fire|ember)/]
+    ];
+    for (var i = 0; i < rules.length; i++) if (rules[i][1].test(hint)) return rules[i][0];
+    return 'flame';
+  }
+  function detachWeaponFX() {
+    if (WFX.fx) { try { if (WFX.fx.dispose) WFX.fx.dispose(); } catch (e) {} WFX.detaches++; }
+    WFX.fx = null; WFX.root = null; WFX.sig = ''; WFX.rarity = null; WFX.element = null; WFX.type = null; WFX.active = false; WFX.boost = 0; WFX.setBoostAt = 0;
+  }
+  function refreshWeaponFX(force) {
+    var rig = player.heroRig;
+    var Wm = wired();
+    var mod = Wm && Wm.weaponFX;
+    var eqW = S.equipped.weapon;
+    if (!rig || !rig.ready || !mod || !mod.attachWeaponFX || !rig.weaponRoot) return WFX.active;
+    var root = null; try { root = rig.weaponRoot(); } catch (e) { root = null; }
+    if (!eqW || !root) { if (WFX.fx) detachWeaponFX(); return false; }
+    var rarity = weaponFxRarityFor(eqW);
+    var element = weaponFxElementFor(eqW);
+    var sig = [S.classId, eqW.id || eqW.name || '', eqW.kind || '', (S.heirloom && S.heirloom.stage) || 0, rarity, element].join('|');
+    if (!force && WFX.fx && WFX.root === root && WFX.sig === sig) return WFX.active;
+    if (WFX.fx) detachWeaponFX();
+    try {
+      var fx = mod.attachWeaponFX(root, { rarity: rarity, element: element, type: 'auto', hint: [eqW.glb, eqW.name].join(' '), time: rafT });
+      WFX.fx = fx; WFX.root = root; WFX.sig = sig; WFX.rarity = rarity; WFX.element = element; WFX.attaches++;
+      try {
+        var snap = fx.getFX ? fx.getFX() : null;
+        WFX.type = snap ? snap.type : null; WFX.active = !!(snap && snap.active);
+        WFX.last = snap ? { type: snap.type, typeSource: snap.typeSource, rarity: snap.rarity, element: snap.element, active: snap.active, layers: snap.layers, drawCalls: snap.drawCallsEstimate } : null;
+      } catch (e2) {}
+      WFX.error = null;
+    } catch (e) { WFX.error = String((e && e.message) || e); WFX.fx = null; WFX.active = false; }
+    return WFX.active;
+  }
+  function updateWeaponFX(dt) {
+    if (!player.heroRig || !player.heroRig.ready) return;
+    refreshWeaponFX(false);
+    if (!WFX.fx) return;
+    /* 공격·스킬 순간 고조(setBoost 0→1) — 평타 스윙 · 강공격 윈드업 · 스킬 지연 판정 중 */
+    var hot = (player.swingT > 0 || player.heavyWindupT > 0 || player.pendingHits.length > 0) ? 1 : 0;
+    WFX.boost += (hot - WFX.boost) * Math.min(1, dt * 10);
+    try {
+      if (Math.abs(WFX.boost - WFX.setBoostAt) > 0.02 || (WFX.boost === 0 && WFX.setBoostAt !== 0)) { WFX.setBoostAt = WFX.boost; WFX.fx.setBoost(WFX.boost); }
+      WFX.fx.update(dt);
+      WFX.updates++;
+      var snap = WFX.fx.getFX ? WFX.fx.getFX() : null;
+      WFX.active = !!(snap && snap.active);
+    } catch (e) { WFX.error = String((e && e.message) || e); }
+  }
+  A1.weaponFxState = function () {
+    var snap = null;
+    try { snap = (WFX.fx && WFX.fx.getFX) ? WFX.fx.getFX() : null; } catch (e) {}
+    var w = S.equipped.weapon;
+    return {
+      wired: !!(wired() && wired().weaponFX), attached: !!WFX.fx, active: WFX.active,
+      rarity: WFX.rarity, element: WFX.element, type: snap ? snap.type : WFX.type, typeSource: snap ? snap.typeSource : null,
+      rarityName: snap ? snap.rarityName : null, elementName: snap ? snap.elementName : null,
+      colors: snap ? snap.colors : null, boost: snap ? Math.round(snap.boost * 100) / 100 : Math.round(WFX.boost * 100) / 100,
+      layers: snap ? snap.layers : null, drawCalls: snap ? snap.drawCallsEstimate : null, shader: snap ? snap.shader : null,
+      attaches: WFX.attaches, detaches: WFX.detaches, updates: WFX.updates, sig: WFX.sig, error: WFX.error, last: WFX.last,
+      weaponId: w ? w.id : null, weaponName: w ? w.name : null, weaponRarity: w ? w.rarity : null,
+      rootBone: (player.heroRig && player.heroRig.weaponRootInfo) ? ((player.heroRig.weaponRootInfo() || {}).parent || null) : null
+    };
+  };
+
   A1.pressAttack = function (type) {
     if (type === 'heavy') doAttack(true);
     else doAttack(false);
@@ -3225,6 +3464,7 @@
   var JOYSTAT = { returns: 0, wasActive: false };
   A1.onHudJoystick = function (v) {
     var active = !!(v && v.active);
+    if (active) AUTO.manualT = Math.max(AUTO.manualT, 1.4);   /* #26 조이스틱/스틱 터치 → 수동 우선 */
     if (JOYSTAT.wasActive && !active) {
       JOYSTAT.returns++;
       /* 손을 떼면 투명해진 베이스를 좌하단 홈으로 되돌린다 (hud.layout 이 비활성 조이스틱을 홈에 배치) */
@@ -3369,7 +3609,9 @@
       return;
     }
 
+    var autoMove = autoHuntStep(dt);   /* #26 자동사냥 AUTO — 이동·기본 공격·주력 스킬 자동 시전 */
     var inp = readMoveInput();
+    if (autoMove && inp.len <= 0.08) inp = { x: autoMove.x, y: autoMove.y, len: 1 };
     var moving = inp.len > 0.08;
     var p0x = player.x, p0z = player.z;
 
@@ -4340,6 +4582,7 @@
     add('hv3Gold', document.querySelector('#a1HudV3 [data-hv3id="gold"]'));
     add('a1BagBtn', 'a1BagBtn'); add('a1MenuRank', 'a1MenuRank'); add('a1MenuQuests', 'a1MenuQuests'); add('a1MenuSettings', 'a1MenuSettings');
     add('a1QuestToggle', 'a1QuestToggle');
+    add('hv3AutoHunt', 'hv3AutoHunt');
     add('a1Quests', 'a1Quests');
     add('a1MenuPop', 'a1MenuPop');
     add('a1Upgrade', 'a1Upgrade'); add('a1Prompt', 'a1Prompt');
@@ -4437,6 +4680,8 @@
       guide: WORLD.guide ? JSON.parse(JSON.stringify(WORLD.guide.debug)) : null,
       guideTarget: A1.guideTarget ? { key: A1.guideTarget.key, mode: A1.guideTarget.mode, trail: !!A1.guideTarget.trail, markers: (A1.guideTarget.markers || []).length } : null,
       goddess: A1.goddessShrine(),
+      autoHunt: A1.autoHuntState(),
+      weaponFx: A1.weaponFxState ? A1.weaponFxState() : null,
       cabin: WORLD.cabinInfo ? WORLD.cabinInfo() : null,
       chief: WORLD.chiefInfo ? WORLD.chiefInfo() : null,
       hero: heroInfo(),
@@ -5030,6 +5275,8 @@
     if (A1.mode === 'dungeon') html += '<button type="button" class="a1-mp-btn a1-mp-danger" id="a1MpDungeonResetBtn">던전 초기화 — 몹·대장 부활</button>';
     html += menuSkillRowsHtml();
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
+    html += '<button type="button" class="a1-mp-btn" id="a1MpAutoUltBtn">필살기(12시) 자동 발동 — ' + (AUTO.autoUlt ? '켜짐' : '꺼짐') + '</button>';
+    html += '<div class="a1-mp-note">자동사냥 AUTO(미니맵 아래 버튼) — 기본 OFF · 가까운 적 추적 + 주력 스킬(MP 20% 이상) 자동 · HP 35% 이하 물약 자동 · 필살기 자동은 기본 OFF</div>';
     html += '<div class="a1-mp-note">사운드 — ' + (muted ? '꺼짐' : '켜짐') + ' · ' + menuEsc(c.hint) + '</div>';
     html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
     return html;
@@ -5060,6 +5307,7 @@
     if (A1.mode === 'dungeon') html += '<button type="button" class="a1-mp-btn a1-mp-danger" id="a1MpDungeonResetBtn">던전 초기화 — 몹·대장 부활</button>';
     html += menuRow(muted ? 'mute' : 'sound', '사운드', muted ? '꺼짐' : '켜짐', '우상단 소리');
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
+    html += '<button type="button" class="a1-mp-btn" id="a1MpAutoUltBtn">필살기(12시) 자동 발동 — ' + (AUTO.autoUlt ? '켜짐' : '꺼짐') + '</button>';
     html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
     return html;
   }
@@ -5071,6 +5319,8 @@
     if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); });
     var sb = el('a1MpSoundBtn');
     if (sb) sb.addEventListener('click', function (e) { if (e) e.stopPropagation(); if (window.Act1Audio && window.Act1Audio.toggleMute) window.Act1Audio.toggleMute(); renderMenuPop(MENU_POP.open || kind); });
+    var au = el('a1MpAutoUltBtn');
+    if (au) au.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.setAutoUlt(!AUTO.autoUlt); renderMenuPop(MENU_POP.open || kind); });
     var rc = el('a1MpRankCeremony');
     if (rc) rc.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); A1.rankCeremonyCheck(true); });
     var dr = el('a1MpDungeonResetBtn');
@@ -5218,7 +5468,7 @@
       desc: '기사단이 나누어 주던 사슬 하우버크. 같은 맹세의 갑옷과 함께 입으면 푸른 기운이 감싼다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '촘촘한 고리', d: '날이 파고드는 것을 막는다.' }] },
     { id: 'r_crossbow', glb: 'wpn-crossbow', name: '강철 석궁', slot: 'weapon', rarity: 'rare', primary: 'atk', stats: { atk: 36 }, sig: '공격력 +36', tagline: '단단한 창대에 강철 활대를 건 석궁',
       desc: '손질 잘 된 석궁. 방아쇠를 당기면 묵직한 쇠화살이 정확히 날아간다.', opt: [{ n: '정확한 조준', d: '멀어도 적의 급소를 맞힌다.' }] },
-    { id: 'u_greatsword', glb: 'wpn-greatsword', name: '서약의 은빛 대검', slot: 'weapon', rarity: 'unique', primary: 'atk', stats: { atk: 58, crit: 0.06 }, sig: '공격력 +58 · 치명타 +6%', tagline: '세상에 하나뿐인 서약의 대검 — 두 손으로 쥐는 긴 칼날',
+    { id: 'u_greatsword', glb: 'wpn-greatsword', name: '서약의 은빛 대검', slot: 'weapon', rarity: 'unique', element: 'holy', primary: 'atk', stats: { atk: 58, crit: 0.06 }, sig: '공격력 +58 · 치명타 +6%', tagline: '세상에 하나뿐인 서약의 대검 — 두 손으로 쥐는 긴 칼날',
       desc: '옛 기사가 성소에 봉헌했다는 은빛 대검. 같은 칼은 세상에 다시 없다. 한 번 휘두르면 넓은 호가 적을 베어 낸다.', opt: [{ n: '성광', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '넓은 베기', d: '여러 적을 한 번에 노린다.' }] },
     { id: 'u_halberd', glb: 'wpn-halberd', name: '맹세의 미늘창', slot: 'weapon', rarity: 'unique', primary: 'atk', stats: { atk: 54, def: 8 }, sig: '공격력 +54 · 방어력 +8', tagline: '세상에 하나뿐인 맹세의 미늘창 — 긴 자루에 도끼날과 갈고리',
       desc: '성을 지키던 옛 수문장의 미늘창. 갈고리로 방패를 끌어당기고 도끼날로 내려찍는다.', opt: [{ n: '갈고리 촉', d: '방패를 잡아 끌어당긴다.' }, { n: '수문장의 맹세', d: '적을 붙잡으면 방어력이 오른다.' }] },
@@ -5231,9 +5481,9 @@
       desc: '기사단이 쓰던 그레이트 헬름. 시야가 좁은 대신 머리를 통째로 지켜 준다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '두꺼운 철면', d: '정면 강타를 정면으로 받아 낸다.' }] },
     { id: 's_kite_shield', glb: 'wpn-kite-shield', name: '독수리 문장 카이트 실드', slot: 'offhand', rarity: 'set', primary: 'def', stats: { def: 52, hp: 24 }, sig: '방어력 +52 · 생명력 +24', tagline: '기사단의 맹세 세트 — 붉은 독수리 문장의 카이트 실드', setName: '기사단의 맹세',
       desc: '붉은 독수리 문장이 새겨진 카이트 실드. 몸을 길게 가려 화살비도 견딘다.', opt: [{ n: '세트: 기사단의 맹세', d: '투구·보조·갑옷·바지를 모두 갖추면 방어력 +12 · 최대 생명력 +40.' }, { n: '긴 방패면', d: '낮은 공격까지 덮어 준다.' }] },
-    { id: 'e_warhammer', glb: 'wpn-warhammer', name: '전쟁 망치', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 64, def: 12 }, sig: '공격력 +64 · 방어력 +12', tagline: '두 손으로 내려찍는 기사단의 전쟁 망치',
+    { id: 'e_warhammer', glb: 'wpn-warhammer', name: '전쟁 망치', slot: 'weapon', rarity: 'epic', element: 'holy', primary: 'atk', stats: { atk: 64, def: 12 }, sig: '공격력 +64 · 방어력 +12', tagline: '두 손으로 내려찍는 기사단의 전쟁 망치',
       desc: '두 손으로 들어 내려찍는 전쟁 망치. 내려찍는 한 방이 무엇보다 무겁다.', opt: [{ n: '성광의 일격', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '강철 망치머리', d: '방어 자세를 무너뜨린다.' }] },
-    { id: 'e_grimoire', glb: 'wpn-grimoire', name: '고대 달의 마법서', slot: 'weapon', rarity: 'epic', primary: 'atk', stats: { atk: 52, mp: 30 }, sig: '주문력 +52', tagline: '가죽끈으로 묶은 고대 달의 마법서',
+    { id: 'e_grimoire', glb: 'wpn-grimoire', name: '고대 달의 마법서', slot: 'weapon', rarity: 'epic', element: 'frost', primary: 'atk', stats: { atk: 52, mp: 30 }, sig: '주문력 +52', tagline: '가죽끈으로 묶은 고대 달의 마법서',
       desc: '달빛 아래 쓰였다는 고대 마법서. 펼치면 푸른 룬이 손끝을 감싼다.', opt: [{ n: '성광', d: '어둠 속성 적에게 주는 피해 +18%.' }, { n: '달의 고리', d: '주문을 이어 쓰면 위력이 오른다.' }] },
     /* 전설/유물 (앤틱 골드 #F5B041) */
     { id: 'l_lantern_amulet', glb: 'eq-lantern-amulet', name: '등불 은장 아뮬렛', slot: 'amulet', rarity: 'legendary', primary: 'atk', stats: { atk: 8, def: 6, hp: 24, crit: 0.03 }, sig: '모든 능력 +18', tagline: '은장 등불이 걸린 오래된 목걸이',
@@ -6526,7 +6776,7 @@
     if (EXT.east.ctl) return Promise.resolve(true);
     if (EXT.east.loading) return EXT.east.pendingPromise;
     EXT.east.loading = true;
-    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=2').then(function (EF) {
+    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=3').then(function (EF) {
       EXT.eastMod = EF;
       var container = el('a1East3D');
       if (!container) throw new Error('no-a1East3D');

@@ -747,11 +747,12 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
-<script src="./src/act1/act1_config.js?v=7"></script>
-<script src="./src/act1/act1_world.js?v=6"></script>
-<script src="./src/act1/act1_hero_mixamo.js?v=3"></script>
+<script src="./hair_darkengine.js?v=1"></script>
+<script src="./src/act1/act1_config.js?v=8"></script>
+<script src="./src/act1/act1_world.js?v=7"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=4"></script>
 <script src="./src/act1/act1_audio.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=9"></script>
+<script src="./src/act1/act1_combat.js?v=10"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1008,10 +1009,10 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 <!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
-<script type="module" src="./src/act1/act1_wired_bridge.js?v=1"></script>
+<script type="module" src="./src/act1/act1_wired_bridge.js?v=2"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=2';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=4';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
@@ -1027,7 +1028,8 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=2';
     onQuest: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(); } },
     onMenu: function () { call('toggleMenu', 'menu'); },
     onSlot: function (i) { call('onSlot', i); },
-    onJoystick: function (v) { call('onHudJoystick', v); }
+    onJoystick: function (v) { call('onHudJoystick', v); },
+    onAutoHuntToggle: function (on) { call('setAutoHunt', !!on); }
   }, { initial: { level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60, gold: 0, expPct: 0, quest: { index: 0, total: 4, title: '오두막의 참나무 상자' }, potions: { hp: 2, mp: 1 }, interact: false } });
   window.A1Hud = hud;
   try { window.dispatchEvent(new CustomEvent('a1-hud-mounted')); } catch (e) {}

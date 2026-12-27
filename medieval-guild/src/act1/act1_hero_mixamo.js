@@ -2237,6 +2237,12 @@
         shieldBone: gearRoot.shield && gearRoot.shield.parent ? gearRoot.shield.parent.name : null
       };
     };
+    /* 2026-12-27 (#24/#28) — 본편 무기 소켓(DEF-hand.R)에 장착된 실제 무기 루트. glb_toolkit v2.4 attachWeaponFX() 부착 대상 */
+    rig.weaponRoot = function () { return gearRoot.sword || null; };
+    rig.weaponRootInfo = function () {
+      var r = gearRoot.sword;
+      return r ? { name: r.name || null, parent: r.parent ? r.parent.name || null : null, visible: !!r.visible, children: r.children ? r.children.length : 0 } : null;
+    };
     rig.capeDebug = function () {
       if (!capeOuterMesh) return null;
       var r3 = function (v) { return Math.round(v * 1000) / 1000; };
