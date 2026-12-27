@@ -66,6 +66,7 @@
     anchors: null, bounds: null, colliderCount: 0, frames: 0, forceRender: false,
     letterHi: 0.22, letterHiTarget: 0.22, letterDecayAt: 0,
     chiefSprite: null, chiefGlow: null, chiefLight: null, chiefBaseY: 0.81, chiefTex: null, chiefTexLoaded: false, chiefError: null,
+    chiefGroup: null, chiefGlb: null, chiefObj: null, chiefGlbStatus: 'idle', chiefGlbError: null, chiefGlbCount: 0, chiefGlbHeight: null, chiefGlbSource: null,
     plaque: null, doorGlow: null
   };
   WORLD.chief3d = CHIEF3D;
@@ -1195,32 +1196,52 @@
     c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
     var t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.needsUpdate = true; return t;
   }
-  /* 촌장님 알파 누끼 빌보드 — 초코여신 사당 goddess-choco-ethereal-v3-sprite.png 와 동일한 SpriteMaterial 방식 */
-  function buildChiefBillboard(T3, scene3) {
+  /* 2026-12-27 박지훈 님 확정(12/25 규칙 "건물 안으로 들어가서 촌장 만나") —
+   *  · 마을 실외 촌장님.glb 배치 제거 → 촌장집 실내 책상 뒤 닻 (0.62, -2.60) · yaw=0(남쪽 응대)에 실제 .glb 1명만
+   *  · 기존 알파 빌보드 스프라이트는 사용하지 않는다(실제 GLB 로 교체) */
+  function buildChiefNpc(T3, scene3) {
     var C = CHIEF;
     var an = WORLD.getChiefAnchors();
-    var grp = new T3.Group(); grp.name = 'ChiefBillboardGroup';
+    var H = C.height || 1.78;
+    var grp = new T3.Group(); grp.name = 'ChiefNpcGroup';
     grp.position.set(an.chief.x, 0, an.chief.z);
-    var H = C.height || 1.62;
-    var glow = new T3.Sprite(new T3.SpriteMaterial({ map: makeChiefGlowTexture(T3), color: 0xffd89a, transparent: true, opacity: 0.46, blending: T3.AdditiveBlending, depthWrite: false }));
-    glow.position.set(0, H * 0.55, -0.08); glow.scale.set(H * 1.5, H * 1.65, 1); glow.renderOrder = 2; grp.add(glow);
+    grp.rotation.y = (typeof an.chief.yaw === 'number') ? an.chief.yaw : 0;
+    var glow = new T3.Sprite(new T3.SpriteMaterial({ map: makeChiefGlowTexture(T3), color: 0xffd89a, transparent: true, opacity: 0.32, blending: T3.AdditiveBlending, depthWrite: false }));
+    glow.position.set(0, H * 0.52, -0.10); glow.scale.set(H * 1.4, H * 1.6, 1); glow.renderOrder = 2; grp.add(glow);
     CHIEF3D.chiefGlow = glow;
-    var mat = new T3.SpriteMaterial({ map: null, transparent: true, opacity: 1, depthWrite: false, alphaTest: 0.02 });
-    var spr = new T3.Sprite(mat);
-    spr.position.set(0, H * 0.5 + 0.02, 0);
-    spr.scale.set(H * (274 / 640), H, 1);
-    spr.renderOrder = 3; spr.name = 'ChiefSprite';
-    grp.add(spr);
-    CHIEF3D.chiefSprite = spr; CHIEF3D.chiefBaseY = H * 0.5 + 0.02;
-    new T3.TextureLoader().load(C.spriteTex || './assets/refs/npc-village-chief-sprite.png', function (tex) {
-      tex.colorSpace = T3.SRGBColorSpace; tex.anisotropy = 4; tex.needsUpdate = true;
-      CHIEF3D.chiefTex = tex; CHIEF3D.chiefTexLoaded = true;
-      mat.map = tex; mat.needsUpdate = true;
-      var iw = (tex.image && tex.image.width) || 274, ih = (tex.image && tex.image.height) || 640;
-      spr.scale.set(H * (iw / ih), H, 1);
-    }, undefined, function () { CHIEF3D.chiefError = 'chief-sprite-load-failed'; });
     var li = new T3.PointLight(0xffca7a, 0.75, 4.2, 2); li.position.set(0, 1.55, 0.55); grp.add(li); CHIEF3D.chiefLight = li;
     scene3.add(grp);
+    CHIEF3D.chiefGroup = grp;
+    CHIEF3D.chiefGlbStatus = 'loading';
+    var glbUrl = C.glb || './assets/glb/npc-village-chief.glb';
+    CHIEF3D.chiefGlbSource = glbUrl;
+    import('../../vendor/three/addons/loaders/GLTFLoader.js').then(function (mod) {
+      var loader = new mod.GLTFLoader();
+      loader.load(glbUrl, function (gltf) {
+        try {
+          var obj = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!obj) { CHIEF3D.chiefGlbStatus = 'error'; CHIEF3D.chiefGlbError = 'empty-gltf'; return; }
+          obj.name = 'ChiefGlb';
+          obj.traverse(function (o) { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+          var bb = new T3.Box3().setFromObject(obj);
+          var size = bb.getSize(new T3.Vector3());
+          var s = size.y > 1e-6 ? H / size.y : 1;
+          obj.scale.setScalar(s);
+          bb.setFromObject(obj);
+          obj.position.x -= (bb.min.x + bb.max.x) / 2;
+          obj.position.z -= (bb.min.z + bb.max.z) / 2;
+          obj.position.y -= bb.min.y;
+          /* GLB 원본은 -Z(북쪽)를 보고 있어 앵커 yaw=0(남쪽 응대)에 맞게 모델만 180° 돌린다 */
+          obj.rotation.y = Math.PI;
+          grp.add(obj);
+          CHIEF3D.chiefObj = obj; CHIEF3D.chiefGlb = obj;
+          CHIEF3D.chiefGlbStatus = 'loaded'; CHIEF3D.chiefGlbError = null;
+          CHIEF3D.chiefGlbCount = (CHIEF3D.chiefGlbCount || 0) + 1;
+          CHIEF3D.chiefGlbHeight = +(size.y * s).toFixed(3);
+          if (WORLD.mode === 'chief') CHIEF3D.forceRender = true;
+        } catch (e) { CHIEF3D.chiefGlbStatus = 'error'; CHIEF3D.chiefGlbError = String((e && e.message) || e); }
+      }, undefined, function (err) { CHIEF3D.chiefGlbStatus = 'error'; CHIEF3D.chiefGlbError = String((err && err.message) || err || 'gltf-load-error'); });
+    }).catch(function (e) { CHIEF3D.chiefGlbStatus = 'error'; CHIEF3D.chiefGlbError = String((e && e.message) || e); });
     return grp;
   }
 
@@ -1246,7 +1267,7 @@
     if (Math.abs(C.letterHiTarget - C.letterHi) < 0.002) C.letterHi = C.letterHiTarget;
     C.house.setLetterHighlight(C.letterHi);
     if (C.chiefSprite) C.chiefSprite.position.y = C.chiefBaseY + Math.sin(t * 1.15) * 0.018;
-    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.40 + 0.10 * Math.sin(t * 1.7);
+    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.30 + 0.08 * Math.sin(t * 1.7);
     if (C.chiefLight) C.chiefLight.intensity = 0.72 + 0.10 * Math.sin(t * 2.1);
     cam.updateMatrixWorld(true);
     var c3 = C.camera;
@@ -1309,7 +1330,7 @@
       CHIEF3D.container = container; CHIEF3D.moduleVersion = house.version;
       CHIEF3D.stats = house.getStats(); CHIEF3D.anchors = house.anchors; CHIEF3D.bounds = house.bounds;
       CHIEF3D.colliderCount = house.colliders ? house.colliders.length : 0;
-      buildChiefBillboard(T3, scene3);
+      buildChiefNpc(T3, scene3);
       house.setLetterHighlight(CHIEF3D.letterHi);
       resizeChief();
       CHIEF3D.ready = true; CHIEF3D.loading = false;
@@ -1338,8 +1359,12 @@
       layerVisible: !!(c.container && !c.container.classList.contains('a1-hidden')),
       letterHi: Math.round(c.letterHi * 1000) / 1000, letterHiTarget: c.letterHiTarget,
       chief: {
-        sprite: !!c.chiefSprite, texLoaded: !!c.chiefTexLoaded, error: c.chiefError,
-        x: grp ? grp.position.x : null, z: grp ? grp.position.z : null, height: CHIEF.height, baseY: c.chiefBaseY
+        sprite: !!c.chiefSprite, spriteRemoved: !c.chiefSprite, texLoaded: !!c.chiefTexLoaded, error: c.chiefError,
+        glb: c.chiefGlbStatus === 'loaded', glbStatus: c.chiefGlbStatus, glbError: c.chiefGlbError || null, glbCount: c.chiefGlbCount || 0,
+        glbSource: c.chiefGlbSource, glbHeight: c.chiefGlbHeight,
+        x: c.chiefGroup ? c.chiefGroup.position.x : null, y: c.chiefGroup ? c.chiefGroup.position.y : null, z: c.chiefGroup ? c.chiefGroup.position.z : null,
+        yaw: c.chiefGroup ? c.chiefGroup.rotation.y : null,
+        height: CHIEF.height || 1.78, baseY: c.chiefBaseY
       },
       door: CHIEF.door, exit: CHIEF.exit, chiefSpot: CHIEF.chief, doorIn: CHIEF.doorIn, spawn: CHIEF.spawn,
       spriteTex: CHIEF.spriteTex

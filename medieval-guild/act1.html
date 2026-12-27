@@ -111,6 +111,7 @@ body{font-family:var(--sans);color:var(--a1-salt);touch-action:none;-webkit-user
 .a1-mp-title .cond{margin-left:auto;font-size:9px;color:var(--a1-muted);text-align:right;}
 .a1-mp-btn{margin-top:7px;width:100%;padding:7px 10px;border-radius:8px;font-size:11px;font-family:var(--serif);letter-spacing:.04em;cursor:pointer;color:var(--a1-salt);background:linear-gradient(180deg,rgba(40,31,20,.78),rgba(16,12,8,.82));border:1px solid rgba(201,164,76,.5);}
 .a1-mp-btn:hover{border-color:var(--a1-gold-hi);}
+.a1-mp-btn.a1-mp-danger{margin:0 0 6px;border-color:rgba(198,72,60,.72);background:linear-gradient(180deg,rgba(74,26,20,.82),rgba(24,10,8,.86));color:#ffd9cf;}
 /* ── 퀘스트 선택 패널 — 우상단 1줄 퀘스트 스트립 바로 아래에 열린다 (위치·폭은 toggleQuests 가 실측 배치) ── */
 #a1Quests{position:fixed;top:calc(60px + var(--safe-top));right:calc(12px + var(--safe-right));z-index:46;width:260px;max-width:calc(100vw - 24px);padding:6px;border-radius:10px;background:rgba(14,12,18,0.86);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid rgba(201,164,76,.72);box-shadow:0 10px 24px rgba(0,0,0,.42), inset 0 1px 0 rgba(242,220,166,.12);color:var(--a1-salt);}
 .a1-qtabs{display:flex;gap:4px;margin-bottom:5px;}
@@ -746,11 +747,11 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   window.ACT1_HOOKS.cinemaState = cinemaState;
 })();
 </script>
-<script src="./src/act1/act1_config.js?v=6"></script>
-<script src="./src/act1/act1_world.js?v=5"></script>
+<script src="./src/act1/act1_config.js?v=7"></script>
+<script src="./src/act1/act1_world.js?v=6"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=3"></script>
 <script src="./src/act1/act1_audio.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=8"></script>
+<script src="./src/act1/act1_combat.js?v=9"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체

@@ -777,12 +777,17 @@ def run_desktop(p, base):
             pg.wait_for_function("() => window.A1.debugState().mode === 'chief'", timeout=10000)
         except Exception:
             pass
+        try:
+            pg.wait_for_function("() => { const c = window.A1.debugState().chief; return !!(c && c.chief && c.chief.glb); }", timeout=20000, polling=200)
+        except Exception:
+            pass
         pg.wait_for_timeout(800)
         ch = pg.evaluate("() => { const s = window.A1.debugState(); return { mode: s.mode, pos: s.playerPos, chief: s.chief, guide: s.guide, zone: s.zone, overlaps: window.A1.checkLayout().overlaps }; }")
         chh = ch['chief'] or {}
         record('H.chief-enter', ch['mode'] == 'chief' and chh.get('moduleId') == 'act1_chief_house_darkengine' and chh.get('ready') and chh.get('layerVisible') and chh.get('colliders') == 13 and abs(ch['pos']['x'] - 2.82) < 0.2,
                json.dumps({k: ch[k] for k in ('mode', 'pos', 'zone')}, ensure_ascii=False))
-        record('H.chief-billboard', (chh.get('chief') or {}).get('sprite') and (chh.get('chief') or {}).get('texLoaded') and abs((chh.get('chief') or {}).get('x', 0) - 0.62) < 0.05 and (chh.get('chief') or {}).get('height', 0) >= 1.5 and chh.get('letterHi', 1) <= 0.25,
+        # 2026-12-27 — 빌보드 스프라이트 대신 실제 npc-village-chief.glb 1명 · 책상 뒤 (0.62, -2.60) · yaw=0(남쪽 응대)
+        record('H.chief-glb-indoors', (chh.get('chief') or {}).get('glb') is True and (chh.get('chief') or {}).get('glbCount') == 1 and (chh.get('chief') or {}).get('sprite') is False and abs((chh.get('chief') or {}).get('x', 0) - 0.62) < 0.05 and abs((chh.get('chief') or {}).get('z', 0) + 2.60) < 0.05 and abs((chh.get('chief') or {}).get('yaw', 9)) < 0.05 and (chh.get('chief') or {}).get('height', 0) >= 1.5 and chh.get('letterHi', 1) <= 0.25 and 'npc-village-chief.glb' in ((chh.get('chief') or {}).get('glbSource') or ''),
                json.dumps(chh.get('chief'), ensure_ascii=False))
         record('H.chief-guide-indoor', ch['guide']['mode'] == 'indoor' and ch['guide']['key'] == 'm3' and ch['guide']['ribbonLayers'] == 2 and ch['overlaps'] == [],
                json.dumps(ch['guide'], ensure_ascii=False)[:240])
@@ -1321,13 +1326,14 @@ def run_v4_desktop(p, base):
         record('V4.ai-safe-zone-release', ch_out >= 1 and ((szB['byReason'].get('safe-zone-player') or 0) + (szB['byReason'].get('safe-zone-wall') or 0) + (szB['engineReasons'].get('safe_zone') or 0)) >= 1 and szB['chasers'] == 0,
                '야영지 밖으로 나가 추격 %d → 안전지대로 복귀 즉시 해제 (%s / engine %s) · 남은 추격 %d' % (ch_out, json.dumps(szB['byReason'], ensure_ascii=False), json.dumps(szB['engineReasons'], ensure_ascii=False), szB['chasers']))
 
-        # ── V4.9 리스폰 완화 — 18~24초(기존 5.5~8.5초) + 플레이어 5m 근접 시 대기 ──
+        # ── V4.9 리스폰 2026-12-27 확정 — 비선공 12~15초 · 선공 20~25초 · 플레이어 8m 근접 시 대기 ──
         rsp = st['respawn']
-        record('V4.respawn-config', rsp['delayMin'] == 18.0 and rsp['delayVar'] == 6.0 and rsp['guardRadius'] == 5.0, '리스폰 18~24초(기존 5.5~8.5초의 약 2배) · 근접 대기 반경 5m')
+        record('V4.respawn-config', rsp['guardRadius'] == 8.0 and rsp['delayMin'] == 12.0 and rsp['delayVar'] == 3.0 and rsp['delay']['passiveMin'] == 12.0 and rsp['delay']['passiveMax'] == 15.0 and rsp['delay']['aggressiveMin'] == 20.0 and rsp['delay']['aggressiveMax'] == 25.0, '리스폰 2026-12-27 확정 — 비선공 12~15초 · 선공 20~25초 · 근접 대기 반경 8m (delay=%s)' % json.dumps(rsp.get('delay'), ensure_ascii=False))
         killed = pg.evaluate("() => { const n = window.A1.cheatKillNearest(3); const q = window.A1.qaRespawn(); return { n: n, q: q }; }")
-        qt = [x['t'] for x in killed['q']]
-        fresh_qt = [t for t in qt if 17.5 <= t <= 24.2]
-        record('V4.respawn-timer', len(fresh_qt) >= 3 and all(t <= 24.2 for t in qt), '처치 %d마리 → 신선한 리스폰 타이머 %s초 (전체 %s)' % (killed['n'], fresh_qt[:4], qt))
+        passive_q = [x['t'] for x in killed['q'] if x.get('enemyType') in ('field_mouse', 'ash_slime')]
+        aggro_q = [x['t'] for x in killed['q'] if x.get('enemyType') not in ('field_mouse', 'ash_slime') and x.get('zone') == 'east']
+        fresh_ok = all(11.9 <= t <= 15.2 for t in passive_q) and all(19.9 <= t <= 25.2 for t in aggro_q) and (len(passive_q) + len(aggro_q)) >= 3 and all(t <= 25.2 for t in [x['t'] for x in killed['q']])
+        record('V4.respawn-timer', fresh_ok, '처치 %d마리 → 비선공 타이머 %s초(12~15) · 선공 타이머 %s초(20~25)' % (killed['n'], [round(t, 2) for t in passive_q][:4], [round(t, 2) for t in aggro_q][:4]))
         # 플레이어가 리스폰 자리 옆(5m 안)에 서 있으면 대기
         first = killed['q'][0] if killed['q'] else None
         if first:
@@ -1338,7 +1344,7 @@ def run_v4_desktop(p, base):
             pg.wait_for_timeout(1600)
             pg.evaluate("() => { window.A1.S.hp = window.A1.S.maxHp; }")
             g1 = pg.evaluate("() => { const s = window.A1.debugState(); return { q: s.respawn.queue, deferred: s.respawn.deferred, last: s.respawn.lastDeferred, done: s.respawn.done }; }")
-            record('V4.respawn-near-guard', len(g1['q']) >= 1 and g1['deferred'] >= 1 and g1['q'][0]['deferred'] >= 1 and g1['last'] is not None and g1['last']['d'] < 5.0,
+            record('V4.respawn-near-guard', len(g1['q']) >= 1 and g1['deferred'] >= 1 and g1['q'][0]['deferred'] >= 1 and g1['last'] is not None and g1['last']['d'] < 8.0,
                    '리스폰 0.05초 남김 + 플레이어 %.1fm 옆 → 대기 %d회 (queue 남음=%d · deferred=%s)' % ((g1['last'] or {}).get('d', -1), g1['deferred'], len(g1['q']), g1['q'][0]['deferred'] if g1['q'] else None))
             # 멀리 비키면 소환
             # 2026-12-26 — 동쪽 사냥터 존 기준: 서쪽 끝(x<5)은 마을 귀환 문이라 사냥터 안 먼 자리(30, 22)로 비킨다

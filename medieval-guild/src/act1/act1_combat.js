@@ -21,6 +21,58 @@
   /** 1막 본편 통합 배선 브리지(PR #843·#844 6모듈) — act1_wired_bridge.js 가 window.Act1Wired 로 노출 */
   function wired() { return (typeof window !== 'undefined' && window.Act1Wired) ? window.Act1Wired : null; }
   var CLASS_WEAPON_TYPE = { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' };
+  /* ══════════ 2026-12-27 확정 — 무기 분류 · 공격 사거리/각도 · 보조 슬롯 잠금 단일 기준표 ══════════
+   *  · 단검/쌍검 2.2m·85° / 한손검 2.7m·115° / 양손(대검·도끼·망치·창) 3.4m·135° / 활·석궁·완드·지팡이 11~14m
+   *  · 한손검+방패(이중 한손검 불가) · 완드+마법서 · 단궁+화살통 · 석궁+볼트통
+   *  · 양손(대검·도끼·망치·장창·롱보우·대지팡이)은 보조 슬롯 완전 잠금 + 기본 대미지 ×1.15 보정 */
+  var WEAPON_RULES = {
+    dagger:         { key: 'dagger',          nameKo: '단검',     reach: 2.2,  arcDeg: 85,  ranged: false, twoHanded: false, offhand: ['shield'],    spd: 'dagger',         dmgMul: 1.00, proj: 'arrow',  heavyProj: 'pierce' },
+    twin_dagger:    { key: 'twin_dagger',     nameKo: '쌍검',     reach: 2.2,  arcDeg: 85,  ranged: false, twoHanded: true,  offhand: [],            spd: 'twin_dagger',    dmgMul: 1.00, proj: 'arrow',  heavyProj: 'pierce' },
+    one_hand_sword: { key: 'one_hand_sword',  nameKo: '한손검',   reach: 2.7,  arcDeg: 115, ranged: false, twoHanded: false, offhand: ['shield'],    spd: 'one_hand_sword', dmgMul: 1.00, proj: 'arcane', heavyProj: 'fireorb' },
+    two_hand:       { key: 'two_hand',        nameKo: '양손 무기', reach: 3.4,  arcDeg: 135, ranged: false, twoHanded: true,  offhand: [],            spd: 'greatsword',     dmgMul: 1.15, proj: 'arcane', heavyProj: 'fireorb' },
+    bow:            { key: 'bow',             nameKo: '단궁',     reach: 12.0, arcDeg: 20,  ranged: true,  twoHanded: false, offhand: ['quiver'],    spd: 'bow',            dmgMul: 1.00, proj: 'arrow',  heavyProj: 'pierce' },
+    crossbow:       { key: 'crossbow',        nameKo: '석궁',     reach: 13.0, arcDeg: 18,  ranged: true,  twoHanded: false, offhand: ['bolt_case'], spd: 'bow',            dmgMul: 1.05, proj: 'arrow',  heavyProj: 'pierce' },
+    wand:           { key: 'wand',            nameKo: '완드',     reach: 11.0, arcDeg: 22,  ranged: true,  twoHanded: false, offhand: ['tome'],      spd: 'wand',           dmgMul: 1.00, proj: 'arcane', heavyProj: 'fireorb' },
+    staff:          { key: 'staff',           nameKo: '대지팡이', reach: 12.5, arcDeg: 22,  ranged: true,  twoHanded: true,  offhand: [],            spd: 'staff',          dmgMul: 1.12, proj: 'arcane', heavyProj: 'fireorb' }
+  };
+  var WEAPON_CLASS_BY_GLB = {
+    'wpn-longsword': 'one_hand_sword', 'wpn-dagger': 'dagger', 'wpn-battleaxe': 'two_hand', 'wpn-spear': 'two_hand',
+    'wpn-bow': 'bow', 'wpn-staff': 'staff', 'wpn-crossbow': 'crossbow', 'wpn-greatsword': 'two_hand', 'wpn-halberd': 'two_hand',
+    'wpn-mace': 'one_hand_sword', 'wpn-wand': 'wand', 'wpn-warhammer': 'two_hand', 'wpn-grimoire': 'wand',
+    'b15-wpn-celestial-bow': 'bow', 'b15-wpn-archangel-spear': 'two_hand', 'b15-wpn-demon-slayer': 'two_hand'
+  };
+  var HEIRLOOM_WEAPON_CLASS = { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' };
+  var OFFHAND_KIND_BY_GLB = { 'wpn-shield': 'shield', 'wpn-wood-shield': 'shield', 'wpn-kite-shield': 'shield', 'b13-tome-apprentice': 'tome', 'wpn-grimoire': 'tome' };
+  function weaponCategoryOf(item) {
+    if (!item) return HEIRLOOM_WEAPON_CLASS[S.classId] || 'one_hand_sword';
+    if (item.weaponClass && WEAPON_RULES[item.weaponClass]) return item.weaponClass;
+    if (item.kind === 'heirloom') return HEIRLOOM_WEAPON_CLASS[S.classId] || 'one_hand_sword';
+    if (item.glb && WEAPON_CLASS_BY_GLB[item.glb]) return WEAPON_CLASS_BY_GLB[item.glb];
+    if (item.id && WEAPON_RULES[item.id]) return item.id;
+    return HEIRLOOM_WEAPON_CLASS[S.classId] || 'one_hand_sword';
+  }
+  function weaponRuleNow() {
+    var w = S.equipped && S.equipped.weapon;
+    var key = weaponCategoryOf(w);
+    return WEAPON_RULES[key] || WEAPON_RULES.one_hand_sword;
+  }
+  function offhandKindOf(item) {
+    if (!item) return null;
+    if (item.offhandKind) return item.offhandKind;
+    if (item.glb && OFFHAND_KIND_BY_GLB[item.glb]) return OFFHAND_KIND_BY_GLB[item.glb];
+    if (item.slot === 'offhand') return 'shield';
+    return null;
+  }
+  function canEquipOffhandNow(item) {
+    var rule = weaponRuleNow(), kind = offhandKindOf(item);
+    if (rule.twoHanded) return { ok: false, reason: '양손 무기 — 보조 슬롯 잠금', weapon: rule.key, offhand: kind };
+    if (!kind || rule.offhand.indexOf(kind) < 0) return { ok: false, reason: rule.nameKo + ' 전용 보조가 아니다', weapon: rule.key, offhand: kind };
+    return { ok: true, weapon: rule.key, offhand: kind };
+  }
+  /* 소프트 자동 타겟팅 상태 + 발밑 타겟 링 + 적 지상 전조 */
+  var AIM = { targetId: null, ring: null, ringMat: null, ringR: 0.8, last: { applied: false, reason: 'idle', targetId: null, dist: null, reach: null }, applies: 0, tries: 0, skips: 0, lastSkip: null };
+  var TELE = { active: 0, seq: 0, made: 0 };
+  function aimReachNow() { var r = weaponRuleNow(); return r.reach; }
   function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function dist(ax, az, bx, bz) { return Math.sqrt((ax - bx) * (ax - bx) + (az - bz) * (az - bz)); }
@@ -132,7 +184,7 @@
   /* ── 2026-12-26 v4: 목책 충돌 통계 · 사운드 구역 · 몬스터 AI 밸런스 · 리스폰 가드 ── */
   var FENCE = { blocked: 0, gate: null, side: null, lastBlockedAt: null };
   var audioZoneLast = null;
-  var RESPAWN_GUARD_RADIUS = 5.0;
+  var RESPAWN_GUARD_RADIUS = (CFG.SPAWN_DELAY && CFG.SPAWN_DELAY.guardRadius) || 8.0;
   var AI = { chasers: 0, maxChasersSeen: 0, releases: 0, lastRelease: null, releasesByReason: {}, chaseStarts: 0, attacks: 0, states: {}, respawnsDeferred: 0, respawnsDone: 0, respawnLastDeferred: null };
   var SPAWN = { total: 0, relocated: 0, skipped: 0, relocatedList: [] };
   var AGG = CFG.AGGRO || { maxChasers: 3, leashDist: 11, firstAttackDelay: 0.85, calmTime: 2.6, reAggroDelay: 0.55, returnSpeedMul: 1.15, safeMargin: 0.45, byType: {} };
@@ -283,8 +335,8 @@
       if (ctx && ctx.npcs && ctx.npcs.length) base = ctx.npcs;
       else base = NPC_DEFS_FALLBACK;
     }
-    /* 2026-12-26 1막 본편 개통 — 촌장님.glb 실배치(NPC:chief)가 마을에 서면 말 걸기 대상 4번째로 합류 */
-    if (EXT.chief.status === 'glb' || EXT.chief.status === 'loading') return base.concat([chiefNpcDef()]);
+    /* 2026-12-27 박지훈 님 확정(12/25 "건물 안으로 들어가서 촌장 만나") — 마을 실외 촌장님.glb 제거.
+     * 촌장은 촌장집 실내 책상 뒤 (0.62, -2.60) yaw=0 .glb 1명으로만 존재한다. 마을 실외 NPC 목록에 합류하지 않는다. */
     return base;
   }
   function npcFind(id) {
@@ -571,6 +623,7 @@
     try {
       arc = Math.max(0.4, Math.min(Math.PI * 2, arc || 2.2));
       range = Math.max(1.0, range || 2.4);
+      A1.lastSlashFx = { yaw: Math.round(yaw * 1000) / 1000, range: Math.round(range * 100) / 100, arc: Math.round(arc * 1000) / 1000, arcDeg: Math.round(arc * 180 / Math.PI), color: color || '#ffe9b0', meshName: 'slashFx', outerRadius: Math.round(range * 100) / 100, at: nowMs() };
       var phi = Math.PI / 2 - yaw;                 /* 로컬 링 각도 → 월드 방향 (sin yaw, cos yaw) */
       var geo = new T.RingGeometry(range * 0.42, range, 22, 1, phi - arc / 2, arc);
       var mat = new T.MeshBasicMaterial({ color: color || '#ffe9b0', transparent: true, opacity: 0.85, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false });
@@ -759,9 +812,10 @@
   }
   function attackSpeedInfo() {
     var W = wired();
+    var wType = (weaponRuleNow() || {}).spd || CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword';
     if (W && W.computeAttackSpeed) {
       try {
-        var r = W.computeAttackSpeed({ weaponType: CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword', gloveGrade: gloveGradeNow() });
+        var r = W.computeAttackSpeed({ weaponType: wType, gloveGrade: gloveGradeNow() });
         if (r && r.ok) return r;
       } catch (e) { /* 폴백 */ }
     }
@@ -791,6 +845,7 @@
     S.atkCdBase = as.effectiveCd;
   }
   function gainExp(n) {
+    if (A1.qaNoExp) return;   /* QA 전용 — 테스트용 몹 처치가 레벨·서임 상태를 건드리지 않게 */
     if (S.level >= CFG.MAX_LEVEL) return;
     S.exp += n;
     var leveled = false;
@@ -1737,8 +1792,23 @@
     }
     return { mode: interior ? 'indoor' : 'outdoor', trail: trail, markers: markers.slice(0, 6), key: tr ? tr.key : null };
   }
+  /* 2026-12-27 — 체크리스트 #7: 동쪽 사냥터에서도 황금 등불 빛줄기 길안내(추적 퀘스트 목표 방향)
+   *  · 사냥 퀘스트 → 가장 가까운 사냥터 몹 홈 · 그 외 → 마을 서쪽 문 방향 */
+  function updateEastQuestGuide(t) {
+    var tr = resolveTracked();
+    var hunting = !!(tr && tr.kind === 'main' && tr.idx === 1);
+    var target, key;
+    if (hunting) { target = nearestHuntHome() || (W.eastField || { x: 19.5, z: 2.6 }); key = 'east-hunt'; }
+    else { target = { x: 17.4, z: 2.6 }; key = 'east-gate'; }
+    var gy = function (x, z) { return eastGroundY(x, z); };
+    var trail = { pts: [[target.x, target.z]], stop: 1.2 };
+    var markers = [{ tex: hunting ? 'bang' : 'ask', x: target.x, y: 2.0, z: target.z }];
+    WORLD.updateQuestGuide({ mode: 'outdoor', px: player.x, pz: player.z, t: (typeof t === 'number' ? t : rafT), trail: trail, markers: markers, key: key, groundFn: gy });
+    A1.guideTarget = { mode: 'zone', trail: trail, markers: markers, key: key, target: { x: Math.round(target.x * 100) / 100, z: Math.round(target.z * 100) / 100 } };
+  }
   function updateQuestGuide(t) {
     if (!WORLD.updateQuestGuide) return;
+    if (A1.mode === 'east') { updateEastQuestGuide(t); return; }
     if (isNewZoneMode(A1.mode)) {
       /* 마을·오두막 금줄 안내는 새 존(여관·동쪽 사냥터·던전·우물 지하 비밀 수로)에서 숨긴다 */
       WORLD.updateQuestGuide({ mode: 'indoor', px: player.x, pz: player.z, t: (typeof t === 'number' ? t : rafT), trail: null, markers: [] });
@@ -1786,6 +1856,7 @@
     'cave:dungeon_ore': '숨겨진 광맥 굴 입구로 들어가기',
     'cave:dungeon_crypt': '잊혀진 지하 묘지 입구로 들어가기',
     dungeonExit: '동쪽 사냥터로 돌아가기',
+    dungeonPortal: '귀환 포탈로 나가기 — 동쪽 사냥터',
     cryptDoor: '젖은 철문으로 돌아가기 — 우물 지하 비밀 수로'
   };
   var lastInteractKey = '@';
@@ -2091,14 +2162,26 @@
   function isEquippedItem(item) { return !!(item && item.slot && S.equipped[item.slot] === item); }
   function grantGear(item) {
     if (!item || EQUIP_SLOT_IDS.indexOf(item.slot) < 0) return { equipped: false, stored: false };
-    if (!S.equipped[item.slot]) {
+    /* 2026-12-27 — 보조 슬롯 장착 공식: 지금 무기와 맞지 않는 보조(예: 한손검에 화살통·양손검에 방패)는 자동 장착하지 않고 가방 보관 */
+    if (item.slot === 'offhand' && !S.equipped.offhand && canEquipOffhandNow(item).ok) {
+      S.equipped.offhand = item; afterEquipmentChange(); return { equipped: true, stored: false };
+    }
+    if (!S.equipped[item.slot] && item.slot !== 'offhand') {
       S.equipped[item.slot] = item;
+      if (item.slot === 'weapon') releaseIncompatibleOffhand();
       afterEquipmentChange();
       return { equipped: true, stored: false };
     }
     S.backpack.push(item);
     if (A1.bagOpen) renderBag();
     return { equipped: false, stored: true };
+  }
+  /** 2026-12-27 — 현재 무기 공식에 맞지 않는 보조 슬롯(양손 무기·세트 불일치)을 가방으로 돌려보낸다 */
+  function releaseIncompatibleOffhand() {
+    var off = S.equipped.offhand; if (!off) return null;
+    if (canEquipOffhandNow(off).ok) return null;
+    S.equipped.offhand = null; S.backpack.push(off);
+    return off;
   }
   function unequipGear(slot) {
     var it = S.equipped[slot];
@@ -2114,10 +2197,16 @@
     if (S.equipped[slot] === item) return true;
     var idx = S.backpack.indexOf(item);
     if (idx < 0) return false;
+    /* 2026-12-27 — 보조 슬롯 장착 공식: 양손 무기 잠금·세트 전용 보조 외에는 장착 거부 */
+    if (slot === 'offhand') {
+      var chk = canEquipOffhandNow(item);
+      if (!chk.ok) { toast(icoSvg('shield') + ' ' + chk.reason + ' — ' + (chk.weapon ? WEAPON_RULES[chk.weapon].nameKo : '') + '에 맞는 보조만 장착할 수 있다'); return false; }
+    }
     var cur = S.equipped[slot];
     S.backpack.splice(idx, 1);
     if (cur) S.backpack.push(cur);
     S.equipped[slot] = item;
+    if (slot === 'weapon') { var rel = releaseIncompatibleOffhand(); if (rel) toast(icoSvg('shield') + ' ' + rel.name + ' 해제 — ' + weaponRuleNow().nameKo + ' 보조 슬롯 잠금'); }
     afterEquipmentChange();
     return true;
   }
@@ -2311,6 +2400,8 @@
   function hitMob(mob, dmg, opts) {
     opts = opts || {};
     if (mob.state === 'dead') return;
+    /* 2026-12-27 — 복귀 중 무적(리쉬·안전지대 해제 → 제자리 복귀 중에는 맞지 않고 도착 시 HP 100% 리셋) */
+    if (mob.state === 'return') return;
     var kind = opts.kind || 'light';
     var isCrit = opts.forceCrit ? true : (Math.random() < S.crit);
     var real = Math.max(1, Math.round(dmg * (isCrit ? HF.critMul : 1) - mob.cfg.def * 0.5));
@@ -2371,9 +2462,17 @@
     mob.barFg.position.x = -(1 - mob.barFg.scale.x) * 0.35;
   }
 
+  /** 2026-12-27 — 필드 리스폰 타이머: 비선공(들쥐·잿빛 슬라임) 12~15초 · 선공(어린 늑대·고블린) 20~25초 */
+  function respawnDelayFor(mob) {
+    var et = (mob && (mob.enemyType || mob.aiType)) || '';
+    var passive = !!PASSIVE_FIELD_TYPES[et];
+    var sd = CFG.SPAWN_DELAY || { passiveMin: 12, passiveMax: 15, aggressiveMin: 20, aggressiveMax: 25 };
+    return passive ? rnd(sd.passiveMin, sd.passiveMax) : rnd(sd.aggressiveMin, sd.aggressiveMax);
+  }
   function killMob(mob) {
     mob.state = 'dead';
     mob.deadT = 1.1;
+    clearMobTelegraph(mob);
     if (AI_CTL && mob.aiId) { try { AI_CTL.removeEnemy(mob.aiId); } catch (e) { /* noop */ } }
     mob.deadBaseY = mob.groundY != null ? mob.groundY : WORLD.groundY(mob.group.position.x, mob.group.position.z);
     S.kills++;
@@ -2391,11 +2490,47 @@
     /* 퀘스트 2 — 들개·슬라임만 카운트 */
     if (mob.type === 'dog' || mob.type === 'slime') questProgress(1, 1);
     gainExp(mob.cfg.exp);
-    respawnQueue.push({ type: mob.type, enemyType: mob.enemyType || null, x: mob.homeX, z: mob.homeZ, t: CFG.SPAWN_DELAY_MIN + rnd(0, CFG.SPAWN_DELAY_VAR), deferred: 0, zone: mobZoneOf(mob) });
+    if (isDungeonZone(mob.zone)) {
+      /* 2026-12-27 던전 — 진행 중 일반 몹 자동 리스폰 없음 · 대장 격파 시 귀환 포탈 개방 */
+      if (mob.isDungeonBoss) onDungeonBossDefeated(mob.zone);
+    } else {
+      respawnQueue.push({ type: mob.type, enemyType: mob.enemyType || null, x: mob.homeX, z: mob.homeZ, t: respawnDelayFor(mob), deferred: 0, zone: mobZoneOf(mob) });
+    }
   }
 
-  /* ------------------------------------------------------ 드랍 (자석 획득) */
-  function spawnDrop(x, z, kind, val) {
+  /* ------------------------------------------------------ 드랍 (등급별 반투명 빛기둥 + 자석 획득)
+   *  2026-12-27 확정 — 일반/고급=빛기둥 없음 · 희귀(영웅·세트 포함)=가는 빛줄기 · 전설 이상(유니크·신화·유품)=부드러운 앤틱골드 빛기둥
+   *  · 획득 즉시 아이템 메시·빛기둥·바닥 링·잔여물을 100% 제거 */
+  var DROP_PILLAR_STYLE = {
+    rare:      { kind: 'rare-thin',    w: 0.055, h: 2.2, color: '#3B82F6', opacity: 0.42 },
+    epic:      { kind: 'rare-thin',    w: 0.065, h: 2.4, color: '#A855F7', opacity: 0.44 },
+    set:       { kind: 'rare-thin',    w: 0.065, h: 2.4, color: '#10D97E', opacity: 0.44 },
+    legendary: { kind: 'antique-gold', w: 0.13,  h: 3.0, color: '#F5C542', opacity: 0.34 },
+    unique:    { kind: 'antique-gold', w: 0.15,  h: 3.2, color: '#FF6D1A', opacity: 0.38 },
+    mythic:    { kind: 'antique-gold', w: 0.17,  h: 3.4, color: '#E53935', opacity: 0.40 },
+    heirloom:  { kind: 'antique-gold', w: 0.16,  h: 3.2, color: '#F2C96B', opacity: 0.40 }
+  };
+  function dropRarityFor(kind, val, override) {
+    if (override && override !== 'auto') return String(override).toLowerCase();
+    if (kind === 'pot') return 'rare';
+    if (kind === 'mat') return 'uncommon';
+    if (kind === 'gear') return 'rare';
+    if (kind === 'heirloom') return 'legendary';
+    return 'common';
+  }
+  function dropPillarStyleFor(rk) { return (DROPS_SEEN_RARITY[rk] || DROP_PILLAR_STYLE[rk] || null); }
+  var DROPS_SEEN_RARITY = {};
+  function buildDropPillar(x, z, style, seed) {
+    var gy = WORLD.groundY(x, z);
+    var mat = new T.MeshBasicMaterial({ color: style.color, transparent: true, opacity: style.opacity, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide });
+    var mesh = new T.Mesh(new T.CylinderGeometry(style.w, style.w * 0.72, style.h, 10, 1, true), mat);
+    mesh.position.set(x, gy + style.h / 2 + 0.04, z);
+    mesh.name = 'dropPillar'; mesh.renderOrder = 3;
+    mesh.userData.pillarKind = style.kind; mesh.userData.pillarColor = style.color; mesh.userData.pillarRarity = seed || null;
+    WORLD.scene.add(mesh);
+    return mesh;
+  }
+  function spawnDrop(x, z, kind, val, rarityOverride) {
     var mesh;
     if (kind === 'gold') {
       mesh = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, 0.045, 10), new T.MeshBasicMaterial({ color: '#ffd76a' }));
@@ -2403,30 +2538,67 @@
     } else if (kind === 'pot') {
       mesh = new T.Mesh(new T.CylinderGeometry(0.09, 0.12, 0.26, 8), new T.MeshLambertMaterial({ color: val === 'hp' ? '#c6483c' : '#4e7fbf', emissive: new T.Color(val === 'hp' ? '#c6483c' : '#4e7fbf'), emissiveIntensity: 0.5 }));
     } else {
-      var m = CFG.MATERIALS[val];
+      var m = CFG.MATERIALS[val] || { color: '#c9a44c' };
       mesh = new T.Mesh(new T.BoxGeometry(0.18, 0.18, 0.1), new T.MeshLambertMaterial({ color: m.color, emissive: new T.Color(m.color), emissiveIntensity: 0.35 }));
     }
+    var rk = dropRarityFor(kind, val, rarityOverride);
+    mesh.name = 'dropItem'; mesh.userData.dropRarity = rk;
     mesh.position.set(x, WORLD.groundY(x, z) + 0.4, z);
     WORLD.scene.add(mesh);
-    drops.push({ mesh: mesh, kind: kind, val: val, x: x, z: z, t: 0, mag: false, zone: activeMobZone() || 'village' });
+    var style = (rk === 'common' || rk === 'uncommon') ? null : DROP_PILLAR_STYLE[rk];
+    var pillar = style ? buildDropPillar(x, z, style, rk) : null;
+    var d = { mesh: mesh, pillar: pillar, kind: kind, val: val, rarity: rk, pillarKind: style ? style.kind : null, pillarStyle: style, x: x, z: z, t: 0, mag: false, zone: activeMobZone() || 'village' };
+    drops.push(d);
+    return d;
   }
-
+  function removeDropObjects(d) {
+    if (!d) return;
+    [d.mesh, d.pillar].forEach(function (o) {
+      if (!o) return;
+      try { if (o.parent) o.parent.remove(o); } catch (e) {}
+      try { if (o.geometry) o.geometry.dispose(); } catch (e2) {}
+      try { if (o.material) o.material.dispose(); } catch (e3) {}
+    });
+    d.mesh = null; d.pillar = null; d.removed = true;
+  }
   function collectDrop(d) {
-    var dy = d.mesh.position.y + 0.55;
+    var dy = (d.mesh ? d.mesh.position.y : 0.4) + 0.55;
     if (d.kind === 'gold') {
       S.gold += d.val;
-      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+' + d.val + 'G', 'gold');
+      dmgNumber(d.x, dy, d.z, '+' + d.val + 'G', 'gold');
     } else if (d.kind === 'pot') {
       S.potions[d.val] = (S.potions[d.val] || 0) + 1;
-      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
+      dmgNumber(d.x, dy, d.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
     } else {
       S.mats[d.val] = (S.mats[d.val] || 0) + 1;
-      dmgNumber(d.mesh.position.x, dy, d.mesh.position.z, '+ ' + CFG.MATERIALS[d.val].name, 'gold');
+      dmgNumber(d.x, dy, d.z, '+ ' + ((CFG.MATERIALS[d.val] || {}).name || d.val), 'gold');
     }
     sfx('gold');
-    WORLD.scene.remove(d.mesh);
+    removeDropObjects(d);   /* 획득 즉시 메시·빛기둥 100% 제거 */
+    A1.lastDropCollect = { kind: d.kind, val: d.val, rarity: d.rarity, pillarKind: d.pillarKind, removed: 100, at: nowMs() };
     A1.updateHud();
   }
+  A1.dropSummary = function () {
+    return {
+      count: drops.length, zone: activeMobZone() || 'village', lastCollect: A1.lastDropCollect || null,
+      items: drops.map(function (d) { return { kind: d.kind, val: d.val, rarity: d.rarity, pillarKind: d.pillarKind, pillarVisible: !!(d.pillar && d.pillar.visible), color: d.pillarStyle ? d.pillarStyle.color : null, x: Math.round(d.x * 100) / 100, z: Math.round(d.z * 100) / 100, zone: d.zone }; })
+    };
+  };
+  A1.dropState = function () {
+    var dz = activeMobZone() || 'village';
+    var orphans = { dropPillar: 0, dropItem: 0 };
+    try { WORLD.scene.traverse(function (o) { if (o && o.name === 'dropPillar') orphans.dropPillar++; if (o && o.name === 'dropItem') orphans.dropItem++; }); } catch (e) {}
+    var base = A1.dropSummary();
+    base.orphans = orphans;
+    base.styles = JSON.parse(JSON.stringify(DROP_PILLAR_STYLE));
+    return base;
+  };
+  A1.qaSpawnDrop = function (kind, val, rarity, dx, dz) {
+    var x = player.x + (dx == null ? 1.6 : dx), z = player.z + (dz == null ? 0.4 : dz);
+    var d = spawnDrop(x, z, kind, val, rarity);
+    return { kind: d.kind, val: d.val, rarity: d.rarity, pillarKind: d.pillarKind, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 };
+  };
+  A1.qaClearDrops = function () { for (var i = drops.length - 1; i >= 0; i--) { removeDropObjects(drops[i]); drops.splice(i, 1); } return drops.length; };
 
   /* ------------------------------------------------------ 몬스터 생성
    * 2026-12-26 — 옛 회색 임시 몹(네모 늑대·슬라임) 폐기:
@@ -2435,11 +2607,19 @@
    *  · r147 GLTFLoader(vendor/viewer-apose/GLTFLoader.r147.js) 비동기 로드 — 로드 전에도 절차 메쉬가 잡고 있다 */
   var MOB_GLB = {
     field_mouse: { url: './assets/models/field/mob-field-rat-sf3d.glb', h: 0.62 },
+    ash_slime: { url: './assets/models/batch16/b16-mob-ash-slime-sf3d.glb', h: 1.0 },   /* 2026-12-27 — 마지막 절차 몹 잿빛 슬라임 .glb 교체 (동쪽 사냥터 몹 100% .glb) */
     young_wolf: { url: './assets/models/field/mob-young-wolf-sf3d.glb', h: 1.32 },
     goblin: { url: './assets/models/field/mob-goblin-sf3d.glb', h: 1.78 },
     scout_captain: { url: './assets/models/field/boss-scout-captain-sf3d.glb', h: 2.92 },
     dungeon_elite: { url: './assets/models/batch14/b14-mob-orc-warrior-sf3d.glb', h: 1.9 },
-    dungeon_boss: { url: './assets/models/batch14/b14-mob-stone-golem-sf3d.glb', h: 2.6 }
+    dungeon_boss: { url: './assets/models/batch14/b14-mob-stone-golem-sf3d.glb', h: 2.6 },
+    /* 2026-12-27 — 던전 3종 전투 몹·대장 : 던전 다크엔진 연출 GLB 와 동일 파일 */
+    d1_wolf: { url: './assets/models/field/mob-young-wolf-sf3d.glb', h: 1.25 },
+    d2_miner: { url: './assets/models/dungeons/mob-d2-cursed-miner-sf3d.glb', h: 1.86 },
+    d3_skeleton: { url: './assets/models/dungeons/mob-d3-crypt-skeleton-sf3d.glb', h: 1.95 },
+    d1_boss: { url: './assets/models/dungeons/boss-d1-ashen-fang-sf3d.glb', h: 2.5 },
+    d2_boss: { url: './assets/models/dungeons/boss-d2-pickaxe-giant-sf3d.glb', h: 3.6 },
+    d3_boss: { url: './assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', h: 3.05 }
   };
   var MOB_GLB_CACHE = {};   // url → 'loading' | { scene } | 'err'
   var MOB_GLB_WAIT = {};    // url → [{ root, proc }] — 'loading' 중에 스폰된 같은 타입 몹들(로드 완료 시 일괄 교체)
@@ -2493,7 +2673,7 @@
     } catch (e) { MOB_GLB_CACHE[def.url] = 'err'; MOB_GLB_WAIT[def.url] = null; return false; }
     return true;
   }
-  function buildMobMesh(type, enemyType) {
+  function buildMobMesh(type, enemyType, heightOverride) {
     var cfg = CFG.MONSTERS[type];
     var g = new T.Group();   /* 절차 메쉬(폴백) — .glb 로드되면 숨김 */
     var bodyM = new T.MeshLambertMaterial({ color: cfg.color });
@@ -2540,9 +2720,10 @@
     /* 체력바(피격 시 표시) — 루트에 부착 */
     var root = new T.Group();
     root.add(g);
+    var barY = heightOverride || cfg.height;
     var barBg = new T.Mesh(new T.PlaneGeometry(0.7, 0.07), new T.MeshBasicMaterial({ color: '#1a0e0c', transparent: true, opacity: 0.8 }));
     var barFg = new T.Mesh(new T.PlaneGeometry(0.7, 0.07), new T.MeshBasicMaterial({ color: '#c6483c' }));
-    barBg.position.y = cfg.height + 0.3; barFg.position.y = cfg.height + 0.3;
+    barBg.position.y = barY + 0.3; barFg.position.y = barY + 0.3;
     barBg.visible = false; barFg.visible = false;
     root.add(barBg); root.add(barFg);
     g.userData.parts = parts; root.userData.parts = parts;
@@ -2579,6 +2760,8 @@
     for (var i = mobs.length - 1; i >= 0; i--) {
       var m = mobs[i];
       if (m.state === 'dead') continue;
+      /* 2026-12-27 — 마을 스폰 가드는 마을 몹 전용. 사냥터·던전 몹은 마을 유효 판정과 무관(빠른 진입 시 마을 모듈 완료가 뒤늦게 와도 안 지워짐) */
+      if (m.zone !== 'village') continue;
       var gx = m.group.position.x, gz = m.group.position.z;
       if (WORLD.isValidMonsterSpawn(gx, gz, 0.3) && WORLD.isValidMonsterSpawn(m.homeX, m.homeZ, 0.3)) continue;
       var sp = findSafeSpawnPoint(m.homeX, m.homeZ, Math.max(0.45, m.cfg.radius || 0.45));
@@ -2606,17 +2789,36 @@
       drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' }
   };
   var COMBAT_TO_ENEMY_TYPE = { dog: 'young_wolf', slime: 'ash_slime', bandit: 'goblin' };
+  /* ── 2026-12-27 — 던전 3종 전투 몹·대장 기준표 (던전 다크엔진 연출 GLB 를 그대로 전투 몹으로 승계) ──
+   *  · 진행 중 일반 몹 자동 리스폰 없음 · 대장 처치 후 포탈 이탈/입구 이탈/메뉴 「던전 초기화」 → 전체 리셋·부활 */
+  var DUNGEON_MOB_CFG = {
+    d1_wolf:     { name: '굴 들개', lv: 4, hp: 64, atk: 15, def: 2, speed: 3.9, radius: 0.55, height: 1.25, aggro: 8.0, attackRange: 1.8, windup: 0.50, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 28, gold: [10, 16], drops: [{ id: 'roughLeather', chance: 0.62, qty: [1, 1] }, { id: 'rustIron', chance: 0.22, qty: [1, 1] }], color: '#5b4a3c', accent: '#c9924a', label: '굴 들개', aiType: 'dungeon_elite', meshType: 'dog', boss: false },
+    d2_miner:    { name: '저주받은 광부', lv: 5, hp: 86, atk: 18, def: 4, speed: 3.6, radius: 0.56, height: 1.86, aggro: 8.5, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 40, gold: [16, 26], drops: [{ id: 'rustIron', chance: 0.8, qty: [1, 2] }], color: '#3c3a36', accent: '#a3362c', label: '저주받은 광부', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
+    d3_skeleton: { name: '묘지 해골', lv: 6, hp: 92, atk: 20, def: 4, speed: 3.8, radius: 0.56, height: 1.95, aggro: 9.0, attackRange: 1.9, windup: 0.60, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 46, gold: [20, 30], drops: [{ id: 'rustIron', chance: 0.7, qty: [1, 1] }, { id: 'roughLeather', chance: 0.3, qty: [1, 1] }], color: '#4a4a44', accent: '#c9d2d8', label: '묘지 해골', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
+    d1_boss:     { name: '잿빛 송곳니', lv: 7, hp: 260, atk: 24, def: 5, speed: 3.4, radius: 0.8, height: 2.5, aggro: 11.0, attackRange: 2.2, windup: 0.70, recover: 0.9, cd: 1.5, lunge: 0.6, exp: 140, gold: [60, 90], drops: [{ id: 'roughLeather', chance: 1, qty: [2, 2] }, { id: 'rustIron', chance: 1, qty: [2, 3] }], color: '#6a5a4a', accent: '#c9924a', label: '잿빛 송곳니', aiType: 'dungeon_boss', meshType: 'dog', boss: true },
+    d2_boss:     { name: '녹슨 곡괭이 거인', lv: 8, hp: 340, atk: 28, def: 7, speed: 3.1, radius: 0.9, height: 3.6, aggro: 11.0, attackRange: 2.4, windup: 0.75, recover: 0.95, cd: 1.6, lunge: 0.55, exp: 170, gold: [80, 120], drops: [{ id: 'rustIron', chance: 1, qty: [3, 4] }], color: '#5a5348', accent: '#c9a44c', label: '녹슨 곡괭이 거인', aiType: 'dungeon_boss', meshType: 'bandit', boss: true },
+    d3_boss:     { name: '묘지의 수호기사', lv: 9, hp: 420, atk: 32, def: 8, speed: 3.3, radius: 0.9, height: 3.05, aggro: 11.0, attackRange: 2.5, windup: 0.75, recover: 0.95, cd: 1.55, lunge: 0.6, exp: 200, gold: [100, 150], drops: [{ id: 'rustIron', chance: 1, qty: [3, 5] }, { id: 'roughLeather', chance: 1, qty: [2, 3] }], color: '#3c4450', accent: '#8fb4e8', label: '묘지의 수호기사', aiType: 'dungeon_boss', meshType: 'bandit', boss: true }
+  };
+  var DUNGEON_KEY_TO_ENEMY = {
+    wolf_den: { wolf_den_wolf: 'd1_wolf', ashen_fang: 'd1_boss' },
+    ore_vein: { cursed_miner: 'd2_miner', pickaxe_giant: 'd2_boss' },
+    forgotten_crypt: { crypt_skeleton: 'd3_skeleton', crypt_warden: 'd3_boss' }
+  };
+  var PASSIVE_FIELD_TYPES = { field_mouse: true, ash_slime: true };
+  function isDungeonZone(z) { return typeof z === 'string' && z.indexOf('dungeon_') === 0; }
   function mobCfgFor(type, enemyType) {
+    if (enemyType && DUNGEON_MOB_CFG[enemyType]) return DUNGEON_MOB_CFG[enemyType];
     if (enemyType && EAST_MOB_CFG[enemyType]) return EAST_MOB_CFG[enemyType];
     return CFG.MONSTERS[type];
   }
   function spawnMob(type, x, z, zone, enemyType) {
     if (!CFG.MONSTERS[type]) return null;
     var sz = zone || 'village';
-    /* 사냥터(동쪽 초원)에서만 전투 몹을 실제로 둔다 — 마을 안전지대·지붕 위 공중부양몹 0.
+    /* 사냥터(동쪽 초원)·던전에서만 전투 몹을 실제로 둔다 — 마을 안전지대·지붕 위 공중부양몹 0.
      * (마을 outdoor 에서는 activeMobZone() 이 null → 마을 존 몹은 절대 표시되지 않는다) */
     var etype = enemyType || (sz === 'east' ? COMBAT_TO_ENEMY_TYPE[type] : null);
     var cfg = mobCfgFor(type, etype);
+    var aiType = cfg.aiType || etype || null;
     var sr = Math.max(0.3, cfg.radius || 0.45);
     var sp = (sz === 'village') ? findSafeSpawnPoint(x, z, sr) : { x: x, z: z, relocated: false, moved: 0 };
     SPAWN.total++;
@@ -2626,13 +2828,13 @@
       if (SPAWN.relocatedList.length < 24) SPAWN.relocatedList.push({ type: type, from: [Math.round(x * 100) / 100, Math.round(z * 100) / 100], to: [sp.x, sp.z], moved: sp.moved });
     }
     x = sp.x; z = sp.z;
-    var mm = buildMobMesh(type, etype);
+    var mm = buildMobMesh(type, etype, cfg.height);
     var gy = zoneGroundY(sz)(x, z);
     mm.group.position.set(x, gy, z);
     mm.group.visible = (sz === activeMobZone());
     WORLD.scene.add(mm.group);
     var mob = {
-      type: type, enemyType: etype || null, aiType: etype || null, aiId: 'm' + (++mobSeq), cfg: cfg, zone: sz, group: mm.group, body: mm.body, barBg: mm.barBg, barFg: mm.barFg,
+      type: type, enemyType: etype || null, aiType: aiType || null, aiId: 'm' + (++mobSeq), cfg: cfg, zone: sz, group: mm.group, body: mm.body, barBg: mm.barBg, barFg: mm.barFg,
       x: x, z: z, homeX: x, homeZ: z, hp: cfg.hp, maxHp: cfg.hp,
       state: 'idle', t: 0, cdT: rnd(0.3, 1.2), aggroT: 0, hitT: 0, deadT: 0, stunT: 0, atkAnimT: 0, pendingDmgT: 0, attackT: 0,
       bobT: rnd(0, 6), wanderX: x, wanderZ: z, wanderT: 0,
@@ -2640,9 +2842,9 @@
       engageT: 0, calmT: 0, releasedBy: null, tune: mobTune(type, cfg), spawnRelocated: !!sp.relocated
     };
     mobs.push(mob);
-    /* 사냥터 몹은 enemy_ai_balance 컨트롤러에 등록 */
-    if (sz === 'east' && etype && wired() && wired().enemyAI) {
-      try { ensureFieldAI(); if (AI_CTL) AI_CTL.addEnemy({ id: mob.aiId, type: etype, x: x, z: z, hp: mob.hp, maxHp: mob.maxHp }); } catch (e) { /* noop */ }
+    /* 사냥터·던전 몹은 enemy_ai_balance 컨트롤러에 등록 */
+    if ((sz === 'east' || isDungeonZone(sz)) && aiType && wired() && wired().enemyAI) {
+      try { ensureFieldAI(); if (AI_CTL) AI_CTL.addEnemy({ id: mob.aiId, type: aiType, x: x, z: z, hp: mob.hp, maxHp: mob.maxHp }); } catch (e) { /* noop */ }
     }
     return mob;
   }
@@ -2666,7 +2868,7 @@
     projectiles.push({
       mesh: mesh, x: mesh.position.x, z: mesh.position.z,
       dx: dir.x, dz: dir.z, speed: CFG.CLASSES[S.classId].attack.speed,
-      range: kind === 'pierce' ? CFG.CLASSES[S.classId].heavy.range : CFG.CLASSES[S.classId].attack.range + 1,
+      range: (hitOpts && Number.isFinite(hitOpts.range)) ? hitOpts.range : (kind === 'pierce' ? CFG.CLASSES[S.classId].heavy.range : CFG.CLASSES[S.classId].attack.range + 1),
       traveled: 0, dmg: dmg, aoe: aoe || 0, pierce: pierce || 0, hitSet: {},
       hitKind: hitOpts.kind || 'light', hitKnock: hitOpts.knock == null ? 1.2 : hitOpts.knock
     });
@@ -2729,6 +2931,109 @@
     return res;
   }
 
+  /* ══════════ 2026-12-27 — 무기별 공격 판정(사거리·각도) + 소프트 자동 타겟팅 + 타겟 링 ══════════ */
+  function weaponAtkSpec(heavy) {
+    var r = weaponRuleNow();
+    var c = CFG.CLASSES[S.classId];
+    var base = heavy ? c.heavy : c.attack;
+    var reach = heavy ? (r.ranged ? r.reach + 1.0 : r.reach + 0.5) : r.reach;
+    var arcRad = heavy ? Math.min(Math.PI, (r.arcDeg * Math.PI / 180) + 0.55) : (r.arcDeg * Math.PI / 180);
+    return {
+      type: r.ranged ? 'ranged' : 'melee', ranged: r.ranged, range: reach, arc: arcRad, arcDeg: Math.round(arcRad * 180 / Math.PI),
+      mult: base.mult || 1, cd: base.cd, mpCost: base.mpCost || 0, mpGain: base.mpGain || 0, knock: base.knock,
+      windup: base.windup, aoe: base.aoe, pierce: base.pierce, speed: base.speed,
+      projectile: r.ranged ? (heavy ? r.heavyProj : r.proj) : base.projectile,
+      dmgMul: r.dmgMul, weaponClass: r.key, weaponNameKo: r.nameKo
+    };
+  }
+  function aimCandidates(maxDist) {
+    var out = [];
+    for (var i = 0; i < mobs.length; i++) {
+      var m = mobs[i];
+      if (m.state === 'dead' || m.state === 'return' || !mobInActiveZone(m)) continue;   /* 복귀 중(무적)은 조준 제외 */
+      var d = dist(m.group.position.x, m.group.position.z, player.x, player.z);
+      if (d <= maxDist) out.push({ m: m, d: d });
+    }
+    out.sort(function (a, b) { return a.d - b.d; });
+    return out;
+  }
+  function nearestAutoTarget(maxDist) { var c = aimCandidates(maxDist); return c.length ? c[0] : null; }
+  /** 2026-12-27 — 소프트 자동 타겟: (무기 사거리 + 1.8m) 내 가장 가까운 살아있는 적으로 즉시 조준(스틱 반대 방향 강拽 시 예외) */
+  function softAutoAim(reach, source) {
+    AIM.tries++;
+    var cand = nearestAutoTarget(reach + 1.8);
+    if (!cand) { AIM.last = { applied: false, reason: 'no_target', targetId: null, dist: null, reach: reach, source: source }; return null; }
+    var m = cand.m;
+    var dx = m.group.position.x - player.x, dz = m.group.position.z - player.z;
+    var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
+    /* 현재 입력(조이스틱·WASD)이 적을 반대로 꾹 당기고 있을 때만 수동 조준 우선 */
+    var inp = readMoveInput();
+    var mv = inp.len || 0;
+    if (mv > 0.72) {
+      var sdx, sdz;
+      if (isOutdoorLike(A1.mode)) { sdx = inp.x * Math.cos(camYaw) + inp.y * Math.sin(camYaw); sdz = -inp.x * Math.sin(camYaw) + inp.y * Math.cos(camYaw); }
+      else { sdx = inp.x; sdz = inp.y; }
+      var slen = Math.sqrt(sdx * sdx + sdz * sdz) || 1; sdx /= slen; sdz /= slen;
+      var dot = (sdx * dx + sdz * dz) / dl;
+      if (dot < -0.35) {
+        AIM.skips++; AIM.lastSkip = { reason: 'stick_override', targetId: m.aiId, dot: Math.round(dot * 100) / 100, at: nowMs() };
+        AIM.last = { applied: false, reason: 'stick_override', targetId: m.aiId, dist: Math.round(cand.d * 100) / 100, reach: reach, source: source };
+        return null;
+      }
+    }
+    var tYaw = Math.atan2(dx, dz);
+    var diff = normAngle(tYaw - player.yaw);
+    player.yaw = tYaw;
+    if (player.group && player.group.rotation) player.group.rotation.y = tYaw;
+    AIM.targetId = m.aiId; AIM.applies++;
+    AIM.lastAimTurn = { diff: Math.round(diff * 1000) / 1000, targetId: m.aiId, at: nowMs() };
+    AIM.last = { applied: true, reason: 'aimed', targetId: m.aiId, enemyType: m.enemyType || m.type, dist: Math.round(cand.d * 100) / 100, reach: reach, source: source };
+    return m;
+  }
+  function ensureAimRing() {
+    if (AIM.ring) return;
+    var geo = new T.RingGeometry(0.78, 1.0, 40);
+    var mat = new T.MeshBasicMaterial({ color: 0xf2c15a, transparent: true, opacity: 0.52, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+    var mesh = new T.Mesh(geo, mat); mesh.rotation.x = -Math.PI / 2; mesh.visible = false; mesh.name = 'AimTargetRing'; mesh.renderOrder = 4;
+    WORLD.scene.add(mesh);
+    AIM.ring = mesh; AIM.ringMat = mat;
+  }
+  function updateAutoAimRing() {
+    var show = false;
+    if (A1.mode === 'east' || A1.mode === 'dungeon') {
+      var rule = weaponRuleNow();
+      var cand = nearestAutoTarget(rule.reach + 1.8);
+      if (cand) {
+        ensureAimRing();
+        var m = cand.m;
+        AIM.targetId = m.aiId;
+        AIM.ringR = Math.max(0.45, (m.cfg.radius || 0.5) * 1.5 + 0.35);
+        var gy = WORLD.groundY(m.group.position.x, m.group.position.z);
+        AIM.ring.position.set(m.group.position.x, gy + 0.07, m.group.position.z);
+        AIM.ring.scale.set(AIM.ringR, AIM.ringR, 1);
+        AIM.ringMat.opacity = 0.42 + 0.14 * Math.sin((rafT || 0) * 4.2);
+        AIM.ring.visible = true; show = true;
+        AIM.ringInfo = { visible: true, color: '#f2c15a', x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, radius: Math.round(AIM.ringR * 100) / 100, targetId: m.aiId, enemyType: m.enemyType || m.type, dist: Math.round(cand.d * 100) / 100, reach: rule.reach, arcDeg: rule.arcDeg, weaponClass: rule.key, weaponNameKo: rule.nameKo };
+      }
+    }
+    if (!show) {
+      if (AIM.ring) AIM.ring.visible = false;
+      AIM.ringInfo = { visible: false, color: '#f2c15a', targetId: null };
+    }
+  }
+  A1.autoAimState = function () {
+    var r = weaponRuleNow();
+    return {
+      weaponClass: r.key, weaponNameKo: r.nameKo, reach: r.reach, arcDeg: r.arcDeg, ranged: r.ranged, twoHanded: r.twoHanded,
+      offhandAllowed: r.offhand.slice(), dmgMul: r.dmgMul, spdType: r.spd,
+      aimRange: Math.round((r.reach + 1.8) * 100) / 100, targetId: AIM.targetId,
+      ring: AIM.ringInfo || { visible: false, color: '#f2c15a', targetId: null },
+      last: AIM.last, lastAimTurn: AIM.lastAimTurn || null, lastSkip: AIM.lastSkip || null, tries: AIM.tries, applies: AIM.applies, skips: AIM.skips,
+      targetRingMesh: AIM.ring ? { exists: true, visible: !!AIM.ring.visible, color: AIM.ringMat ? '#' + AIM.ringMat.color.getHexString() : null, opacity: AIM.ringMat ? Math.round(AIM.ringMat.opacity * 100) / 100 : null, blending: AIM.ringMat ? AIM.ringMat.blending : null } : { exists: false, visible: false }
+    };
+  };
+  A1.weaponRules = function () { return JSON.parse(JSON.stringify({ rules: WEAPON_RULES, heirloomClass: HEIRLOOM_WEAPON_CLASS, classByGlb: WEAPON_CLASS_BY_GLB })); };
+
   function doAttack(heavy) {
     if (S.dead || !canFightNow()) return;
     if (!S.unlocked.attack) { toast(icoSvg('sword') + ' 아직 무기가 없다 — 오두막의 참나무 상자를 열어 아버지의 유품을 챙기자'); return; }
@@ -2736,10 +3041,11 @@
     if (!heavy && Wm && Wm.mount && Wm.mount.isMounted && Wm.mount.isMounted()) { return mountedSlash(); }
     player.combatT = 1.5;                         // 전투 입력 → 잠시 전투 태세 유지
     var c = CFG.CLASSES[S.classId];
-    var spec = heavy ? c.heavy : c.attack;
+    var spec = weaponAtkSpec(heavy);              // 2026-12-27 — 현재 장착 무기 타입의 사거리·각도·대미지 보정
     if (!heavy && player.atkCd > 0) return;
     if (heavy && (player.heavyCd > 0 || player.heavyWindupT > 0)) return;
     if (spec.mpCost && S.mp < spec.mpCost) { toast('마력이 부족하다'); return; }
+    softAutoAim(spec.range, heavy ? 'heavy' : 'light');   /* 2026-12-27 소프트 자동 타겟팅 — 공격 탭 순간 가장 가까운 적으로 조준 */
     S.mp -= spec.mpCost;
     if (heavy) {
       player.heavyCd = spec.cd;
@@ -2748,18 +3054,18 @@
       /* #3 공격 속도 — 무기별 기본 쿨타임 · 장갑 +0~22% · 상한 165% (player_stats_speed.js 단일 공식) */
       player.atkCd = Math.max(0.24, S.atkCdBase || spec.cd);
       player.swingT = 0.001;
-      sfx(c.attack.type === 'ranged' ? 'skill' : 'swing');
+      sfx(spec.ranged ? 'skill' : 'swing');
       layeredSfx('swing');
     }
     /* 실제 3D 기사 — Mixamo 17종 베기 연동(근접: Mx_Slash_Down / 원거리: Mx_Cast_Spell · 강공격: Mx_Slash_Power) */
     if (player.heroRig && player.heroRig.ready) {
-      var ranged = (c.attack.type === 'ranged');
+      var ranged = !!spec.ranged;
       if (heavy) player.heroRig.playOnce(S.classId === 'rogue' ? 'Mx_Slash_Combo' : 'Mx_Slash_Power', S.classId === 'rogue' ? 0.9 : 0.95);
       else player.heroRig.playOnce(ranged ? 'Mx_Cast_Spell' : 'Mx_Slash_Down', ranged ? 0.55 : 0.6);
     }
     A1.updateHud();
-    /* 타격 판정은 windup 뒤 pendingHits로 */
-    player.pendingHits.push({ t: heavy ? (spec.windup || 0.22) : 0.11, heavy: !!heavy });
+    /* 타격 판정은 windup 뒤 pendingHits로 — 조준 대상(aimId)을 함께 기억해 맞히는 순간까지 바라본다 */
+    player.pendingHits.push({ t: heavy ? (spec.windup || 0.22) : 0.11, heavy: !!heavy, aimId: (AIM.last && AIM.last.applied) ? AIM.last.targetId : null });
   }
 
   /* ════════════════════════════════════════════════════════════════════════
@@ -2776,11 +3082,12 @@
     if (player[cdKey] > 0) return false;
     if (S.mp < def.mp) { toast('마력이 부족하다'); return false; }
     S.mp -= def.mp; player[cdKey] = def.cd; player.combatT = 1.5;
+    softAutoAim(weaponRuleNow().reach, 'skill');   /* 2026-12-27 — 스킬 버튼도 (무기 사거리 + 1.8m) 소프트 자동 조준 */
     if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce(def.anim || 'Mx_Slash_Down', 0.62);
     layeredSfx('swing'); sfx('skill');
     /* 슬래시 잔상 — 주력 스킬 궤적 */
     spawnSlashFx(player.yaw, def.kind === 'aoe' ? (def.r || 3.2) : (def.range || 3.0), def.kind === 'aoe' ? Math.PI * 2 : (def.arc || 2.4), '#ffe6a6');
-    player.pendingHits.push({ t: 0.12, skill: def, skillN: n });
+    player.pendingHits.push({ t: 0.12, skill: def, skillN: n, aimId: (AIM.last && AIM.last.applied) ? AIM.last.targetId : null });
     A1.updateHud();
     return true;
   }
@@ -3151,8 +3458,7 @@
       if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < 0.9) {
         /* 통과 방지 — 상호작용 유도 */
       }
-      /* 촌장님.glb NPC 충돌 밀어내기 */
-      pushChiefNpc();
+      /* 촌장님.glb 는 마을 실외에 두지 않는다(2026-12-27 확정 — 촌장집 실내에만 1명) */
     }
 
     /* 지면 높이 — getTerrainHeight 단일 기준 (새 존은 존 진입 시 WORLD.groundY 가 그 존 높이 함수로 교체된다) */
@@ -3193,13 +3499,13 @@
       player.heavyWindupT -= dt;
       if (player.weapon) player.weapon.rotation.x = -2.6;
       if (player.heavyWindupT <= 0) {
-        var hc = c.heavy;
-        sfx(hc.type === 'melee' ? 'heavy' : 'skill');
+        var hc = weaponAtkSpec(true);
+        sfx(hc.ranged ? 'skill' : 'heavy');
         layeredSfx('swing');
-        if (hc.type === 'melee') {
+        if (!hc.ranged) {
           spawnSlashFx(player.yaw, hc.range, hc.arc, '#ffb86a');
-          meleeHit(hc.range, hc.arc, S.atk * hc.mult, hc.knock || 2, { kind: 'heavy' });
-        } else fireProjectile(hc.projectile, S.atk * hc.mult, hc.aoe, hc.pierce, { kind: 'heavy', knock: 1.6 });
+          meleeHit(hc.range, hc.arc, S.atk * hc.mult * hc.dmgMul, hc.knock || 2, { kind: 'heavy' });
+        } else fireProjectile(hc.projectile, S.atk * hc.mult * hc.dmgMul, hc.aoe || 0, hc.pierce || 0, { kind: 'heavy', knock: 1.6, range: hc.range });
         if (player.weapon) player.weapon.rotation.x = 0.4;
       }
     }
@@ -3209,15 +3515,16 @@
       player.pendingHits[i].t -= dt;
       if (player.pendingHits[i].t <= 0) {
         var ph = player.pendingHits.splice(i, 1)[0];
-        if (ph.skill) { applySkillHit(ph.skill); A1.updateHud(); continue; }
-        var at = ph.heavy ? c.heavy : c.attack;
+        if (ph.skill) { if (ph.aimId) { var sm = mobByAiId(ph.aimId); if (sm && sm.state !== 'dead' && sm.state !== 'return') player.yaw = Math.atan2(sm.group.position.x - player.x, sm.group.position.z - player.z); } applySkillHit(ph.skill); A1.updateHud(); continue; }
+        if (ph.aimId) { var am = mobByAiId(ph.aimId); if (am && am.state !== 'dead' && am.state !== 'return') { player.yaw = Math.atan2(am.group.position.x - player.x, am.group.position.z - player.z); if (player.group && player.group.rotation) player.group.rotation.y = player.yaw; } }
+        var at = weaponAtkSpec(ph.heavy);
         var kind0 = ph.heavy ? 'heavy' : 'light';
-        if (at.type === 'melee') {
+        if (!at.ranged) {
           spawnSlashFx(player.yaw, at.range, at.arc, ph.heavy ? '#ffb86a' : '#ffe9b0');
-          var hit = meleeHit(at.range, at.arc, S.atk * at.mult, ph.heavy ? (at.knock || 2) : 0.8, { kind: kind0 });
+          var hit = meleeHit(at.range, at.arc, S.atk * at.mult * at.dmgMul, ph.heavy ? (at.knock || 2) : 0.8, { kind: kind0 });
           if (hit && at.mpGain) S.mp = Math.min(S.maxMp, S.mp + at.mpGain);
         } else {
-          fireProjectile(at.projectile, S.atk * at.mult, 0, 0, { kind: kind0, knock: 0.9 });
+          fireProjectile(at.projectile, S.atk * at.mult * at.dmgMul, 0, 0, { kind: kind0, knock: 0.9, range: at.range });
         }
         A1.updateHud();
       }
@@ -3269,6 +3576,7 @@
     return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(player.x, player.z, 0));
   }
   function dropMobAggro(m, reason) {
+    clearMobTelegraph(m);
     if (mobIsChaser(m)) {
       AI.releases++; AI.lastRelease = { type: m.type, reason: reason, at: Math.round(rafT * 10) / 10 };
       AI.releasesByReason[reason] = (AI.releasesByReason[reason] || 0) + 1;
@@ -3285,6 +3593,7 @@
    *  · 동시 추적 상한 필드 2마리 · 리쉬 12~14m · 공격 시차 0.4~0.7s · 개별 인식(4m 이내 선공 1마리만 합류) */
   function mobByAiId(id) { for (var i = 0; i < mobs.length; i++) if (mobs[i].aiId === id) return mobs[i]; return null; }
   function noteRelease(m, reason) {
+    clearMobTelegraph(m);
     AI.releases++; AI.lastRelease = { type: m ? m.type : null, reason: reason, at: Math.round(rafT * 10) / 10 };
     AI.releasesByReason[reason] = (AI.releasesByReason[reason] || 0) + 1;
     if (m) { m.releasedBy = reason; if (m.state !== 'dead') m.state = 'return'; m.engageT = 0; m.calmT = AGG.calmTime || 2.6; m.pendingDmgT = 0; m.group.scale.setScalar(1); m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); }); if (m.barBg) m.barBg.visible = false; if (m.barFg) m.barFg.visible = false; }
@@ -3299,6 +3608,7 @@
           var m = mobByAiId(p && p.id); if (!m || m.state === 'dead') return;
           /* AI 공격 확정 — cfg.windup 초 전조(몸을 웅크리고 붉게) 후 타격 */
           m.atkAnimT = m.cfg.windup; m.pendingDmgT = m.cfg.windup; m.state = 'attack'; m.attackT = 0;
+          showMobTelegraph(m, m.cfg.attackRange, m.cfg.windup);   /* 2026-12-27 바닥 붉은 전조 */
           AI.attacks++;
         },
         onDisengage: function (p) {
@@ -3311,10 +3621,56 @@
     } catch (e) { AI.error = String(e && e.message || e); AI_CTL = null; }
     return AI_CTL;
   }
+  /* ── 2026-12-27 — 적 공격 바닥 붉은 전조(텔레그래프): 윈드업 동안 발밑 붉은 원이 차오른다 → 구르기 무적 프레임으로 회피 ── */
+  function clearMobTelegraph(m) {
+    if (!m || !m.telegraph) return;
+    var tg = m.telegraph; m.telegraph = null;
+    try { if (tg.group && tg.group.parent) tg.group.parent.remove(tg.group); } catch (e) {}
+    [tg.fill, tg.ring].forEach(function (c) { try { if (c && c.geometry) c.geometry.dispose(); } catch (e2) {} try { if (c && c.material) c.material.dispose(); } catch (e3) {} });
+    TELE.active = Math.max(0, TELE.active - 1);
+  }
+  function showMobTelegraph(m, radius, dur) {
+    clearMobTelegraph(m);
+    if (!m || !m.group || !T) return null;
+    var R = Math.max(0.8, radius || (m.cfg && m.cfg.attackRange) || 1.6);
+    var grp = new T.Group(); grp.name = 'mobTelegraph'; grp.renderOrder = 2;
+    var fillMat = new T.MeshBasicMaterial({ color: 0xff3b1f, transparent: true, opacity: 0.18, side: T.DoubleSide, depthWrite: false, blending: T.AdditiveBlending });
+    var fill = new T.Mesh(new T.CircleGeometry(R, 30), fillMat); fill.rotation.x = -Math.PI / 2; grp.add(fill);
+    var ringMat = new T.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.78, side: T.DoubleSide, depthWrite: false });
+    var ring = new T.Mesh(new T.RingGeometry(R * 0.9, R, 32), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.004; grp.add(ring);
+    var gy = WORLD.groundY(m.group.position.x, m.group.position.z);
+    grp.position.set(m.group.position.x, gy + 0.06, m.group.position.z);
+    WORLD.scene.add(grp);
+    m.telegraph = { group: grp, fill: fill, ring: ring, fillMat: fillMat, ringMat: ringMat, radius: R, dur: Math.max(0.05, dur || (m.cfg && m.cfg.windup) || 0.5), t: 0 };
+    TELE.active++; TELE.seq++; TELE.made++;
+    return m.telegraph;
+  }
+  function updateMobTelegraph(m, dt) {
+    var tg = m.telegraph; if (!tg) return;
+    tg.t += dt;
+    var gy = WORLD.groundY(m.group.position.x, m.group.position.z);
+    tg.group.position.set(m.group.position.x, gy + 0.06, m.group.position.z);
+    var k = Math.min(1, tg.t / tg.dur);
+    tg.fill.scale.set(0.35 + 0.65 * k, 0.35 + 0.65 * k, 1);
+    tg.fillMat.opacity = 0.12 + 0.30 * k;
+    tg.ringMat.opacity = 0.62 + 0.30 * Math.sin(tg.t * 22);
+  }
+  A1.telegraphState = function () {
+    var list = [];
+    for (var i = 0; i < mobs.length; i++) {
+      var m = mobs[i]; if (!m.telegraph) continue;
+      list.push({ aiId: m.aiId, enemyType: m.enemyType || m.type, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, radius: Math.round(m.telegraph.radius * 100) / 100, t: Math.round(m.telegraph.t * 100) / 100, dur: m.telegraph.dur, color: '#ff3b1f', ringColor: '#ff5a2a', fillOpacity: Math.round(m.telegraph.fillMat.opacity * 100) / 100, pendingDmgT: Math.round((m.pendingDmgT || 0) * 100) / 100 });
+    }
+    return { active: TELE.active, made: TELE.made, list: list, playerIframeT: Math.round((player.iframeT || 0) * 100) / 100, dodgeIframeAvoids: AI.dodgeIframeAvoids || 0 };
+  };
+
   function updateMobsFieldAI(dt) {
     var ai = ensureFieldAI(); if (!ai) return;
     var safePlayer = playerSafeNow();
     var az = activeMobZone();
+    /* 2026-12-27 — 존 전환(동쪽 사냥터 ↔ 던전) 시 AI 컨트롤러를 새로 시작: 던전은 zone 'dungeon'(상한 4) · 필드는 'field'(상한 2) */
+    var wantAIZone = (A1.mode === 'dungeon') ? 'dungeon' : 'field';
+    if (EXT.aiZone !== az) { try { ai.reset(); ai.setZone(wantAIZone); } catch (eZ) {} EXT.aiZone = az; AI.chasers = 0; AI.states = {}; }
     if (az == null) {
       for (var h = 0; h < mobs.length; h++) { var hm = mobs[h]; if (hm.group.visible) hm.group.visible = false; if (hm.barBg) hm.barBg.visible = false; if (hm.barFg) hm.barFg.visible = false; }
       return;
@@ -3362,13 +3718,22 @@
       if (!e.aggro) mo._engTracked = false;
       if (e.aggro && safePlayer) { e.aggro = false; e.state = 'return'; noteRelease(mo, 'safe-zone-player'); }
       else if (e.aggro && !mo._szAtEngage && WORLD.isInVillageSafeZone && (WORLD.isInVillageSafeZone(e.x, e.z, AGG.safeMargin || 0.45) || WORLD.isInVillageSafeZone(gp.x, gp.z, 0.1))) { e.aggro = false; e.state = 'return'; noteRelease(mo, 'safe-zone-wall'); }
-      if (Number.isFinite(e.x) && Number.isFinite(e.z)) { gp.x = clamp(e.x, 2.6, 133); gp.z = clamp(e.z, -30, 28); }
+      if (Number.isFinite(e.x) && Number.isFinite(e.z)) {
+        if (az === 'east') { gp.x = clamp(e.x, 2.6, 133); gp.z = clamp(e.z, -30, 28); }
+        else { var zbd = zoneBoundsNow(); gp.x = clamp(e.x, zbd.minX + 0.4, zbd.maxX - 0.4); gp.z = clamp(e.z, zbd.minZ + 0.4, zbd.maxZ - 0.4); }
+      }
       if (e.aggro) {
         if (e.state === 'attack') { mo.state = 'attack'; mo.attackT = (mo.attackT || 0) + dt; } else { mo.state = 'chase'; mo.attackT = 0; }
         mo.engageT = Math.max(0, (e.nextAttackAt - nowAi) / 1000);
         if (mo.barBg && !mo.barBg.visible) { mo.barBg.visible = true; mo.barFg.visible = true; }
-      } else if (e.state === 'return') { mo.state = 'return'; mo.engageT = 0; }
-      else { mo.state = 'idle'; mo.engageT = 0; }
+      } else if (e.state === 'return') {
+        mo.state = 'return'; mo.engageT = 0; clearMobTelegraph(mo);   /* 복귀 중 무적 — HP 는 도착할 때까지 그대로 */
+      } else {
+        /* 2026-12-27 — 복귀 도착: HP 100% 리셋 */
+        if (mo.state === 'return') { mo.hp = mo.maxHp; updateMobBar(mo); if (mo.barBg) { mo.barBg.visible = false; mo.barFg.visible = false; } mo.arrivedReset = (mo.arrivedReset || 0) + 1; AI.returnFullHeals = (AI.returnFullHeals || 0) + 1; }
+        mo.state = 'idle'; mo.engageT = 0;
+      }
+      if (mo.telegraph) updateMobTelegraph(mo, dt);
       /* 공격 전조(윈드업) — AI 확정 공격이 cfg.windup 뒤 실제 타격 */
       if (mo.pendingDmgT > 0) {
         mo.pendingDmgT -= dt;
@@ -3379,7 +3744,11 @@
           mo.pendingDmgT = 0;
           mo.group.scale.setScalar(1);
           mo.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
-          if (!S.dead && mo.stunT <= 0 && dist(gp.x, gp.z, player.x, player.z) < mo.cfg.attackRange * 1.35) hurtPlayer(mo.cfg.atk, gp.x, gp.z);
+          clearMobTelegraph(mo);
+          if (!S.dead && mo.stunT <= 0 && dist(gp.x, gp.z, player.x, player.z) < mo.cfg.attackRange * 1.35) {
+            if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
+            else hurtPlayer(mo.cfg.atk, gp.x, gp.z);
+          }
         }
       }
       /* 몹끼리 분리 */
@@ -3500,11 +3869,12 @@
           if (dl > cfg.attackRange * 0.85) { gp.x = nx; gp.z = nz; }
           m.group.rotation.y = Math.atan2(dx, dz);
           /* 첫 공격 텀(engageT)이 지나고 사거리 안 + 쿨타임 0 → windup */
-          if (m.engageT <= 0 && dl < cfg.attackRange && m.cdT <= 0) { m.state = 'windup'; m.t = 0; }
+          if (m.engageT <= 0 && dl < cfg.attackRange && m.cdT <= 0) { m.state = 'windup'; m.t = 0; showMobTelegraph(m, cfg.attackRange, cfg.windup); }
         }
       } else if (m.state === 'windup') {
         if (safePlayer || dHome > tune.leash) { dropMobAggro(m, safePlayer ? 'safe-zone-player' : 'leash'); }
         else {
+          if (m.telegraph) updateMobTelegraph(m, dt);
           m.t += dt;
           /* 공격 전조 — 몸을 웅크리고 붉게 플래시 */
           m.group.scale.setScalar(1 + Math.sin(m.t / cfg.windup * Math.PI) * 0.09);
@@ -3513,10 +3883,12 @@
             m.state = 'attack'; m.t = 0;
             m.group.scale.setScalar(1);
             m.group.traverse(function (o) { if (o.material && o.material.emissive) o.material.emissive.setHex(0x000000); });
+            clearMobTelegraph(m);
             AI.attacks++;
             /* 실제 타격 */
             if (dist(gp.x, gp.z, player.x, player.z) < cfg.attackRange * 1.35) {
-              hurtPlayer(cfg.atk, gp.x, gp.z);
+              if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
+              else hurtPlayer(cfg.atk, gp.x, gp.z);
             }
           }
         }
@@ -3652,18 +4024,28 @@
     for (var i = drops.length - 1; i >= 0; i--) {
       var d = drops[i];
       /* 2026-12-26 — 존별 드랍 분리(마을 드랍이 동쪽 사냥터 같은 좌표에서 보이거나 줍히지 않게) */
-      if (d.zone && d.zone !== dz) { if (d.mesh.visible) d.mesh.visible = false; continue; }
-      if (!d.mesh.visible) d.mesh.visible = true;
+      if (d.zone && d.zone !== dz) { if (d.mesh && d.mesh.visible) d.mesh.visible = false; if (d.pillar && d.pillar.visible) d.pillar.visible = false; continue; }
+      if (d.mesh && !d.mesh.visible) d.mesh.visible = true;
       d.t += dt;
-      d.mesh.rotation.y += dt * 3;
-      d.mesh.position.y = WORLD.groundY(d.x, d.z) + 0.35 + Math.sin(d.t * 3) * 0.08;
+      if (d.mesh) {
+        d.mesh.rotation.y += dt * 3;
+        d.mesh.position.y = WORLD.groundY(d.x, d.z) + 0.35 + Math.sin(d.t * 3) * 0.08;
+      }
+      if (d.pillar) {
+        d.pillar.visible = true;
+        d.pillar.position.x = d.x; d.pillar.position.z = d.z;
+        d.pillar.position.y = WORLD.groundY(d.x, d.z) + (d.pillarStyle.h / 2) + 0.04;
+        d.pillar.rotation.y += dt * 0.6;
+        d.pillar.material.opacity = d.pillarStyle.opacity * (0.82 + 0.18 * Math.sin(d.t * 2.6));
+      }
       var pd = dist(d.x, d.z, player.x, player.z);
-      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east')) {
+      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'dungeon')) {
         /* 자석 */
-        var dx = player.x - d.x, dz = player.z - d.z;
-        var dl = Math.sqrt(dx * dx + dz * dz) || 0.001;
-        d.x += dx / dl * 7 * dt; d.z += dz / dl * 7 * dt;
-        d.mesh.position.x = d.x; d.mesh.position.z = d.z;
+        var dx = player.x - d.x, dzz = player.z - d.z;
+        var dl = Math.sqrt(dx * dx + dzz * dzz) || 0.001;
+        d.x += dx / dl * 7 * dt; d.z += dzz / dl * 7 * dt;
+        if (d.mesh) { d.mesh.position.x = d.x; d.mesh.position.z = d.z; }
+        if (d.pillar) { d.pillar.position.x = d.x; d.pillar.position.z = d.z; }
       }
       if (pd < 1.0) { collectDrop(d); drops.splice(i, 1); }
     }
@@ -4080,13 +4462,15 @@
         chaserCap: (function () { var W = wired(); try { return W && W.enemyAI ? W.enemyAI.resolveChaserCap({ zone: 'field' }).cap : null; } catch (e) { return null; } })(),
         profiles: (function () { var W = wired(); try { return W && W.enemyAI ? W.enemyAI.ENEMY_PROFILES : null; } catch (e) { return null; } })(),
         engine: (function () { try { return AI_CTL ? AI_CTL.getState() : null; } catch (e) { return null; } })(),
-        mobs: mobs.filter(function (m) { return m.state !== 'dead'; }).map(function (m) { return { type: m.type, enemyType: m.enemyType || null, aiId: m.aiId, zone: m.zone, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, state: m.state, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], distHome: Math.round(dist(m.group.position.x, m.group.position.z, m.homeX, m.homeZ) * 100) / 100, engageT: Math.round(m.engageT * 100) / 100, calmT: Math.round(m.calmT * 100) / 100, releasedBy: m.releasedBy || null, glb: !!(m.group.userData && m.group.userData.glb) }; })
+        mobs: mobs.filter(function (m) { return m.state !== 'dead'; }).map(function (m) { return { type: m.type, enemyType: m.enemyType || null, aiType: m.aiType || null, aiId: m.aiId, zone: m.zone, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, state: m.state, hp: Math.round(m.hp), maxHp: m.maxHp, telegraph: !!m.telegraph, boss: !!m.isDungeonBoss, home: [Math.round(m.homeX * 100) / 100, Math.round(m.homeZ * 100) / 100], distHome: Math.round(dist(m.group.position.x, m.group.position.z, m.homeX, m.homeZ) * 100) / 100, engageT: Math.round(m.engageT * 100) / 100, calmT: Math.round(m.calmT * 100) / 100, releasedBy: m.releasedBy || null, glb: !!(m.group.userData && m.group.userData.glb) }; })
       },
       respawn: {
         delayMin: CFG.SPAWN_DELAY_MIN, delayVar: CFG.SPAWN_DELAY_VAR, guardRadius: RESPAWN_GUARD_RADIUS, queued: respawnQueue.length,
-        queue: respawnQueue.map(function (q) { return { type: q.type, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; }),
+        delay: CFG.SPAWN_DELAY || null, returnFullHeals: AI.returnFullHeals || 0, dodgeIframeAvoids: AI.dodgeIframeAvoids || 0,
+        queue: respawnQueue.map(function (q) { return { type: q.type, enemyType: q.enemyType || null, zone: q.zone || null, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; }),
         deferred: AI.respawnsDeferred, done: AI.respawnsDone, lastDeferred: AI.respawnLastDeferred
       },
+      autoAim: A1.autoAimState(), telegraph: A1.telegraphState(), drops: A1.dropSummary(), dungeon: A1.dungeonState(),
       fence: { blocked: FENCE.blocked, gate: FENCE.gate, side: FENCE.side, lastBlockedAt: FENCE.lastBlockedAt, inside: !!(WORLD.isInVillageSafeZone ? WORLD.isInVillageSafeZone(player.x, player.z, 0) : false) },
       occlusion: WORLD.occlusionInfo ? WORLD.occlusionInfo() : null,
       spawnGuard: {
@@ -4349,7 +4733,60 @@
   A1.spawnMob = spawnMob;
   A1.qaRespawn = function (idx, t) {
     if (typeof idx === 'number' && respawnQueue[idx] && typeof t === 'number') respawnQueue[idx].t = t;
-    return respawnQueue.map(function (q) { return { type: q.type, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; });
+    return respawnQueue.map(function (q) { return { type: q.type, enemyType: q.enemyType || null, zone: q.zone || null, x: Math.round(q.x * 100) / 100, z: Math.round(q.z * 100) / 100, t: Math.round(q.t * 100) / 100, deferred: q.deferred || 0 }; });
+  };
+  A1.qaMobById = function (aiId) {
+    var m = mobByAiId(aiId); if (!m) return null;
+    return { aiId: m.aiId, enemyType: m.enemyType, zone: m.zone, state: m.state, hp: Math.round(m.hp), maxHp: m.maxHp, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, homeX: m.homeX, homeZ: m.homeZ, telegraph: !!m.telegraph, glb: !!(m.group.userData && m.group.userData.glb), boss: !!m.isDungeonBoss };
+  };
+  A1.qaHurtMob = function (aiId, dmg) {
+    var m = mobByAiId(aiId); if (!m) return null;
+    var before = m.hp; hitMob(m, Number(dmg) || 1, { kind: 'light' });
+    return { aiId: aiId, before: Math.round(before), after: Math.round(m.hp), state: m.state };
+  };
+  A1.qaSetMobHp = function (aiId, hp) { var m = mobByAiId(aiId); if (!m) return null; m.hp = clamp(Number(hp), 1, m.maxHp); updateMobBar(m); return Math.round(m.hp); };
+  A1.qaSpots = function () { return (EXT.dgMod && EXT.dgMod.DUNGEON_GLB_SPOTS) ? JSON.parse(JSON.stringify(EXT.dgMod.DUNGEON_GLB_SPOTS)) : null; };
+  A1.qaWeaponSpec = function (heavy) { var s = weaponAtkSpec(!!heavy); return { range: s.range, arc: s.arc, arcDeg: s.arcDeg, ranged: s.ranged, dmgMul: s.dmgMul, weaponClass: s.weaponClass, weaponNameKo: s.weaponNameKo, projectile: s.projectile }; };
+  A1.qaGrantCatalog = function (id) { var it = cloneCatalog(id); if (!it) return null; return grantGear(it); };
+  A1.qaEquipCatalog = function (id) {
+    var it = null, i;
+    for (i = 0; i < S.backpack.length; i++) if (S.backpack[i].id === id) { it = S.backpack[i]; break; }
+    if (!it) { var g = cloneCatalog(id); if (!g) return null; grantGear(g); for (i = 0; i < S.backpack.length; i++) if (S.backpack[i].id === id) { it = S.backpack[i]; break; } }
+    if (!it) return null;
+    return equipGear(it);
+  };
+  A1.qaUnequip = function (slot) { return unequipGear(slot); };
+  A1.qaResetCooldowns = function () { player.atkCd = 0; player.heavyCd = 0; player.skill1Cd = 0; player.skill2Cd = 0; player.dodgeCd = 0; player.heavyWindupT = 0; return true; };
+  /* QA — AI 공격 확정(onAttack)와 같은 경로(바닥 붉은 전조 + pendingDmgT → hurtPlayer/iframe)를 직접 발동 */
+  A1.qaForceTelegraph = function (aiId) {
+    var m = aiId ? mobByAiId(aiId) : null;
+    if (!m) { for (var i = 0; i < mobs.length; i++) { if (mobs[i].state !== 'dead' && mobs[i].state !== 'return' && mobInActiveZone(mobs[i])) { m = mobs[i]; break; } } }
+    if (!m) return null;
+    m.atkAnimT = m.cfg.windup; m.pendingDmgT = m.cfg.windup; m.state = 'attack'; m.attackT = 0;
+    showMobTelegraph(m, m.cfg.attackRange, m.cfg.windup);
+    return { aiId: m.aiId, enemyType: m.enemyType || m.type, radius: m.cfg.attackRange, windup: m.cfg.windup };
+  };
+  A1.qaHurtPlayer = function (dmg) { var before = S.hp, ifr = player.iframeT; if (!S.dead) hurtPlayer(Number(dmg) || 5, player.x, player.z); return { before: Math.round(before * 10) / 10, after: Math.round(S.hp * 10) / 10, iframeAtCall: Math.round(ifr * 1000) / 1000, blocked: S.hp === before }; };
+  A1.qaProgressSnap = function () { return saveSnapshot(); };
+  A1.qaProgressRestore = function (snap) { var ok = applySavePayload(snap); recalcStats(); S.hp = S.maxHp; S.mp = S.maxMp; attachWeapon(); syncHeroEquipment(); if (A1.updateHud) A1.updateHud(); return { ok: ok, level: S.level, exp: S.exp, unspent: (wired() && wired().stats) ? wired().stats.getState().unspentPoints : null }; };
+  A1.qaMoveInputWorld = function () {
+    var inp = readMoveInput();
+    if ((inp.len || 0) <= 0.01) return { x: 0, z: 0, len: 0 };
+    var sdx, sdz;
+    if (isOutdoorLike(A1.mode)) { sdx = inp.x * Math.cos(camYaw) + inp.y * Math.sin(camYaw); sdz = -inp.x * Math.sin(camYaw) + inp.y * Math.cos(camYaw); }
+    else { sdx = inp.x; sdz = inp.y; }
+    var sl = Math.sqrt(sdx * sdx + sdz * sdz) || 1;
+    return { x: sdx / sl, z: sdz / sl, len: inp.len };
+  };
+  A1.qaOffhandCheck = function (item) { var it = item || (S.equipped && S.equipped.offhand); if (!it) return null; return canEquipOffhandNow(it); };
+  A1.qaWeaponState = function () {
+    var r = weaponRuleNow();
+    return {
+      weaponId: S.equipped.weapon ? S.equipped.weapon.id : null, weaponClass: r.key, nameKo: r.nameKo, reach: r.reach, arcDeg: r.arcDeg, ranged: r.ranged, twoHanded: r.twoHanded,
+      offhandAllowed: r.offhand.slice(), dmgMul: r.dmgMul, offhandId: S.equipped.offhand ? S.equipped.offhand.id : null, offhandKind: offhandKindOf(S.equipped.offhand),
+      offhandCheck: S.equipped.offhand ? canEquipOffhandNow(S.equipped.offhand) : null, atk: S.atk, atkCdBase: S.atkCdBase, atkSpeed: S.atkSpeed ? { weaponNameKo: S.atkSpeed.weaponNameKo, effectiveCd: S.atkSpeed.effectiveCd } : null,
+      backpackIds: S.backpack.map(function (x) { return x && x.id; })
+    };
   };
 
 
@@ -4564,11 +5001,13 @@
   }
   function menuSkillRowsHtml() {
     var c = CFG.CLASSES[S.classId];
+    var wr = weaponRuleNow();
     var heavyIco = { warrior: 'flame', mage: 'flame', rogue: 'daggers', ranger: 'bow' }[S.classId] || 'flame';
     var sd1 = skillDef(1), sd2 = skillDef(2);
     var html = '';
-    html += menuRow(c.icon, '기본 공격', (c.attack.type === 'ranged' ? '원거리 · 사거리 ' + c.attack.range + 'm' : '넓은 베기 · 사거리 ' + c.attack.range + 'm') + ' · 위력 ×' + c.attack.mult + (S.unlocked.attack ? '' : ' · 잠김 (유품 무기)'), TOUCH_UI ? '공격' : 'Space');
-    html += menuRow(heavyIco, '강공격', '위력 ×' + c.heavy.mult + ' · 쿨 ' + c.heavy.cd + '초', TOUCH_UI ? '강공격' : 'Q');
+    var reachTxt = wr.ranged ? ('원거리 · 사거리 ' + wr.reach + 'm') : ('사거리 ' + wr.reach + 'm · ' + wr.arcDeg + '°');
+    html += menuRow(c.icon, '기본 공격', wr.nameKo + ' ' + reachTxt + ' · 위력 ×' + c.attack.mult + (S.unlocked.attack ? '' : ' · 잠김 (유품 무기)'), TOUCH_UI ? '공격' : 'Space');
+    html += menuRow(heavyIco, '강공격', '사거리 ' + (wr.ranged ? wr.reach + 1 : wr.reach + 0.5) + 'm · 위력 ×' + c.heavy.mult + ' · 쿨 ' + c.heavy.cd + '초', TOUCH_UI ? '강공격' : 'Q');
     html += menuRow('flame', '주력 스킬 · ' + (sd1 ? sd1.name : ''), S.unlocked.skillBook ? (sd1.desc + ' · 쿨 ' + sd1.cd + '초') : '잠김 — 촌장님의 아버지 기술서', TOUCH_UI ? '9시' : '9시');
     html += menuRow('dodge', '주력 스킬 · ' + (sd2 ? sd2.name : ''), sd2 ? (sd2.desc + ' · 쿨 ' + sd2.cd + '초') : '', TOUCH_UI ? '10시' : '10시');
     html += menuRow('dodge', '회피', '거리 ' + c.dodge.dist + 'm · 무적 ' + c.dodge.iframes + '초', TOUCH_UI ? '회피' : 'Shift');
@@ -4586,7 +5025,9 @@
     var c = CFG.CLASSES[S.classId];
     var AA = window.Act1Audio;
     var muted = !!(AA && AA.isMuted && AA.isMuted());
-    var html = menuPopHead('메뉴', '스킬 · 소리 · 조작');
+    var html = menuPopHead('메뉴', A1.mode === 'dungeon' ? '스킬 · 던전 초기화 · 소리' : '스킬 · 소리 · 조작');
+    /* 2026-12-27 — 던전 «전체 초기화» 버튼은 메뉴 최상단(모바일 844×390 스크롤 없이 바로 보이게) */
+    if (A1.mode === 'dungeon') html += '<button type="button" class="a1-mp-btn a1-mp-danger" id="a1MpDungeonResetBtn">던전 초기화 — 몹·대장 부활</button>';
     html += menuSkillRowsHtml();
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
     html += '<div class="a1-mp-note">사운드 — ' + (muted ? '꺼짐' : '켜짐') + ' · ' + menuEsc(c.hint) + '</div>';
@@ -4616,6 +5057,7 @@
     var AA = window.Act1Audio;
     var muted = !!(AA && AA.isMuted && AA.isMuted());
     var html = menuPopHead('설정', '소리 · 조작');
+    if (A1.mode === 'dungeon') html += '<button type="button" class="a1-mp-btn a1-mp-danger" id="a1MpDungeonResetBtn">던전 초기화 — 몹·대장 부활</button>';
     html += menuRow(muted ? 'mute' : 'sound', '사운드', muted ? '꺼짐' : '켜짐', '우상단 소리');
     html += '<button type="button" class="a1-mp-btn" id="a1MpSoundBtn">' + (muted ? '소리 켜기' : '소리 끄기') + '</button>';
     html += '<div class="a1-mp-note">이동 — 조이스틱 / WASD · 공격 — Space · 강공격 — Q · 회피 — Shift · 상호작용 — E · 물약 — 1 · 2 · 카메라 회전 — Z · X · 거리 — 마우스 휠</div>';
@@ -4631,6 +5073,8 @@
     if (sb) sb.addEventListener('click', function (e) { if (e) e.stopPropagation(); if (window.Act1Audio && window.Act1Audio.toggleMute) window.Act1Audio.toggleMute(); renderMenuPop(MENU_POP.open || kind); });
     var rc = el('a1MpRankCeremony');
     if (rc) rc.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); A1.rankCeremonyCheck(true); });
+    var dr = el('a1MpDungeonResetBtn');
+    if (dr) dr.addEventListener('click', function (e) { if (e) e.stopPropagation(); A1.closeMenu(); if (A1.resetDungeon) A1.resetDungeon('menu'); });
   }
   function positionMenuPop(anchor) {
     var pop = el('a1MenuPop'); if (!pop || !anchor) return;
@@ -4800,6 +5244,17 @@
   ];
   var CATALOG_BY_ID = {};
   BAG_CATALOG.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
+  /* 2026-12-27 — 무기 장착 공식: 완드+마법서 / 단궁+화살통 / 석궁+볼트통 전용 보조 아이템
+   *  (기존 도감 28종·가방 미리보기 구성을 깨지 않도록 별도 목록 BAG_CATALOG_EXTRA — 획득·장착 시에만 가방에 등장) */
+  var BAG_CATALOG_EXTRA = [
+    { id: 'u_tome', glb: 'b13-tome-apprentice', offhandKind: 'tome', name: '수습 마법서', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 6, mp: 12 }, sig: '주문력 +6 · 마나 +12', tagline: '가죽끈으로 묶은 수습용 마법서 — 완드 전용 보조',
+      desc: '완드 손에 맞춰 펼쳐 보는 얇은 주문서. 짧은 주문의 마나를 덜어 준다.', opt: [{ n: '완드 세트', d: '완드와 함께 장착해야 주문이 안정된다.' }] },
+    { id: 'u_quiver', ico: 'bow', offhandKind: 'quiver', name: '가죽 화살통', slot: 'offhand', rarity: 'uncommon', primary: 'atk', stats: { atk: 4, crit: 0.02 }, sig: '공격력 +4 · 치명타 +2%', tagline: '허리와 등에 차는 가죽 화살통 — 단궁 전용 보조',
+      desc: '사냥꾼의 가죽 화살통. 같은 화살이라도 손에 감기는 속도가 다르다.', opt: [{ n: '단궁 세트', d: '활을 메기기 전에 화살을 바꿔 드는 속도가 빨라진다.' }] },
+    { id: 'r_bolt_case', ico: 'bow', offhandKind: 'bolt_case', name: '강철 볼트통', slot: 'offhand', rarity: 'rare', primary: 'atk', stats: { atk: 8, crit: 0.03 }, sig: '공격력 +8 · 치명타 +3%', tagline: '허리에 채는 철테 볼트통 — 석궁 전용 보조',
+      desc: '짧은 쇠화살을 정갈하게 꽂아 둔 볼트통. 석궁 방아쇠를 당기기 좋다.', opt: [{ n: '석궁 세트', d: '볼트를 고르는 시선이 흔들리지 않는다.' }] }
+  ];
+  BAG_CATALOG_EXTRA.forEach(function (c) { CATALOG_BY_ID[c.id] = c; });
 
   var SLOT_DEFS = [
     { col: 'L', id: 'weapon', name: '무기', ico: 'sword' },
@@ -5304,7 +5759,7 @@
       if (el('csDerived')) el('csDerived').innerHTML = '물리 공격력 <b>' + S.atk + '</b> · 방어 <b>' + S.def + '</b> · 최대 HP <b>' + S.maxHp + '</b> · 치명타 <b>' + Math.round(S.crit * 10000) / 100 + '%</b> · 회피 <b>' + d.dodgeChancePct + '%</b>';
     }
     if (W && W.formatMoveSpeed) { try { if (el('csMoveSpeed')) el('csMoveSpeed').textContent = W.formatMoveSpeed({ mounted: !!(S.moveSpeed && S.moveSpeed.mounted), charging: !!(S.moveSpeed && S.moveSpeed.charging), shoeGrade: shoeGradeNow(), walkBuffPct: walkBuffPctNow() }); } catch (e) { /* noop */ } }
-    if (W && W.formatAttackSpeed) { try { if (el('csAtkSpeed')) el('csAtkSpeed').textContent = W.formatAttackSpeed({ weaponType: CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword', gloveGrade: gloveGradeNow() }); } catch (e2) { /* noop */ } }
+    if (W && W.formatAttackSpeed) { try { if (el('csAtkSpeed')) el('csAtkSpeed').textContent = W.formatAttackSpeed({ weaponType: (weaponRuleNow() || {}).spd || CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword', gloveGrade: gloveGradeNow() }); } catch (e2) { /* noop */ } }
   }
   function bindCharSheet() {
     var box = el('bagCharSheet'); if (!box) return;
@@ -5360,12 +5815,18 @@
       if (S.equipped[slot] === want) return;
       var idx = S.backpack.indexOf(want);
       if (idx < 0) return;
+      if (slot === 'offhand') return;   /* 보조는 무기 확정 뒤에 검사 */
       var curEq = S.equipped[slot];
       S.backpack.splice(idx, 1);
       if (curEq) S.backpack.push(curEq);
       S.equipped[slot] = want;
       changed.push(want.name);
     });
+    if (best.offhand && S.equipped.offhand !== best.offhand && canEquipOffhandNow(best.offhand).ok) {
+      var oi = S.backpack.indexOf(best.offhand);
+      if (oi >= 0) { var oc = S.equipped.offhand; S.backpack.splice(oi, 1); if (oc) S.backpack.push(oc); S.equipped.offhand = best.offhand; changed.push(best.offhand.name); }
+    }
+    releaseIncompatibleOffhand();
     if (changed.length) {
       sfx('level');
       toast(icoSvg('star') + ' 자동장착 — ' + changed.length + '부위 교체 · ' + changed.join(' · '));
@@ -5881,7 +6342,12 @@
   function mobZoneOf(m) { return (m && m.zone) || 'village'; }
   /* 2026-12-26 — 마을 안전지대에서는 필드 몹을 표시하지 않는다(지붕 위·하늘 회색 임시 몹 0).
    * 전투 몹은 동쪽 사냥터 존(east)에서만 활성 — 마을 outdoor 는 null(마을 존 몹 숨김) */
-  function activeMobZone() { return A1.mode === 'east' ? 'east' : null; }
+  /* 2026-12-27 — 전투 몹 활성 존: 동쪽 사냥터(east) + 던전(zoneId). 마을 outdoor 는 null(마을 존 몹 숨김) */
+  function activeMobZone() {
+    if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'dungeon' && EXT.zoneId) return EXT.zoneId;
+    return null;
+  }
   function mobInActiveZone(m) { return mobZoneOf(m) === activeMobZone(); }
   function sstep01(v) { v = clamp(v, 0, 1); return v * v * (3 - 2 * v); }
   function sleepMs(ms) { return new Promise(function (res) { setTimeout(res, Math.max(0, ms | 0)); }); }
@@ -6208,7 +6674,7 @@
     rec = EXT.dungeons[zoneId] = rec || { inst: null, loading: false, error: null, glb: null, glbError: null };
     rec.loading = true;
     var dungeonId = DUNGEON_IDS_BY_ZONE[zoneId];
-    rec.pendingPromise = ensureInterior3D().then(function () { return import('./act1_dungeons_darkengine.js?v=2'); }).then(function (DG) {
+    rec.pendingPromise = ensureInterior3D().then(function () { return import('./act1_dungeons_darkengine.js?v=3'); }).then(function (DG) {
       if (rec.inst) return true;
       EXT.dgMod = DG;
       var NS = EXT.interior.NS;
@@ -6224,6 +6690,106 @@
     }).catch(function (e) { rec.loading = false; rec.error = String(e && e.message || e); return false; });
     return rec.pendingPromise;
   }
+
+  /* ══════════ 2026-12-27 — 던전 전투·리셋 규칙 (박지훈 님 확정) ══════════
+   *  · 진행 중 일반 몹 자동 리스폰 없음 (killMob 이 respawnQueue 에 넣지 않는다)
+   *  · 귀환 포탈: 대장 생존 시 나갔다 돌아와도 진행 유지 / 대장 처치 후 포탈로 나가면 던전 전체 리셋
+   *  · 입구로 걸어 나감 · 메뉴 「던전 초기화」 → 전체 리셋/부활 */
+  function dungeonRec(zoneId) { return EXT.dungeons[zoneId] || null; }
+  function dungeonInstState(zoneId) {
+    var r = dungeonRec(zoneId); if (!r || !r.inst || !r.inst.getState) return null;
+    try { return r.inst.getState(); } catch (e) { return null; }
+  }
+  function ensureDungeonMobs(zoneId) {
+    var rec = dungeonRec(zoneId); if (!rec || !rec.inst) return 0;
+    if (rec.combatSpawned) return 0;   /* 대장 생존 중 포탈 이탈 → 돌아오면 그대로(진행 유지) */
+    rec.combatSpawned = true; rec.combatSpawnedAt = nowMs(); rec.mobIds = [];
+    try { if (rec.inst.setGlbActorsVisible) rec.inst.setGlbActorsVisible(false); } catch (e) {}
+    var did = DUNGEON_IDS_BY_ZONE[zoneId];
+    var spots = (EXT.dgMod && EXT.dgMod.DUNGEON_GLB_SPOTS && EXT.dgMod.DUNGEON_GLB_SPOTS[did]) || [];
+    var map = DUNGEON_KEY_TO_ENEMY[did] || {};
+    var n = 0;
+    spots.forEach(function (sp) {
+      var et = map[sp.key]; if (!et || !DUNGEON_MOB_CFG[et]) return;
+      var c = DUNGEON_MOB_CFG[et];
+      var m = spawnMob(c.meshType || 'bandit', sp.x, sp.z, zoneId, et);
+      if (m) { m.isBoss = !!c.boss; m.isDungeonBoss = !!c.boss; rec.mobIds.push(m.aiId); n++; }
+    });
+    return n;
+  }
+  function onDungeonBossDefeated(zoneId) {
+    var rec = dungeonRec(zoneId); if (!rec || !rec.inst) return null;
+    var res = null;
+    try { res = rec.inst.defeatBoss ? rec.inst.defeatBoss() : null; } catch (e) {}
+    rec.bossDefeated = true;
+    sfx('level');
+    toast(icoSvg('lantern') + ' 대장 격파 — 푸른 귀환 포탈이 열렸다 (포탈로 나가면 던전이 다시 열린다)');
+    return res;
+  }
+  function clearDungeonMobs(zoneId) {
+    for (var i = mobs.length - 1; i >= 0; i--) {
+      var m = mobs[i];
+      if (m.zone !== zoneId) continue;
+      clearMobTelegraph(m);
+      try { if (AI_CTL && m.aiId) AI_CTL.removeEnemy(m.aiId); } catch (e) {}
+      try { WORLD.scene.remove(m.group); } catch (e2) {}
+      mobs.splice(i, 1);
+    }
+    for (var r = respawnQueue.length - 1; r >= 0; r--) if (respawnQueue[r].zone === zoneId) respawnQueue.splice(r, 1);
+    for (var d = drops.length - 1; d >= 0; d--) if (drops[d].zone === zoneId) { try { removeDropObjects(drops[d]); } catch (e3) {} drops.splice(d, 1); }
+  }
+  function resetDungeon(zoneId, reason) {
+    var zid = zoneId || (A1.mode === 'dungeon' ? EXT.zoneId : null);
+    if (!zid || !isDungeonZone(zid)) return { ok: false, reason: 'not_in_dungeon' };
+    var rec = dungeonRec(zid);
+    clearDungeonMobs(zid);
+    if (rec) {
+      try { if (rec.inst && rec.inst.resetDungeon) rec.inst.resetDungeon(); } catch (e) {}
+      rec.combatSpawned = false; rec.mobIds = []; rec.bossDefeated = false;
+      rec.resets = (rec.resets || 0) + 1; rec.lastResetReason = reason || 'menu';
+    }
+    if (AI_CTL) { try { AI_CTL.reset(); AI_CTL.setZone('dungeon'); } catch (e) {} }
+    EXT.aiZone = null;
+    AIM.targetId = null;
+    if (A1.mode === 'dungeon' && EXT.zoneId === zid) {
+      ensureDungeonMobs(zid);
+      toast(icoSvg('lantern') + ' 던전 초기화 — 몹과 대장이 다시 깨어났다');
+      A1.updateHud();
+    }
+    return { ok: true, zoneId: zid, reason: reason || 'menu', resets: rec ? rec.resets : 0, mobs: mobs.filter(function (m) { return m.zone === zid && m.state !== 'dead'; }).length };
+  }
+  A1.resetDungeon = function (reason) { return resetDungeon(null, reason || 'menu'); };
+  A1.qaResetDungeon = function (reason) { return resetDungeon(null, reason || 'qa'); };
+  function dungeonPortalNow() {
+    if (A1.mode !== 'dungeon' || !EXT.zoneId) return null;
+    var rec = dungeonRec(EXT.zoneId); if (!rec || !rec.inst) return null;
+    return rec.inst.portalZone || rec.inst.portal || null;
+  }
+  function leaveDungeonByPortal() {
+    var zid = EXT.zoneId; if (!zid || A1.mode !== 'dungeon') return false;
+    var st = dungeonInstState(zid);
+    var bossDead = !!(st && st.bossDefeated);
+    try { var rec = dungeonRec(zid); if (rec && rec.inst && rec.inst.returnToTown) rec.inst.returnToTown({ via: 'portal' }); } catch (e) {}
+    if (bossDead) resetDungeon(zid, 'portal_after_boss');   /* 대장 처치 완료 후 포탈 이탈 → 전체 리셋 */
+    A1.lastPortalLeave = { zoneId: zid, bossDead: bossDead, progressKept: !bossDead, at: nowMs() };
+    return zoneTravel('east_field', DUNGEON_CAVE_KEY[zid] || 'fromVillage', { via: bossDead ? 'dungeon_portal_reset' : 'dungeon_portal_keep' });
+  }
+  A1.dungeonState = function () {
+    var zid = (A1.mode === 'dungeon') ? EXT.zoneId : null;
+    var rec = zid ? dungeonRec(zid) : null;
+    var st = zid ? dungeonInstState(zid) : null;
+    var list = mobs.filter(function (m) { return zid && m.zone === zid && m.state !== 'dead'; }).map(function (m) { return { aiId: m.aiId, enemyType: m.enemyType, hp: Math.round(m.hp), maxHp: m.maxHp, state: m.state, boss: !!m.isDungeonBoss, x: Math.round(m.group.position.x * 100) / 100, z: Math.round(m.group.position.z * 100) / 100, glb: !!(m.group.userData && m.group.userData.glb) }; });
+    var dz = dungeonPortalNow();
+    return {
+      inDungeon: A1.mode === 'dungeon', zoneId: zid, dungeonId: zid ? DUNGEON_IDS_BY_ZONE[zid] : null,
+      combatSpawned: !!(rec && rec.combatSpawned), resets: rec ? (rec.resets || 0) : 0, lastResetReason: rec ? (rec.lastResetReason || null) : null,
+      bossDefeated: !!(st && st.bossDefeated), portalActive: !!(st && st.portalActive),
+      portal: dz ? { x: dz.x, z: dz.z, radius: dz.radius || 1.5, active: !!(st && st.portalActive) } : null,
+      mobs: list, mobCount: list.length, bossCount: list.filter(function (m) { return m.boss; }).length,
+      respawnQueued: respawnQueue.filter(function (q) { return q.zone && isDungeonZone(q.zone); }).length,
+      glbActorsHidden: !!(rec && rec.combatSpawned), lastPortalLeave: A1.lastPortalLeave || null
+    };
+  };
 
   function setInteriorActive(kind, zoneId) {
     var inn = EXT.inn.inst, well = EXT.well.inst;
@@ -6256,12 +6822,18 @@
       showLayer3D(mode === 'east' ? 'east' : 'zone');
     }
     WORLD.groundY = groundFnFor(zoneId);
-    /* 안전지대 판정 단일 기준 — 동쪽 사냥터에서는 EF 안전선/야영지 원으로 교체, 마을 복귀 시 원복 */
+    /* 2026-12-27 — 새 존(사냥터·여관·던전·수로) r147 오버레이 카메라를 야외 카메라로 고정(실내에서 바로 진입해도 시점이 캐빈 카메라에 머물지 않게) */
+    if (WORLD.cam && WORLD.camera !== WORLD.cam) WORLD.camera = WORLD.cam;
+    /* 안전지대 판정 단일 기준 — 동쪽 사냥터는 EF 안전선/야영지 원 · 던전은 안전지대 없음 · 마을 복귀 시 원복 */
     if (mode === 'east') {
       if (!EXT._origVillageSafe) EXT._origVillageSafe = WORLD.isInVillageSafeZone;
       WORLD.isInVillageSafeZone = function (x, z, r) { return eastSafeNow(x, z, r); };
     } else if (mode === 'village' && EXT._origVillageSafe) {
       WORLD.isInVillageSafeZone = EXT._origVillageSafe;
+    } else if (mode === 'dungeon') {
+      WORLD.isInVillageSafeZone = function () { return false; };
+    } else if (mode === 'inn' || mode === 'well') {
+      WORLD.isInVillageSafeZone = function () { return true; };
     }
     player.x = to.x; player.z = to.z; player.yaw = (typeof to.yaw === 'number' ? to.yaw : Math.PI);
     if (player.group && player.group.parent !== WORLD.scene) WORLD.scene.add(player.group);
@@ -6279,7 +6851,7 @@
       try { applyEastAtmosphere(); } catch (e) {}
     } else if (mode === 'inn') setInteriorActive('inn', zoneId);
     else if (mode === 'well') setInteriorActive('well', zoneId);
-    else if (mode === 'dungeon') setInteriorActive('dungeon', zoneId);
+    else if (mode === 'dungeon') { setInteriorActive('dungeon', zoneId); ensureDungeonMobs(zoneId); }
     else if (mode === 'village' && WORLD.village) { WORLD.village.forceRender = true; }
     if (mode === 'village') setZone('village', res.zoneName || '작은 고향 마을', res.zoneSub || '');
     else setZone('zone:' + zoneId, res.zoneName, res.zoneSub);
@@ -6608,6 +7180,8 @@
       return null;
     }
     if (A1.mode === 'dungeon') {
+      var dzp = dungeonPortalNow();
+      if (dzp && dist(px, pz, dzp.x, dzp.z) < (dzp.radius || 1.5) + 0.45) return 'dungeonPortal';
       if (EXT.zoneId === 'dungeon_crypt' && dist(px, pz, 0.0, -11.4) < 2.4) return 'cryptDoor';
       var sp = dungeonSpawnNow();
       if (sp && dist(px, pz, sp.x, sp.z) < 1.9) return 'dungeonExit';
@@ -6629,7 +7203,8 @@
     if (tgt === 'wellChest' || tgt === 'wellChestOpen') { openSecretChest(); return; }
     if (tgt === 'wellNote') { openNotePopup(); return; }
     if (tgt === 'cryptDoor') { zoneTravel('well_secret', 'fromCryptDoor', { via: 'iron_door' }); return; }
-    if (tgt === 'dungeonExit') { zoneTravel('east_field', DUNGEON_CAVE_KEY[EXT.zoneId] || 'fromVillage', { via: 'entrance' }); return; }
+    if (tgt === 'dungeonExit') { resetDungeon(EXT.zoneId, 'entrance'); zoneTravel('east_field', DUNGEON_CAVE_KEY[EXT.zoneId] || 'fromVillage', { via: 'entrance' }); return; }
+    if (tgt === 'dungeonPortal') { leaveDungeonByPortal(); return; }
     if (tgt.indexOf('cave:') === 0) { zoneTravel(tgt.slice(5), 'fromField', { via: 'cave' }); return; }
   }
   function openNotePopup() {
@@ -6806,51 +7381,9 @@
     } catch (e) { return null; }
   }
   function ensureChiefNpc() {
-    if (EXT.chief.status !== 'pending' && EXT.chief.status !== 'loading') return;
-    var town = WORLD.village && WORLD.village.town;
-    if (!town || !town.getScene) return;
-    if (EXT.chief.waitTown !== town) {
-      EXT.chief.waitTown = town; EXT.chief.status = 'loading';
-      Promise.resolve(town.ready).then(function () {
-        return Promise.all([import('../../vendor/three/three.module.min.js'), import('../../vendor/three/addons/loaders/GLTFLoader.js')]);
-      }).then(function (mods) {
-        var NS = mods[0], GLTFLoader = mods[1].GLTFLoader;
-        EXT.chiefThree = NS;
-        var loader = new GLTFLoader();
-        loader.load(CHIEF_NPC.glb, function (gltf) {
-          try {
-            var scene = town.getScene();
-            var pivot = new NS.Group(); pivot.name = 'NPC:chief';
-            var body = new NS.Group(); body.name = 'NPCBody:chief';
-            var obj = gltf.scene;
-            obj.traverse(function (n) { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
-            obj.updateMatrixWorld(true);
-            var bb = new NS.Box3().setFromObject(obj);
-            var size = new NS.Vector3(); bb.getSize(size);
-            var s = size.y > 1e-6 ? CHIEF_NPC.height / size.y : 1;
-            obj.scale.multiplyScalar(s);
-            obj.updateMatrixWorld(true);
-            bb.setFromObject(obj);
-            var center = new NS.Vector3(); bb.getCenter(center);
-            obj.position.x -= center.x; obj.position.z -= center.z;
-            obj.position.y -= bb.min.y;
-            body.add(obj); pivot.add(body);
-            var gy = (town.getTerrainHeight ? town.getTerrainHeight(CHIEF_NPC.x, CHIEF_NPC.z) : 0);
-            pivot.position.set(CHIEF_NPC.x, gy, CHIEF_NPC.z);
-            pivot.rotation.y = CHIEF_NPC.yaw;
-            pivot.userData.npcId = 'chief';
-            scene.add(pivot);
-            var label = makeChiefLabelSprite(NS);
-            if (label) { label.position.y = CHIEF_NPC.height + CHIEF_NPC.labelLift; pivot.add(label); }
-            EXT.chief.pivot = pivot; EXT.chief.body = body; EXT.chief.obj = obj; EXT.chief.label = label;
-            EXT.chief.scale = +s.toFixed(4); EXT.chief.footOffset = +(-bb.min.y).toFixed(4); EXT.chief.groundY = +gy.toFixed(4);
-            EXT.chief.status = 'glb'; EXT.chief.error = null;
-            if (WORLD.village) WORLD.village.forceRender = true;
-            try { window.dispatchEvent(new CustomEvent('a1-chief-npc-placed')); } catch (e) {}
-          } catch (e) { EXT.chief.status = 'error'; EXT.chief.error = String(e && e.message || e); }
-        }, undefined, function (err) { EXT.chief.status = 'error'; EXT.chief.error = String((err && err.message) || err || 'gltf-load-error'); });
-      }).catch(function (e) { EXT.chief.status = 'error'; EXT.chief.error = String(e && e.message || e); });
-    }
+    /* 2026-12-27 — 마을 실외 촌장님.glb 배치 제거. 실내 촌장은 act1_world.js CHIEF3D(buildChiefNpc → npc-village-chief.glb)가 담당 */
+    EXT.chief.status = 'moved-indoors';
+    return;
   }
   function updateChiefNpc(dt, t) {
     if (EXT.chief.status === 'pending') ensureChiefNpc();
@@ -6892,7 +7425,7 @@
       inn: { built: !!inn.inst, error: inn.error, hatch: !!inn.hatch, stats: inn.inst ? inn.inst.getStats() : null, anchors: inn.inst ? { hatch: INN_HATCH, exit: INN_EXIT } : null },
       well: { built: !!well.inst, error: well.error, chestOpened: !!well.chestOpened, noteTaken: !!well.noteTaken, state: well.inst ? well.inst.getState() : null, stats: well.inst ? well.inst.getStats() : null },
       dungeons: Object.keys(EXT.dungeons).reduce(function (o, k) { var r = EXT.dungeons[k]; o[k] = { built: !!(r && r.inst), error: r ? r.error : null, stats: r && r.inst ? r.inst.getStats() : null, glb: r ? r.glb : null }; return o; }, {}),
-      chief: { status: ch.status, error: ch.error, x: CHIEF_NPC.x, z: CHIEF_NPC.z, yaw: CHIEF_NPC.yaw, height: CHIEF_NPC.height, scale: ch.scale, footOffset: ch.footOffset, groundY: ch.groundY, label: !!ch.label, labelVisible: !!(ch.label && ch.label.visible), breathY: ch.body ? +ch.body.scale.y.toFixed(5) : null, npcId: ch.pivot ? ch.pivot.name : null, inScene: !!(ch.pivot && ch.pivot.parent) },
+      chief: { removedOutdoor: true, status: ch.status, inVillageOutdoor: false },
       stance: EXT.stance, safe: EXT.safe, interiorKind: EXT.interiorKind, zoneRenderError: EXT.zoneRenderError || null, noteOpen: NOTE_POP.open, noteClosed: NOTE_POP.closed,
       cam: { yaw: +camYaw.toFixed(3), dist: +camDist.toFixed(2), pos: [Math.round(WORLD.cam.position.x * 100) / 100, Math.round(WORLD.cam.position.y * 100) / 100, Math.round(WORLD.cam.position.z * 100) / 100], fov: +WORLD.cam.fov.toFixed(1) }
     };
@@ -6968,6 +7501,7 @@
         updateMobs(dt);
         updateProjectiles(dt);
         updateDrops(dt);
+        updateAutoAimRing();
         updateZoneCamera(dt);
         updateZoneEnv(dt, rafT);
         updateQuestGuide(rafT);
@@ -6977,6 +7511,7 @@
       updateMobs(dt);
       updateProjectiles(dt);
       updateDrops(dt);
+      updateAutoAimRing();
       updateOutdoorCamera(dt);
       updateQuestGuide(rafT);
       /* 2026-12-26 시야 반투명 페이드 — 카메라→주인공 사이를 가리는 건물·지붕(다크엔진 오클루더) */
