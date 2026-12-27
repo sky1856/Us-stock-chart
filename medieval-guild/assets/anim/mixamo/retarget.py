@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Mixamo (mixamorig:*, 65 bones, FBX 7.7) -> warrior-apose-rigged.glb (DEF-*, 53 joints) real mocap retarget — v11 (17 clips).
+"""Mixamo (mixamorig:*, 65 bones, FBX 7.7) -> warrior-apose-rigged.glb (DEF-*, 53 joints) real mocap retarget.
+
+Two profiles (`python3 retarget.py` = knight, `python3 retarget.py --pack archer` = archer):
+  knight  — Mixamo 'Sword And Shield' 17 clips -> knight-mixamo-retarget.json (v11, unchanged output)
+  archer  — Mixamo 'Pro Longbow Pack' 16 clips -> archer-mixamo-retarget.json (same JSON format/quantization)
 
 Method (same as v10 PR #745 — motion curves of the 7 existing clips are NOT changed):
   For every mapped bone b:
@@ -20,9 +24,6 @@ from fbx_anim import FbxClip
 from glb_rig import GlbRig, mat_to_quat, quat_to_mat
 
 HERE = _os.path.dirname(_os.path.abspath(__file__))
-MIX = _os.environ.get('MIXAMO_FBX_DIR', '/workspace/work/mixamo-sword-shield/')
-GLB = _os.environ.get('RIG_GLB', _os.path.normpath(_os.path.join(HERE, '../../models/test/warrior-apose-rigged.glb')))
-OUT_JSON = _os.environ.get('OUT_JSON', _os.path.join(HERE, 'knight-mixamo-retarget.json'))
 
 MAP = {
     'mixamorig:Hips': 'DEF-hips',
@@ -54,7 +55,7 @@ for s, d in [('Left','L'),('Right','R')]:
             MAP[f'mixamorig:{s}Hand{sm}{k}'] = f'DEF-{dm}.0{k}.{d}'
 
 # (fbx file, clip name, loop, lock)  lock: '' none | 'z' forward-Z lock | 'xz' forward+side lock
-CLIPS = [
+KNIGHT_CLIPS = [
     ('SwordAndShield_Idle.fbx', 'Mx_Idle', True, ''),
     ('SwordAndShield_Walk.fbx', 'Mx_Walk', True, ''),
     ('SwordAndShield_Run.fbx', 'Mx_Run', True, ''),
@@ -74,6 +75,64 @@ CLIPS = [
     ('SwordAndShield_Impact_Blocked.fbx', 'Mx_Impact_Blocked', False, ''),
     ('SwordAndShield_Impact_Head.fbx', 'Mx_Impact_Head', False, ''),
 ]
+
+# ---- archer: Mixamo 'Pro Longbow Pack' (39 clips, work/mixamo-packs/longbow/) — 16 core clips ----
+# Pack clips carry root motion (no In-Place option in the pack zip) -> walk/run/aim-walk lock Z,
+# dodge/dive lock XZ, death locks Z; aim poses/draw/recoil/impact/equip are already in-place in source.
+ARCHER_CLIPS = [
+    ('standing idle 01.fbx', 'Ax_Idle', True, ''),                         # 대기 (in-place, loop 0.0°)
+    ('standing walk forward.fbx', 'Ax_Walk', True, 'z'),                   # 걷기 (Z 138.8cm root motion locked)
+    ('standing run forward.fbx', 'Ax_Run', True, 'z'),                     # 질주 (Z 314.8cm locked)
+    ('standing aim walk forward.fbx', 'Ax_Aim_Walk', True, 'z'),           # 조준 보행 (loop 1.9°, Z 138.8cm locked)
+    ('standing aim overdraw.fbx', 'Ax_Aim_Hold', False, ''),               # 조준 유지/과다 당김 (aim idle 대체, in-place)
+    ('standing draw arrow.fbx', 'Ax_Draw_Arrow', False, ''),               # 시위 당김: Ax_Idle 자세 → 조준 자세로 끝남
+    ('standing aim recoil.fbx', 'Ax_Aim_Recoil', False, ''),               # 발사 반동: 조준 자세 → Ax_Idle 자세
+    ('standing react small from front.fbx', 'Ax_Impact', False, ''),       # 피격 (전방)
+    ('standing death backward 01.fbx', 'Ax_Death_Back', False, 'z'),       # 뒤로 쓰러져 사망 (Z 잠금 + 전신 지면 클램프)
+    ('standing dodge backward.fbx', 'Ax_Dodge_Back', False, 'xz'),         # 후퇴 회피 (Z 219.2cm)
+    ('standing dodge forward.fbx', 'Ax_Dodge_Forward', False, 'xz'),       # 전방 회피 (Z 215.8cm)
+    ('standing dodge left.fbx', 'Ax_Dodge_Left', False, 'xz'),             # 좌측 회피 (X 186.8cm)
+    ('standing dodge right.fbx', 'Ax_Dodge_Right', False, 'xz'),           # 우측 회피 (X 192.1cm)
+    ('standing dive forward.fbx', 'Ax_Dive_Forward', False, 'xz'),         # 전방 다이브 (Z 361.4cm, 지면 접촉)
+    ('standing equip bow.fbx', 'Ax_Equip_Bow', False, ''),                 # 활 장착 (비무장 → 대기 자세)
+    ('standing disarm bow.fbx', 'Ax_Disarm_Bow', False, ''),               # 활 해제 (대기 → 비무장 자세)
+]
+
+# ---- profile selection (env RETARGET_PACK or --pack) ----
+_ARGS = sys.argv[1:]
+PACK = _ARGS[_ARGS.index('--pack') + 1] if '--pack' in _ARGS else _os.environ.get('RETARGET_PACK', 'knight')
+
+PROFILES = {
+    'knight': {
+        'clips': KNIGHT_CLIPS,
+        'mix': '/workspace/work/mixamo-sword-shield/',
+        'out': 'knight-mixamo-retarget.json',
+        'version': 11,
+        'l_finger_keep': 0.45,   # v11: 방패 팔(왼손) 손가락 주먹 그립 45%만 유지 — IMG_3612
+        'body_clamp': {'Mx_Death_Back': 'back'},
+        'generator': 'retarget.py — Mixamo Sword And Shield (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
+        'method': 'world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp; attacks in-place lock; int16-quantized quats/hips',
+        'pack': 'Mixamo Sword And Shield (17 clips)',
+    },
+    'archer': {
+        'clips': ARCHER_CLIPS,
+        'mix': '/workspace/work/mixamo-packs/longbow/',
+        'out': 'archer-mixamo-retarget.json',
+        'version': 1,
+        'l_finger_keep': 1.0,    # 궁수: 왼손은 활 그립(모캡 그대로 유지), 오른손 시위 그립도 그대로
+        'body_clamp': {'Ax_Death_Back': 'back', 'Ax_Dive_Forward': 'prone'},
+        'generator': 'retarget.py — Mixamo Pro Longbow Pack (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
+        'method': 'same as knight v11: world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp, death/dive body clamp; walk/run/aim-walk Z lock, dodge/dive XZ lock, death Z lock; int16-quantized quats/hips',
+        'pack': 'Mixamo Pro Longbow Pack (16 of 39 clips)',
+    },
+}
+if PACK not in PROFILES:
+    raise SystemExit('unknown pack %r (knight|archer)' % PACK)
+CFG = PROFILES[PACK]
+CLIPS = CFG['clips']
+MIX = _os.environ.get('MIXAMO_FBX_DIR', CFG['mix'])
+GLB = _os.environ.get('RIG_GLB', _os.path.normpath(_os.path.join(HERE, '../../models/test/warrior-apose-rigged.glb')))
+OUT_JSON = _os.environ.get('OUT_JSON', _os.path.join(HERE, CFG['out']))
 
 QMAX = 32767
 POS_Q = 20000.0   # 1/20000 m = 0.05 mm
@@ -123,8 +182,7 @@ def encode_pos(p):      # p in meters
     return b64_i16(p * POS_Q)
 
 
-L_FINGER_KEEP = 0.45    # v11: 왼손(방패 팔)은 방패가 전완 스트랩이라 손가락을 주먹으로 꽉 쥐는 모캡 그립을 45%만 남긴다
-                        #      (저폴리 손이 뭉개져 '손목 핀치'로 보이던 문제 — IMG_3612. 오른손 검 그립은 그대로)
+L_FINGER_KEEP = CFG['l_finger_keep']   # knight 0.45 (방패 팔 그립 완화) · archer 1.0 (활 그립 유지)
 
 
 def is_l_finger(name):
@@ -222,9 +280,14 @@ def main():
         qf = [dict(fr[0]) for fr in frames]
         hipw = [fr[2].copy() for fr in frames]
         contacts = [('DEF-foot.L', 0.10), ('DEF-toe.L', 0.02), ('DEF-foot.R', 0.10), ('DEF-toe.R', 0.02)]
-        if name == 'Mx_Death_Back':
+        clamp_kind = CFG['body_clamp'].get(name)
+        if clamp_kind == 'back':
             # lying on the back: also keep pelvis / mid-spine / shoulders / head above the floor
             contacts += [('DEF-hips', 0.115), ('DEF-spine.002', 0.12), ('DEF-spine.003', 0.14), ('DEF-neck', 0.13), ('DEF-head', 0.11)]
+        elif clamp_kind == 'prone':
+            # dive forward: mid-clip the body is horizontal above the ground (chest/head/hands low)
+            contacts += [('DEF-hips', 0.115), ('DEF-spine.002', 0.12), ('DEF-spine.003', 0.14), ('DEF-neck', 0.13), ('DEF-head', 0.11),
+                         ('DEF-hand.L', 0.05), ('DEF-hand.R', 0.05)]
         def fk_worlds(qq, hip_local_world):
             Wt = {}
             def rec(d):
@@ -271,6 +334,7 @@ def main():
         # ---- per-bone track arrays with quaternion continuity ----
         bones = []
         prev = {}
+        q_err_max = 0.0; q_ang_err_max = 0.0     # int16 quantization error (component abs / rotation angle deg)
         for d in order:
             arr = np.zeros((n,4))
             for fi in range(n):
@@ -285,7 +349,15 @@ def main():
                     out_a[fi] = slerp(qr, arr[fi], L_FINGER_KEEP)
                 arr = out_a
             bones.append({'bone': d, 'q': encode_quat(arr.reshape(-1))})
+            # quantization error check: decode int16 grid back and compare with the source quaternion
+            qs = arr / np.linalg.norm(arr, axis=1, keepdims=True)
+            qh = np.clip(np.round(arr.reshape(-1) * QMAX), -32768, 32767).astype(np.float64) / QMAX
+            qh = qh.reshape(-1, 4); qh /= np.linalg.norm(qh, axis=1, keepdims=True)
+            q_err_max = max(q_err_max, float(np.abs(qh - qs).max()))
+            dot = np.clip(np.abs((qh * qs).sum(1)), -1.0, 1.0)
+            q_ang_err_max = max(q_ang_err_max, float(np.degrees(2.0 * np.arccos(dot)).max()))
         hips_local = np.array([frames[fi][1] for fi in range(n)], dtype=np.float64)
+        hips_q_err_mm = float(np.abs(np.clip(np.round(hips_local * POS_Q), -32768, 32767) / POS_Q - hips_local).max()) * 1000.0
         dur = round(float(c.times[-1]), 4)
         out_clips[name] = {
             'name': name, 'source': fn, 'frames': n, 'fps': 30, 'duration': dur, 'loop': loop, 'lock': lock or 'none',
@@ -296,16 +368,19 @@ def main():
                        'lows': {k: round(v, 3) for k, v in lows.items()},
                        'hips_x': [round(float(hips_local[:,0].min()),3), round(float(hips_local[:,0].max()),3)],
                        'hips_z': [round(float(hips_local[:,2].min()),3), round(float(hips_local[:,2].max()),3)],
-                       'hips_y': [round(float(hips_local[:,1].min()),3), round(float(hips_local[:,1].max()),3)]}
+                       'hips_y': [round(float(hips_local[:,1].min()),3), round(float(hips_local[:,1].max()),3)],
+                       'q_err_max': q_err_max, 'q_ang_err_deg_max': q_ang_err_max, 'hips_q_err_mm': hips_q_err_mm}
         if loop:
             diffs = [abs(float(np.dot(frames[0][0][d], frames[-1][0][d]))) for d in order]
-            print(f"{name:16s} n={n:3d} dur={dur:.3f} loop  end-match min|dot|={min(diffs):.4f}  corr max {corr.max()*100:.1f}cm")
+            hips_d = float(np.linalg.norm(hips_local[0] - hips_local[-1])) * 1000.0
+            stats[name]['loop_min_dot'] = min(diffs); stats[name]['loop_hips_end_mm'] = hips_d
+            print(f"{name:16s} n={n:3d} dur={dur:.3f} loop  end-match min|dot|={min(diffs):.4f}  hips end Δ {hips_d:.1f}mm  corr max {corr.max()*100:.1f}cm  q_err {q_err_max:.1e} ({q_ang_err_max:.4f}°)")
         else:
-            print(f"{name:16s} n={n:3d} dur={dur:.3f} once  lock={lock or '-':2s} corr max {corr.max()*100:.1f}cm  lows hips {lows['DEF-hips']:.3f} head {lows['DEF-head']:.3f} toeL {lows['DEF-toe.L']:.3f}")
+            print(f"{name:16s} n={n:3d} dur={dur:.3f} once  lock={lock or '-':2s} corr max {corr.max()*100:.1f}cm  lows hips {lows['DEF-hips']:.3f} head {lows['DEF-head']:.3f} toeL {lows['DEF-toe.L']:.3f}  q_err {q_err_max:.1e} ({q_ang_err_max:.4f}°)")
     out = {
-        'version': 11,
-        'generator': 'retarget.py — Mixamo Sword And Shield (X Bot 30fps, FBX 7.7) → warrior-apose-rigged.glb (DEF-* 53 joints)',
-        'method': 'world-delta + anatomical rest-frame alignment (A-pose↔T-pose); hips scaled to leg length; ground-contact clamp; attacks in-place lock; int16-quantized quats/hips',
+        'version': CFG['version'],
+        'generator': CFG['generator'],
+        'method': CFG['method'],
         'hipsScale': round(s_scale, 5),
         'qScale': QMAX, 'posScale': POS_Q, 'enc': 'b64-i16le',
         'clips': out_clips,
