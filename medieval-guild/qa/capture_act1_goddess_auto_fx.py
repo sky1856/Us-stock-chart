@@ -488,7 +488,8 @@ def run_mobile(pg, probe, errs):
     add('mobile-auto-btn-layout', lay['vw'] == 844 and lay['vh'] == 390 and inView and lay['lay']['overlaps'] == [] and lay['lay']['outOfViewport'] == [] and lay['lay']['centerClear'],
         '844×390 AUTO 버튼 %s · overlaps=%s oov=%s centerClear=%s' % (lay['auto'], lay['lay']['overlaps'], lay['lay']['outOfViewport'], lay['lay']['centerClear']))
     # AUTO 버튼 터치 크기 (모바일 터치 기준 높이 ≥ 34px)
-    add('mobile-auto-btn-touch-size', lay['auto']['h'] >= 34 and lay['auto']['w'] >= 90, 'AUTO 버튼 크기 %d×%d' % (lay['auto']['w'], lay['auto']['h']))
+    # 2026-12-27 — 컴팩트 원형 AUTO 미니 버튼(≈42×42) · 우하단 부채꼴 바깥 여백
+    add('mobile-auto-btn-touch-size', lay['auto']['h'] >= 36 and lay['auto']['w'] >= 36, 'AUTO 버튼 크기 %d×%d' % (lay['auto']['w'], lay['auto']['h']))
     # 여신 .glb 로드 (모바일에서도)
     try:
         pg.wait_for_function("() => { const g = window.A1.goddessShrine(); return g.glbLoaded === true; }", timeout=30000, polling=300)

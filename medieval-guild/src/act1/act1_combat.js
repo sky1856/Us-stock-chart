@@ -241,6 +241,19 @@
     }
   };
   var ULT_DEF = { id: 'lantern_judgment', name: '등불 각성기', castName: '등불 심판의 낙하', radius: 7.5, mult: 4.2, knock: 3.6 };
+  /* ── 직업별 스킬 아이콘 — HUD v3 부채꼴이 장착 직업의 실제 스킬(SKILL_DEFS §위)과 1:1 맞도록 매칭 (2026-12-27 "직업에 맞게") ──
+   *  heavy(10시 강공격) · skill1(9시 주력 스킬) · skill2(11시 주력 스킬 2) · 전부 저장소 기존 PNG 재사용
+   *  warrior: 회전 베기(whirlwind) · 돌진 강타(flame greatsword) · 강공격(blood claymore)
+   *  mage: 화염 폭발(fireball) · 서리 파동(frost meteor) · 강공격(wpn-staff)
+   *  rogue: 그림자 연격(twinblade-shadow) · 독 단검 투척(poison dagger) · 강공격(assassin twin)
+   *  ranger: 관통 사격(silver arrow) · 연속 사격(multishot) · 강공격(bone bow) */
+  var CLASS_SKILL_ICONS = {
+    warrior: { heavy: './assets/icons/glb/b18-wpn-blood-claymore.png', skill1: './assets/skills/whirlwind.png', skill2: './assets/icons/glb/my-flame-greatsword.png' },
+    mage: { heavy: './assets/icons/glb/wpn-staff.png', skill1: './assets/skills/fireball.png', skill2: './assets/skills/frost_meteor.png' },
+    rogue: { heavy: './assets/icons/glb/b11-wpn-assassin-twin.png', skill1: './assets/icons/glb/b22-wpn-twinblade-shadow.png', skill2: './assets/skills/poison_dagger.png' },
+    ranger: { heavy: './assets/icons/glb/b11-wpn-bone-bow.png', skill1: './assets/icons/glb/b21-ammo-silver-arrow.png', skill2: './assets/skills/multishot.png' }
+  };
+  A1.classSkillIcons = function () { return CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior; };
   var HFAC = null;
   function hfAudio() {
     if (HFAC) return HFAC;
@@ -4452,25 +4465,28 @@
     if (!ctx) return;
     SZ = SZ || 192;
     var c = SZ / 2, u = SZ / 192, R = c - 5 * u;
-    ctx.clearRect(0, 0, SZ, SZ);
+    /* 배경 clearRect 는 HUD v3(paintMinimapBackdrop)가 담당 — 여기서 지우면 지형이 사라진다 */
     ctx.save();
-    /* 사각 미니맵(확정 시안) — 원형 클립 없이 꽉 찬 지도 · 비네트 */
-    var bg = ctx.createLinearGradient(0, 0, SZ, SZ);
-    bg.addColorStop(0, 'rgba(126,118,92,.94)'); bg.addColorStop(0.5, 'rgba(88,81,62,.92)'); bg.addColorStop(1, 'rgba(52,46,34,.94)');
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, SZ, SZ);
+    /* 2026-12-27 — 지형 배경은 HUD v3(paintMinimapBackdrop)가 먼저 불투명하게 깐다(X·+ 보조선 0).
+     *  여기서는 실시간 마커만 또렷하게: 어두운 외곽 헤일로 + 밝은 채움 + 하이라이트로 대비를 올린다. */
     var indoor = A1.mode === 'indoor', chiefMode = A1.mode === 'chief', zmode = isNewZoneMode(A1.mode), cx, cy, sc;
     var zr = zmode ? zoneBoundsNow() : null;
     var rminX = chiefMode ? -4.0 : (zmode ? zr.minX : W.cabin.minX - 0.5), rmaxX = chiefMode ? 4.0 : (zmode ? zr.maxX : W.cabin.maxX + 0.9), rminZ = chiefMode ? -3.4 : (zmode ? zr.minZ : W.cabin.minZ - 0.5), rmaxZ = chiefMode ? 3.4 : (zmode ? zr.maxZ : W.cabin.maxZ + 0.5);
     if (indoor || chiefMode || zmode) {
-      sc = (R * 1.8) / Math.max(rmaxX - rminX, rmaxZ - rminZ);
+      sc = (R * 1.72) / Math.max(rmaxX - rminX, rmaxZ - rminZ);
       cx = (rminX + rmaxX) / 2; cy = (rminZ + rmaxZ) / 2;
     } else { cx = player.x; cy = player.z; sc = R / 17; }   /* 반경 17m 시야 */
     function X(x) { return c + (x - cx) * sc; }
     function Z(z) { return c + (z - cy) * sc; }
     function dot(x, y, r, fill, stroke) {
+      /* 어두운 외곽 헤일로 → 채움 → 작은 상단 하이라이트 */
+      ctx.beginPath(); ctx.arc(x, y, r + Math.max(1.2, 1.5 * u), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(8,6,4,.72)'; ctx.fill();
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fillStyle = fill; ctx.fill();
-      if (stroke) { ctx.lineWidth = 1.3 * u; ctx.strokeStyle = stroke; ctx.stroke(); }
+      ctx.lineWidth = Math.max(1.1, 1.2 * u); ctx.strokeStyle = stroke || '#120e09'; ctx.stroke();
+      ctx.beginPath(); ctx.arc(x - r * 0.3, y - r * 0.32, Math.max(0.8, r * 0.34), 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,.38)'; ctx.fill();
     }
     function questMark(x, z) {
       var qx = X(x), qz = Z(z), dx = qx - c, dy = qz - c, d = Math.sqrt(dx * dx + dy * dy) || 0.001;
@@ -4478,54 +4494,65 @@
       if (out) { var k = (R - 9 * u) / d; qx = c + dx * k; qz = c + dy * k; }
       var s = (out ? 7.6 : 7) * u;
       ctx.save(); ctx.translate(qx, qz); ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#f2dca6'; ctx.strokeStyle = '#17120b'; ctx.lineWidth = 1.2 * u;
+      ctx.shadowColor = 'rgba(255,214,120,.85)'; ctx.shadowBlur = 8 * u;
+      ctx.fillStyle = '#ffe9ad'; ctx.strokeStyle = '#17120b'; ctx.lineWidth = 1.5 * u;
       ctx.fillRect(-s, -s, s * 2, s * 2); ctx.strokeRect(-s, -s, s * 2, s * 2);
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = 'rgba(255,255,255,.55)';
+      ctx.fillRect(-s + 2 * u, -s + 2 * u, s * 0.9, s * 0.9);
       ctx.restore();
     }
-    ctx.strokeStyle = 'rgba(201,164,76,0.15)'; ctx.lineWidth = 1 * u;
-    ctx.beginPath(); ctx.arc(c, c, R * 0.55, 0, Math.PI * 2); ctx.stroke();
+    function zoneFrame(x0, z0, x1, z1) {
+      /* 안전지대·던전·실내 경계 — 또렷한 금색 사각 프레임 + 은은한 내부 틴트 + 모서리 브래킷 */
+      var px = X(x0), pz = Z(z0), pw = (x1 - x0) * sc, ph = (z1 - z0) * sc;
+      ctx.save();
+      ctx.fillStyle = 'rgba(242,214,150,.10)'; ctx.fillRect(px, pz, pw, ph);
+      ctx.lineWidth = Math.max(2.2, 2.4 * u); ctx.strokeStyle = 'rgba(16,12,7,.85)'; ctx.strokeRect(px, pz, pw, ph);
+      ctx.lineWidth = Math.max(1.3, 1.5 * u); ctx.strokeStyle = 'rgba(246,222,164,.95)'; ctx.strokeRect(px, pz, pw, ph);
+      var cl = Math.min(pw, ph) * 0.16, bw = Math.max(2.2, 2.4 * u);
+      ctx.strokeStyle = '#fff2cc'; ctx.lineWidth = bw; ctx.lineCap = 'square';
+      [[px, pz, 1, 1], [px + pw, pz, -1, 1], [px, pz + ph, 1, -1], [px + pw, pz + ph, -1, -1]].forEach(function (q) {
+        ctx.beginPath(); ctx.moveTo(q[0] + q[2] * cl, q[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] + q[3] * cl); ctx.stroke();
+      });
+      ctx.restore();
+    }
 
     if (indoor) {
-      /* 오두막 실내 — 방 윤곽 · 벽난로 · 상자 · 문 */
-      ctx.fillStyle = 'rgba(201,164,76,0.10)'; ctx.strokeStyle = 'rgba(201,164,76,0.55)'; ctx.lineWidth = 1.4 * u;
-      ctx.fillRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
-      ctx.strokeRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       dot(X(-2.4), Z(-2.2), 5.2 * u, '#ff9a3c', '#3a1a08');
-      dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#6b6152' : '#f2dca6', '#17120b');
-      dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#c9a44c', '#17120b');
+      dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#7c7264' : '#ffd97a', '#17120b');
+      dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#e2b65a', '#17120b');
       if (!S.quest[0].done) questMark(W.cabin.chest.x, W.cabin.chest.z);
       else if (!S.quest[3].done) questMark(W.cabin.door.x, W.cabin.door.z);
       else if (!S.quest[1].done) questMark(W.cabin.door.x, W.cabin.door.z);
       else if (!S.quest[2].done) questMark(W.cabin.door.x, W.cabin.door.z);
     } else if (chiefMode) {
-      /* 촌장집 실내 — 방 윤곽 · 벽난로 · 책상 · 촌장님 · 문 */
-      ctx.fillStyle = 'rgba(201,164,76,0.10)'; ctx.strokeStyle = 'rgba(201,164,76,0.55)'; ctx.lineWidth = 1.4 * u;
-      ctx.fillRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
-      ctx.strokeRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       dot(X(-2.55), Z(-2.8), 5.2 * u, '#ff9a3c', '#3a1a08');
-      dot(X(0.85), Z(-1.75), 5.4 * u, '#c9a44c', '#17120b');
-      dot(X(0.62), Z(-2.60), 5.6 * u, CHIEF_STATE.letterDone ? '#9ad08e' : '#f2dca6', '#17120b');
-      dot(X(4.0), Z(1.515), 5.2 * u, '#c9a44c', '#17120b');
+      dot(X(0.85), Z(-1.75), 5.4 * u, '#e2b65a', '#17120b');
+      dot(X(0.62), Z(-2.60), 5.6 * u, CHIEF_STATE.letterDone ? '#9ad08e' : '#ffd97a', '#17120b');
+      dot(X(4.0), Z(1.515), 5.2 * u, '#e2b65a', '#17120b');
       if (!CHIEF_STATE.letterDone) questMark(0.62, -2.60);
     } else if (zmode) {
-      /* 새 존(여관 · 동쪽 사냥터 · 던전 · 우물 지하 비밀 수로) — 존 경계 윤곽 + 주요 닻 + 활성 몬스터 */
+      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ);
     } else {
       /* 야외 — 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 촌장집 · 몬스터 · 퀘스트 마커 */
-      ctx.strokeStyle = 'rgba(201,164,76,0.18)'; ctx.lineWidth = 1.2 * u;
+      ctx.strokeStyle = 'rgba(246,222,164,.42)'; ctx.lineWidth = Math.max(1.2, 1.3 * u); ctx.setLineDash([4 * u, 3 * u]);
       ctx.beginPath(); ctx.arc(X(W.plaza.x), Z(W.plaza.z), 12.5 * sc, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
       var cf = WORLD.campfirePos || { x: 0, z: 0 };
-      dot(X(W.cabinExterior.x), Z(W.cabinExterior.z), 6.4 * u, '#c9a44c', '#17120b');
-      dot(X(W.forge.x), Z(W.forge.z), 6 * u, '#e0803a', '#17120b');
-      dot(X(cf.x), Z(cf.z), 5.4 * u, '#f2b24c', '#17120b');
-      dot(X(W.well.x), Z(W.well.z), 4.8 * u, '#5d8fc4', '#17120b');
+      dot(X(W.cabinExterior.x), Z(W.cabinExterior.z), 6.4 * u, '#e8b658', '#17120b');
+      dot(X(W.forge.x), Z(W.forge.z), 6 * u, '#f08a3e', '#17120b');
+      dot(X(cf.x), Z(cf.z), 5.4 * u, '#ffc35a', '#17120b');
+      dot(X(W.well.x), Z(W.well.z), 4.8 * u, '#6aa6dc', '#17120b');
       var CHM = CFG.CHIEF_HOUSE || {};
-      if (CHM.building) dot(X(CHM.building.x), Z(CHM.building.z), 6 * u, '#8fb48a', '#17120b');
+      if (CHM.building) dot(X(CHM.building.x), Z(CHM.building.z), 6 * u, '#9ec996', '#17120b');
       var questMob = null, qd = 1e9;
       mobs.forEach(function (m) {
         if (m.state === 'dead' || !mobInActiveZone(m)) return;
         var gx = m.group.position.x, gz = m.group.position.z;
-        var col = m.type === 'bandit' ? '#e0533c' : (m.type === 'slime' ? '#9ab8d0' : '#d25548');
+        var col = m.type === 'bandit' ? '#ff6a4f' : (m.type === 'slime' ? '#a9cbe8' : '#e86352');
         dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
         if (!S.quest[1].done && (m.type === 'dog' || m.type === 'slime')) {
           var dd = dist(gx, gz, player.x, player.z);
@@ -4537,27 +4564,29 @@
       else if (!S.quest[1].done) {
         if (questMob) {
           var mgx = questMob.group.position.x, mgz = questMob.group.position.z;
-          ctx.strokeStyle = 'rgba(242,220,166,0.95)'; ctx.lineWidth = 1.6 * u;
+          ctx.strokeStyle = 'rgba(255,230,170,.95)'; ctx.lineWidth = Math.max(1.6, 1.8 * u);
           ctx.beginPath(); ctx.arc(X(mgx), Z(mgz), 11 * u, 0, Math.PI * 2); ctx.stroke();
           questMark(mgx, mgz);
         } else questMark(26, 0);
       } else if (!S.quest[2].done) questMark(W.forge.x, W.forge.z);
     }
-    /* 플레이어 점 + 시선 방향 */
+    /* 플레이어 — 시선 방향 화살표(어두운 외곽선 + 밝은 채움) + 중심 점 */
     var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
     var ppz = Math.max(9 * u, Math.min(SZ - 9 * u, Z(player.z)));
     ctx.save();
     ctx.translate(ppx, ppz); ctx.rotate(Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)));
-    ctx.beginPath(); ctx.moveTo(13 * u, 0); ctx.lineTo(4.5 * u, -5.4 * u); ctx.lineTo(4.5 * u, 5.4 * u); ctx.closePath();
-    ctx.fillStyle = 'rgba(242,220,166,0.8)'; ctx.fill();
+    ctx.beginPath(); ctx.moveTo(16 * u, 0); ctx.lineTo(5 * u, -6.8 * u); ctx.lineTo(7.2 * u, 0); ctx.lineTo(5 * u, 6.8 * u); ctx.closePath();
+    ctx.fillStyle = '#fff3cf'; ctx.fill();
+    ctx.lineWidth = Math.max(1.2, 1.4 * u); ctx.strokeStyle = '#17120b'; ctx.stroke();
     ctx.restore();
-    dot(ppx, ppz, 6.2 * u, '#fff3cf', '#17120b');
+    dot(ppx, ppz, 5.6 * u, '#fff7dd', '#17120b');
     ctx.restore();
-    /* 북쪽 눈금 */
-    ctx.beginPath(); ctx.moveTo(c, 1.5 * u); ctx.lineTo(c - 3.4 * u, 7 * u); ctx.lineTo(c + 3.4 * u, 7 * u); ctx.closePath();
-    ctx.fillStyle = 'rgba(201,164,76,0.9)'; ctx.fill();
   }
-  function drawMinimap() { var h = hudApi(); if (h) h.drawMinimap(); }
+  function drawMinimap() {
+    var h = hudApi(); if (!h) return;
+    if (h.setMinimapMode) h.setMinimapMode(A1.mode || 'outdoor');   /* 지형 배경 모드(야외≠실내≠던전) 동기화 */
+    h.drawMinimap();
+  }
   A1.drawMinimap = drawMinimap;
 
   /* ------------------------------------------------------ HUD 겹침/화면이탈/개방면적 검사 (HUD v3 DOM) */
@@ -7190,7 +7219,8 @@
     var vw = window.innerWidth || 1280;
     var safeR = (m && m.safe && m.safe.right) || 0;
     var bw = btn.offsetWidth || 118;
-    var left = Math.round(r.right + 8);
+    /* 미니맵 테두리와의 여유 14px — '기본 쿼터뷰' 토글이 지도 테두리에 붙어 보이지 않게 */
+    var left = Math.round(r.right + 14);
     if (left + bw > vw - safeR - 4) left = Math.round(Math.max(safeR + 4, vw - safeR - bw - 4));
     var top = Math.round(r.top + 2);
     btn.style.left = left + 'px'; btn.style.top = top + 'px';
@@ -7496,9 +7526,7 @@
 
   /* ── 새 존 미니맵 — 존 경계 윤곽 + 주요 닻 + 활성 몬스터 ── */
   function zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ) {
-    ctx.fillStyle = 'rgba(201,164,76,0.10)'; ctx.strokeStyle = 'rgba(201,164,76,0.55)'; ctx.lineWidth = 1.4 * u;
-    ctx.fillRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
-    ctx.strokeRect(X(rminX), Z(rminZ), (rmaxX - rminX) * sc, (rmaxZ - rminZ) * sc);
+    /* 경계 사각 프레임은 paintMinimap.zoneFrame 이 고대비로 그린다(중복 제거) */
     if (A1.mode === 'inn') {
       dot(X(INN_HATCH.x), Z(INN_HATCH.z), 5.4 * u, '#ffb765', '#17120b');
       dot(X(INN_EXIT.x), Z(INN_EXIT.z), 5.0 * u, '#c9a44c', '#17120b');
@@ -7872,11 +7900,14 @@
       el('a1Zone').classList.remove('a1-hidden');
       /* HUD v3(PR #806) — 초상화·미니맵 페인터·레이아웃·상태를 mountHudV3 인스턴스(A1Hud)로 일원화 */
       var h0 = hudApi();
-      if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); }
+      if (h0) { h0.setMinimapPainter(paintMinimap); h0.setPortrait('./assets/portraits/act1-hero-' + S.classId + '-' + (S.gender === 'f' ? 'f' : 'm') + '.jpg'); if (h0.setSkillIcons) h0.setSkillIcons(CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior); }
       /* 탐험 퀵슬롯(4번칸) = 주인공 개인 귀환 포탈(PR #821) — 푸른 차원 균열 문양 */
       if (h0 && h0.setSlots) {
-        var portalIco = '<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="20" cy="20" rx="11" ry="14" fill="none" stroke="#8fd0ff" stroke-width="2.2"/><ellipse cx="20" cy="20" rx="6.5" ry="9" fill="none" stroke="#c9ecff" stroke-width="1.6" opacity=".85"/><circle cx="20" cy="20" r="2.6" fill="#e6f7ff"/></svg>';
-        var whistleIco = '<svg viewBox="0 0 40 40" aria-hidden="true"><path d="M6 24c0-5 4-9 9-9h11l8-6v14c0 6-5 10-11 10H15c-5 0-9-4-9-9z" fill="none" stroke="#f0cf86" stroke-width="2.2" stroke-linejoin="round"/><circle cx="14" cy="24" r="3.2" fill="none" stroke="#ffe9b4" stroke-width="1.8"/><path d="M28 15l6-2M29 10l4-3" stroke="#f0cf86" stroke-width="1.8" stroke-linecap="round"/></svg>';
+        /* 탐험 퀵슬롯 4·5번 — 기존 저장소 실사 PNG 재사용(2026-12-27):
+         *  4번 = 주인공 개인 귀환 포탈 → 푸른 차원 균열 오브(b22-wpn-orb-sapphire.png)
+         *  5번 = 군마 호루라기(소환·탑승·하차) → 야생 군마(b20-wild-dappled-horse.png) */
+        var portalIco = '<img class="hv3-slot__img" src="./assets/icons/glb/b22-wpn-orb-sapphire.png" alt="" aria-hidden="true" draggable="false">';
+        var whistleIco = '<img class="hv3-slot__img" src="./assets/icons/glb/b20-wild-dappled-horse.png" alt="" aria-hidden="true" draggable="false">';
         var sl = []; for (var si = 0; si < 8; si++) sl.push(null);
         sl[4] = { icon: portalIco, count: '' };
         sl[5] = { icon: whistleIco, count: '' };   /* 탐험 슬롯 5번 — 군마 호루라기(소환·탑승·하차) PR #843-3 */
