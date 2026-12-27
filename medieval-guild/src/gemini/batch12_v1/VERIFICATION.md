@@ -130,3 +130,10 @@ node --test medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs  # → 5/5 
 - P1-2: 매도 권위 재고 스냅샷 exact 증거 필수, 위조 가족(미보유/계정/캐릭터/item/kind/revision/소비/위치/수량/여분·누락 필드/getter/tx 충돌) 거부 QA. 선택권→책 전환 UID 매도는 전환 영수증 결속 시 허용.
 - QA: `node --test qa/test_batch12.mjs` 8/8 PASS (기존 7 + v1.4.0 P1 1건 묶음).
 - 미검증: host CAS 실연결·본편 배선·실기기. `verified:false`/`applied:false` 유지.
+
+## v1.5.0 보완 (MUSE, DOT 8133324532 조건부 HOLD 1건 · 로컬 작업)
+- 기준: Draft #868 exact head `859cef1ce5e6244759afc8f0133ed31d498c08d5` 로컬 사본, 본편 0줄, 머지 금지 유지.
+- 반례 재현(수정 전): 동일 UID 변경권 3장 → 전직 소비 잔2 → NPC 매도 잔1 → 남은 1장 전직 변경이 직전 잔량=현재 보유량 강제로 `SCROLL_ALREADY_CONSUMED` 거부.
+- 수정: 외부 전이 영수증 체인(`externalTransitions`)으로 매도/창고 입출고/구매/드랍의 정당한 보유량 변화를 결속하고, 무영수증 위조 증가/감소·체인 공백·kind 부호 불일치·순변화 0 우회·영수증 재사용·종단 UID 부활은 거부. 계보는 history에 기록돼 재로드 재도출·변조 검출까지 이어진다.
+- QA: `node --test qa/test_batch12.mjs` 9/9 PASS (기존 8 + v1.5.0 혼합 경로 3→2→1→0 묶음).
+- 미검증: host CAS/재고 원장 실연결·본편 배선·실기기. `verified:false`/`applied:false` 유지.

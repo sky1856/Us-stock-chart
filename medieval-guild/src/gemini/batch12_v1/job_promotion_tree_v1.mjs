@@ -85,15 +85,41 @@
  *   전파하지 않고 fail-closed 로 거부한다. v1.1.0 이하 state 는 거부되며
  *   마이그레이션은 호스트 책임이다. 성공한 다음 state 는 JSON 직렬화 후
  *   다시 검증(재로드) 가능한 범위 안에 있다.
+ * v1.5.0 변경권 스택 외부 전이 계보 (닷 8133324532 조건부 HOLD):
+ * - 같은 UID 스택은 전직 소비 사이 NPC 매도·창고 입출고·구매 같은
+ *   정당한 외부 변화로 보유량이 바뀔 수 있다. 직전 전직 잔량과 현재
+ *   보유량이 다르면 scrollEvidence.externalTransitions 에 호스트 재고
+ *   원장의 전이 영수증 체인이 필수다. 각 영수증은 { receiptId, kind,
+ *   accountId, characterId, itemUid, itemId, qtyBefore, qtyAfter,
+ *   deltaQty } 정확히 이 필드만 허용하고, kind 부호(npc_sale/
+ *   stash_deposit 감소, shop_purchase/stash_withdraw/drop_grant 증가)와
+ *   deltaQty, 체인 연속성(직전 잔량 → … → 현재 보유량)이 모두 맞아야
+ *   한다. 영수증 없는 증가/감소, 체인 공백, 부호 불일치, 순변화 0 인
+ *   우회 체인, 영수증 재사용은 거부한다. 잔량 0 으로 종단 소비된 UID 는
+ *   구매 영수증을 붙여도 되살릴 수 없다(새 UID 필요).
+ * - 사용한 계보 영수증은 history 레코드 scrollExternalTransitions 에
+ *   그대로 기록돼 재로드 재도출에서도 같은 체인 검증을 받으며,
+ *   hostCasCandidate.scrollExternalTransitionReceiptIds 로 호스트가
+ *   자기 원장에서 각 영수증을 정확히 한 번 대조·소비해야 한다.
+ *   영수증 자체의 진위는 여전히 호스트 CAS 몫이라 verified 는 false 다.
  */
 
 export const MODULE_ID = 'job_promotion_tree_v1';
-export const MODULE_VERSION = '1.4.0';
+export const MODULE_VERSION = '1.5.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 export const MAX_HISTORY = 2048;
 export const MAX_NPC_DISTANCE_M = 5;
 export const CHANGE_SCROLL_ITEM_ID = 'promotion_change_scroll';
+export const MAX_SCROLL_EXTERNAL_TRANSITIONS = 64;
+/** 변경권 스택 외부 전이 종류와 보유량 변화 부호 정본 (v1.5.0). */
+export const SCROLL_EXTERNAL_TRANSITION_SIGNS = Object.freeze({
+  npc_sale: -1,
+  stash_deposit: -1,
+  shop_purchase: 1,
+  stash_withdraw: 1,
+  drop_grant: 1,
+});
 
 export const BASE_CLASSES = Object.freeze(['warrior', 'archer', 'mage', 'rogue']);
 
@@ -356,8 +382,14 @@ const HISTORY_KEYS = [
   // v1.4.0 스택 변경권 부분 소비: 사용 전 보유/사용 후 잔량.
   // v1.3.0 레코드는 이 두 필드가 없으며 owned=1/remaining=0 으로 읽는다.
   'scrollOwnedQty', 'scrollRemainingQty',
+  // v1.5.0 외부 전이 계보 영수증 체인. v1.4.0 레코드는 이 필드가
+  // 없고 빈 체인으로, v1.3.0 레코드는 수량 필드도 없이 읽는다.
+  'scrollExternalTransitions',
 ];
-const LEGACY_HISTORY_KEYS = HISTORY_KEYS.slice(0, -2);
+const V14_HISTORY_KEYS = HISTORY_KEYS.slice(0, -1);
+const LEGACY_HISTORY_KEYS = HISTORY_KEYS.slice(0, -3);
+// 수량 필드 없이 계보 필드만 있는 혼합 레코드도 같은 레거시로 읽는다.
+const LEGACY_WITH_LINEAGE_HISTORY_KEYS = [...LEGACY_HISTORY_KEYS, 'scrollExternalTransitions'];
 
 const HISTORY_KINDS = Object.freeze(['PROMOTE_TIER_1', 'ADVANCE_FINAL', 'CHANGE_BRANCH']);
 
@@ -368,17 +400,84 @@ function snapshotHistory(rawHistory) {
   for (const rawRecord of snap.value) {
     let recordSnap = snapshotExactObject(rawRecord, HISTORY_KEYS);
     if (!recordSnap.ok) {
-      const legacySnap = snapshotExactObject(rawRecord, LEGACY_HISTORY_KEYS);
-      if (!legacySnap.ok) {
-        return recordSnap.error === 'INVALID_OBJECT'
-          ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
-          : recordSnap;
+      const v14Snap = snapshotExactObject(rawRecord, V14_HISTORY_KEYS);
+      if (v14Snap.ok) {
+        recordSnap = { ok: true, value: { ...v14Snap.value, scrollExternalTransitions: [] } };
+      } else {
+        let legacySnap = snapshotExactObject(rawRecord, LEGACY_HISTORY_KEYS);
+        if (legacySnap.ok) {
+          legacySnap = { ok: true, value: { ...legacySnap.value, scrollExternalTransitions: [] } };
+        } else {
+          legacySnap = snapshotExactObject(rawRecord, LEGACY_WITH_LINEAGE_HISTORY_KEYS);
+        }
+        if (!legacySnap.ok) {
+          return recordSnap.error === 'INVALID_OBJECT'
+            ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
+            : recordSnap;
+        }
+        recordSnap = { ok: true, value: { ...legacySnap.value, scrollOwnedQty: null, scrollRemainingQty: null } };
       }
-      recordSnap = { ok: true, value: { ...legacySnap.value, scrollOwnedQty: null, scrollRemainingQty: null } };
     }
     records.push(recordSnap.value);
   }
   return { ok: true, value: records };
+}
+
+const SCROLL_EXTERNAL_TRANSITION_KEYS = [
+  'receiptId', 'kind', 'accountId', 'characterId', 'itemUid', 'itemId',
+  'qtyBefore', 'qtyAfter', 'deltaQty',
+];
+
+/**
+ * 변경권 스택 외부 전이 영수증 체인 검증 (v1.5.0).
+ * startQty(직전 전직 잔량)에서 endQty(현재 보유량)까지 각 영수증이
+ * 끊김 없이 이어져야 한다. 순변화 0 이면 빈 체인만 허용해 우회
+ * 체인으로 영수증을 세탁하지 못하게 하고, 변화가 있는데 체인이
+ * 비면 SCROLL_QTY_LINEAGE_REQUIRED 로 거부한다(위조 증가/감소 차단).
+ * reservedIds 에 이미 있는 영수증 id 는 재사용으로 거부한다.
+ */
+function snapshotScrollExternalTransitions(raw, identity, startQty, endQty, reservedIds) {
+  const snap = snapshotArrayValues(raw, MAX_SCROLL_EXTERNAL_TRANSITIONS);
+  if (!snap.ok) return { ok: false, error: 'INVALID_SCROLL_EXTERNAL_TRANSITIONS' };
+  if (startQty === endQty) {
+    return snap.value.length === 0
+      ? { ok: true, value: [] }
+      : { ok: false, error: 'SCROLL_QTY_LINEAGE_NET_ZERO' };
+  }
+  if (snap.value.length === 0) return { ok: false, error: 'SCROLL_QTY_LINEAGE_REQUIRED' };
+  const receipts = [];
+  const seen = new Set();
+  let qty = startQty;
+  for (const rawReceipt of snap.value) {
+    const receiptSnap = snapshotExactObject(rawReceipt, SCROLL_EXTERNAL_TRANSITION_KEYS);
+    if (!receiptSnap.ok) return { ok: false, error: 'INVALID_SCROLL_EXTERNAL_TRANSITION' };
+    const r = receiptSnap.value;
+    if (!isStrictString(r.receiptId)) return { ok: false, error: 'INVALID_SCROLL_TRANSITION_RECEIPT_ID' };
+    if (seen.has(r.receiptId) || reservedIds.has(r.receiptId)) {
+      return { ok: false, error: 'SCROLL_TRANSITION_RECEIPT_REUSED', detail: r.receiptId };
+    }
+    seen.add(r.receiptId);
+    if (!Object.prototype.hasOwnProperty.call(SCROLL_EXTERNAL_TRANSITION_SIGNS, r.kind)) {
+      return { ok: false, error: 'INVALID_SCROLL_TRANSITION_KIND', detail: r.kind };
+    }
+    if (r.accountId !== identity.accountId) return { ok: false, error: 'SCROLL_TRANSITION_ACCOUNT_MISMATCH' };
+    if (r.characterId !== identity.characterId) return { ok: false, error: 'SCROLL_TRANSITION_CHARACTER_MISMATCH' };
+    if (r.itemUid !== identity.itemUid) return { ok: false, error: 'SCROLL_TRANSITION_UID_MISMATCH' };
+    if (r.itemId !== CHANGE_SCROLL_ITEM_ID) return { ok: false, error: 'SCROLL_TRANSITION_ITEM_MISMATCH' };
+    if (!isStrictNonNegInt(r.qtyBefore, 99) || !isStrictNonNegInt(r.qtyAfter, 99)
+      || typeof r.deltaQty !== 'number' || !Number.isSafeInteger(r.deltaQty)
+      || r.deltaQty === 0 || r.deltaQty !== r.qtyAfter - r.qtyBefore) {
+      return { ok: false, error: 'SCROLL_TRANSITION_QTY_MISMATCH' };
+    }
+    if (Math.sign(r.deltaQty) !== SCROLL_EXTERNAL_TRANSITION_SIGNS[r.kind]) {
+      return { ok: false, error: 'SCROLL_TRANSITION_KIND_SIGN_MISMATCH', detail: r.kind };
+    }
+    if (r.qtyBefore !== qty) return { ok: false, error: 'SCROLL_QTY_LINEAGE_GAP', detail: r.receiptId };
+    qty = r.qtyAfter;
+    receipts.push(r);
+  }
+  if (qty !== endQty) return { ok: false, error: 'SCROLL_QTY_LINEAGE_GAP' };
+  return { ok: true, value: receipts };
 }
 
 /**
@@ -435,7 +534,8 @@ function deriveFromHistory(records, identity) {
         return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
-      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null) {
+      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null
+        || !Array.isArray(r.scrollExternalTransitions) || r.scrollExternalTransitions.length !== 0) {
         return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
       }
       if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
@@ -449,7 +549,8 @@ function deriveFromHistory(records, identity) {
         return { ok: false, error: 'HISTORY_QUEST_ID_MISMATCH', detail: i };
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
-      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null) {
+      if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null
+        || !Array.isArray(r.scrollExternalTransitions) || r.scrollExternalTransitions.length !== 0) {
         return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
       }
       if (seenIds.has(r.questReceiptId)) return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.questReceiptId };
@@ -473,13 +574,26 @@ function deriveFromHistory(records, identity) {
       if (seenIds.has(r.scrollItemUid) || r.txId === r.scrollItemUid) {
         return { ok: false, error: 'DUPLICATE_HISTORY_ID', detail: r.scrollItemUid };
       }
-      // 스택 잔량이 남으면 같은 UID 재사용 가능하되 보유량이 직전
-      // 잔량과 정확히 이어져야 한다. 잔량 0 에서만 종단 소비다.
-      if (scrollRemainingByUid.has(r.scrollItemUid)) {
-        if (scrollRemainingByUid.get(r.scrollItemUid) !== scrollOwnedQty) {
-          return { ok: false, error: 'HISTORY_SCROLL_QTY_LINEAGE_MISMATCH', detail: i };
-        }
+      // 스택 잔량이 남으면 같은 UID 재사용 가능하되, 보유량 변화는
+      // 외부 전이 영수증 체인으로 직전 잔량에서 이어져야 한다
+      // (매도/창고/구매 등 정당한 외부 변화 허용, 무영수증 위조 거부).
+      // 잔량 0 종단 소비 뒤에는 어떤 체인으로도 되살릴 수 없다.
+      const priorRemaining = scrollRemainingByUid.has(r.scrollItemUid)
+        ? scrollRemainingByUid.get(r.scrollItemUid)
+        : null;
+      if (priorRemaining === 0) {
+        return { ok: false, error: 'HISTORY_SCROLL_ALREADY_CONSUMED', detail: i };
       }
+      const lineage = snapshotScrollExternalTransitions(
+        r.scrollExternalTransitions,
+        { accountId: identity.accountId, characterId: identity.characterId, itemUid: r.scrollItemUid },
+        priorRemaining ?? scrollOwnedQty,
+        scrollOwnedQty,
+        new Set([...seenIds, r.txId, r.scrollItemUid]),
+      );
+      if (!lineage.ok) return { ...lineage, detail: lineage.detail ?? i };
+      for (const receipt of lineage.value) seenIds.add(receipt.receiptId);
+      r.scrollExternalTransitions = lineage.value;
       scrollRemainingByUid.set(r.scrollItemUid, scrollRemainingQty);
       if (scrollRemainingQty === 0) consumedScrollItemUids.push(r.scrollItemUid);
     }
@@ -510,7 +624,16 @@ function historiesEqual(a, b) {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     for (const key of HISTORY_KEYS) {
-      if (a[i][key] !== b[i][key]) return false;
+      if (key === 'scrollExternalTransitions') {
+        const la = a[i][key];
+        const lb = b[i][key];
+        if (!Array.isArray(la) || !Array.isArray(lb) || la.length !== lb.length) return false;
+        for (let j = 0; j < la.length; j++) {
+          for (const receiptKey of SCROLL_EXTERNAL_TRANSITION_KEYS) {
+            if (la[j][receiptKey] !== lb[j][receiptKey]) return false;
+          }
+        }
+      } else if (a[i][key] !== b[i][key]) return false;
     }
   }
   return true;
@@ -530,7 +653,12 @@ function freezeState(s) {
     consumedTxIds: Object.freeze([...s.consumedTxIds]),
     consumedReceiptIds: Object.freeze([...s.consumedReceiptIds]),
     consumedScrollItemUids: Object.freeze([...s.consumedScrollItemUids]),
-    history: Object.freeze(s.history.map((record) => Object.freeze({ ...record }))),
+    history: Object.freeze(s.history.map((record) => Object.freeze({
+      ...record,
+      scrollExternalTransitions: Object.freeze(
+        (record.scrollExternalTransitions ?? []).map((receipt) => Object.freeze({ ...receipt })),
+      ),
+    }))),
   });
 }
 
@@ -545,7 +673,7 @@ function validateState(raw) {
   if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_STATE' } : snap;
   const s = snap.value;
   if (s.moduleId !== MODULE_ID) return { ok: false, error: 'INVALID_MODULE_ID' };
-  if (s.version !== MODULE_VERSION && s.version !== '1.3.0') return { ok: false, error: 'INVALID_VERSION' };
+  if (s.version !== MODULE_VERSION && s.version !== '1.4.0' && s.version !== '1.3.0') return { ok: false, error: 'INVALID_VERSION' };
   if (!isStrictString(s.accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
   if (!isStrictString(s.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
   // state 경계에서도 호스트형 'ranger' 를 받아 모듈형으로 정규화한다.
@@ -734,14 +862,25 @@ const SCROLL_EVIDENCE_KEYS = [
   'consumed', 'observedRevision',
   // v1.4.0 스택 부분 소비: 보유 ownedQty 중 consumedQty=1 사용.
   'ownedQty', 'consumedQty', 'remainingQty',
+  // v1.5.0 외부 전이 계보 영수증 체인 (v1.4.0 증거는 이 필드 없이
+  // 빈 체인으로 읽으며, 그 경우 보유량이 직전 잔량과 같아야 한다).
+  'externalTransitions',
 ];
+const LEGACY_SCROLL_EVIDENCE_KEYS = SCROLL_EVIDENCE_KEYS.slice(0, -1);
 
 /** 변경권 증거 결속: 정본 아이템·소유자·전이·revision·미소비·원장 중복 금지. */
 function validateScrollEvidence(ctx, state, transition) {
   if (!isStrictString(ctx.scrollItemUid)) return { ok: false, error: 'INVALID_SCROLL_ITEM_UID' };
 
-  const snap = snapshotExactObject(ctx.scrollEvidence, SCROLL_EVIDENCE_KEYS);
-  if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_SCROLL_EVIDENCE' } : snap;
+  let snap = snapshotExactObject(ctx.scrollEvidence, SCROLL_EVIDENCE_KEYS);
+  if (!snap.ok) {
+    const legacySnap = snapshotExactObject(ctx.scrollEvidence, LEGACY_SCROLL_EVIDENCE_KEYS);
+    if (legacySnap.ok) {
+      snap = { ok: true, value: { ...legacySnap.value, externalTransitions: [] } };
+    } else {
+      return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_SCROLL_EVIDENCE' } : snap;
+    }
+  }
   const ev = snap.value;
   if (ev.scrollItemUid !== ctx.scrollItemUid) return { ok: false, error: 'SCROLL_EVIDENCE_UID_MISMATCH' };
   if (ev.itemId !== CHANGE_SCROLL_ITEM_ID) return { ok: false, error: 'SCROLL_EVIDENCE_ITEM_MISMATCH' };
@@ -762,18 +901,40 @@ function validateScrollEvidence(ctx, state, transition) {
     return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
   }
   const priorUses = state.history.filter((record) => record.scrollItemUid === ctx.scrollItemUid);
-  if (priorUses.length > 0) {
-    const lastRemaining = priorUses[priorUses.length - 1].scrollRemainingQty ?? 0;
-    if (lastRemaining < 1 || ev.ownedQty !== lastRemaining) {
-      return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
-    }
+  const lastRemaining = priorUses.length > 0
+    ? (priorUses[priorUses.length - 1].scrollRemainingQty ?? 0)
+    : null;
+  if (lastRemaining === 0) return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
+  const reservedIds = new Set([
+    ctx.txId, ctx.scrollItemUid,
+    ...state.consumedTxIds, ...state.consumedReceiptIds, ...state.consumedScrollItemUids,
+  ]);
+  for (const record of state.history) {
+    reservedIds.add(record.txId);
+    if (record.questReceiptId) reservedIds.add(record.questReceiptId);
+    for (const receipt of record.scrollExternalTransitions ?? []) reservedIds.add(receipt.receiptId);
   }
+  const lineage = snapshotScrollExternalTransitions(
+    ev.externalTransitions,
+    { accountId: state.accountId, characterId: state.characterId, itemUid: ctx.scrollItemUid },
+    lastRemaining ?? ev.ownedQty,
+    ev.ownedQty,
+    reservedIds,
+  );
+  if (!lineage.ok) return lineage;
   if (ctx.scrollItemUid === ctx.txId
     || state.consumedTxIds.includes(ctx.scrollItemUid)
     || state.consumedReceiptIds.includes(ctx.scrollItemUid)) {
     return { ok: false, error: 'SCROLL_UID_COLLISION' };
   }
-  return { ok: true, scrollItemUid: ctx.scrollItemUid, ownedQty: ev.ownedQty, consumedQty: 1, remainingQty: ev.remainingQty };
+  return {
+    ok: true,
+    scrollItemUid: ctx.scrollItemUid,
+    ownedQty: ev.ownedQty,
+    consumedQty: 1,
+    remainingQty: ev.remainingQty,
+    externalTransitions: lineage.value,
+  };
 }
 
 function candidateResult(state, event, hostCasCandidate, extra = {}) {
@@ -809,6 +970,7 @@ function nextState(state, ctx, transition) {
     scrollItemUid: transition.scrollItemUid ?? null,
     scrollOwnedQty: transition.scrollOwnedQty ?? null,
     scrollRemainingQty: transition.scrollRemainingQty ?? null,
+    scrollExternalTransitions: transition.scrollExternalTransitions ?? [],
     npcId: transition.npcId,
     distanceM: transition.distanceM,
   };
@@ -1064,6 +1226,7 @@ export function changePromotionWithScroll(rawState, rawInput) {
         scrollItemUid: scroll.scrollItemUid,
         scrollOwnedQty: scroll.ownedQty,
         scrollRemainingQty: scroll.remainingQty,
+        scrollExternalTransitions: scroll.externalTransitions,
         npcId: npc.npcId, distanceM: npc.distanceM,
       }),
       'PROMOTION_CHANGED',
@@ -1080,6 +1243,12 @@ export function changePromotionWithScroll(rawState, rawInput) {
         scrollOwnedQty: scroll.ownedQty,
         scrollConsumedQty: scroll.consumedQty,
         scrollRemainingQty: scroll.remainingQty,
+        scrollExternalTransitions: Object.freeze(
+          scroll.externalTransitions.map((receipt) => Object.freeze({ ...receipt })),
+        ),
+        scrollExternalTransitionReceiptIds: Object.freeze(
+          scroll.externalTransitions.map((receipt) => receipt.receiptId),
+        ),
         npcId: npc.npcId,
         distanceM: npc.distanceM,
       },

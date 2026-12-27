@@ -49,3 +49,8 @@ npm test
 - P1-2 매도 권위 증거: `sellBookToNpc`는 호스트 원장 `inventoryEvidence`(accountId/characterId/canonical itemId/skillId/kind/itemUid/itemUids/ownedQty/observedRevision/consumed=false/previousItemId/transitionReceiptId/location='inventory', exact 필드)를 필수로 요구한다. 미보유·수량 부족·이미 소비·계정/캐릭터/revision/item 불일치는 후보 없음, `evidenceComplete`는 검증 통과 후에만 true. 선택권→책 전환 UID는 `previousItemId`+`transitionReceiptId`로 구분해 정상 매도를 막지 않고, 전환 영수증 없는 이전 타입 주장은 거부한다. 호스트 CAS는 UID 소진/스택 차감+금화 증가를 같은 tx로 원자 적용해야 한다.
 - 선택권 전환 증거 `ownedQty`는 소유 총수(>=1)로 정정(2개 소유 시 전환 가능). v1.3.0 전직/창고 state는 검증 후 v1.4.0으로 올려 수용한다.
 - 전부 `applied:false`/`verified:false`, 실제 host CAS·본편 배선·실기기 미검증.
+
+## v1.5.0 (DOT 8133324532 조건부 HOLD 1건)
+- 변경권 스택 외부 전이 계보: 같은 UID 3장 → 전직 소비(잔2) → NPC 1장 매도(잔1) → 마지막 1장 전직 변경(잔0) 혼합 경로 허용. 직전 전직 잔량과 현재 보유량이 다르면 `scrollEvidence.externalTransitions`에 호스트 재고 원장 전이 영수증 체인(`receiptId/kind/accountId/characterId/itemUid/itemId/qtyBefore/qtyAfter/deltaQty`, kind 부호·체인 연속성·영수증 1회 사용)이 필수이며, 무영수증 증가/감소·체인 공백·부호 불일치·순변화 0 우회·영수증 재사용은 거부한다. 잔량 0 종단 소비 UID는 구매 영수증으로도 되살릴 수 없다.
+- 계보 영수증은 history `scrollExternalTransitions`에 기록돼 재로드 재도출에서도 검증되고, `hostCasCandidate.scrollExternalTransitionReceiptIds`로 호스트가 자기 원장에서 각 영수증을 정확히 한 번 대조·소비해야 한다. v1.4.0/v1.3.0 전직·창고 state는 검증 후 v1.5.0으로 올려 수용한다.
+- 전부 `applied:false`/`verified:false`, 실제 host CAS·본편 배선·실기기 미검증.
