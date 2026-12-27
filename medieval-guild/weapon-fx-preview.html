@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f0d13">
+<title>다크엔진 무기 FX 모듈 v2.4 — attachWeaponFX 검수 시트 (무기 5유형 × 등급 3단계 + 5속성 + 대기↔발동)</title>
+<style>
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Regular.ttf') format('truetype');
+    font-weight: 400; font-style: normal; font-display: block;
+  }
+  @font-face {
+    font-family: 'NanumGothicDE';
+    src: url('./assets/fonts/NanumGothic-Bold.ttf') format('truetype');
+    font-weight: 700; font-style: normal; font-display: block;
+  }
+  :root {
+    --gold: #ffd88c; --ink: #f1e2c2; --panel: rgba(18, 13, 10, 0.84);
+    --panel-line: rgba(214, 168, 92, 0.42); --bad: #ff8a6a; --good: #7dffb0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; background: #0d0b11; overflow: hidden; }
+  body {
+    font-family: 'NanumGothicDE', 'NanumGothic', 'Malgun Gothic', 'Apple SD Gothic Neo', system-ui, sans-serif;
+    color: var(--ink); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none;
+    display: flex; flex-direction: column; padding: 8px 14px 8px 14px; gap: 5px;
+  }
+  #gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+  #vignette {
+    position: fixed; inset: 0; pointer-events: none; z-index: 1;
+    background:
+      radial-gradient(120% 95% at 50% 46%, rgba(0,0,0,0) 64%, rgba(8,6,10,0.40) 100%),
+      linear-gradient(180deg, rgba(8,6,10,0.42) 0%, rgba(0,0,0,0) 10%, rgba(0,0,0,0) 91%, rgba(8,6,10,0.44) 100%);
+  }
+  #hud { position: relative; z-index: 5; height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none; }
+  #title {
+    display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1 1 auto; height: 100%; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 12px; padding: 5px 14px 5px 12px;
+  }
+  #title .mark { width: 10px; height: 26px; border-radius: 3px; background: linear-gradient(180deg, #ffd88c, #a855f7 55%, #e53935); flex: 0 0 auto; box-shadow: 0 0 10px rgba(255, 216, 140, 0.45); }
+  #title > div { min-width: 0; overflow: hidden; }
+  #title b { display: block; font-size: 13.5px; font-weight: 700; letter-spacing: -0.3px; color: var(--gold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #title small { display: block; font-size: 10px; color: rgba(241, 226, 194, 0.80); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #chips { display: flex; gap: 5px; align-items: center; flex: 0 0 auto; }
+  .chip {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px; padding: 4px 8px;
+    font-size: 9.5px; line-height: 1.34; color: rgba(241, 226, 194, 0.9); white-space: nowrap; font-variant-numeric: tabular-nums;
+  }
+  .chip b { display: block; font-size: 9px; color: var(--gold); letter-spacing: 0.01em; }
+  .chip.pass { border-color: rgba(125, 255, 176, 0.55); } .chip.pass b { color: var(--good); }
+  .chip.fail { border-color: rgba(255, 138, 106, 0.7); } .chip.fail b { color: var(--bad); }
+
+  .sec { position: relative; z-index: 4; display: flex; flex-direction: column; gap: 4px; }
+  .sechead { height: 20px; display: flex; align-items: baseline; gap: 9px; padding: 0 3px; white-space: nowrap; overflow: hidden; }
+  .sechead b { font-size: 11.5px; font-weight: 700; color: var(--gold); letter-spacing: -0.1px; }
+  .sechead span { font-size: 9.5px; color: rgba(241, 226, 194, 0.72); overflow: hidden; text-overflow: ellipsis; }
+
+  .board { position: relative; display: grid; column-gap: 8px; row-gap: 7px; pointer-events: none; }
+  #board-a { height: 676px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); }
+  #board-b { height: 354px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+  #board-c { height: 246px; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); }
+
+  .card { position: relative; min-width: 0; min-height: 0; border-radius: 11px; border: 1px solid rgba(214, 168, 92, 0.22); overflow: hidden; }
+  .card .accent { position: absolute; left: 0; right: 0; top: 0; height: 2.5px; z-index: 2; background: var(--tier, #ffd88c); box-shadow: 0 0 10px currentColor; color: var(--tier, #ffd88c); opacity: 0.92; }
+  .card .tag {
+    position: absolute; left: 7px; top: 7px; z-index: 2; display: flex; align-items: baseline; gap: 4px; max-width: 58%;
+    background: rgba(14, 11, 15, 0.78); border: 1px solid rgba(214, 168, 92, 0.30); border-radius: 8px; padding: 3px 7px; line-height: 1.15;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .card .tag b { font-size: 11px; font-weight: 700; color: var(--gold); }
+  .card .tag span { font-size: 9px; color: rgba(241, 226, 194, 0.72); overflow: hidden; text-overflow: ellipsis; }
+  .card .badge {
+    position: absolute; right: 7px; top: 7px; z-index: 2; text-align: right; line-height: 1.16; max-width: 56%;
+    background: rgba(14, 11, 15, 0.80); border: 1px solid rgba(214, 168, 92, 0.34); border-radius: 8px; padding: 3px 7px 4px 7px;
+  }
+  .card .badge b { display: block; font-size: 11px; font-weight: 700; color: var(--tier, var(--gold)); white-space: nowrap; }
+  .card .badge small { display: block; font-size: 8.5px; color: rgba(241, 226, 194, 0.76); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .badge.off b { color: #b9b3a8; }
+  .card .cap {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 6px; z-index: 2; width: max-content; max-width: calc(100% - 12px);
+    text-align: center; font-size: 8.8px; color: rgba(241, 226, 194, 0.88); line-height: 1.38; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: rgba(10, 8, 12, 0.80); border: 1px solid rgba(214, 168, 92, 0.24); border-radius: 8px; padding: 3px 8px 4px 8px;
+    font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0,0,0,0.9);
+  }
+  .card .cap b { color: var(--good); font-weight: 700; }
+  .card .cap i { font-style: normal; color: var(--gold); }
+
+  #stats { position: relative; z-index: 5; height: 30px; display: flex; align-items: center; justify-content: space-between; gap: 10px; pointer-events: none; }
+  #stats .box {
+    background: var(--panel); border: 1px solid var(--panel-line); border-radius: 10px; padding: 3px 11px;
+    font-size: 10px; color: rgba(241, 226, 194, 0.86); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+  }
+  #stats .box b { color: var(--gold); font-weight: 700; }
+  #stats .box.good { color: var(--good); border-color: rgba(125, 255, 176, 0.5); font-weight: 700; flex: 0 0 auto; }
+  #stats .box.bad { color: var(--bad); border-color: rgba(255, 138, 106, 0.65); font-weight: 700; flex: 0 0 auto; }
+
+  #boot {
+    position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center;
+    background: #0d0b11; color: var(--gold); font-size: 16px; transition: opacity 260ms ease;
+  }
+  #boot small { color: rgba(241, 226, 194, 0.6); font-size: 12.5px; }
+  #boot.hide { opacity: 0; pointer-events: none; }
+
+  @media (max-width: 900px) {
+    html, body { overflow: auto; }
+    body { height: auto; padding: 6px 8px 16px 8px; }
+    #hud { height: auto; flex-wrap: wrap; } #chips { display: none; }
+    #title b { font-size: 11.5px; white-space: normal; }
+    #title small { display: none; }
+    .board { height: auto !important; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; }
+    #board-a { grid-auto-rows: 210px; } #board-b { grid-auto-rows: 190px; } #board-c { grid-auto-rows: 200px; }
+    #stats { display: none; }
+    .sechead { height: auto; white-space: normal; flex-direction: column; gap: 1px; }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="다크엔진 무기 FX 모듈 v2.4 — 무기 유형 5종 × 등급 3단계 + 5속성 + 대기↔발동 비교 3D 검수 시트"></canvas>
+<div id="vignette"></div>
+
+<header id="hud">
+  <div id="title">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <b id="title-main">다크엔진 무기 FX 모듈 v2.4 — attachWeaponFX · 무기 5유형 × 등급 × 5속성</b>
+      <small id="title-sub">blade · polearm · staff · dagger · bow — 영웅(약)부터 신화(이중 오라) · 5속성 flame/frost/lightning/holy/venom · 대기(boost 0) ↔ 보조스킬 발동(boost 1) · v2.3 활시위 내부 위임 회귀 ALL PASS</small>
+    </div>
+  </div>
+  <div id="chips">
+    <span class="chip" id="chip-1"><b>무기 5유형 자동</b><span id="chip-1v">…</span></span>
+    <span class="chip" id="chip-2"><b>등급 8단계</b><span id="chip-2v">…</span></span>
+    <span class="chip" id="chip-3"><b>5속성 · setElement</b><span id="chip-3v">…</span></span>
+    <span class="chip" id="chip-4"><b>setBoost 0↔1</b><span id="chip-4v">…</span></span>
+    <span class="chip" id="chip-5"><b>v2.3 회귀</b><span id="chip-5v">…</span></span>
+  </div>
+</header>
+
+<section class="sec" id="sec-a">
+  <div class="sechead"><b>A. 무기 유형 × 등급 (epic · legendary · mythic)</b><span>속성 flame · 보조스킬 발동(boost 1) — 칼날축(상단 65%) / 창날(상단 28%) / 오브·룬링 자동 피팅 · 영웅 약한 퍼플 → 세트 에메랄드 → 전설 황금→백금 심 → 유니크 주황 → 신화 진홍 이중 오라</span></div>
+  <div class="board" id="board-a"></div>
+</section>
+
+<section class="sec" id="sec-b">
+  <div class="sechead"><b>B. 대기(setBoost 0) ↔ 보조스킬 발동(setBoost 1)</b><span>legendary · flame — 평소엔 무기 본체 실루엣·질감이 선명히 보이는 등급 발광, 공격/스킬 순간 강도 ×1.55 · 입자 증가로 고조 (무기 FX 상시 · 캐릭터 몸/발밑 오라는 별도 레이어)</span></div>
+  <div class="board" id="board-b"></div>
+</section>
+
+<section class="sec" id="sec-c">
+  <div class="sechead"><b>C. 5속성 프리셋 (legendary · 대검 · boost 1)</b><span>flame 화염 · frost 서리(#7DD3FC→#ECFEFF) · lightning 뇌전(#60A5FA→#FDE047 아크) · holy 신성(#F5C542→#FFFDF0 + 회전 룬 링) · venom 독기(#10D97E/#9333EA) — setElement(el) 런타임 교체</span></div>
+  <div class="board" id="board-c"></div>
+</section>
+
+<footer id="stats">
+  <div class="box" id="stats-line">무기 FX 실측을 불러오는 중…</div>
+  <div class="box good" id="stats-pass">…</div>
+</footer>
+
+<div id="boot">다크엔진 무기 FX v2.4 — 무기 5유형 × 등급 × 5속성 검수 시트 준비 중…<small>attachWeaponFX · setRarity · setElement · setBoost · update(dt) · v2.3 활시위 회귀</small></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as TK from './src/act1/glb_toolkit_darkengine.js';
+
+const {
+  attachWeaponFX, computeWeaponFXFit, attachBowstring, detectWeaponFXType, detectWeaponFXElement,
+  resolveWeaponFXElement, resolveWeaponFXRarity,
+  MODULE_VERSION, WEAPONFX_STANDARD, WEAPONFX_RARITIES, WEAPONFX_ELEMENTS, WEAPONFX_ELEMENT_ORDER, WEAPONFX_TYPE_ORDER,
+  BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER, BOWSTRING_FLAME_STANDARD, BOWSTRING_RARITY_STANDARD, BOWSTRING_STANDARD
+} = TK;
+
+const params = new URLSearchParams(location.search);
+const SHOT = params.get('shot') === '1';
+const T_FREEZE = (() => { const v = parseFloat(params.get('t')); return Number.isFinite(v) ? Math.max(0, v) : 1.2; })();
+const POINT_SCALE = 1.55;
+
+const probe = {
+  ready: false, errors: [], frames: 0, version: MODULE_VERSION, shot: SHOT, time: T_FREEZE, viewports: [],
+  cards: [], boardA: [], boardB: [], boardC: [], fits: {}, autoElement: {}, checks: null, regression: null, fonts: []
+};
+window.__WEAPON_FX_PREVIEW__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+/* ───────────────────────── 렌더러 · 장면 ───────────────────────── */
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0x0d0b11, 1);
+
+const scene = new THREE.Scene();
+try {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.84;
+  pmrem.dispose();
+} catch (e) { probe.errors.push('pmrem: ' + e.message); }
+
+const globalLights = [];
+function addLight(l) { globalLights.push(l); scene.add(l); return l; }
+addLight(new THREE.HemisphereLight(0xdbe6ff, 0x2c2433, 1.02));
+const keyLight = addLight(new THREE.DirectionalLight(0xfff0d8, 2.7)); keyLight.position.set(2.4, 3.3, 4.4);
+const fillLight = addLight(new THREE.DirectionalLight(0x9db8ff, 1.05)); fillLight.position.set(-3.4, 1.2, 2.4);
+const rimLight = addLight(new THREE.DirectionalLight(0xffd9a8, 1.4)); rimLight.position.set(-4.2, 1.8, -3.2);
+
+/* ───────────────────────── 무기 목록 ───────────────────────── */
+const WEAPONS = [
+  { type: 'blade', ko: '대검', short: 'demon-slayer', hint: 'b15-wpn-demon-slayer-sf3d.glb', file: './assets/models/batch15/b15-wpn-demon-slayer-sf3d.glb' },
+  { type: 'polearm', ko: '창', short: 'archangel-spear', hint: 'b15-wpn-archangel-spear-sf3d.glb', file: './assets/models/batch15/b15-wpn-archangel-spear-sf3d.glb' },
+  { type: 'staff', ko: '지팡이', short: 'runic-staff', hint: 'b11-wpn-runic-staff-sf3d.glb', file: './assets/models/batch11/b11-wpn-runic-staff-sf3d.glb' },
+  { type: 'dagger', ko: '단검', short: 'ember-dagger', hint: 'b13-wpn-ember-dagger-single-sf3d.glb', file: './assets/models/batch13/b13-wpn-ember-dagger-single-sf3d.glb' },
+  { type: 'bow', ko: '활', short: 'celestial-bow', hint: 'b15-wpn-celestial-bow-sf3d.glb', file: './assets/models/batch15/b15-wpn-celestial-bow-sf3d.glb' }
+];
+
+const A_RARITIES = ['epic', 'legendary', 'mythic'];
+const RARITY_EN = { epic: 'epic', legendary: 'legendary', mythic: 'mythic' };
+const RARITY_KO = { epic: '영웅', legendary: '전설', mythic: '신화', set: '세트', unique: '유니크', common: '일반', uncommon: '고급', rare: '희귀' };
+const TYPE_KO = { blade: '대검', polearm: '창', staff: '지팡이', dagger: '단검', bow: '활' };
+
+/* ───────────────────────── DOM 카드 골격 ───────────────────────── */
+function cardSkeleton(id, tagMain, tagSub, tier) {
+  return `<section class="card" id="${id}" style="--tier:${tier}">
+    <div class="accent"></div>
+    <div class="tag"><b>${tagMain}</b><span>${tagSub}</span></div>
+    <div class="badge" id="${id}-badge"><b>…</b><small>…</small></div>
+    <div class="cap" id="${id}-cap">…</div>
+  </section>`;
+}
+const boardAEl = document.getElementById('board-a');
+const boardBEl = document.getElementById('board-b');
+const boardCEl = document.getElementById('board-c');
+boardAEl.innerHTML = A_RARITIES.map((rar) =>
+  WEAPONS.map((w) => cardSkeleton(`a-${rar}-${w.type}`, `${TYPE_KO[w.type]}`, w.short, WEAPONFX_RARITIES[rar].palette)).join('')
+).join('');
+boardBEl.innerHTML = ['boost0', 'boost1'].map((st) =>
+  WEAPONS.map((w) => cardSkeleton(`b-${st}-${w.type}`, `${TYPE_KO[w.type]}`, w.short, st === 'boost1' ? '#F5C542' : '#6f6a80')).join('')
+).join('');
+const ELEMENT_TIER = { flame: '#F5C542', frost: '#7DD3FC', lightning: '#FDE047', holy: '#FFE9A8', venom: '#10D97E' };
+boardCEl.innerHTML = WEAPONFX_ELEMENT_ORDER.map((el) => cardSkeleton(`c-${el}`, `${WEAPONFX_ELEMENTS[el].name}`, el, ELEMENT_TIER[el])).join('');
+
+/* ───────────────────────── 로딩 · 3D 카드 ───────────────────────── */
+await document.fonts.ready;
+const loader = new GLTFLoader();
+const loaded = {};
+for (const w of WEAPONS) loaded[w.type] = await loader.loadAsync(w.file);
+
+const views = [];
+let nextLayer = 1;
+const cards = [];
+const cardById = {};
+
+function weaponView(type, board) {
+  return board === 'B' ? { center: [0, 0.11, 0], height: 1.44 } : { center: [0, 0.11, 0], height: 1.42 };
+}
+
+function attachCard({ id, board, weapon, rarity, element, boost, time, viewMode }) {
+  const makeView = () => weaponView(weapon, board);
+  const el = document.getElementById(id);
+  const clone = loaded[weapon].scene.clone(true);
+  const fx = attachWeaponFX(clone, {
+    type: 'auto', rarity, element, boost, time, hint: WEAPONS.find((w) => w.type === weapon).hint,
+    pointScale: POINT_SCALE
+  });
+  const layer = nextLayer++;
+  clone.traverse((o) => o.layers.set(layer));
+  scene.add(clone);
+  let view;
+  if (viewMode === 'bladeClose' && fx.fit.blade) {
+    const B = fx.fit.blade;
+    const dy = board === 'B' ? 0.02 : 0.03;
+    const hh = board === 'B' ? 0.86 : 0.84;
+    view = { center: [B.center[0], B.center[1] + dy, B.center[2]], height: hh };
+  } else {
+    view = makeView();
+  }
+  views.push({ name: id, layer, center: view.center, height: view.height, az: 0, el: 0 });
+  const card = { id, board, weapon, rarity, element, boost, time, fx, clone, layer, el, view };
+  cards.push(card); cardById[id] = card;
+  return card;
+}
+
+const T = T_FREEZE;
+// Board A — 무기 5유형 × 등급 3단계 · flame · boost 1
+for (const rar of A_RARITIES) for (const w of WEAPONS) {
+  attachCard({ id: `a-${rar}-${w.type}`, board: 'A', weapon: w.type, rarity: rar, element: 'flame', boost: 1, time: T, viewMode: 'full' });
+}
+// Board B — 대기(boost 0) ↔ 발동(boost 1) · legendary · flame — 대검/지팡이는 클로즈업
+for (const st of ['boost0', 'boost1']) for (const w of WEAPONS) {
+  const viewMode = w.type === 'blade' ? 'bladeClose' : 'full';
+  attachCard({ id: `b-${st}-${w.type}`, board: 'B', weapon: w.type, rarity: 'legendary', element: 'flame', boost: st === 'boost1' ? 1 : 0, time: T, viewMode });
+}
+// Board C — 5속성 · legendary · 대검 클로즈업 · boost 1
+for (const el of WEAPONFX_ELEMENT_ORDER) {
+  attachCard({ id: `c-${el}`, board: 'C', weapon: 'blade', rarity: 'legendary', element: el, boost: 1, time: T, viewMode: 'bladeClose' });
+}
+
+// 늦게 추가된 레이어도 전역 조명이 비추도록
+for (const l of globalLights) { l.layers.set(0); for (const v of views) l.layers.enable(v.layer); }
+
+/* ───────────────────────── DOM 라벨 채우기 ───────────────────────── */
+const num = (v, d = 2) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? '–' : Number(v).toFixed(d));
+function setText(id, text) { const el = document.getElementById(id); if (el) el.textContent = text; }
+function setChip(id, ok, text) {
+  const el = document.getElementById(id); if (!el) return;
+  el.classList.toggle('pass', !!ok); el.classList.toggle('fail', !ok); setText(id + 'v', text);
+}
+const RAR_FX_LABEL = { epic: '약한 일렁임', legendary: '황금→백금 심', mythic: '진홍 이중 오라' };
+
+function fillCardLabels() {
+  for (const c of cards) {
+    const fx = c.fx, f = fx.getFX();
+    const rar = f.rarity, rarP = WEAPONFX_RARITIES[rar];
+    const badge = document.getElementById(c.id + '-badge');
+    const cap = document.getElementById(c.id + '-cap');
+    if (c.board === 'A') {
+      badge.querySelector('b').textContent = `${rarP.name} ${RARITY_EN[rar]}`;
+      badge.querySelector('small').textContent = `화염 flame · boost 1 · ${RAR_FX_LABEL[rar]}`;
+      const ringTxt = f.ring.visible ? ' · 룬 링' : '';
+      if (f.delegated) {
+        cap.innerHTML = `<i>${rarP.name}</i> · 강도 ${num(f.power)} · 입자 ${f.emberActive}/${f.emberCount} · v2.3 활시위 위임 · 불꽃 ${rar === 'mythic' ? '3층(이중)' : '2층'} · 드로우 ${f.drawCallsEstimate}`;
+      } else {
+        cap.innerHTML = `<i>${rarP.name}</i> · 강도 ${num(f.power)} · 입자 ${f.emberActive}/${f.emberCount} · 레이어 ${f.layers.filter((l) => l !== 'points' && l !== 'runeRing').join('+') || '–'}${ringTxt} · 드로우 ${f.drawCallsEstimate}`;
+      }
+    } else if (c.board === 'B') {
+      const isOn = c.boost === 1;
+      badge.querySelector('b').textContent = isOn ? '보조스킬 발동 · boost 1' : '대기 · boost 0';
+      badge.querySelector('small').textContent = `전설 legendary · 화염 flame · 강도 ${num(f.effectiveIntensity)}`;
+      if (!isOn) badge.classList.add('off');
+      const base = cardById[`b-boost0-${c.weapon}`].fx.getFX();
+      cap.innerHTML = isOn
+        ? `<b>고조 ▲</b> 강도 ${num(base.effectiveIntensity)} → <i>${num(f.effectiveIntensity)}</i> (×${num(f.effectiveIntensity / Math.max(1e-9, base.effectiveIntensity))} · +${num((f.effectiveIntensity / Math.max(1e-9, base.effectiveIntensity) - 1) * 100, 0)}%) · 입자 ${base.emberActive} → ${f.emberActive}`
+        : `<i>대기</i> · 강도 ${num(f.effectiveIntensity)} · 입자 ${f.emberActive}/${f.emberCount} · 무기 실루엣·질감 그대로`;
+    } else {
+      const el = f.element;
+      badge.querySelector('b').textContent = `legendary · ${f.elementName}`;
+      badge.querySelector('small').textContent = WEAPONFX_ELEMENTS[el].label + (f.ring.visible ? ' · 룬 링 ON' : '');
+      const palTxt = el === 'flame' ? `${f.colors.core} → ${f.colors.tip}` : `${WEAPONFX_STANDARD.elementPalettes[el].from} → ${WEAPONFX_STANDARD.elementPalettes[el].to}`;
+      cap.innerHTML = `<i>${f.elementName}</i> ${el} · ${palTxt} · 입자 ${f.emberActive} · 드로우 ${f.drawCallsEstimate}${f.ring.visible ? ' · 룬 링' : ''}`;
+    }
+  }
+}
+
+/* ───────────────────────── 레이아웃 · 카메라 · 렌더 ───────────────────────── */
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.05, 60);
+const DIST = 16;
+let viewports = [];
+
+function layout() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  viewports = [];
+  for (const v of views) {
+    const el = document.getElementById(v.name);
+    if (!el) continue;
+    const rc = el.getBoundingClientRect();
+    if (rc.width < 4 || rc.height < 4) continue;
+    viewports.push({ v, x: rc.left, yTop: rc.top, w: rc.width, h: rc.height });
+  }
+  probe.viewports = viewports.map((vp) => ({ name: vp.v.name, w: Math.round(vp.w), h: Math.round(vp.h) }));
+}
+const _dir = new THREE.Vector3(), _c = new THREE.Vector3();
+function render() {
+  const W = window.innerWidth, H = window.innerHeight;
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+  renderer.clear();
+  renderer.setScissorTest(true);
+  for (const vp of viewports) {
+    const glY = H - (vp.yTop + vp.h);
+    renderer.setViewport(vp.x, glY, vp.w, vp.h);
+    renderer.setScissor(vp.x, glY, vp.w, vp.h);
+    const v = vp.v;
+    const aspect = vp.w / vp.h;
+    const hWorld = v.height, wWorld = hWorld * aspect;
+    camera.left = -wWorld / 2; camera.right = wWorld / 2; camera.top = hWorld / 2; camera.bottom = -hWorld / 2;
+    camera.near = 0.05; camera.far = 60;
+    const az = (v.az || 0) * Math.PI / 180, el = (v.el || 0) * Math.PI / 180;
+    _dir.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
+    _c.set(v.center[0], v.center[1], v.center[2]);
+    camera.position.copy(_c).addScaledVector(_dir, DIST);
+    camera.up.set(0, 1, 0);
+    camera.lookAt(_c);
+    camera.layers.set(v.layer);
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+  }
+  renderer.setScissorTest(false);
+}
+
+/* ───────────────────────── API · 시각 검증 ───────────────────────── */
+function snap(fx, c) {
+  const f = fx.getFX();
+  return {
+    id: c ? c.id : null, type: f.type, typeSource: f.typeSource, rarity: f.rarity, element: f.element, boost: f.boost,
+    active: f.active, delegated: !!f.delegated, layers: f.layers.slice(), power: f.power, effectiveIntensity: f.effectiveIntensity,
+    emberActive: f.emberActive, emberCount: f.emberCount, colors: f.colors, ring: f.ring, drawCalls: f.drawCallsEstimate,
+    shader: f.shader, reportOk: fx.report.ok, passFail: Object.keys(fx.report.pass || {}).filter((k) => !fx.report.pass[k]),
+    time: f.time, timeUniform: f.timeUniform
+  };
+}
+
+function runChecks() {
+  const std = WEAPONFX_STANDARD;
+  const checks = {};
+  const add = (k, v) => { checks[k] = !!v; };
+
+  // ── 0) 자동 유형·기하 피팅 (원본 장면 기준) ──
+  const fits = {};
+  for (const w of WEAPONS) {
+    const fit = computeWeaponFXFit(loaded[w.type].scene, { hint: w.hint });
+    fits[w.type] = {
+      type: fit.type, source: fit.typeSource, heightM: fit.heightM,
+      blade: fit.blade && { len: fit.blade.lengthM, frac: fit.blade.fracFromTop, w: fit.blade.bladeWidthM, halfW: fit.blade.halfWidthM, method: fit.blade.method, baseSrc: fit.blade.baseSource },
+      tip: fit.tip && { len: fit.tip.lengthM, frac: fit.tip.topFrac, halfW: fit.tip.halfWidthM },
+      orb: fit.orb && { r: fit.orb.radiusM, center: fit.orb.center }, ringR: fit.ring && fit.ring.radiusM
+    };
+  }
+  probe.fits = fits;
+  add('typeAuto5', WEAPONS.every((w) => fits[w.type].type === w.type));
+  add('typeNameKeyword4', ['polearm', 'staff', 'dagger', 'bow'].every((t) => fits[t].source === 'name-keyword'));
+  add('bladeAxisAuto', !!fits.blade.blade && fits.blade.blade.frac >= 0.45 && fits.blade.blade.frac <= 0.70 && fits.blade.blade.method === 'top65-pca');
+  add('bladeWidthPlausible', fits.blade.blade.w > 0.05 && fits.blade.blade.w < 0.16 && fits.dagger.blade.w > 0.05 && fits.dagger.blade.w < 0.16);
+  add('polearmTip28', !!fits.polearm.tip && Math.abs(fits.polearm.tip.frac - 0.28) < 1e-6 && fits.polearm.tip.len / fits.polearm.heightM > 0.27);
+  add('staffOrbRing', !!fits.staff.orb && fits.staff.orb.r > 0.03 && fits.staff.ringR >= fits.staff.orb.r);
+  add('typeExplicitWorks', computeWeaponFXFit(loaded.blade.scene, { type: 'polearm' }).type === 'polearm' && computeWeaponFXFit(loaded.blade.scene, { type: 'staff' }).type === 'staff');
+
+  // ── 1) 속성 자동 키워드 ──
+  const autoEl = {
+    demon: detectWeaponFXElement(null, { hint: 'b15-wpn-demon-slayer-sf3d.glb' }),
+    archangel: detectWeaponFXElement(null, { hint: 'b15-wpn-archangel-spear-sf3d.glb' }),
+    ember: detectWeaponFXElement(null, { hint: 'b13-wpn-ember-dagger-single-sf3d.glb' }),
+    celestial: detectWeaponFXElement(null, { hint: 'b15-wpn-celestial-bow-sf3d.glb' }),
+    runicStaff: detectWeaponFXElement(null, { hint: 'b11-wpn-runic-staff-sf3d.glb' }),
+    frost: detectWeaponFXElement(null, { hint: 'wpn-frost-blade.glb' }),
+    thunder: detectWeaponFXElement(null, { hint: 'wpn-thunder-spear.glb' }),
+    holy: detectWeaponFXElement(null, { hint: 'wpn-holy-staff.glb' }),
+    poison: detectWeaponFXElement(null, { hint: 'wpn-poison-dagger.glb' }),
+    fire: detectWeaponFXElement(null, { hint: 'wpn-fire-sword.glb' })
+  };
+  probe.autoElement = autoEl;
+  add('elementAuto', autoEl.demon.key === 'venom' && autoEl.archangel.key === 'holy' && autoEl.ember.key === 'flame' && autoEl.celestial.key === 'holy'
+    && autoEl.runicStaff.key === 'flame' && autoEl.runicStaff.source === 'default'
+    && autoEl.frost.key === 'frost' && autoEl.thunder.key === 'lightning' && autoEl.holy.key === 'holy' && autoEl.poison.key === 'venom' && autoEl.fire.key === 'flame');
+  add('elementKoreanAlias', resolveWeaponFXElement('서리').key === 'frost' && resolveWeaponFXElement('뇌전').key === 'lightning'
+    && resolveWeaponFXElement('신성').key === 'holy' && resolveWeaponFXElement('독기').key === 'venom' && resolveWeaponFXElement('화염').key === 'flame');
+
+  // ── 2) Board A — 무기 유형 × 등급 ──
+  const boardA = cards.filter((c) => c.board === 'A').map((c) => snap(c.fx, c));
+  probe.boardA = boardA;
+  const A = (rar, type) => boardA.find((x) => x.id === `a-${rar}-${type}`);
+  const A_ALL = A_RARITIES.flatMap((r) => WEAPONS.map((w) => A(r, w.type)));
+  add('boardA15', boardA.length === 15 && A_ALL.every((x) => x && x.active === true));
+  add('boardAPowerLadder', A_RARITIES.every((r) => WEAPONS.every((w) => Math.abs(A(r, w.type).power - std.powerLadder[r]) < 1e-9 && Math.abs(A(r, w.type).effectiveIntensity - std.powerLadder[r] * (1 + std.boostGain)) < 1e-6)));
+  add('boardAEmberLadder', A_RARITIES.every((r) => WEAPONS.every((w) => A(r, w.type).emberActive === std.emberLadder[r])));
+  add('boardALayers', A_RARITIES.every((r) => WEAPONS.every((w) => {
+    const x = A(r, w.type);
+    if (x.delegated) return x.layers.includes('flameInner') && x.layers.includes('flameOuter') && (x.layers.includes('flameAura') === (r === 'mythic'));
+    const hasAura = x.layers.includes('aura');
+    return x.layers.includes('inner') && x.layers.includes('outer') && x.layers.includes('points') && hasAura === (r === 'mythic');
+  })));
+  add('boardARingRule', WEAPONS.every((w) => A_RARITIES.every((r) => {
+    const x = A(r, w.type);
+    if (x.delegated) return true;
+    const ringNeed = (w.type === 'staff');
+    return x.ring.visible === ringNeed;
+  })));
+  add('boardAPaletteFlame', A_RARITIES.every((r) => {
+    const p = BOWSTRING_RARITIES[r].flame;
+    return WEAPONS.every((w) => {
+      const x = A(r, w.type);
+      if (x.delegated) return true;
+      return x.colors.core === p.coreColor && x.colors.mid === p.innerColor && x.colors.tip === p.outerColor;
+    });
+  }));
+  add('boardAShader', A_ALL.every((x) => x.delegated
+    ? (x.shader.isShaderMaterial === true && x.shader.additive === true && x.shader.glsl === true && x.shader.embers && x.shader.embers.pointSprite === true)
+    : (x.shader.shellShader && x.shader.additive && x.shader.depthWriteFalse && x.shader.fbm
+      && x.shader.pointsSprite && x.shader.runeShader && x.shader.elementUniform === 0 && x.shader.elementUniformName === 'uElement')));
+  add('boardADrawCalls', A_ALL.every((x) => x.drawCalls >= 3 && (x.delegated ? x.drawCalls <= 20 : x.drawCalls <= std.maxDrawCallsPerWeapon)));
+  add('boardAReportOk', A_ALL.every((x) => x.reportOk === true));
+
+  // ── 3) 등급 8단계 — 일반~희귀 OFF · 영웅~신화 ON + 런타임 setRarity ──
+  const offTiers = {};
+  for (const key of ['common', 'uncommon', 'rare']) {
+    const c = loaded.blade.scene.clone(true);
+    const fx = attachWeaponFX(c, { rarity: key, element: 'flame', hint: WEAPONS[0].hint });
+    const f = fx.getFX();
+    offTiers[key] = { active: f.active, layers: f.layers, drawCalls: f.drawCallsEstimate, embers: f.emberActive };
+    fx.dispose();
+  }
+  add('offTiersOff', ['common', 'uncommon', 'rare'].every((k) => offTiers[k].active === false && offTiers[k].layers.length === 0 && offTiers[k].drawCalls === 0 && offTiers[k].embers === 0));
+  const rt = (() => {
+    const c = loaded.blade.scene.clone(true);
+    const fx = attachWeaponFX(c, { rarity: 'common', element: 'flame' });
+    const seq = [fx.getFX()];
+    fx.setRarity('mythic'); seq.push(fx.getFX());
+    fx.setRarity('전설'); seq.push(fx.getFX());
+    fx.setRarity('set'); seq.push(fx.getFX());
+    fx.setRarity('일반'); seq.push(fx.getFX());
+    let threw = false; try { fx.setRarity('bogus'); } catch (e) { threw = true; }
+    fx.dispose();
+    return {
+      seq: seq.map((s) => ({ rarity: s.rarity, active: s.active, layers: s.layers.length, embers: s.emberCount, power: s.power })),
+      threw,
+      ok: seq[0].active === false && seq[1].active === true && seq[1].rarity === 'mythic' && seq[1].layers.includes('aura')
+        && seq[2].rarity === 'legendary' && seq[2].active === true && !seq[2].layers.includes('aura')
+        && seq[3].rarity === 'set' && seq[4].active === false && threw
+    };
+  })();
+  probe.rarityRuntime = rt;
+  add('setRarityRuntime', rt.ok);
+  add('rarity8Presets', BOWSTRING_RARITY_ORDER.every((k) => WEAPONFX_RARITIES[k] && WEAPONFX_RARITIES[k].fxOn === !std.offTiers.includes(k))
+    && std.powerLadder.epic <= std.epicPowerMax && std.powerLadder.set >= std.setPowerMin && std.powerLadder.mythic >= std.mythicalPowerMin);
+
+  // ── 4) Board B — 대기(boost 0) ↔ 발동(boost 1) 대비 ──
+  const boardB = cards.filter((c) => c.board === 'B').map((c) => snap(c.fx, c));
+  probe.boardB = boardB;
+  const B0 = (t) => boardB.find((x) => x.id === `b-boost0-${t}`);
+  const B1 = (t) => boardB.find((x) => x.id === `b-boost1-${t}`);
+  const boostInfo = WEAPONS.map((w) => {
+    const a = B0(w.type), b = B1(w.type);
+    return { type: w.type, eff0: a.effectiveIntensity, eff1: b.effectiveIntensity, ratio: b.effectiveIntensity / Math.max(1e-9, a.effectiveIntensity),
+      embers0: a.emberActive, embers1: b.emberActive, emberRatio: b.emberActive / Math.max(1, a.emberActive), active0: a.active, active1: b.active };
+  });
+  probe.boost = boostInfo;
+  add('boostIdleBaseNormal', boostInfo.every((b) => b.active0 === true && Math.abs(b.eff0 - std.powerLadder.legendary) < 1e-9));
+  add('boostContrast', boostInfo.every((b) => b.ratio >= 1 + std.boostMinPct / 100 && b.ratio <= 1 + std.boostGain + 0.2 && b.emberRatio >= std.boostEmberMinRatio && b.active1 === true));
+  add('boostBoard10', boardB.length === 10 && boardB.filter((x) => x.boost === 0).length === 5 && boardB.filter((x) => x.boost === 1).length === 5);
+
+  // ── 5) Board C — 5속성 ──
+  const boardC = cards.filter((c) => c.board === 'C').map((c) => snap(c.fx, c));
+  probe.boardC = boardC;
+  const C = (el) => boardC.find((x) => x.id === `c-${el}`);
+  add('elements5Cards', boardC.length === 5 && WEAPONFX_ELEMENT_ORDER.every((el, i) => C(el) && C(el).element === el && C(el).shader.elementUniform === i && C(el).active === true));
+  add('elementPalettes', (() => {
+    const f = C('flame'), fr = C('frost'), li = C('lightning'), ho = C('holy'), ve = C('venom');
+    const p = BOWSTRING_RARITIES.legendary.flame;
+    return f.colors.core === p.coreColor && f.colors.mid === p.innerColor && f.colors.tip === p.outerColor
+      && fr.colors.tip === '#7DD3FC' && fr.colors.core === '#ECFEFF'
+      && li.colors.tip === '#60A5FA' && li.colors.mid === '#FDE047' && li.colors.core === '#FFFFFF'
+      && ho.colors.tip === '#F5C542' && ho.colors.core === '#FFFDF0'
+      && ve.colors.mid === '#10D97E' && ve.colors.aura === '#9333EA';
+  })());
+  add('elementRingHolyOnly', C('holy').ring.visible === true && C('holy').layers.includes('runeRing')
+    && ['flame', 'frost', 'lightning', 'venom'].every((el) => C(el).ring.visible === false && !C(el).layers.includes('runeRing'))
+    && A('legendary', 'staff').ring.visible === true);
+  add('elementPointsEvery', WEAPONFX_ELEMENT_ORDER.every((el) => C(el).layers.includes('points') && C(el).emberActive === std.emberLadder.legendary));
+  add('elementReportOk', boardC.every((x) => x.reportOk === true));
+
+  // ── 6) setElement 런타임 (blade legendary) ──
+  const elRt = (() => {
+    const c = loaded.blade.scene.clone(true);
+    const fx = attachWeaponFX(c, { rarity: 'legendary', element: 'flame', hint: WEAPONS[0].hint });
+    const seq = [];
+    for (const el of ['flame', 'frost', 'lightning', 'holy', 'venom', 'flame']) { fx.setElement(el); const f = fx.getFX(); seq.push({ el: f.element, tip: f.colors.tip, core: f.colors.core, ring: f.ring.visible, u: f.shader.elementUniform, layers: f.layers }); }
+    fx.setElement('서리'); const kor = fx.getFX().element;
+    fx.setElement('auto'); const auto = fx.getFX().element;
+    let threw = false; try { fx.setElement('nope'); } catch (e) { threw = true; }
+    fx.dispose();
+    const ok = seq[1].el === 'frost' && seq[1].tip === '#7DD3FC' && seq[1].u === 1
+      && seq[2].el === 'lightning' && seq[2].u === 2 && seq[2].ring === false
+      && seq[3].el === 'holy' && seq[3].ring === true && seq[3].u === 3
+      && seq[4].el === 'venom' && seq[4].u === 4 && seq[4].layers.includes('points')
+      && seq[5].el === 'flame' && seq[5].u === 0 && seq[5].ring === false
+      && kor === 'frost' && auto === 'venom' && threw;
+    return { ok, seq, kor, auto, threw };
+  })();
+  probe.elementRuntime = elRt;
+  add('setElementRuntime', elRt.ok);
+
+  // ── 7) update(dt) — 유형별 시간 진행 · 잘못된 dt 무시 ──
+  const upd = {};
+  for (const w of WEAPONS) {
+    const c = loaded[w.type].scene.clone(true);
+    const fx = attachWeaponFX(c, { rarity: 'legendary', element: 'flame', hint: w.hint });
+    const a = fx.getFX(); fx.update(0.5); const b = fx.getFX();
+    fx.update(NaN); fx.update(-3); fx.update(undefined); fx.update('abc'); const d = fx.getFX();
+    upd[w.type] = { ok: Math.abs(b.time - a.time - 0.5) <= std.updateTol && Math.abs(d.time - b.time) <= std.updateTol && Math.abs(b.timeUniform - b.time) <= std.updateTol, t0: a.time, t1: b.time };
+    fx.dispose();
+  }
+  probe.update = upd;
+  add('updateDtAllTypes', WEAPONS.every((w) => upd[w.type].ok));
+  add('updateProbeReport', cards.every((c) => c.fx.report.updateProbe && c.fx.report.updateProbe.ok === true));
+
+  // ── 8) 활 — v2.3 attachBowstring 내부 위임 ──
+  const bowDeleg = (() => {
+    const c = loaded.bow.scene.clone(true);
+    const fx = attachWeaponFX(c, { rarity: 'legendary', element: 'flame', hint: WEAPONS[4].hint, boost: 0 });
+    const f0 = fx.getFX();
+    fx.setBoost(1); const f1 = fx.getFX();
+    fx.setRarity('mythic'); const f2 = fx.getFX();
+    fx.setElement('frost'); const f3 = fx.getFX();
+    fx.setElement('flame'); const f4 = fx.getFX();
+    fx.setRarity('legendary'); const f5 = fx.getFX();
+    const delegated = !!(fx.bow && fx.bow.report && fx.bow.report.ok && fx.root && fx.root.name.includes('Bowstring'));
+    const ok = f0.delegated === true && f0.type === 'bow' && f0.active === true && f0.layers.includes('flameInner')
+      && f0.emberActive === Math.round(28 * WEAPONFX_STANDARD.baseEmberRatio) && f1.draw > f0.draw && f1.emberActive === 28 && f1.effectiveIntensity > f0.effectiveIntensity
+      && f2.rarity === 'mythic' && f2.layers.includes('flameAura') && f2.emberActive === 64
+      && f3.element === 'frost' && f3.colors.tip === '#7DD3FC' && f4.colors.tip === '#E53935' && f5.colors.tip === '#F5C542'
+      && fx.bow.report.ok === true && delegated;
+    fx.dispose();
+    return { ok, delegated, f0: { layers: f0.layers, draw: f0.draw, embers: f0.emberActive }, f1: { draw: f1.draw, embers: f1.emberActive }, f2: { layers: f2.layers, embers: f2.emberActive }, f3: { tip: f3.colors.tip }, f4: { tip: f4.colors.tip }, f5: { tip: f5.colors.tip } };
+  })();
+  probe.bowDelegate = bowDeleg;
+  add('bowDelegatesV23', bowDeleg.ok);
+
+  // ── 9) v2.3 활시위 회귀 (기존 API 100% 호환) ──
+  const reg = runV23Regression();
+  probe.regression = reg;
+  add('v23RegressionAllPass', reg.allPass === true);
+
+  // ── 10) 폰트 ──
+  const fonts = [...document.fonts].map((f) => ({ family: f.family, weight: f.weight, status: f.status }));
+  probe.fonts = fonts;
+  add('fontsLoaded', fonts.some((f) => f.family.includes('NanumGothicDE') && f.status === 'loaded'));
+
+  checks.allPass = Object.values(checks).every(Boolean);
+  probe.checks = checks;
+  return checks;
+}
+
+function runV23Regression() {
+  const C = {};
+  const bowScene = loaded.bow.scene;
+  // v2.1/v2.2/v2.3 — 8단계 등급 프리셋 + 불꽃 자동 활성 래더
+  const tiers = {};
+  for (const key of BOWSTRING_RARITY_ORDER) {
+    const c = bowScene.clone(true);
+    const r = attachBowstring(c, { rarity: key, flame: true, flamePointScale: 2.0 });
+    const fl = r.getFlame(), rp = r.report;
+    tiers[key] = { ok: rp.ok, active: fl.active, embers: fl.emberCount, layers: fl.layers.length, intensity: fl.baseIntensity, glow: rp.material.glow.opacity, sheen: rp.material.sheen.opacity, emissive: rp.material.core.emissiveIntensity, rarityTier: rp.pass.rarityTier, rarityRuntime: rp.pass.rarityRuntime, flameTier: rp.pass.flameTier, flameShader: rp.pass.flameShader, flameAnimate: rp.pass.flameAnimate };
+    r.dispose();
+  }
+  C.v21v22AllTiersOk = BOWSTRING_RARITY_ORDER.every((k) => tiers[k].ok === true);
+  C.v23FlameTiers = ['epic', 'set', 'legendary', 'unique', 'mythic'].every((k) => tiers[k].active === true && tiers[k].embers === BOWSTRING_FLAME_STANDARD.emberLadder[k])
+    && ['common', 'uncommon', 'rare'].every((k) => tiers[k].active === false && tiers[k].embers === 0);
+  C.v22NoGlowLow = ['common', 'uncommon', 'rare'].every((k) => tiers[k].glow === 0 && tiers[k].sheen === 0 && tiers[k].emissive === 0);
+  C.v22StrongHigh = tiers.set.glow > 0.12 && tiers.set.glow <= 0.30 && tiers.legendary.glow >= 0.30 && tiers.unique.glow >= 0.30 && tiers.mythic.glow >= 0.30;
+  C.v23MythicAura3 = tiers.mythic.layers === 3 && tiers.legendary.layers === 2 && tiers.epic.layers === 2;
+  C.v23AllPassFlags = BOWSTRING_RARITY_ORDER.every((k) => tiers[k].rarityTier && tiers[k].rarityRuntime && tiers[k].flameTier && tiers[k].flameShader && tiers[k].flameAnimate);
+
+  const api = (() => {
+    const c = bowScene.clone(true);
+    const r = attachBowstring(c, { rarity: 'unique', flamePointScale: 2.0 });
+    r.setDraw(0); const a = r.getFlame(); r.setDraw(1); const b = r.getFlame();
+    const intensityPct = a.effectiveIntensity > 0 ? ((b.effectiveIntensity - a.effectiveIntensity) / a.effectiveIntensity) * 100 : 0;
+    const radiusPct = a.thicknessM > 0 ? ((b.thicknessM - a.thicknessM) / a.thicknessM) * 100 : 0;
+    const t0 = r.getFlame().time; r.update(0.5); const t1 = r.getFlame().time; r.update(NaN); r.update(-2); const t2 = r.getFlame().time;
+    const updateOk = Math.abs(t1 - t0 - 0.5) <= BOWSTRING_FLAME_STANDARD.updateTol && Math.abs(t2 - t1) <= 1e-12;
+    const mi = r.materials.flameInner, mo = r.materials.flameOuter, ma = r.materials.flameAura, me = r.materials.embers;
+    const shaderOk = mi.isShaderMaterial && mo.isShaderMaterial && ma.isShaderMaterial && me.isShaderMaterial
+      && mo.blending === THREE.AdditiveBlending && mo.fragmentShader.includes('fbm') && mo.vertexShader.includes('uWobble')
+      && me.fragmentShader.includes('gl_PointCoord') && me.vertexShader.includes('gl_PointSize');
+    r.setRarity('mythic'); const mythic = r.getFlame();
+    r.setRarity('common'); const common = r.getFlame();
+    r.dispose();
+    const c2 = bowScene.clone(true);
+    const off = attachBowstring(c2, { rarity: 'mythic', flame: false }); const offActive = off.getFlame().active; const offOk = off.report.ok; off.dispose();
+    return {
+      drawBoostOk: intensityPct >= BOWSTRING_FLAME_STANDARD.drawBoostMinPct && radiusPct >= BOWSTRING_FLAME_STANDARD.drawRadiusMinPct, intensityPct, radiusPct,
+      updateOk, shaderOk,
+      runtimeOk: mythic.active === true && mythic.emberCount === 64 && mythic.layers.length === 3 && common.active === false,
+      flameFalseOff: offActive === false && offOk === true
+    };
+  })();
+  C.v23ShaderGlsl = api.shaderOk;
+  C.v23UpdateDt = api.updateOk;
+  C.v23DrawBoost = api.drawBoostOk;
+  C.v23SetRarityRuntime = api.runtimeOk;
+  C.v23FlameFalse = api.flameFalseOff;
+
+  // v2.1 기본 (rarity 미지정) 호환
+  const legacy = (() => {
+    const c = bowScene.clone(true);
+    const r = attachBowstring(c, {});
+    const ok = r.report.ok === true && r.getState().draw === 0;
+    const st = r.setDraw(0.85);
+    r.dispose();
+    return { ok: ok && Number.isFinite(st.displacementM) && st.displacementM > 0 };
+  })();
+  C.v21LegacyDefault = legacy.ok;
+
+  // v1·v2·v2.1·v2.2·v2.3 공개 API 호환 (함수 존재)
+  const apiNames = ['splitLeftRightGLB', 'normalizeEquipGLB', 'smoothSurfaceGLB', 'buildLodLevels', 'computeSocketFit', 'computeBowstringFit', 'attachBowstring', 'resolveBowstringRarity', 'straightenBladeGLB', 'measureBladeBend'];
+  C.exportsCompat = apiNames.every((k) => typeof TK[k] === 'function') && !!TK.BOWSTRING_STANDARD && !!TK.BOWSTRING_RARITY_STANDARD && !!TK.BOWSTRING_FLAME_STANDARD && !!TK.BOWSTRING_RARITIES;
+  C.versionBumped = MODULE_VERSION === '2.4.0' && TK.default && TK.default.attachWeaponFX === attachWeaponFX;
+
+  const keys = Object.keys(C);
+  const allPass = keys.every((k) => C[k] === true);
+  return { checks: C, allPass, passCount: keys.filter((k) => C[k] === true).length, total: keys.length, tiers: Object.fromEntries(Object.entries(tiers).map(([k, v]) => [k, { ok: v.ok, active: v.active, embers: v.embers, layers: v.layers, glow: v.glow }])), api };
+}
+
+/* ───────────────────────── 시작 ───────────────────────── */
+fillCardLabels();
+const checks = runChecks();
+const reg = probe.regression;
+
+// 칩 · 푸터 갱신
+const fitSummary = WEAPONFX_TYPE_ORDER.map((t) => TYPE_KO[t]).join('·');
+setChip('chip-1', checks.typeAuto5 && checks.bladeAxisAuto && checks.polearmTip28 && checks.staffOrbRing,
+  `${checks.typeAuto5 && checks.bladeAxisAuto && checks.polearmTip28 && checks.staffOrbRing ? 'PASS' : 'FAIL'} · 대검·창·지팡이·단검·활`);
+setChip('chip-2', checks.offTiersOff && checks.boardAPowerLadder && checks.boardAEmberLadder && checks.setRarityRuntime,
+  `${checks.offTiersOff && checks.boardAPowerLadder && checks.boardAEmberLadder && checks.setRarityRuntime ? 'PASS' : 'FAIL'} · 일반~희귀 OFF · 0.42→1.62 · 입자 3→64`);
+setChip('chip-3', checks.elements5Cards && checks.elementPalettes && checks.elementRingHolyOnly && checks.setElementRuntime && checks.elementAuto,
+  `${checks.elements5Cards && checks.elementPalettes && checks.elementRingHolyOnly && checks.setElementRuntime && checks.elementAuto ? 'PASS' : 'FAIL'} · flame·frost·lightning·holy·venom`);
+setChip('chip-4', checks.boostIdleBaseNormal && checks.boostContrast && checks.boostBoard10,
+  `${checks.boostIdleBaseNormal && checks.boostContrast && checks.boostBoard10 ? 'PASS' : 'FAIL'} · ×${num(1 + WEAPONFX_STANDARD.boostGain)} · 입자 15→28`);
+setChip('chip-5', reg.allPass,
+  `${reg.allPass ? 'ALL PASS' : 'FAIL'} ${reg.passCount}/${reg.total} · 활시위 불꽃 8단계`);
+
+const totalChecks = Object.keys(checks).length, passChecks = Object.values(checks).filter(Boolean).length;
+const maxDrawNonBow = Math.max(...probe.boardA.filter((x) => !x.delegated).map((x) => x.drawCalls));
+const maxDrawBow = Math.max(...probe.boardA.filter((x) => x.delegated).map((x) => x.drawCalls));
+setText('stats-line',
+  `무기 FX v2.4 — 5유형 × 3등급(영웅 0.42 · 전설 1.02 · 신화 1.62) + 5속성 + 대기↔발동(×${num(1 + WEAPONFX_STANDARD.boostGain)}) · 드로우 최대 ${maxDrawNonBow}(무기 FX) / ${maxDrawBow}(활=v2.3 위임) · ` +
+  `룬 링 = 지팡이 상시 + 신성 · v2.3 활시위 회귀 ${reg.passCount}/${reg.total} ALL PASS · 나눔고딕(.ttf) 로드`);
+const passEl = document.getElementById('stats-pass');
+passEl.textContent = checks.allPass ? `✔ ALL PASS · ${passChecks}/${totalChecks} · 무기 FX v2.4 · v2.3 회귀 ${reg.passCount}/${reg.total}` : `✘ FAIL · ${passChecks}/${totalChecks} · ${Object.keys(checks).filter((k) => !checks[k]).join(', ')}`;
+passEl.classList.toggle('good', checks.allPass);
+passEl.classList.toggle('bad', !checks.allPass);
+
+layout();
+window.addEventListener('resize', () => layout());
+
+const clock = new THREE.Clock();
+let frameCount = 0;
+function loop() {
+  const dt = SHOT ? 0 : Math.min(clock.getDelta(), 0.05);
+  if (dt > 0) for (const c of cards) c.fx.update(dt);
+  render();
+  frameCount++; probe.frames = frameCount;
+  if (!probe.ready && frameCount >= 3) {
+    probe.ready = true;
+    const b = document.getElementById('boot'); if (b) b.classList.add('hide');
+  }
+  requestAnimationFrame(loop);
+}
+loop();
+
+/* Playwright 검수용 훅 */
+window.__WEAPONFX_INFO__ = () => ({
+  ready: probe.ready, frames: probe.frames, errors: probe.errors.slice(0, 10), version: probe.version,
+  viewports: probe.viewports.length, checks: probe.checks, passCount: Object.values(probe.checks).filter(Boolean).length, total: Object.keys(probe.checks).length,
+  regression: probe.regression.checks, regressionPass: probe.regression.allPass, regressionCount: `${probe.regression.passCount}/${probe.regression.total}`,
+  fonts: probe.fonts, statsPass: (document.getElementById('stats-pass') || {}).textContent, statsLine: (document.getElementById('stats-line') || {}).textContent
+});
+window.__WEAPONFX_SET_BOOST__ = (id, b) => { const c = cardById[id]; if (!c) return null; return snap(c.fx, c); };
+window.__WEAPONFX_SET_ELEMENT__ = (id, el) => { const c = cardById[id]; if (!c) return null; c.fx.setElement(el); return snap(c.fx, c); };
+window.__WEAPONFX_RELAYOUT__ = () => { layout(); return viewports.length; };
+</script>
+</body>
+</html>

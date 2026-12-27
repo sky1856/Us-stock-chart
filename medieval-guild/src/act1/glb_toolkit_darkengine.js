@@ -70,6 +70,22 @@
 //        · 검증: bowstring-preview.html?view=rarity (불꽃 켜진 8단계) · ?view=flame (영웅~신화 5종 클로즈업) ·
 //          ↓ 정지 캡처용 피크 타임프레임 t 지정 (?view=flame&t=… 또는 ?shot=1 자동 피크) · qa/capture_glb_toolkit.py ⑧-j~⑧-l
 //
+//
+//   [v2.4.0 신규]
+//   ⑨ 무기 전체 공통 발광/불꽃 — attachWeaponFX(weaponObj, options) · computeWeaponFXFit · detectWeaponFXType/Element · resolveWeaponFXElement
+//        · 무기 유형별 자동 FX(type: 'auto'|'blade'|'polearm'|'staff'|'dagger'|'bow'):
+//          blade   = 칼날축 자동 검출(상단 65% PCA + 가드 검출) → 반투명 림 플레임 쉘(GLSL AdditiveBlending · fbm 난류) + 미세 불씨 스파크
+//          polearm = 창날(상단 28% 팁 구간) 집중 발광 + 불씨 · staff = 상단 오브/보석 포인트 발광 + 회전 룬 링(GLSL) + 상승 마력 입자
+//          dagger  = 날 전체 슬림 아우라 + 빠른 미세 스파크 · bow = 기존 v2.3 attachBowstring() 내부 위임(100% 하위 호환 · setBoost→setDraw)
+//        · 등급 8단계: 일반~희귀 OFF · 영웅(epic) 약한 퍼플 마력 일렁임 · 세트 에메랄드 · 전설 황금→백금 심 · 유니크 주황 화염 · 신화 진홍 이중 오라(inner+outer+aura 3층)
+//        · 5속성 프리셋(element: 'auto'|'flame'|'frost'|'lightning'|'holy'|'venom') — setElement(el) 런타임 교체
+//          flame = v2.3 fbm 불꽃 + 상승 불씨 · frost = #7DD3FC→#ECFEFF 서리 결정 반짝임 + 내려앉는 냉기
+//          lightning = #60A5FA→#FDE047/#FFFFFF 지그재그 전기 아크(uTime 점멸) · holy = #F5C542→#FFFDF0 성광 후광 + 회전 룬 링
+//          venom = #10D97E/#9333EA 독무 안개 + 기포 · element 'auto' = 이름 키워드 또는 기본 flame
+//        · 공통 API: update(dt) · setRarity(rarity) · setElement(el) · setBoost(0~1)(공격/스킬 순간 고조 ×1.55) · getFX() · dispose()
+//        · 무기 FX = 무기 자체의 등급·속성 발광(상시) — 캐릭터 몸/발밑 오라는 별도 레이어로 섞지 않음 · act1.html 본편 무수정
+//        · 검증: medieval-guild/weapon-fx-preview.html (무기 유형 5종 × 등급 3단계 + 5속성 + 대기↔발동) · qa/capture_weapon_fx_v24.py
+//
 // · 외부 이미지 0 · 외부 URL 0 · 순수 Three.js r169 로컬 벤더 · 기존 게임 파일(act1.html 등) 무수정
 // · 미리보기: medieval-guild/glb-toolkit-preview.html · QA: qa/capture_glb_toolkit.py
 // ─────────────────────────────────────────────────────────────────────────────
@@ -83,7 +99,7 @@ import {
 export { straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD };
 
 export const MODULE_ID = 'glb_toolkit_darkengine';
-export const MODULE_VERSION = '2.3.0';
+export const MODULE_VERSION = '2.4.0';
 export const REUSED_WEAPON_MODULE = Object.freeze({ id: WEAPON_MODULE_ID, version: WEAPON_MODULE_VERSION });
 
 /* ───────────────────────── 합격 기준선 ───────────────────────── */
@@ -3472,11 +3488,1579 @@ export function attachBowstring(bowRoot, opts = {}) {
     layers: { segA, segB, beadCore, beadGlow, beadGlow2, nockLight, embers: emberPoints, flameMats: flameMatsList }
   };
 }
+/* ───────────────────────── ⑨ 무기 전체 공통 발광/불꽃 — attachWeaponFX (v2.4.0 신규) ───────────────────────── */
+// 박지훈 님 확정 규칙(2026-12-27):
+//   · 영웅(epic)부터 약한 일렁임 ON — 일반~희귀(common~rare)는 OFF · 영웅 약한 퍼플(#A855F7) · 세트 에메랄드(#10D97E) ·
+//     전설 황금→백금 심(#F5C542→#FFFCEC) · 유니크 주황 화염(#FF6D1A) · 신화 진홍 이중 오라(#E53935). (v2.3 활시위 불꽃 팔레트 계승)
+//   · 무기 유형별 자동 FX(type: 'auto'|'blade'|'polearm'|'staff'|'dagger'|'bow'):
+//       blade   — 칼날축 자동 검출(상단 65% PCA) → 반투명 림 플레임 쉐이더(GLSL AdditiveBlending · fbm 난류) + 미세 불씨 스파크
+//       polearm — 창날(상단 28% 팁 구간) 집중 발광 + 불씨
+//       staff   — 상단 오브/보석 팁 포인트 발광 + 회전 룬 링(GLSL) + 미세 상승 마력 입자
+//       dagger  — 날 전체 슬림 아우라 + 빠른 미세 스파크
+//       bow     — 기존 v2.3 attachBowstring() 내부 위임 (100% 하위 호환)
+//   · 5속성 프리셋(element: 'auto'|'flame'|'frost'|'lightning'|'holy'|'venom') — setElement() 런타임 교체:
+//       flame     = v2.3 GLSL fbm 불꽃 + 상승 불씨 (등급 팔레트: 영웅 퍼플 → 신화 진홍 이중 오라)
+//       frost     = 서리/빙결 — #7DD3FC→#ECFEFF 결정 반짝임 + 내려앉는 냉기 입자
+//       lightning = 뇌전/번개 — 날을 따라 튀는 지그재그 전기 아크(uTime 점멸) #60A5FA→#FDE047/#FFFFFF
+//       holy      = 신성/성광 — #F5C542→#FFFDF0 부드러운 성광 후광 + 회전 룬 링(portal_diablo_darkengine.js 룬 링 감성 재활용)
+//       venom     = 독기/암흑 — #10D97E/#9333EA 독무 안개 드리프트 + 기포
+//     ※ element 'auto' = 이름 키워드(ice/frost→frost · archangel/holy/light→holy · poison/venom/dark→venom · thunder/storm→lightning) 또는 기본 flame
+//   · 공통 API: update(dt) · setRarity(rarity) · setElement(el) · setBoost(0~1) · getFX() · dispose()
+//   · 무기 FX = 무기 자체의 등급·속성 발광(상시) · setBoost(0~1)는 공격/스킬 순간의 고조(기준 × (1 + 0.55×boost)) — 캐릭터 몸/발밑 오라는 별도 레이어로 섞지 않는다.
+//   · 참고 자산(재활용): archive/v93-legacy darkchoco_caustics_embers_barrier_v49.js(커스틱스·불씨 절차 패턴) ·
+//     darkchoco_flicker_glint_cast_v49.js(플리커·글린트) · darkchoco_combat_fx_v47.js(화염 팔레트) · portal_diablo_darkengine.js(회전 룬 링 감성).
+//   · act1.html 본편 무수정 · 기존 v1·v2·v2.1·v2.2·v2.3 API 100% 호환.
+
+export const WEAPONFX_TYPE_ORDER = Object.freeze(['blade', 'polearm', 'staff', 'dagger', 'bow']);
+export const WEAPONFX_ELEMENT_ORDER = Object.freeze(['flame', 'frost', 'lightning', 'holy', 'venom']);
+export const WEAPONFX_RARITY_ORDER = BOWSTRING_RARITY_ORDER;
+
+const WEAPONFX_ELEMENT_INDEX = Object.freeze({ flame: 0, frost: 1, lightning: 2, holy: 3, venom: 4 });
+
+/** v2.4 무기 FX 합격 기준 — 미리보기(weapon-fx-preview.html) · QA(capture_weapon_fx_v24.py) 공용. */
+export const WEAPONFX_STANDARD = Object.freeze({
+  tiers: 8,
+  types: WEAPONFX_TYPE_ORDER,
+  elements: WEAPONFX_ELEMENT_ORDER,
+  fxFrom: 'epic',
+  offTiers: Object.freeze(['common', 'uncommon', 'rare']),
+  powerLadder: Object.freeze({ epic: 0.42, set: 0.70, legendary: 1.02, unique: 1.32, mythic: 1.62 }),  // v2.3 불꽃 강도 기준선 계승
+  epicPowerMax: 0.50,
+  setPowerMin: 0.55,
+  mythicalPowerMin: 1.40,
+  emberLadder: Object.freeze({ epic: 3, set: 12, legendary: 28, unique: 44, mythic: 64 }),
+  boostGain: 0.65,                    // setBoost(1) → 기준 × 1.65 (공격/스킬 순간 고조)
+  boostMinPct: 35.0,                  // setBoost(1) vs setBoost(0) 강도 상승 최소 %
+  boostEmberMinRatio: 1.45,           // setBoost(1) 활성 입자 / setBoost(0) ≥ 1.45×
+  baseEmberRatio: 0.55,               // setBoost(0) 활성 입자 = round(emberCount × 0.55) → setBoost(1) 100%
+  mythicAuraLayers: 3,                // inner + outer + aura(신화 이중 오라)
+  auraLayersNormal: 2,
+  bladeTopFrac: 0.65,                 // 칼날축 자동 검출 = 상단 65% PCA
+  polearmTipFrac: 0.28,               // 창날 집중 = 상단 28%
+  daggerTopFrac: 0.65,                // 단검 = 슬림 아우라 (가드 검출로 실제 날 구간 확정)
+  staffOrbTopFrac: 0.14,              // 지팡이 상단 오브/보석
+  ringTypes: Object.freeze(['staff']), ringElements: Object.freeze(['holy']),  // 회전 룬 링: 지팡이 상시 · 신성 속성
+  elementPalettes: Object.freeze({
+    frost: Object.freeze({ from: '#7DD3FC', to: '#ECFEFF' }),
+    lightning: Object.freeze({ from: '#60A5FA', to: '#FDE047', core: '#FFFFFF' }),
+    holy: Object.freeze({ from: '#F5C542', to: '#FFFDF0' }),
+    venom: Object.freeze({ from: '#10D97E', to: '#9333EA' })
+  }),
+  additiveBlending: true,
+  depthWrite: false,
+  updateTol: 1e-6,
+  bowDelegatesTo: 'attachBowstring',
+  maxDrawCallsPerWeapon: 5           // inner + outer + aura(신화) + ring(지팡이/신성) + points
+});
+
+/** 5속성 프리셋 — 색·모션·셰이더 파라미터. flame 색은 등급 팔레트(BOWSTRING_RARITIES[tier].flame)를 따른다. */
+export const WEAPONFX_ELEMENTS = Object.freeze({
+  flame: Object.freeze({
+    key: 'flame', name: '화염', en: 'flame', label: 'fbm 불꽃 + 상승 불씨',
+    colors: Object.freeze({ core: '#F1E4FF', mid: '#C69CFF', tip: '#A855F7', aura: null }),
+    speed: 1.0, freq: 12.0, around: 2.0, turb: 1.0, ripple: 1.0, flicker: 1.0, hot: 0.90,
+    wobble: 0.10, pointMode: 0, pointSpeed: 1.0, pointSpread: 0.050, pointSize: 1.00, pointHeight: 0.24,
+    ring: false
+  }),
+  frost: Object.freeze({
+    key: 'frost', name: '서리', en: 'frost', label: '서리 결정 반짝임 + 내려앉는 냉기',
+    colors: Object.freeze({ core: '#ECFEFF', mid: '#B5E9FF', tip: '#7DD3FC', aura: '#38BDF8' }),
+    speed: 0.90, freq: 10.5, around: 2.2, turb: 0.90, ripple: 0.60, flicker: 0.55, hot: 0.72,
+    wobble: 0.035, pointMode: 1, pointSpeed: 0.60, pointSpread: 0.045, pointSize: 1.00, pointHeight: 0.22,
+    ring: false
+  }),
+  lightning: Object.freeze({
+    key: 'lightning', name: '뇌전', en: 'lightning', label: '지그재그 전기 아크 + 옆으로 튀는 스파크',
+    colors: Object.freeze({ core: '#FFFFFF', mid: '#FDE047', tip: '#60A5FA', aura: '#93C5FD' }),
+    speed: 1.30, freq: 9.0, around: 1.5, turb: 0.60, ripple: 0.40, flicker: 1.00, hot: 1.00,
+    wobble: 0.05, pointMode: 2, pointSpeed: 1.85, pointSpread: 0.052, pointSize: 0.86, pointHeight: 0.10,
+    ring: false
+  }),
+  holy: Object.freeze({
+    key: 'holy', name: '신성', en: 'holy', label: '성광 후광 + 회전 룬 링',
+    colors: Object.freeze({ core: '#FFFDF0', mid: '#FFE8A3', tip: '#F5C542', aura: '#FFD36B' }),
+    speed: 0.80, freq: 8.0, around: 1.8, turb: 0.60, ripple: 0.50, flicker: 0.30, hot: 0.86,
+    wobble: 0.04, pointMode: 3, pointSpeed: 0.55, pointSpread: 0.040, pointSize: 1.05, pointHeight: 0.20,
+    ring: true
+  }),
+  venom: Object.freeze({
+    key: 'venom', name: '독기', en: 'venom', label: '독무 안개 드리프트 + 기포',
+    colors: Object.freeze({ core: '#E6FFF3', mid: '#10D97E', tip: '#0B7A4A', aura: '#9333EA' }),
+    speed: 0.75, freq: 8.5, around: 2.0, turb: 1.00, ripple: 0.60, flicker: 0.45, hot: 0.62,
+    wobble: 0.09, pointMode: 4, pointSpeed: 0.50, pointSpread: 0.045, pointSize: 1.05, pointHeight: 0.20,
+    ring: false
+  })
+});
+
+const WEAPONFX_OFF_RARITY = Object.freeze({
+  fxOn: false, power: 0, emberCount: 0, auraLayers: 0, doubleAura: false,
+  label: '발광 OFF', flame: null
+});
+
+/** 무기 FX 등급 프리셋 8단계 — 일반~희귀 OFF · 영웅~신화 ON (강도·입자·오라 층수 래더). */
+export const WEAPONFX_RARITIES = Object.freeze({
+  common: Object.freeze({ ...WEAPONFX_OFF_RARITY, key: 'common', name: '일반', rank: 1, palette: '#6B6B6B' }),
+  uncommon: Object.freeze({ ...WEAPONFX_OFF_RARITY, key: 'uncommon', name: '고급', rank: 2, palette: '#C29B61' }),
+  rare: Object.freeze({ ...WEAPONFX_OFF_RARITY, key: 'rare', name: '희귀', rank: 3, palette: '#3B82F6' }),
+  epic: Object.freeze({
+    key: 'epic', name: '영웅', rank: 4, palette: '#A855F7', fxOn: true,
+    power: 0.42, emberCount: 3, auraLayers: 2, doubleAura: false,
+    label: '약한 퍼플 마력 일렁임 · 미세 입자 3', flame: BOWSTRING_RARITIES.epic.flame
+  }),
+  set: Object.freeze({
+    key: 'set', name: '세트', rank: 5, palette: '#10D97E', fxOn: true,
+    power: 0.70, emberCount: 12, auraLayers: 2, doubleAura: false,
+    label: '에메랄드 마력 발광 · 입자 12', flame: BOWSTRING_RARITIES.set.flame
+  }),
+  legendary: Object.freeze({
+    key: 'legendary', name: '전설', rank: 6, palette: '#F5C542', fxOn: true,
+    power: 1.02, emberCount: 28, auraLayers: 2, doubleAura: false,
+    label: '황금→백금 심 발광 · 입자 28', flame: BOWSTRING_RARITIES.legendary.flame
+  }),
+  unique: Object.freeze({
+    key: 'unique', name: '유니크', rank: 7, palette: '#FF6D1A', fxOn: true,
+    power: 1.32, emberCount: 44, auraLayers: 2, doubleAura: false,
+    label: '주황 화염 발광 · 입자 44', flame: BOWSTRING_RARITIES.unique.flame
+  }),
+  mythic: Object.freeze({
+    key: 'mythic', name: '신화', rank: 8, palette: '#E53935', fxOn: true,
+    power: 1.62, emberCount: 64, auraLayers: 3, doubleAura: true,
+    label: '진홍 이중 오라 · 입자 64', flame: BOWSTRING_RARITIES.mythic.flame
+  })
+});
+
+const WEAPONFX_ELEMENT_ALIASES = Object.freeze({
+  '화염': 'flame', '불': 'flame', '불꽃': 'flame', 'fire': 'flame', 'ember': 'flame',
+  '서리': 'frost', '빙결': 'frost', '얼음': 'frost', 'ice': 'frost', 'frozen': 'frost', 'snow': 'frost', 'glacial': 'frost',
+  '뇌전': 'lightning', '번개': 'lightning', '전기': 'lightning', '전격': 'lightning', 'thunder': 'lightning', 'storm': 'lightning', 'electric': 'lightning', 'bolt': 'lightning',
+  '신성': 'holy', '성광': 'holy', '빛': 'holy', 'light': 'holy', 'sacred': 'holy', 'divine': 'holy', 'radiant': 'holy',
+  '독기': 'venom', '독': 'venom', '맹독': 'venom', '암흑': 'venom', '어둠': 'venom', 'poison': 'venom', 'toxic': 'venom', 'dark': 'venom', 'shadow': 'venom', 'curse': 'venom'
+});
+
+/** 속성 문자열(영문 키 · 한글명 · 별칭) → WEAPONFX_ELEMENTS 프리셋. */
+export function resolveWeaponFXElement(el) {
+  if (el && typeof el === 'object' && typeof el.key === 'string') el = el.key;
+  if (typeof el !== 'string') throw new Error(`WeaponFX element: 속성 문자열이 필요합니다 (${WEAPONFX_ELEMENT_ORDER.join('/')} 또는 화염/서리/뇌전/신성/독기)`);
+  const raw = el.trim();
+  const lower = raw.toLowerCase();
+  const key = WEAPONFX_ELEMENTS[lower] ? lower : (WEAPONFX_ELEMENT_ALIASES[raw] || WEAPONFX_ELEMENT_ALIASES[lower] || null);
+  if (!key) throw new Error(`WeaponFX element: 알 수 없는 속성 '${el}' (사용: ${WEAPONFX_ELEMENT_ORDER.join('/')} 또는 화염/서리/뇌전/신성/독기)`);
+  return WEAPONFX_ELEMENTS[key];
+}
+
+/** 등급 문자열 → WEAPONFX_RARITIES 프리셋. null/'default'/'none'/'기본'/'off' → common(발광 OFF). */
+export function resolveWeaponFXRarity(rarity) {
+  if (rarity === null || rarity === undefined) return WEAPONFX_RARITIES.common;
+  const token = typeof rarity === 'string' ? rarity.trim().toLowerCase() : '';
+  if (['default', 'none', '기본', 'off', '없음'].includes(token)) return WEAPONFX_RARITIES.common;
+  let key;
+  try { key = resolveBowstringRarity(rarity).key; }
+  catch (e) { throw new Error(`WeaponFX rarity: ${String(e.message).replace(/^Bowstring rarity:\s*/, '')}`); }
+  return WEAPONFX_RARITIES[key];
+}
+
+export const WEAPONFX_DEFAULTS = Object.freeze({
+  type: 'auto',            // 'auto' | 'blade' | 'polearm' | 'staff' | 'dagger' | 'bow'
+  rarity: null,            // null → common (FX OFF) | 'common'~'mythic' | '일반'~'신화'
+  element: 'auto',         // 'auto' | 'flame' | 'frost' | 'lightning' | 'holy' | 'venom' (한글·별칭 허용)
+  hint: '',                // 자동 판별용 이름 힌트(파일명 등)
+  boost: 0,                // 초기 고조 0~1 (공격/스킬 순간)
+  time: 0,                 // 초기 애니메이션 시간(초)
+  pointScale: 1.0,         // 포인트 스프라이트 크기 배율 (DPR·원근 보정)
+  // ── 치수·비율 ──
+  bladeTopFrac: WEAPONFX_STANDARD.bladeTopFrac,
+  polearmTipFrac: WEAPONFX_STANDARD.polearmTipFrac,
+  daggerTopFrac: WEAPONFX_STANDARD.daggerTopFrac,
+  staffOrbTopFrac: WEAPONFX_STANDARD.staffOrbTopFrac,
+  ringSegments: 26,        // 룬 링 글자 수(세그먼트)
+  ringSpeed: 0.42,         // 룬 링 회전 속도(rad/s)
+  // ── 배치 ──
+  name: 'DarkEngine_WeaponFX',
+  parent: null,            // null → weaponObj
+  addToParent: true,
+  renderOrder: 30
+});
+
+/* ───────────────────────── ⑨-0 이름 힌트 · 자동 판별 ───────────────────────── */
+
+function weaponfxNameHints(weaponObj, opts) {
+  const parts = [];
+  if (opts && opts.hint) parts.push(String(opts.hint));
+  if (weaponObj && typeof weaponObj.name === 'string' && weaponObj.name) parts.push(weaponObj.name);
+  if (weaponObj && typeof weaponObj.traverse === 'function') {
+    let n = 0;
+    weaponObj.traverse((o) => { if (o.name && n < 24) { parts.push(o.name); n++; } });
+  }
+  return parts.join(' ').toLowerCase();
+}
+
+const WEAPONFX_TYPE_RULES = Object.freeze([
+  ['bow', /(^|[^a-z])(bow|longbow|crossbow|recurve)($|[^a-z])|활|장궁|단궁|크로스보우/],
+  ['staff', /(^|[^a-z])(staff|wand|scepter|sceptre|grimoire|rod|stave)($|[^a-z])|지팡이|완드|마법봉/],
+  ['dagger', /(^|[^a-z])(dagger|dirk|stiletto|shiv|knife)($|[^a-z])|단검|쌍검|비수/],
+  ['polearm', /(^|[^a-z])(spear|halberd|lance|pike|glaive|trident|polearm|naginata)($|[^a-z])|장창|할버드|미늘창|창/],
+  ['blade', /(^|[^a-z])(sword|blade|greatsword|longsword|axe|rapier|scimitar|katana|saber|sabre|cleaver|falchion)($|[^a-z])|도검|대검|도끼|레이피어|검/]
+]);
+
+/** 무기 이름 키워드 → 유형. 없으면 null (기하 판별로 이어짐). */
+export function detectWeaponFXType(weaponObj, opts = {}) {
+  const hints = weaponfxNameHints(weaponObj, opts);
+  for (const [type, re] of WEAPONFX_TYPE_RULES) if (re.test(hints)) return { type, keyword: true };
+  return null;
+}
+
+const WEAPONFX_ELEMENT_RULES = Object.freeze([
+  ['frost', /(frost|ice|snow|winter|glacial|frozen|chill|cold|서리|빙결|얼음)/],
+  ['lightning', /(lightning|thunder|storm|bolt|shock|tempest|voltaic|뇌전|번개|전격|전기)/],
+  ['holy', /(holy|sacred|divine|archangel|angel|celestial|radiant|sanct|paladin|dawn|solar|hallow|신성|성광|천상)/],
+  ['venom', /(poison|venom|toxic|acid|blight|plague|curse|demon|shadow|dark|void|necro|bone|blood|hell|abyss|독기|맹독|암흑|저주)/],
+  ['flame', /(fire|flame|ember|inferno|blaze|magma|pyre|burn|dragon|phoenix|화염|불꽃|용암)/]
+]);
+
+/** 무기 이름 키워드 → 속성. 없으면 기본 'flame'. */
+export function detectWeaponFXElement(weaponObj, opts = {}) {
+  const hints = weaponfxNameHints(weaponObj, opts);
+  for (const [el, re] of WEAPONFX_ELEMENT_RULES) if (re.test(hints)) return { key: el, source: 'name-keyword' };
+  return { key: 'flame', source: 'default' };
+}
+
+/* ───────────────────────── ⑨-1 무기 FX 자동 피팅 ───────────────────────── */
+
+function weaponfxMedian(arr) {
+  const a = arr.filter((v) => v > 0).sort((x, y) => x - y);
+  if (!a.length) return 0;
+  const m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function weaponfxSlice(positions, N, origin, axis, side, bins) {
+  const sMin = new Float64Array(bins).fill(Infinity);
+  const sMax = new Float64Array(bins).fill(-Infinity);
+  const cnt = new Int32Array(bins);
+  const tArr = new Float64Array(N), sArr = new Float64Array(N);
+  let tMin = Infinity, tMax = -Infinity;
+  for (let i = 0; i < N; i++) {
+    const dx = positions[i * 3] - origin.x, dy = positions[i * 3 + 1] - origin.y, dz = positions[i * 3 + 2] - origin.z;
+    const t = dx * axis.x + dy * axis.y + dz * axis.z;
+    const s = dx * side.x + dy * side.y + dz * side.z;
+    tArr[i] = t; sArr[i] = s;
+    if (t < tMin) tMin = t; if (t > tMax) tMax = t;
+  }
+  const span = Math.max(tMax - tMin, 1e-9);
+  for (let i = 0; i < N; i++) {
+    let b = Math.floor(((tArr[i] - tMin) / span) * bins);
+    if (b < 0) b = 0; if (b >= bins) b = bins - 1;
+    cnt[b]++;
+    if (sArr[i] < sMin[b]) sMin[b] = sArr[i];
+    if (sArr[i] > sMax[b]) sMax[b] = sArr[i];
+  }
+  const widths = new Array(bins);
+  for (let b = 0; b < bins; b++) widths[b] = cnt[b] ? (sMax[b] - sMin[b]) : 0;
+  return { tMin, tMax, span, tArr, sArr, widths };
+}
+
+function weaponfxSubPCA(positions, N, sel) {
+  let cx = 0, cy = 0, cz = 0, n = 0;
+  for (let i = 0; i < N; i++) { if (!sel(i)) continue; cx += positions[i * 3]; cy += positions[i * 3 + 1]; cz += positions[i * 3 + 2]; n++; }
+  if (!n) return null;
+  cx /= n; cy /= n; cz /= n;
+  let a00 = 0, a01 = 0, a02 = 0, a11 = 0, a12 = 0, a22 = 0;
+  for (let i = 0; i < N; i++) {
+    if (!sel(i)) continue;
+    const x = positions[i * 3] - cx, y = positions[i * 3 + 1] - cy, z = positions[i * 3 + 2] - cz;
+    a00 += x * x; a01 += x * y; a02 += x * z; a11 += y * y; a12 += y * z; a22 += z * z;
+  }
+  a00 /= n; a01 /= n; a02 /= n; a11 /= n; a12 /= n; a22 /= n;
+  const eig = symmetricEigen3(a00, a01, a02, a11, a12, a22);
+  return { centroid: new THREE.Vector3(cx, cy, cz), eig, count: n };
+}
+
+function weaponfxOrientLike(v, ref) {
+  if (v.dot(ref) < 0) v.negate();
+  return v.normalize();
+}
+function weaponfxPerp(v, axis) {
+  const out = v.clone().addScaledVector(axis, -v.dot(axis));
+  if (out.lengthSq() < 1e-12) out.set(1, 0, 0).addScaledVector(axis, -axis.x);
+  return out.normalize();
+}
+
+/**
+ * ⑨-1 무기 FX 자동 피팅 — 무기 유형·칼날축·팁 구간·오브를 무기 루트 로컬(실척 m)로 계산한다. 무기 원본은 변형하지 않는다.
+ *  · 무기 장축 = 정점 공분산 PCA 최대 고유벡터 (SF3D 무기 1m 정규화 · Y축 정렬)
+ *  · 유형 = 이름 키워드 우선 → 없으면 기하(상단 비대 = staff · 가는 자루+팁 = polearm · 나머지 blade)
+ *  · blade/dagger = 상단 65% 정점 PCA 칼날축 + 가드(폭 1.55× 급증) 검출 → 날 시작점·폭
+ *  · polearm = 상단 28% 창날 구간 · staff = 상단 14% 오브 중심·반지름
+ */
+export function computeWeaponFXFit(weaponObj, opts = {}) {
+  if (!weaponObj || !weaponObj.isObject3D) throw new Error('computeWeaponFXFit: THREE.Object3D 가 필요합니다');
+  const o = { ...WEAPONFX_DEFAULTS, ...(opts || {}) };
+  const { positions, count: N } = gatherRootLocalPositions(weaponObj);
+  if (!N) throw new Error('computeWeaponFXFit: 정점이 없습니다');
+
+  // 1) 무게중심 + 공분산 → PCA 장축
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < N; i++) { cx += positions[i * 3]; cy += positions[i * 3 + 1]; cz += positions[i * 3 + 2]; }
+  cx /= N; cy /= N; cz /= N;
+  let cxx = 0, cxy = 0, cxz = 0, cyy = 0, cyz = 0, czz = 0;
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < N; i++) {
+    const x = positions[i * 3] - cx, y = positions[i * 3 + 1] - cy, z = positions[i * 3 + 2] - cz;
+    cxx += x * x; cxy += x * y; cxz += x * z; cyy += y * y; cyz += y * z; czz += z * z;
+    const px = positions[i * 3], py = positions[i * 3 + 1], pz = positions[i * 3 + 2];
+    if (px < minX) minX = px; if (px > maxX) maxX = px;
+    if (py < minY) minY = py; if (py > maxY) maxY = py;
+    if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+  }
+  cxx /= N; cxy /= N; cxz /= N; cyy /= N; cyz /= N; czz /= N;
+  const eig = symmetricEigen3(cxx, cxy, cxz, cyy, cyz, czz);
+  const eLong = eig.vectors[2].clone();
+  if (Math.abs(eLong.y) >= 0.5 ? eLong.y < 0 : (eLong.x + eLong.y + eLong.z) < 0) eLong.negate();
+  const eSide = weaponfxPerp(eig.vectors[1].clone(), eLong);
+  if (eSide.x < -1e-6 || (Math.abs(eSide.x) <= 1e-6 && eSide.z < 0)) eSide.negate();
+  const eNormal = new THREE.Vector3().crossVectors(eLong, eSide).normalize();
+  const origin = new THREE.Vector3(cx, cy, cz);
+
+  // 2) 장축 좌표·폭 프로파일
+  const sl = weaponfxSlice(positions, N, origin, eLong, eSide, 20);
+  const H = sl.span;
+  const midMax = Math.max(...sl.widths.slice(3, 11));
+  const topMax = Math.max(...sl.widths.slice(14, 20));
+
+  // 3) 유형 결정 (명시 → 이름 키워드 → 기하)
+  let type = null, typeSource = null;
+  if (o.type && o.type !== 'auto') {
+    type = String(o.type).trim().toLowerCase();
+    if (!WEAPONFX_TYPE_ORDER.includes(type)) throw new Error(`WeaponFX type: 알 수 없는 유형 '${o.type}' (사용: auto/${WEAPONFX_TYPE_ORDER.join('/')})`);
+    typeSource = 'explicit';
+  } else {
+    const det = detectWeaponFXType(weaponObj, opts);
+    if (det) { type = det.type; typeSource = 'name-keyword'; }
+  }
+  if (!type) {
+    if (midMax <= 0.045 && topMax >= 0.06) type = 'polearm';
+    else if (topMax / Math.max(midMax, 1e-4) >= 1.75) type = 'staff';
+    else type = 'blade';
+    typeSource = 'geometry';
+  }
+
+  const fit = {
+    id: 'computeWeaponFXFit', moduleId: MODULE_ID, version: MODULE_VERSION,
+    type, typeSource,
+    heightM: H, longAxis: eLong.toArray(), sideAxis: eSide.toArray(), normalAxis: eNormal.toArray(),
+    centroid: [cx, cy, cz],
+    bounds: { min: [minX, minY, minZ], max: [maxX, maxY, maxZ], size: [maxX - minX, maxY - minY, maxZ - minZ] },
+    blade: null, tip: null, orb: null, ring: null,
+    stats: { vertices: N, midMaxWidthM: midMax, topMaxWidthM: topMax, slices: sl.widths.map(r3) }
+  };
+
+  if (type === 'bow') return fit;   // 활은 attachBowstring 에 내부 위임
+
+  if (type === 'blade' || type === 'dagger') {
+    const topFrac = type === 'dagger' ? clamp(o.daggerTopFrac, 0.3, 0.8) : clamp(o.bladeTopFrac, 0.4, 0.8);
+    const tCut = sl.tMax - topFrac * H;
+    const sub = weaponfxSubPCA(positions, N, (i) => sl.tArr[i] >= tCut);
+    const bAxis = sub ? weaponfxOrientLike(sub.eig.vectors[2].clone(), eLong) : eLong.clone();
+    let bSide = weaponfxPerp(sub ? sub.eig.vectors[1].clone() : eSide.clone(), bAxis);
+    if (bSide.dot(eSide) < 0) bSide.negate();
+    bSide.normalize();
+    const bNormal = new THREE.Vector3().crossVectors(bAxis, bSide).normalize();
+    const bs = weaponfxSlice(positions, N, origin, bAxis, bSide, 20);
+    const topW = weaponfxMedian(bs.widths.slice(14, 20)) || bs.widths[19] || 0.05;
+    let baseBin = -1;
+    for (let i = 13; i >= 0; i--) {
+      if (bs.widths[i] > Math.max(topW * 1.55, 0.02)) { baseBin = i + 1; break; }
+    }
+    let baseT, baseSrc;
+    if (baseBin >= 1 && baseBin <= 13) { baseT = bs.tMin + (baseBin / 20) * bs.span; baseSrc = 'guard-detect'; }
+    else { baseT = bs.tMax - topFrac * bs.span; baseSrc = 'top-frac'; }
+    const bladeLenM = Math.max(bs.tMax - baseT, 0.05);
+    let maxW = 0;
+    for (let i = Math.max(0, baseBin < 1 ? 14 : baseBin + 2); i < 20; i++) if (bs.widths[i] > maxW) maxW = bs.widths[i];
+    if (maxW <= 0) maxW = topW;
+    const thicknessM = Math.max(0.012, Math.min(0.06, (1 - 0) * 0 + (type === 'dagger' ? 0.03 : 0.03)));
+    const center = origin.clone().addScaledVector(bAxis, (baseT + bs.tMax) / 2);
+    fit.blade = {
+      axis: bAxis.toArray(), side: bSide.toArray(), normal: bNormal.toArray(),
+      baseT, tipT: bs.tMax, lengthM: bladeLenM, halfLengthM: bladeLenM / 2,
+      center: center.toArray(), baseCenter: origin.clone().addScaledVector(bAxis, baseT).toArray(),
+      tipCenter: origin.clone().addScaledVector(bAxis, bs.tMax).toArray(),
+      halfWidthM: (maxW / 2) * 1.24,        // 지오메트리 반폭(패딩 1.24×)
+      bladeHalfWidthM: maxW / 2,
+      bladeWidthM: maxW, thicknessM,
+      fracFromTop: bladeLenM / H, method: 'top' + Math.round(topFrac * 100) + '-pca', baseSource: baseSrc
+    };
+  } else if (type === 'polearm') {
+    const tipFrac = clamp(o.polearmTipFrac, 0.15, 0.5);
+    const tipLen = tipFrac * H;
+    const tipBaseT = sl.tMax - tipLen;
+    const sub = weaponfxSubPCA(positions, N, (i) => sl.tArr[i] >= tipBaseT);
+    const bAxis = sub ? weaponfxOrientLike(sub.eig.vectors[2].clone(), eLong) : eLong.clone();
+    let bSide = weaponfxPerp(sub ? sub.eig.vectors[1].clone() : eSide.clone(), bAxis);
+    if (bSide.dot(eSide) < 0) bSide.negate();
+    bSide.normalize();
+    const bNormal = new THREE.Vector3().crossVectors(bAxis, bSide).normalize();
+    const ts = weaponfxSlice(positions, N, origin, bAxis, bSide, 20);
+    const bandT = ts.tMin + ts.span * (1 - tipFrac);
+    let maxS = 0;
+    for (let i = 0; i < N; i++) if (ts.tArr[i] >= bandT) maxS = Math.max(maxS, Math.abs(ts.sArr[i]));
+    const halfW = Math.max(0.03, maxS * 1.18);
+    const center = origin.clone().addScaledVector(bAxis, (bandT + ts.tMax) / 2);
+    fit.tip = {
+      axis: bAxis.toArray(), side: bSide.toArray(), normal: bNormal.toArray(),
+      baseT: bandT, tipT: ts.tMax, lengthM: ts.tMax - bandT, halfLengthM: (ts.tMax - bandT) / 2,
+      center: center.toArray(), baseCenter: origin.clone().addScaledVector(bAxis, bandT).toArray(),
+      tipCenter: origin.clone().addScaledVector(bAxis, ts.tMax).toArray(),
+      halfWidthM: halfW, topFrac: tipFrac, method: 'top' + Math.round(tipFrac * 100) + '-tip'
+    };
+  } else if (type === 'staff') {
+    const orbFrac = clamp(o.staffOrbTopFrac, 0.05, 0.35);
+    const orbCut = sl.tMax - orbFrac * H;
+    const sub = weaponfxSubPCA(positions, N, (i) => sl.tArr[i] >= orbCut);
+    if (sub) {
+      let maxD = 0;
+      for (let i = 0; i < N; i++) {
+        if (sl.tArr[i] < orbCut) continue;
+        const dx = positions[i * 3] - sub.centroid.x, dy = positions[i * 3 + 1] - sub.centroid.y, dz = positions[i * 3 + 2] - sub.centroid.z;
+        const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d > maxD) maxD = d;
+      }
+      const orbRadiusM = Math.max(0.03, maxD * 0.92);
+      fit.orb = {
+        center: sub.centroid.toArray(), radiusM: orbRadiusM, haloRadiusM: orbRadiusM * 1.18,
+        topFrac: orbFrac, method: 'top' + Math.round(orbFrac * 100) + '-centroid'
+      };
+      fit.ring = {
+        center: sub.centroid.toArray(), radiusM: Math.max(orbRadiusM * 1.30, 0.05),
+        right: eSide.toArray(), up: eLong.toArray(), normal: eNormal.toArray()
+      };
+    }
+  }
+  return fit;
+}
+
+/* ───────────────────────── ⑨-2 무기 FX GLSL (v2.4.0 신규) ───────────────────────── */
+
+/** 쉘(림/팁/오브) 정점 — 요소별 실루엣 일렁임·지터·호흡·안개 드리프트 (AdditiveBlending 전제). */
+const WEAPONFX_SHELL_VERT = /* glsl */`
+attribute vec3 aSideDir;
+uniform float uTime;
+uniform float uSeed;
+uniform float uWobble;
+uniform float uWaveFreq;
+uniform float uWaveSpeed;
+uniform float uWidth;
+uniform float uElement;
+uniform float uBoost;
+varying vec2 vUv;
+varying vec3 vNormalV;
+varying vec3 vViewDirV;
+void main() {
+  vUv = uv;
+  vec3 p = position;
+  float along = uv.y;
+  if (uElement < 0.5) {
+    // flame — 사인 다중파로 실루엣이 실제로 일렁임 (v2.3 활시위 불꽃 계승)
+    float w1 = sin(along * uWaveFreq - uTime * uWaveSpeed + uSeed);
+    float w2 = sin(along * uWaveFreq * 2.37 + uTime * uWaveSpeed * 1.61 + uSeed * 1.7 + 1.3);
+    float w3 = sin(along * uWaveFreq * 4.10 - uTime * uWaveSpeed * 0.73 + uSeed * 2.3);
+    float sway = w1 * 0.55 + w2 * 0.30 + w3 * 0.15;
+    float amp = uWobble * uWidth * (1.0 + 0.35 * uBoost);
+    p += aSideDir * (sway * amp) + normal * (sway * amp * 0.35);
+  } else if (uElement < 1.5) {
+    // frost — 결정의 아주 작은 떨림
+    float sway = sin(along * uWaveFreq * 1.3 + uTime * uWaveSpeed + uSeed) * 0.5 + sin(along * uWaveFreq * 2.9 - uTime * uWaveSpeed * 0.8 + uSeed * 2.0) * 0.5;
+    p += aSideDir * (sway * uWobble * uWidth * 0.4);
+  } else if (uElement < 2.5) {
+    // lightning — 미세한 전격 지터
+    float jitter = sin(along * 70.0 + uTime * 46.0 + uSeed * 9.0) * 0.5 + sin(along * 131.0 - uTime * 63.0 + uSeed * 4.0) * 0.5;
+    p += normal * (jitter * uWobble * uWidth * (0.35 + 0.9 * uBoost));
+  } else if (uElement < 3.5) {
+    // holy — 부드럽게 호흡
+    float breathe = sin(along * 6.0 - uTime * 1.6 + uSeed);
+    p += aSideDir * (breathe * uWobble * uWidth * 0.3);
+  } else {
+    // venom — 안개 드리프트
+    float d1 = sin(along * 5.0 + uTime * 1.3 + uSeed);
+    float d2 = cos(along * 8.3 - uTime * 1.1 + uSeed * 1.9);
+    p += aSideDir * ((d1 * 0.6 + d2 * 0.4) * uWobble * uWidth * 0.8) + normal * (d2 * uWobble * uWidth * 0.25);
+  }
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vNormalV = normalize(normalMatrix * normal);
+  vViewDirV = normalize(-mv.xyz);
+  gl_Position = projectionMatrix * mv;
+}`;
+
+/** 쉘 단편 — 5속성 절차 패턴 (flame fbm · frost crystal · lightning arc · holy halo · venom mist/bubble). */
+const WEAPONFX_SHELL_FRAG = /* glsl */`
+uniform float uTime;
+uniform float uSeed;
+uniform float uElement;
+uniform float uMode;        // 0 rim-shell · 1 polearm tip · 2 orb halo
+uniform float uIntensity;
+uniform float uOpacity;
+uniform float uBoost;
+uniform float uBoostGain;
+uniform float uSpeed;
+uniform float uFreq;
+uniform float uAround;
+uniform float uTurb;
+uniform float uRipple;
+uniform float uFlicker;
+uniform float uEdge;
+uniform float uTaper;
+uniform float uHot;
+uniform float uBaseWidth;
+uniform float uShapeMax;
+uniform float uRimInner;
+uniform float uRimOuter;
+uniform vec3 uColorCore;
+uniform vec3 uColorMid;
+uniform vec3 uColorTip;
+uniform vec3 uColorAura;
+varying vec2 vUv;
+varying vec3 vNormalV;
+varying vec3 vViewDirV;
+
+float hash31(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yzx + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float noise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash31(i);
+  float b = hash31(i + vec3(1.0, 0.0, 0.0));
+  float c = hash31(i + vec3(0.0, 1.0, 0.0));
+  float d = hash31(i + vec3(1.0, 1.0, 0.0));
+  float e = hash31(i + vec3(0.0, 0.0, 1.0));
+  float g = hash31(i + vec3(1.0, 0.0, 1.0));
+  float h = hash31(i + vec3(0.0, 1.0, 1.0));
+  float k = hash31(i + vec3(1.0, 1.0, 1.0));
+  return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z);
+}
+float fbm3(vec3 p) {
+  float v = 0.0, amp = 0.55;
+  for (int i = 0; i < 3; i++) { v += amp * noise3(p); p = p * 2.03 + vec3(11.7, 5.3, 9.1); amp *= 0.5; }
+  return v;
+}
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+float hash21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+
+void main() {
+  float along = vUv.y;
+  float t = uTime * uSpeed;
+  float heat = 0.0;
+  vec3 col = uColorMid;
+
+  // ── 1) 무기 형태 마스크 (본체는 비워 두고 림/팁/오브 가장자리만) ──
+  float mask = 0.0;
+  if (uMode < 0.5) {
+    // rim shell — 블레이드 실루엣 가장자리 밴드 (d: 0 중심 → 1 쿼드 끝)
+    float d = abs(vUv.x - 0.5) * 2.0;
+    float halfW = mix(uBaseWidth, uShapeMax, smoothstep(0.0, 0.36, along)) * (1.0 - 0.95 * smoothstep(0.58, 1.0, along));
+    float inner = halfW * uRimInner;
+    float outer = halfW * uRimOuter;
+    float rim = smoothstep(inner, mix(inner, outer, 0.72), d) * (1.0 - smoothstep(outer, outer + 0.07, d));
+    float baseFade = smoothstep(0.0, uTaper, along) * (1.0 - 0.30 * smoothstep(0.985, 1.0, along));
+    float tipCap = smoothstep(0.955, 1.0, along) * (1.0 - smoothstep(0.0, 0.36, d)) * 0.55;
+    // 속성별 내부(날 안쪽) 기여 — flame 은 림만 · 서리/뇌전/신성/독기는 날 안쪽 패턴도 은은히
+    float inside = 1.0 - smoothstep(halfW * 0.72, halfW * 1.02, d);
+    float innerK = 0.0;
+    if (uElement > 0.5) {
+      if (uElement < 1.5) innerK = 0.52;       // frost — 결정면 반짝임
+      else if (uElement < 2.5) innerK = 0.86;  // lightning — 아크가 날 전체를 가로지름
+      else if (uElement < 3.5) innerK = 0.28;  // holy — 은은한 성광
+      else innerK = 0.55;                       // venom — 독무 안개
+    }
+    mask = clamp((rim * baseFade + tipCap * baseFade) + inside * innerK * baseFade, 0.0, 1.0);
+  } else if (uMode < 1.5) {
+    // polearm tip — 창날(상단 28%) 집중 발광, 끝점으로 갈수록 좁아지는 창날 실루엣
+    float d = abs(vUv.x - 0.5) * 2.0;
+    float halfW = mix(uShapeMax, 0.14, smoothstep(0.06, 1.0, along));
+    float rim = smoothstep(halfW * uRimInner, halfW * uRimOuter * 0.94, d) * (1.0 - smoothstep(halfW * uRimOuter, halfW * uRimOuter + 0.08, d));
+    float inside = 1.0 - smoothstep(halfW * 0.86, halfW * 1.04, d);
+    float innerK = 0.0;
+    if (uElement > 0.5) {
+      if (uElement < 1.5) innerK = 0.45;
+      else if (uElement < 2.5) innerK = 0.95;
+      else if (uElement < 3.5) innerK = 0.26;
+      else innerK = 0.50;
+    }
+    float core = (1.0 - smoothstep(0.0, halfW * 0.52, d)) * smoothstep(0.50, 1.0, along) * 0.55;
+    float baseFade = smoothstep(0.0, 0.32, along) * (1.0 - 0.55 * smoothstep(0.96, 1.0, along));
+    float tipCap = smoothstep(0.94, 1.0, along) * (1.0 - smoothstep(0.0, 0.30, d)) * 0.6;
+    mask = clamp((rim + core + tipCap + inside * innerK * smoothstep(0.2, 0.7, along)) * baseFade, 0.0, 1.0);
+  } else {
+    // staff orb — 프레넬 림 헤일로 (구 중심은 살짝만)
+    float fres = 1.0 - abs(dot(normalize(vNormalV), normalize(vViewDirV)));
+    float cap = 0.55 + 0.45 * vUv.y;
+    mask = clamp(pow(fres, 2.2) * 0.90 + 0.035, 0.0, 1.0) * cap;
+  }
+
+  // ── 2) 5속성 절차 패턴 → heat(0..1)·col ──
+  if (uElement < 0.5) {
+    // 0 flame — v2.3 활시위 fbm 불꽃 계승
+    vec3 q = vec3(along * uFreq, (vUv.x - 0.5) * uAround, uSeed + along * 1.7);
+    float n1 = fbm3(q + vec3(uSeed * 3.1 - t * 1.25, uSeed * 0.7, -t * 0.42));
+    float n2 = fbm3(q * vec3(2.17, 1.83, 1.83) + vec3(9.2 + uSeed * 1.3 - t * 2.15, -uSeed, t * 0.8));
+    float turb = (n1 - 0.5) * 1.9 + (n2 - 0.5) * 1.5 * (0.45 + 0.55 * uTurb);
+    float wave = 0.5 + 0.5 * sin(along * uFreq * 2.15 - t * 3.4 + n1 * 8.0 + uSeed * 2.1);
+    float flick = 0.5 + 0.5 * sin(t * 11.0 + along * 19.0 + uSeed * 4.7) * sin(t * 6.1 - along * 8.0 + uSeed * 2.9);
+    float body = 0.50 + turb * 0.27 + (wave - 0.5) * 0.42 * uRipple + (flick - 0.5) * 0.30 * uFlicker;
+    heat = smoothstep(0.34, 0.90, body);
+    col = mix(uColorTip, uColorMid, smoothstep(0.04, 0.46, heat));
+    col = mix(col, uColorCore, smoothstep(0.58, 0.98, heat) * uHot);
+  } else if (uElement < 1.5) {
+    // 1 frost — 서리 결정 반짝임 + 냉기 (커스틱스 패턴 감성)
+    float n1 = fbm3(vec3(along * uFreq * 0.85 + uSeed, (vUv.x - 0.5) * uAround, t * 0.32 + uSeed * 1.7));
+    float n2 = fbm3(vec3(along * uFreq * 2.10 + 7.1, (vUv.x - 0.5) * uAround * 1.8 - t * 0.45, uSeed * 2.3));
+    float facet = 1.0 - abs(fract(along * 9.0 + (vUv.x - 0.5) * 5.0 + n1 * 3.4) - 0.5) * 2.0;
+    facet = smoothstep(0.84, 0.995, facet);
+    float shard = smoothstep(0.40, 0.78, n1) * 0.55 + smoothstep(0.52, 0.86, n2) * 0.50;
+    float glint = pow(clamp(sin(along * 41.0 + t * 2.4 + n1 * 9.0) * sin((vUv.x - 0.5) * 30.0 - t * 1.7 + n2 * 7.0), 0.0, 1.0), 9.0);
+    float pulse = 0.80 + 0.20 * sin(t * 2.6 + uSeed * 3.0);
+    heat = clamp((shard * 0.62 + facet * 0.55 + glint * 1.45) * pulse, 0.0, 1.0);
+    col = mix(uColorTip, uColorMid, smoothstep(0.08, 0.55, heat));
+    col = mix(col, uColorCore, smoothstep(0.52, 0.98, heat) * uHot);
+  } else if (uElement < 2.5) {
+    // 2 lightning — 날을 따라 튀는 지그재그 전기 아크 (uTime 점멸)
+    float arc = 0.0;
+    for (int k = 0; k < 3; k++) {
+      float fk = float(k);
+      float seg = floor(t * 5.0 + fk * 1.37 + uSeed);
+      float ph = hash11(seg * 1.7 + fk * 7.0 + uSeed * 3.0);
+      float on = step(0.42, fract(t * 1.6 + fk * 0.37 + uSeed));
+      // 연속 지그재그 삼각파 — 날 길이를 따라 좌우로 튀는 전기 아크 (계단 점프 없음)
+      float tri = abs(fract(along * (5.0 + fk * 1.6) + ph) - 0.5) * 2.0 - 0.5;
+      float zc = 0.5 + tri * (0.52 + 0.22 * sin(ph * 6.2831 + fk)) + 0.055 * sin(along * 41.0 + ph * 17.0 + t * 11.0);
+      float d = abs(vUv.x - zc);
+      float line = 1.0 - smoothstep(0.0, 0.060, d);
+      float halo = exp(-d * d * 120.0) * 0.16;
+      arc += on * (line * 1.35 + halo);
+    }
+    float crackle = 0.06 * step(0.82, hash11(floor(t * 12.0) + uSeed));
+    heat = clamp(arc + crackle, 0.0, 1.0);
+    col = mix(uColorTip, uColorMid, smoothstep(0.10, 0.52, heat));
+    col = mix(col, uColorCore, smoothstep(0.50, 0.95, heat) * uHot);
+  } else if (uElement < 3.5) {
+    // 3 holy — 부드러운 성광 후광 (회전 룬 링은 별도 레이어)
+    float n1 = fbm3(vec3(along * uFreq * 0.50 + uSeed, (vUv.x - 0.5) * uAround * 0.7, t * 0.28 + uSeed * 1.3));
+    float rays = pow(0.5 + 0.5 * sin((vUv.x - 0.5) * uFreq * 2.6 + along * 5.0 - t * 0.9 + n1 * 3.5), 4.0);
+    float halo = smoothstep(0.18, 0.85, n1 * 0.70 + 0.46);
+    float shimmer = 0.84 + 0.16 * sin(t * 2.0 + along * 6.5 + uSeed * 2.4);
+    heat = clamp((halo * 0.78 + rays * 0.36) * shimmer, 0.0, 1.0);
+    col = mix(uColorTip, uColorMid, smoothstep(0.06, 0.52, heat));
+    col = mix(col, uColorCore, smoothstep(0.50, 0.96, heat) * uHot);
+  } else {
+    // 4 venom — 독무 안개 드리프트 + 기포
+    float n1 = fbm3(vec3(along * uFreq * 0.55 + uSeed, (vUv.x - 0.5) * uAround * 0.55, t * 0.42 + uSeed));
+    float n2 = fbm3(vec3(along * uFreq * 1.45 + 4.1, (vUv.x - 0.5) * uAround * 1.35 + t * 0.18, uSeed * 2.3 - t * 0.33));
+    vec2 bq = vec2((vUv.x - 0.5) * uAround * 3.4, along * uFreq * 1.15 - t * 1.65);
+    vec2 cell = floor(bq * 3.1);
+    vec2 f = fract(bq * 3.1) - 0.5;
+    float h = hash21(cell + uSeed * 7.0);
+    vec2 cpos = (vec2(fract(h * 7.3), fract(h * 3.7)) - 0.5) * 0.55;
+    float bub = (1.0 - smoothstep(0.06, 0.30, length(f - cpos))) * step(0.58, h);
+    float mist = smoothstep(0.34, 0.84, n1 * 0.70 + n2 * 0.46);
+    float swirl = 0.66 + 0.34 * sin(along * 14.0 - t * 1.6 + n1 * 6.0);
+    heat = clamp(mist * 0.58 * swirl + bub * 0.85, 0.0, 1.0);
+    col = mix(uColorTip, uColorMid, smoothstep(0.04, 0.50, heat));
+    col = mix(col, uColorCore, smoothstep(0.55, 0.95, heat) * uHot);
+    col = mix(col, uColorAura, smoothstep(0.35, 0.85, n2) * 0.55);
+  }
+
+  float amt = mask * heat * uIntensity * uOpacity * (1.0 + uBoost * uBoostGain);
+  if (amt < 0.002) discard;
+  gl_FragColor = vec4(col * amt, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** 입자 정점 — 5속성 모션(불씨 상승 · 서리 하강 · 뇌전 스파크 · 신성 입자 · 독기 기포). */
+const WEAPONFX_POINTS_VERT = /* glsl */`
+uniform float uTime;
+uniform float uSpeed;
+uniform float uCount;
+uniform float uSize;
+uniform float uPointScale;
+uniform float uSpread;
+uniform float uHeight;
+uniform float uBoost;
+uniform float uMode;
+uniform vec3 uUp;
+attribute float aIndex;
+attribute float aPhase;
+attribute float aSpeed;
+attribute float aSize;
+attribute float aRand;
+attribute vec3 aDrift;
+varying float vLife;
+varying float vRand;
+void main() {
+  vLife = 0.0;
+  vRand = aRand;
+  if (aIndex >= uCount) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+  float life = fract(uTime * uSpeed * aSpeed + aPhase);
+  vec3 p = position;
+  float boostK = 1.0 + uBoost * 0.45;
+  if (uMode < 0.5) {
+    // flame — 상승 불씨
+    p += uUp * (uHeight * life * boostK) + aDrift * (uSpread * (0.25 + life * 1.15))
+      + vec3(sin(uTime * 3.0 + aPhase * 31.0), 0.0, cos(uTime * 2.4 + aPhase * 17.0)) * uSpread * 0.35 * life;
+  } else if (uMode < 1.5) {
+    // frost — 내려앉는 냉기 입자
+    p += -uUp * (uHeight * life * 0.90) + aDrift * (uSpread * (0.20 + life))
+      + vec3(sin(uTime * 1.7 + aPhase * 23.0), 0.0, cos(uTime * 1.3 + aPhase * 19.0)) * uSpread * 0.55 * life;
+  } else if (uMode < 2.5) {
+    // lightning — 옆으로 빠르게 튀는 미세 스파크
+    float burst = life * life * (1.0 + uBoost * 0.6);
+    p += aDrift * (uSpread * 1.9 * burst) + uUp * (sin(aPhase * 20.0 + uTime * 9.0) * uSpread * 0.25 * life);
+  } else if (uMode < 3.5) {
+    // holy — 부드럽게 떠오르는 성광 입자
+    p += uUp * (uHeight * life * 0.75) + aDrift * (uSpread * 0.6 * (0.4 + life))
+      + vec3(sin(uTime * 1.1 + aPhase * 13.0), 0.0, cos(uTime * 0.9 + aPhase * 7.0)) * uSpread * 0.30;
+  } else {
+    // venom — 천천히 떠오르는 기포
+    p += uUp * (uHeight * life * 0.85)
+      + vec3(sin(uTime * 2.2 + aPhase * 37.0 + life * 6.2831), 0.0, cos(uTime * 1.9 + aPhase * 29.0)) * uSpread * 0.65
+      + aDrift * (uSpread * 0.35 * life);
+  }
+  vLife = life;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  float fade = smoothstep(0.0, 0.10, life) * (1.0 - smoothstep(0.55, 1.0, life));
+  float twinkle;
+  if (uMode > 1.5 && uMode < 2.5) twinkle = 0.55 + 0.45 * sin(uTime * 31.0 * aSpeed + aPhase * 53.0);
+  else if (uMode > 0.5 && uMode < 1.5) twinkle = 0.45 + 0.55 * pow(0.5 + 0.5 * sin(uTime * 9.0 * aSpeed + aPhase * 43.0), 2.0);
+  else twinkle = 0.72 + 0.28 * sin(uTime * 13.0 * aSpeed + aPhase * 40.0);
+  gl_PointSize = uSize * aSize * fade * twinkle * uPointScale * (1.0 + uBoost * 0.30) * (16.0 / max(1.0, -mv.z));
+}`;
+
+/** 입자 단편 — 5속성 절차 스프라이트 (불씨 · 서리 4점 별 · 뇌전 크로스 · 성광 · 기포 링). */
+const WEAPONFX_POINTS_FRAG = /* glsl */`
+uniform float uElement;
+uniform float uIntensity;
+uniform float uOpacity;
+uniform float uBoost;
+uniform float uBoostGain;
+uniform vec3 uColorCore;
+uniform vec3 uColorMid;
+uniform vec3 uColorTip;
+uniform vec3 uColorAura;
+varying float vLife;
+varying float vRand;
+void main() {
+  vec2 q = gl_PointCoord - 0.5;
+  float r = length(q) * 2.0;
+  float halo = pow(clamp(1.0 - r, 0.0, 1.0), 1.55);
+  float core = pow(clamp(1.0 - r * 1.4, 0.0, 1.0), 1.0);
+  float fade = smoothstep(0.0, 0.10, vLife) * (1.0 - smoothstep(0.55, 1.0, vLife));
+  vec3 col;
+  float amt;
+  if (uElement < 0.5) {
+    col = mix(uColorCore, uColorMid, smoothstep(0.05, 0.80, vLife));
+    amt = (halo * 0.60 + core * 0.62) * fade * uIntensity * 0.82;
+  } else if (uElement < 1.5) {
+    // frost — 4점 별 + 다이아몬드 결정
+    float star = pow(max(0.0, 1.0 - abs(q.x) * 8.0) * max(0.0, 1.0 - abs(q.y) * 2.2), 3.0)
+               + pow(max(0.0, 1.0 - abs(q.y) * 8.0) * max(0.0, 1.0 - abs(q.x) * 2.2), 3.0);
+    float diamond = clamp(1.0 - (abs(q.x) + abs(q.y)) * 2.6, 0.0, 1.0);
+    amt = (star * 0.9 + diamond * 0.9 + pow(diamond, 3.0)) * fade * uIntensity * 1.05;
+    col = mix(uColorCore, uColorMid, smoothstep(0.35, 0.95, vLife));
+    col = mix(col, uColorTip, smoothstep(0.0, 0.35, vLife) * 0.5);
+  } else if (uElement < 2.5) {
+    // lightning — 크로스 스파크
+    float cross = pow(max(0.0, 1.0 - abs(q.x) * 7.0) * max(0.0, 1.0 - abs(q.y) * 1.8), 2.4);
+    amt = (cross + core * 0.65) * fade * uIntensity * 1.05;
+    col = mix(uColorTip, uColorMid, clamp(core + halo, 0.0, 1.0));
+    col = mix(col, uColorCore, core);
+  } else if (uElement < 3.5) {
+    // holy — 부드러운 성광
+    amt = (halo * 0.50 + core * 0.75 + pow(halo, 3.0) * 0.6) * fade * uIntensity * 0.9;
+    col = mix(uColorMid, uColorCore, clamp(halo + core * 0.6, 0.0, 1.0));
+  } else {
+    // venom — 기포 링
+    float ring = smoothstep(0.62, 0.86, r) * (1.0 - smoothstep(0.95, 1.12, r));
+    float inner = clamp(1.0 - r * 1.3, 0.0, 1.0) * 0.35;
+    amt = (ring * 0.80 + inner * 0.8) * fade * uIntensity * 0.85;
+    col = mix(uColorMid, uColorCore, ring * 0.65);
+    col = mix(col, uColorAura, smoothstep(0.55, 0.95, vLife) * 0.55);
+  }
+  amt *= uOpacity * (1.0 + uBoost * uBoostGain);
+  if (amt < 0.003) discard;
+  gl_FragColor = vec4(col * amt, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** 회전 룬 링 — 극좌표 절차 룬 글자(3×4 해시 비트) + 이중 링 라인 + 눈금 (portal_diablo_darkengine.js 룬 링 감성). */
+const WEAPONFX_RUNE_VERT = /* glsl */`
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+const WEAPONFX_RUNE_FRAG = /* glsl */`
+uniform float uTime;
+uniform float uSeed;
+uniform float uIntensity;
+uniform float uOpacity;
+uniform float uBoost;
+uniform float uBoostGain;
+uniform float uSpeed;
+uniform float uSegments;
+uniform vec3 uColorA;
+uniform vec3 uColorB;
+varying vec2 vUv;
+float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+void main() {
+  vec2 p = vUv * 2.0 - 1.0;
+  float r = length(p);
+  float a = atan(p.y, p.x);
+  float band = smoothstep(0.68, 0.74, r) * (1.0 - smoothstep(0.97, 1.0, r));
+  if (band <= 0.001) discard;
+  float rot = uTime * uSpeed;
+  float seg = max(8.0, floor(uSegments));
+  float ai = (a / 6.2831853 + 0.5) * seg + rot;
+  float cell = floor(mod(ai, seg));
+  float gx = (fract(ai) - 0.5) * 2.0;
+  float gy = (r - 0.858) / 0.090;
+  float h = hash11(cell * 1.37 + uSeed * 3.1);
+  float w = 0.115;
+  float stroke = 0.0;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 4; j++) {
+      float bi = float(i) - 1.0;
+      float bj = float(j) - 1.5;
+      float bit = step(0.52, hash11(cell * 7.7 + float(i) * 3.1 + float(j) * 5.3 + h * 13.0));
+      float d = max(abs(gx - bi * 0.55), abs(gy - bj * 0.48));
+      stroke = max(stroke, bit * (1.0 - smoothstep(w * 0.55, w * 1.35, d)));
+    }
+  }
+  float glyph = stroke * step(abs(gy), 0.96) * step(abs(gx), 0.64);
+  float ringLine = smoothstep(0.035, 0.0, abs(r - 0.722)) + smoothstep(0.030, 0.0, abs(r - 0.985));
+  float ticks = (1.0 - smoothstep(0.0, 0.05, abs(fract((a / 6.2831853 + 0.5) * seg * 2.0) - 0.5))) * smoothstep(0.925, 0.95, r);
+  float pulse = 0.76 + 0.24 * sin(uTime * 2.1 + uSeed * 2.7);
+  float v = clamp(glyph + ringLine * 0.9 + ticks * 0.5, 0.0, 1.0) * band * pulse;
+  vec3 col = mix(uColorA, uColorB, clamp(glyph * 0.85 + (r - 0.70) * 1.4, 0.0, 1.0));
+  float amt = v * uIntensity * uOpacity * (1.0 + uBoost * uBoostGain);
+  if (amt < 0.002) discard;
+  gl_FragColor = vec4(col * amt, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/* ───────────────────────── ⑨-3 지오메트리 · 머티리얼 팩토리 ───────────────────────── */
+
+function weaponfxShellMaterial(shared, seed) {
+  return new THREE.ShaderMaterial({
+    name: 'DarkEngine_WeaponFX_Shell_' + seed,
+    vertexShader: WEAPONFX_SHELL_VERT,
+    fragmentShader: WEAPONFX_SHELL_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime, uBoost: shared.uBoost,
+      uBoostGain: { value: WEAPONFX_STANDARD.boostGain },
+      uSeed: { value: seed }, uElement: { value: 0 }, uMode: { value: 0 },
+      uIntensity: { value: 0 }, uOpacity: { value: 1 },
+      uSpeed: { value: 1 }, uFreq: { value: 12 }, uAround: { value: 2 },
+      uTurb: { value: 1 }, uRipple: { value: 1 }, uFlicker: { value: 1 },
+      uEdge: { value: 1 }, uTaper: { value: 0.08 }, uHot: { value: 1 },
+      uBaseWidth: { value: 0.60 }, uShapeMax: { value: 0.86 },
+      uRimInner: { value: 0.72 }, uRimOuter: { value: 1.05 },
+      uWobble: { value: 0.08 }, uWaveFreq: { value: 16 }, uWaveSpeed: { value: 4 }, uWidth: { value: 0.08 },
+      uColorCore: { value: new THREE.Color('#ffffff') }, uColorMid: { value: new THREE.Color('#ffffff') },
+      uColorTip: { value: new THREE.Color('#ffffff') }, uColorAura: { value: new THREE.Color('#ffffff') }
+    }
+  });
+}
+
+function weaponfxPointsMaterial(shared, pointScale) {
+  return new THREE.ShaderMaterial({
+    name: 'DarkEngine_WeaponFX_Points',
+    vertexShader: WEAPONFX_POINTS_VERT,
+    fragmentShader: WEAPONFX_POINTS_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    uniforms: {
+      uTime: shared.uTime, uBoost: shared.uBoost,
+      uBoostGain: { value: WEAPONFX_STANDARD.boostGain },
+      uElement: { value: 0 }, uIntensity: { value: 0 }, uOpacity: { value: 1 },
+      uSpeed: { value: 1 }, uCount: { value: 0 }, uSize: { value: 6.0 },
+      uPointScale: { value: isNum(pointScale) ? Number(pointScale) : 1 },
+      uSpread: { value: 0.05 }, uHeight: { value: 0.22 }, uMode: { value: 0 },
+      uUp: { value: new THREE.Vector3(0, 1, 0) },
+      uColorCore: { value: new THREE.Color('#ffffff') }, uColorMid: { value: new THREE.Color('#ffffff') },
+      uColorTip: { value: new THREE.Color('#ffffff') }, uColorAura: { value: new THREE.Color('#ffffff') }
+    }
+  });
+}
+
+function weaponfxRuneMaterial(shared, seed) {
+  return new THREE.ShaderMaterial({
+    name: 'DarkEngine_WeaponFX_RuneRing',
+    vertexShader: WEAPONFX_RUNE_VERT,
+    fragmentShader: WEAPONFX_RUNE_FRAG,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    depthTest: true,
+    toneMapped: true,
+    side: THREE.DoubleSide,
+    uniforms: {
+      uTime: shared.uTime, uBoost: shared.uBoost,
+      uBoostGain: { value: WEAPONFX_STANDARD.boostGain },
+      uSeed: { value: seed }, uIntensity: { value: 0 }, uOpacity: { value: 1 },
+      uSpeed: { value: 0.42 }, uSegments: { value: 26 },
+      uColorA: { value: new THREE.Color('#ffffff') }, uColorB: { value: new THREE.Color('#ffffff') }
+    }
+  });
+}
+
+/** 축 중심 교차 쿼드(3장) 쉘 — 중심·축·옆축·법선 + 반폭·반길이. uv.y: 0(밑) → 1(끝). */
+function weaponfxCrossShellGeometry(center, axis, side, normal, halfW, halfL, planes = 3) {
+  const pos = [], uv = [], nrm = [], sd = [];
+  const c = center.clone(), ax = axis.clone().normalize(), sx = side.clone().normalize(), nx = normal.clone().normalize();
+  for (let k = 0; k < planes; k++) {
+    const a = (k * Math.PI) / planes;
+    const cosA = Math.cos(a), sinA = Math.sin(a);
+    const sdir = sx.clone().multiplyScalar(cosA).addScaledVector(nx, sinA).normalize();
+    const pn = nx.clone().multiplyScalar(cosA).addScaledVector(sx, -sinA).normalize();
+    const corner = (u, v) => c.clone().addScaledVector(sdir, u * halfW).addScaledVector(ax, (v - 0.5) * 2 * halfL);
+    const p00 = corner(-1, 0), p10 = corner(1, 0), p11 = corner(1, 1), p01 = corner(-1, 1);
+    const quad = [p00, p10, p11, p00, p11, p01];
+    const quv = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+    for (let i = 0; i < 6; i++) {
+      pos.push(quad[i].x, quad[i].y, quad[i].z);
+      uv.push(quv[i][0], quv[i][1]);
+      nrm.push(pn.x, pn.y, pn.z);
+      sd.push(sdir.x, sdir.y, sdir.z);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  geo.setAttribute('aSideDir', new THREE.Float32BufferAttribute(sd, 3));
+  geo.boundingSphere = new THREE.Sphere(c.clone(), Math.max(halfW, halfL) * 2.2);
+  return geo;
+}
+
+/** 오브 헤일로 구 — 중심·반지름. aSideDir = 구 표면 방향. */
+function weaponfxSphereGeometry(center, radius) {
+  const geo = new THREE.SphereGeometry(radius, 20, 14);
+  geo.translate(center.x, center.y, center.z);
+  const pos = geo.attributes.position;
+  const sd = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) - center.x, y = pos.getY(i) - center.y, z = pos.getZ(i) - center.z;
+    const l = Math.max(1e-6, Math.sqrt(x * x + y * y + z * z));
+    sd[i * 3] = x / l; sd[i * 3 + 1] = y / l; sd[i * 3 + 2] = z / l;
+  }
+  geo.setAttribute('aSideDir', new THREE.BufferAttribute(sd, 3));
+  geo.boundingSphere = new THREE.Sphere(center.clone(), radius * 1.6);
+  return geo;
+}
+
+/** 룬 링 쿼드(평면) — 중심·오른쪽·위 축·반지름. uv 0..1 → 셰이더에서 -1..1. */
+function weaponfxRingGeometry(center, right, up, radius) {
+  const c = center.clone(), r = right.clone().normalize(), u = up.clone().normalize();
+  const corner = (sx, sy) => c.clone().addScaledVector(r, sx * radius).addScaledVector(u, sy * radius);
+  const p00 = corner(-1, -1), p10 = corner(1, -1), p11 = corner(1, 1), p01 = corner(-1, 1);
+  const quad = [p00, p10, p11, p00, p11, p01];
+  const quv = [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]];
+  const pos = [], uv = [];
+  for (let i = 0; i < 6; i++) { pos.push(quad[i].x, quad[i].y, quad[i].z); uv.push(quv[i][0], quv[i][1]); }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.boundingSphere = new THREE.Sphere(c.clone(), radius * 1.6);
+  return geo;
+}
+
+/** 입자 기하 — 최대 64개(base 64 → 신화 64개 · v2.3 불씨 래더 동일). 유형별 분포(날 가장자리·팁·오브 주위). */
+function weaponfxPointsGeometry(count, seed, fit, o) {
+  const rnd = bowstringMulberry32(seed);
+  const pos = new Float32Array(count * 3), drift = new Float32Array(count * 3);
+  const phase = new Float32Array(count), speed = new Float32Array(count), size = new Float32Array(count);
+  const index = new Float32Array(count), rand = new Float32Array(count);
+  const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+  let P;
+  if (fit.type === 'blade' || fit.type === 'dagger') {
+    const B = fit.blade;
+    const ax = V(B.axis), sx = V(B.side), nx = V(B.normal);
+    const base = V(B.baseCenter), len = B.lengthM, bw = B.bladeHalfWidthM;
+    P = () => {
+      let u = 0.10 + 0.90 * rnd();
+      if (rnd() < 0.30) u = 0.78 + 0.22 * rnd();
+      const halfShape = bw * (0.55 + 0.45 * Math.min(1, Math.max(0, u / 0.36))) * (1 - 0.94 * Math.max(0, Math.min(1, (u - 0.58) / 0.42)));
+      const sgn = rnd() < 0.5 ? -1 : 1;
+      const lat = sgn * halfShape * (0.85 + 0.35 * rnd());
+      return base.clone().addScaledVector(ax, u * len).addScaledVector(sx, lat).addScaledVector(nx, (rnd() - 0.5) * 0.025);
+    };
+  } else if (fit.type === 'polearm') {
+    const T = fit.tip;
+    const ax = V(T.axis), sx = V(T.side), nx = V(T.normal);
+    const base = V(T.baseCenter), len = T.lengthM, hw = T.halfWidthM;
+    P = () => {
+      const u = 0.55 + 0.47 * rnd();
+      const lat = (rnd() * 2 - 1) * hw * (1.05 - 0.7 * Math.max(0, (u - 0.55) / 0.45)) * 0.85;
+      return base.clone().addScaledVector(ax, u * len).addScaledVector(sx, lat).addScaledVector(nx, (rnd() - 0.5) * 0.03);
+    };
+  } else {
+    const O = fit.orb;
+    const c = V(O.center); const R = O.radiusM;
+    P = () => {
+      const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = Math.sqrt(Math.max(0, 1 - u * u));
+      const rr = R * (0.72 + 0.55 * rnd());
+      return c.clone().add(new THREE.Vector3(r * Math.cos(th) * rr, Math.abs(u) * 0.5 * rr + (rnd() - 0.4) * rr * 0.8, r * Math.sin(th) * rr));
+    };
+  }
+  for (let i = 0; i < count; i++) {
+    const p = P();
+    pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z;
+    const du = rnd() * 2 - 1, dt = rnd() * Math.PI * 2, dr = Math.sqrt(Math.max(0, 1 - du * du));
+    drift[i * 3] = dr * Math.cos(dt); drift[i * 3 + 1] = du; drift[i * 3 + 2] = dr * Math.sin(dt);
+    index[i] = i; phase[i] = rnd(); rand[i] = rnd();
+    speed[i] = 0.70 + rnd() * 0.70; size[i] = 0.65 + rnd() * 0.70;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aDrift', new THREE.BufferAttribute(drift, 3));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+  geo.setAttribute('aSpeed', new THREE.BufferAttribute(speed, 1));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aIndex', new THREE.BufferAttribute(index, 1));
+  geo.setAttribute('aRand', new THREE.BufferAttribute(rand, 1));
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), 2.5);
+  return geo;
+}
+
+/* ───────────────────────── ⑨-4 attachWeaponFX — 무기 전체 공통 발광/불꽃 ───────────────────────── */
+
+/** 활 — 기존 v2.3 attachBowstring() 에 내부 위임 (100% 하위 호환). setBoost 는 setDraw 로 전달. */
+function attachWeaponFXBow(weaponObj, opts, fit, rarity0, elementInfo) {
+  const bowOpts = { ...opts };
+  delete bowOpts.type; delete bowOpts.element; delete bowOpts.hint; delete bowOpts.boost; delete bowOpts.time;
+  delete bowOpts.fxName; delete bowOpts.parent; delete bowOpts.pointScale; delete bowOpts.addToParent;
+  bowOpts.rarity = rarity0.key;            // common~rare = 무발광(발광 OFF) · epic~mythic = v2.3 불꽃
+  bowOpts.flame = opts.flame !== false;
+  bowOpts.flameTime = isNum(opts.time) ? Math.max(0, Number(opts.time)) : 0;
+  bowOpts.name = opts.fxName || 'DarkEngine_WeaponFX_Bowstring';
+  const bow = attachBowstring(weaponObj, bowOpts);
+
+  const state = {
+    rarity: rarity0, element: elementInfo.key, elementSource: elementInfo.source,
+    boost: clamp01(isNum(opts.boost) ? Number(opts.boost) : 0), time: isNum(opts.time) ? Math.max(0, Number(opts.time)) : 0
+  };
+
+  function paletteFor(rar, elKey) {
+    if (elKey === 'flame') {
+      const f = rar.flame || BOWSTRING_RARITIES.epic.flame;
+      return { core: f.coreColor, mid: f.innerColor, tip: f.outerColor, aura: f.auraColor || f.outerColor };
+    }
+    const e = WEAPONFX_ELEMENTS[elKey];
+    return { core: e.colors.core, mid: e.colors.mid, tip: e.colors.tip, aura: e.colors.aura || e.colors.tip };
+  }
+
+  /** 활시위 불꽃 머티리얼 색을 속성 팔레트로 틴트 (flame 이면 v2.3 프리셋 그대로). */
+  function applyElementTint() {
+    const pal = paletteFor(state.rarity, state.element);
+    if (state.element === 'flame') return;
+    if (!state.rarity.fxOn) return;
+    const matsByLayer = {};
+    for (const seg of [bow.layers.segA, bow.layers.segB]) {
+      for (const s of seg) if (s.def && s.def.flame && s.mesh && s.mesh.material) matsByLayer[s.layer] = s.mesh.material;
+    }
+    const setU = (m, core, mid, tip) => {
+      if (!m || !m.uniforms) return;
+      m.uniforms.uColorCore.value.set(core); m.uniforms.uColorMid.value.set(mid); m.uniforms.uColorTip.value.set(tip);
+    };
+    setU(matsByLayer.flameInner, pal.core, pal.mid, pal.mid);
+    setU(matsByLayer.flameOuter, pal.mid, pal.tip, pal.aura);
+    setU(matsByLayer.flameAura, pal.tip, pal.aura, pal.tip);
+    const em = bow.materials.embers;
+    if (em && em.uniforms) { em.uniforms.uEmberA.value.set(pal.core); em.uniforms.uEmberB.value.set(pal.tip); }
+  }
+
+  function activeEmberCount() {
+    const r = state.rarity;
+    if (!r.fxOn || r.emberCount <= 0) return 0;
+    const ratio = WEAPONFX_STANDARD.baseEmberRatio + (1 - WEAPONFX_STANDARD.baseEmberRatio) * state.boost;
+    return Math.min(64, Math.max(1, Math.round(r.emberCount * ratio)));
+  }
+  function syncBowEmbers() {
+    const em = bow.materials.embers;
+    if (em && em.uniforms) em.uniforms.uCount.value = state.rarity.fxOn ? activeEmberCount() : 0;
+  }
+  function getFX() {
+    const bowFlame = bow.getFlame();
+    const rar = state.rarity, pal = paletteFor(rar, state.element);
+    const boostK = 1 + state.boost * WEAPONFX_STANDARD.boostGain;
+    let drawCalls = 0;
+    bow.root.traverse((o) => { if ((o.isMesh || o.isPoints || o.isLine) && o.visible) drawCalls++; });
+    return {
+      active: !!rar.fxOn, delegated: true, delegate: 'attachBowstring', bowed: true,
+      type: 'bow', typeSource: fit.typeSource,
+      rarity: rar.key, rarityName: rar.name, rarityRank: rar.rank,
+      element: state.element, elementName: WEAPONFX_ELEMENTS[state.element].name || '화염', elementSource: state.elementSource,
+      boost: state.boost, time: bowFlame.time, timeUniform: bowFlame.timeUniform,
+      power: rar.power, effectiveIntensity: rar.power * boostK, bowFlameIntensity: bowFlame.effectiveIntensity,
+      emberCount: rar.emberCount, emberActive: rar.fxOn ? activeEmberCount() : 0, emberVisible: bowFlame.emberVisible,
+      layers: bow.report.string.layers.slice().concat(bowFlame.active ? ['flameInner', 'flameOuter'].concat(bowFlame.layers.length >= 3 ? ['flameAura'] : []) : []),
+      colors: (state.element === 'flame' && bowFlame.colors)
+        ? { core: bowFlame.colors.core, mid: bowFlame.colors.inner, tip: bowFlame.colors.outer, aura: bowFlame.colors.auraColor || null }
+        : { core: pal.core, mid: pal.mid, tip: pal.tip, aura: pal.aura || null },
+      draw: bow.getState().draw,
+      ring: { visible: false },
+      shader: bowFlame.shader,
+      drawCallsEstimate: drawCalls,
+      bow: { rarity: bow.getRarity().key, glowOn: bow.getRarity().glowOn, drawBoost: bowFlame.drawBoost, thicknessM: bowFlame.thicknessM }
+    };
+  }
+
+  function setRarity(rarity) {
+    const r = resolveWeaponFXRarity(rarity);
+    bow.setRarity(r.key);
+    state.rarity = r;
+    applyElementTint();
+    syncBowEmbers();
+    return getFX();
+  }
+  function setElement(el) {
+    if (el == null || (typeof el === 'string' && ['auto', '자동'].includes(el.trim().toLowerCase()))) {
+      const det = detectWeaponFXElement(weaponObj, opts);
+      state.element = det.key; state.elementSource = det.source;
+    } else {
+      state.element = resolveWeaponFXElement(el).key; state.elementSource = 'explicit';
+    }
+    bow.setRarity(state.rarity.key);   // v2.3 프리셋 색으로 되돌린 뒤
+    applyElementTint();                 // 속성 팔레트로 틴트
+    return getFX();
+  }
+  function setBoost(t) {
+    state.boost = clamp01(isNum(t) ? Number(t) : 0);
+    bow.setDraw(state.boost);           // 당김 = 고조 (v2.3 불꽃 강도 +22~65% · 두께 +10~28%)
+    syncBowEmbers();                    // 고조 시 활시위 불씨 개수도 함께 증가
+    return getFX();
+  }
+  function update(dt) {
+    if (isNum(dt) && Number(dt) > 0) state.time += Number(dt);
+    bow.update(isNum(dt) && Number(dt) > 0 ? Number(dt) : 0);
+    return getFX();
+  }
+  function setDraw(t) { bow.setDraw(t); return getFX(); }
+  function setVisible(v) { bow.setVisible(v); return bow.root.visible; }
+  function dispose() { bow.dispose(); }
+
+  const report = {
+    id: 'attachWeaponFX', moduleId: MODULE_ID, version: MODULE_VERSION, delegated: true, delegate: 'attachBowstring',
+    type: 'bow', ok: bow.report.ok, rarity: rarity0.key, element: state.element,
+    updateProbe: (bow.report.flameChecks && bow.report.flameChecks.update) || { ok: true },
+    pass: bow.report.pass, bowReport: bow.report, fx: null
+  };
+  state.boost = clamp01(isNum(opts.boost) ? Number(opts.boost) : 0);
+  if (state.boost > 0) bow.setDraw(state.boost);
+  applyElementTint();
+  syncBowEmbers();
+  report.fx = getFX();
+
+  return {
+    root: bow.root, update, setRarity, setElement, setBoost, getFX, getState: getFX, getRarity: () => state.rarity,
+    getElement: () => WEAPONFX_ELEMENTS[state.element], setVisible, setDraw, dispose,
+    fit, report, bow, materials: bow.materials, layers: bow.layers
+  };
+}
+
+/**
+ * ⑨-5 무기 전체 공통 발광/불꽃 부착 — 직업·무기 전체(검·대검·도끼·창·할버드·지팡이·완드·단검·쌍검·활) 공통 API.
+ *
+ *   const fx = attachWeaponFX(weaponGltf.scene, { rarity: 'legendary', element: 'auto', hint: 'b15-wpn-demon-slayer-sf3d.glb' });
+ *   fx.update(dt);            // 불꽃/아크/룬 시간 진행 (uniform 1개)
+ *   fx.setRarity('mythic');   // 런타임 등급 교체 — 진홍 이중 오라
+ *   fx.setElement('frost');   // 런타임 속성 교체 — 서리 결정 + 냉기 입자
+ *   fx.setBoost(1);           // 공격/스킬 순간 고조 (기준 × 1.55 · 입자 수 증가)
+ *   fx.getFX();               // 스냅샷 (active · type · rarity · element · boost · colors · shader · drawCallsEstimate)
+ *
+ *  · rarity: 'common'~'mythic' | '일반'~'신화' · null 은 common(발광 OFF). 영웅(epic)부터 ON.
+ *  · type: 'auto' 는 이름 키워드(sword/blade/axe… · spear/halberd… · staff/wand… · dagger… · bow…) 우선 → 없으면 기하 판별.
+ *  · element: 'auto' 는 이름 키워드(ice/frost→frost · archangel/holy/light→holy · poison/venom/dark→venom · thunder/storm→lightning) → 기본 flame.
+ *  · bow 유형은 내부적으로 v2.3 attachBowstring() 에 위임(시위 + 불꽃 + 등급 프리셋 100% 호환) · setBoost→setDraw.
+ *  · 모든 좌표는 무기 루트 로컬(실척 m) — root 는 weaponObj 자식이라 소켓·본에 장착해도 함께 따라감.
+ */
+export function attachWeaponFX(weaponObj, opts = {}) {
+  if (!weaponObj || !weaponObj.isObject3D) throw new Error('attachWeaponFX: THREE.Object3D 가 필요합니다');
+  if (opts == null || typeof opts !== 'object') opts = {};
+  const o = { ...WEAPONFX_DEFAULTS, ...opts };
+  const fit = computeWeaponFXFit(weaponObj, opts);
+
+  const rarity0 = resolveWeaponFXRarity(opts.rarity);
+  let elementInfo;
+  if (opts.element == null || (typeof opts.element === 'string' && ['auto', '자동'].includes(opts.element.trim().toLowerCase()))) {
+    const det = detectWeaponFXElement(weaponObj, opts);
+    elementInfo = { key: det.key, source: det.source };
+  } else {
+    elementInfo = { key: resolveWeaponFXElement(opts.element).key, source: 'explicit' };
+  }
+
+  if (fit.type === 'bow') return attachWeaponFXBow(weaponObj, o, fit, rarity0, elementInfo);
+
+  const state = {
+    rarity: rarity0, element: elementInfo.key, elementSource: elementInfo.source,
+    boost: clamp01(isNum(opts.boost) ? Number(opts.boost) : 0), time: isNum(opts.time) ? Math.max(0, Number(opts.time)) : 0
+  };
+  const shared = { uTime: { value: state.time }, uBoost: { value: state.boost } };
+  const group = new THREE.Group();
+  group.name = o.name;
+  const V = (a) => new THREE.Vector3(a[0], a[1], a[2]);
+
+  // ── 1) 유형별 형태 프레임 ──
+  let shellMode = 0;                 // 0 rim shell · 1 polearm tip · 2 orb
+  let regionCenter, regionAxis, regionSide, regionNormal, baseHalfW, baseHalfL;
+  let bladeHalfW = 0.04;
+  if (fit.type === 'blade' || fit.type === 'dagger') {
+    const B = fit.blade;
+    regionCenter = V(B.center); regionAxis = V(B.axis); regionSide = V(B.side); regionNormal = V(B.normal);
+    baseHalfW = B.halfWidthM; baseHalfL = B.halfLengthM; bladeHalfW = B.bladeHalfWidthM;
+    shellMode = 0;
+  } else if (fit.type === 'polearm') {
+    const T = fit.tip;
+    regionCenter = V(T.center); regionAxis = V(T.axis); regionSide = V(T.side); regionNormal = V(T.normal);
+    baseHalfW = T.halfWidthM; baseHalfL = T.halfLengthM;
+    shellMode = 1;
+  } else {
+    const O = fit.orb;
+    regionCenter = V(O.center); regionAxis = V(fit.tip ? fit.tip.axis : fit.longAxis);
+    regionSide = V(fit.sideAxis); regionNormal = V(fit.normalAxis);
+    baseHalfW = O.haloRadiusM; baseHalfL = O.haloRadiusM;
+    shellMode = 2;
+  }
+  const isDagger = fit.type === 'dagger';
+  const isStaff = fit.type === 'staff';
+
+  // ── 2) 쉘 레이어 3종(inner · outer · aura[신화 이중 오라]) — 각 레이어는 자체 지오메트리 ──
+  const ROLE_DEFS = [
+    { role: 'inner', order: 5, widthScale: 1.00, lengthScale: 1.00, opacity: 0.54, intensityMul: 1.00, rimInner: isDagger ? 0.78 : 0.72, rimOuter: 1.05, seed: 0.0 },
+    { role: 'outer', order: 4, widthScale: 1.38, lengthScale: 1.05, opacity: 0.33, intensityMul: 0.60, rimInner: 0.82, rimOuter: 1.16, seed: 3.7 },
+    { role: 'aura', order: 3, widthScale: 1.86, lengthScale: 1.12, opacity: 0.24, intensityMul: 0.44, rimInner: 0.78, rimOuter: 1.28, seed: 7.1 }
+  ];
+  const shellEntries = [];
+  const shellMats = [];
+  for (const RD of ROLE_DEFS) {
+    let geo;
+    if (shellMode === 2) {
+      geo = weaponfxSphereGeometry(regionCenter, baseHalfW * RD.widthScale * 0.86);
+    } else {
+      geo = weaponfxCrossShellGeometry(regionCenter, regionAxis, regionSide, regionNormal, baseHalfW * RD.widthScale, baseHalfL * RD.lengthScale, 3);
+    }
+    const mat = weaponfxShellMaterial(shared, RD.seed + (isStaff ? 1.3 : 0.0));
+    shellMats.push(mat);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = `${o.name}_${fit.type}_${RD.role}`;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = o.renderOrder + RD.order;
+    mesh.visible = false;
+    mesh.userData.glbToolkitWeaponFX = { version: MODULE_VERSION, type: fit.type, role: RD.role };
+    group.add(mesh);
+    shellEntries.push({ role: RD.role, mesh, mat, geo, def: RD, scale: RD.widthScale });
+  }
+
+  // ── 3) 회전 룬 링 (지팡이 상시 · 신성 속성) ──
+  let ringMesh = null, ringMat = null, ringGeo = null;
+  const ringDef = fit.ring ? { center: V(fit.ring.center), right: V(fit.ring.right), up: V(fit.ring.up), radiusM: fit.ring.radiusM }
+    : (shellMode === 0
+      ? (() => { const B = fit.blade; const tipC = V(B.tipCenter); const ax = V(B.axis);
+        return { center: tipC.clone().addScaledVector(ax, -B.lengthM * 0.26), right: V(B.side), up: ax, radiusM: Math.max(B.bladeWidthM * 1.55, 0.055) }; })()
+      : (() => { const T = fit.tip; const ax = V(T.axis); const c = V(T.tipCenter).addScaledVector(ax, -T.lengthM * 0.35);
+        return { center: c, right: V(T.side), up: ax, radiusM: Math.max(T.halfWidthM * 1.15, 0.055) }; })());
+  ringGeo = weaponfxRingGeometry(ringDef.center, ringDef.right, ringDef.up, ringDef.radiusM);
+  ringMat = weaponfxRuneMaterial(shared, 2.4);
+  ringMat.uniforms.uSpeed.value = Number(o.ringSpeed);
+  ringMat.uniforms.uSegments.value = Number(o.ringSegments);
+  ringMesh = new THREE.Mesh(ringGeo, ringMat);
+  ringMesh.name = `${o.name}_${fit.type}_runering`;
+  ringMesh.frustumCulled = false;
+  ringMesh.renderOrder = o.renderOrder + 6;
+  ringMesh.visible = false;
+  ringMesh.userData.glbToolkitWeaponFX = { version: MODULE_VERSION, type: fit.type, role: 'runeRing' };
+  group.add(ringMesh);
+
+  // ── 4) 입자(Points) ──
+  const POINT_CAP = 64;
+  const seedBase = fit.type === 'blade' ? 0x51A7E1 : fit.type === 'dagger' ? 0xD166EE : fit.type === 'staff' ? 0x57AFF0 : 0x90EAB1;
+  const pointsGeo = weaponfxPointsGeometry(POINT_CAP, seedBase, fit, o);
+  const pointsMat = weaponfxPointsMaterial(shared, o.pointScale);
+  const pointsObj = new THREE.Points(pointsGeo, pointsMat);
+  pointsObj.name = `${o.name}_${fit.type}_points`;
+  pointsObj.frustumCulled = false;
+  pointsObj.renderOrder = o.renderOrder + 7;
+  pointsObj.visible = false;
+  pointsObj.userData.glbToolkitWeaponFX = { version: MODULE_VERSION, type: fit.type, role: 'points' };
+  group.add(pointsObj);
+
+  /* ── 5) 등급·속성 → 팔레트·파라미터 ── */
+  function paletteFor(rar, elKey) {
+    if (elKey === 'flame') {
+      const f = rar.flame || BOWSTRING_RARITIES.epic.flame;
+      return { core: f.coreColor, mid: f.innerColor, tip: f.outerColor, aura: f.auraColor || f.outerColor };
+    }
+    const e = WEAPONFX_ELEMENTS[elKey];
+    return { core: e.colors.core, mid: e.colors.mid, tip: e.colors.tip, aura: e.colors.aura || e.colors.tip };
+  }
+  function paramsFor(rar, elKey) {
+    if (elKey === 'flame') {
+      const f = rar.flame || BOWSTRING_RARITIES.epic.flame;
+      return {
+        speed: f.speed, freq: f.freq, around: f.around, turb: f.turb, ripple: f.ripple, flicker: f.flicker, hot: f.hot,
+        wobble: f.wobbleOuter, pointMode: 0, pointSpeed: f.emberSpeed, pointSpread: f.emberSpread * 1.9, pointSize: f.emberSize,
+        pointHeight: 0.24, edge: f.outerEdge
+      };
+    }
+    const e = WEAPONFX_ELEMENTS[elKey];
+    return {
+      speed: e.speed, freq: e.freq, around: e.around, turb: e.turb, ripple: e.ripple, flicker: e.flicker, hot: e.hot,
+      wobble: e.wobble, pointMode: e.pointMode, pointSpeed: e.pointSpeed, pointSpread: e.pointSpread, pointSize: e.pointSize,
+      pointHeight: e.pointHeight, edge: 1.2
+    };
+  }
+
+  function activeEmberCount() {
+    const r = state.rarity;
+    if (!r.fxOn || r.emberCount <= 0) return 0;
+    // setBoost(0) = 60% 입자 · setBoost(1) = 100% (v2.3 불씨 래더) — 고조 시 입자 증가
+    const ratio = WEAPONFX_STANDARD.baseEmberRatio + (1 - WEAPONFX_STANDARD.baseEmberRatio) * state.boost;
+    return Math.min(POINT_CAP, Math.max(1, Math.round(r.emberCount * ratio)));
+  }
+  function ringEnabled() {
+    return !!state.rarity.fxOn && (WEAPONFX_STANDARD.ringTypes.includes(fit.type) || WEAPONFX_STANDARD.ringElements.includes(state.element));
+  }
+  function auraVisible() { return !!state.rarity.fxOn && !!state.rarity.doubleAura; }
+
+  function applyVisuals() {
+    const rar = state.rarity, elKey = state.element;
+    const pal = paletteFor(rar, elKey);
+    const pr = paramsFor(rar, elKey);
+    const elIdx = WEAPONFX_ELEMENT_INDEX[elKey];
+    const fxOn = !!rar.fxOn;
+    shared.uBoost.value = state.boost;
+    for (const s of shellEntries) {
+      const RD = s.def, u = s.mat.uniforms;
+      const isAura = RD.role === 'aura';
+      const vis = fxOn && (!isAura || auraVisible());
+      s.mesh.visible = vis;
+      u.uElement.value = elIdx; u.uMode.value = shellMode;
+      u.uSeed.value = RD.seed + (isStaff ? 1.3 : 0.0);
+      // 형태 배율: 지오메트리가 커진 만큼 uv 실루엣 곡선도 비례 축소
+      const shapeMax = 0.86 / RD.widthScale;
+      u.uShapeMax.value = shellMode === 1 ? 0.72 / Math.sqrt(RD.widthScale) : shapeMax;
+      u.uBaseWidth.value = (shellMode === 1 ? 0.44 : 0.58) / RD.widthScale;
+      if (shellMode === 2) { u.uEdge.value = 1.8; }
+      else { u.uEdge.value = pr.edge; }
+      u.uRimInner.value = RD.rimInner; u.uRimOuter.value = RD.rimOuter;
+      u.uTaper.value = shellMode === 1 ? 0.28 : (isDagger ? 0.05 : 0.07);
+      u.uIntensity.value = fxOn ? rar.power * RD.intensityMul : 0;
+      u.uOpacity.value = RD.opacity * (shellMode === 2 ? 0.86 : 1);
+      u.uSpeed.value = pr.speed * (isAura ? 0.72 : 1);
+      u.uFreq.value = pr.freq * (isAura ? 0.62 : 1);
+      u.uAround.value = pr.around;
+      u.uTurb.value = pr.turb * (isAura ? 1.3 : 1);
+      u.uRipple.value = pr.ripple;
+      u.uFlicker.value = pr.flicker * (isAura ? 1.15 : 1);
+      u.uHot.value = (isAura ? Math.min(0.4, pr.hot) : pr.hot) * 0.78;
+      u.uWobble.value = pr.wobble * (RD.role === 'inner' ? 1.0 : RD.role === 'outer' ? 1.6 : 2.0);
+      u.uWaveFreq.value = isDagger ? 22 : 16;
+      u.uWaveSpeed.value = pr.speed * 4.4;
+      u.uWidth.value = baseHalfW * RD.widthScale;
+      u.uColorCore.value.set(pal.core); u.uColorMid.value.set(pal.mid); u.uColorTip.value.set(pal.tip); u.uColorAura.value.set(pal.aura);
+    }
+    // 룬 링
+    const ringOn = ringEnabled();
+    ringMesh.visible = ringOn;
+    ringMat.uniforms.uIntensity.value = ringOn ? rar.power * 0.82 : 0;
+    ringMat.uniforms.uOpacity.value = 0.86;
+    ringMat.uniforms.uColorA.value.set(pal.tip); ringMat.uniforms.uColorB.value.set(pal.core);
+    // 입자
+    const activeN = activeEmberCount();
+    pointsObj.visible = fxOn && activeN > 0;
+    const pu = pointsMat.uniforms;
+    pu.uElement.value = elIdx; pu.uIntensity.value = fxOn ? rar.power * 1.15 : 0; pu.uOpacity.value = 1.0;
+    pu.uCount.value = activeN; pu.uSize.value = 4.3 * pr.pointSize; pu.uSpread.value = pr.pointSpread;
+    pu.uHeight.value = pr.pointHeight; pu.uMode.value = pr.pointMode;
+    pu.uSpeed.value = pr.pointSpeed * (isDagger ? 1.25 : 1.0);
+    pu.uUp.value.copy(regionAxis.clone().normalize());
+    pu.uColorCore.value.set(pal.core); pu.uColorMid.value.set(pal.mid); pu.uColorTip.value.set(pal.tip); pu.uColorAura.value.set(pal.aura);
+    if (report) syncReport();
+  }
+
+  /* ── 6) 스냅샷 ── */
+  function visibleLayers() {
+    const out = [];
+    for (const s of shellEntries) if (s.mesh.visible) out.push(s.role);
+    if (ringMesh.visible) out.push('runeRing');
+    if (pointsObj.visible) out.push('points');
+    return out;
+  }
+  function drawCallCount() {
+    let n = 0;
+    for (const s of shellEntries) if (s.mesh.visible) n++;
+    if (ringMesh.visible) n++; if (pointsObj.visible) n++;
+    return n;
+  }
+  function getFX() {
+    const rar = state.rarity, elKey = state.element, pal = paletteFor(rar, elKey);
+    const boostK = 1 + state.boost * WEAPONFX_STANDARD.boostGain;
+    return {
+      active: !!rar.fxOn, delegated: false,
+      type: fit.type, typeSource: fit.typeSource,
+      rarity: rar.key, rarityName: rar.name, rarityRank: rar.rank,
+      element: elKey, elementName: WEAPONFX_ELEMENTS[elKey].name || (elKey === 'flame' ? '화염' : elKey), elementSource: state.elementSource,
+      boost: state.boost, time: state.time, timeUniform: shared.uTime.value,
+      power: rar.power, effectiveIntensity: rar.power * boostK,
+      emberCount: rar.emberCount, emberActive: activeEmberCount(), emberVisible: !!pointsObj.visible,
+      layers: visibleLayers(), allLayers: ['inner', 'outer', 'aura', 'runeRing', 'points'],
+      colors: { core: pal.core, mid: pal.mid, tip: pal.tip, aura: pal.aura || null },
+      ring: { visible: !!ringMesh.visible, runeShader: ringMat.isShaderMaterial === true, segments: ringMat.uniforms.uSegments.value, speed: ringMat.uniforms.uSpeed.value },
+      shader: {
+        shells: shellEntries.length, shellShader: shellEntries.every((s) => s.mat.isShaderMaterial === true),
+        additive: shellEntries.every((s) => s.mat.blending === THREE.AdditiveBlending) && pointsMat.blending === THREE.AdditiveBlending && ringMat.blending === THREE.AdditiveBlending,
+        depthWriteFalse: shellEntries.every((s) => s.mat.depthWrite === false) && pointsMat.depthWrite === false && ringMat.depthWrite === false,
+        fbm: shellEntries.every((s) => s.mat.fragmentShader.includes('fbm3')),
+        elementUniform: shellEntries[0].mat.uniforms.uElement.value, elementUniformName: 'uElement',
+        pointsSprite: pointsMat.fragmentShader.includes('gl_PointCoord') && pointsMat.vertexShader.includes('gl_PointSize'),
+        runeShader: ringMat.fragmentShader.includes('atan') && ringMat.fragmentShader.includes('glyph')
+      },
+      drawCallsEstimate: drawCallCount()
+    };
+  }
+
+  /* ── 7) 공개 API ── */
+  function update(dt) {
+    if (isNum(dt)) {
+      const d = Number(dt);
+      if (d > 0) { state.time += d; shared.uTime.value = state.time; }
+    }
+    return getFX();
+  }
+  function setRarity(rarity) {
+    state.rarity = resolveWeaponFXRarity(rarity);
+    applyVisuals();
+    return getFX();
+  }
+  function setElement(el) {
+    if (el == null || (typeof el === 'string' && ['auto', '자동'].includes(el.trim().toLowerCase()))) {
+      const det = detectWeaponFXElement(weaponObj, opts);
+      state.element = det.key; state.elementSource = det.source;
+    } else {
+      state.element = resolveWeaponFXElement(el).key; state.elementSource = 'explicit';
+    }
+    applyVisuals();
+    return getFX();
+  }
+  function setBoost(t) {
+    state.boost = clamp01(isNum(t) ? Number(t) : 0);
+    shared.uBoost.value = state.boost;
+    applyVisuals();
+    return getFX();
+  }
+  function setPointScale(s) { if (isNum(s)) pointsMat.uniforms.uPointScale.value = Math.max(0, Number(s)); return pointsMat.uniforms.uPointScale.value; }
+  function setVisible(v) { group.visible = !!v; return group.visible; }
+  function getRarity() { return state.rarity; }
+  function getElement() { return WEAPONFX_ELEMENTS[state.element]; }
+
+  function dispose() {
+    if (group.parent) group.parent.remove(group);
+    for (const s of shellEntries) { s.geo.dispose(); s.mat.dispose(); }
+    ringGeo.dispose(); ringMat.dispose(); pointsGeo.dispose(); pointsMat.dispose();
+  }
+
+  /* ── 8) 초기 반영 + 자체 검증(update(dt) 실측) ── */
+  let report = null;
+  applyVisuals();
+  const updateProbe = { ok: false, delta: 0, rejectedInvalid: false };
+  {
+    const t0 = state.time, u0 = shared.uTime.value;
+    update(0.25);
+    const t1 = state.time;
+    const advanced = Math.abs((t1 - t0) - 0.25) <= WEAPONFX_STANDARD.updateTol && Math.abs(shared.uTime.value - u0 - 0.25) <= WEAPONFX_STANDARD.updateTol;
+    update(NaN); update('abc'); update(-5); update(undefined);
+    const rejected = state.time === t1 && shared.uTime.value === t1;
+    updateProbe.ok = advanced && rejected; updateProbe.delta = t1 - t0; updateProbe.rejectedInvalid = rejected;
+    state.time = t0; shared.uTime.value = t0;
+  }
+  function ffGeoOk() {
+    if (shellMode === 2) return true;
+    return shellEntries.every((s) => s.geo.attributes.position && s.geo.attributes.position.count >= 9 && s.geo.attributes.uv);
+  }
+  function passNow() {
+    const rar = state.rarity;
+    const fxOn = !!rar.fxOn;
+    const b0 = rar.power, b1 = rar.power * (1 + WEAPONFX_STANDARD.boostGain);
+    return {
+      typeResolved: WEAPONFX_TYPE_ORDER.includes(fit.type),
+      shapeFit: shellMode === 2
+        ? !!(fit.orb && fit.orb.radiusM > 0)
+        : (shellMode === 1 ? !!(fit.tip && fit.tip.lengthM > 0.02 && fit.tip.halfWidthM > 0.02)
+          : !!(fit.blade && fit.blade.lengthM > 0.05 && fit.blade.bladeWidthM > 0.02)),
+      geometryValid: ffGeoOk(),
+      tierSwitch: fxOn === !WEAPONFX_STANDARD.offTiers.includes(rar.key),
+      shaderGlsl: shellEntries.every((s) => s.mat.isShaderMaterial && s.mat.blending === THREE.AdditiveBlending && s.mat.depthWrite === false && s.mat.fragmentShader.includes('fbm3'))
+        && pointsMat.isShaderMaterial && pointsMat.blending === THREE.AdditiveBlending && pointsMat.fragmentShader.includes('gl_PointCoord')
+        && ringMat.isShaderMaterial && ringMat.blending === THREE.AdditiveBlending,
+      ringRule: ringMesh.visible === ringEnabled(),
+      emberRule: pointsObj.visible === (fxOn && activeEmberCount() > 0),
+      boostLadder: !fxOn || b1 / b0 >= 1 + WEAPONFX_STANDARD.boostMinPct / 100,
+      updateAnimate: updateProbe.ok === true,
+      finite: [baseHalfW, baseHalfL, shared.uTime.value, rar.power].every(Number.isFinite)
+    };
+  }
+
+  const reportPass = passNow();
+  report = {
+    id: 'attachWeaponFX', moduleId: MODULE_ID, version: MODULE_VERSION,
+    ok: Object.values(reportPass).every(Boolean),
+    type: fit.type, typeSource: fit.typeSource, rarity: rarity0.key, element: state.element,
+    fit, pass: reportPass, standard: WEAPONFX_STANDARD, updateProbe, fx: null
+  };
+  function syncReport() {
+    if (!report) return;
+    report.type = fit.type; report.rarity = state.rarity.key; report.element = state.element;
+    report.pass = passNow(); report.fx = getFX();
+    report.ok = Object.values(report.pass).every(Boolean);
+  }
+  syncReport();
+
+  const parent = (o.parent && o.parent.isObject3D) ? o.parent : weaponObj;
+  if (o.addToParent && parent) parent.add(group);
+  try {
+    group.userData.glbToolkitWeaponFX = { version: MODULE_VERSION, type: fit.type, typeSource: fit.typeSource, rarity: state.rarity.key, element: state.element, boost: state.boost };
+  } catch (e) { /* 무시 */ }
+
+  return {
+    root: group, update, setRarity, setElement, setBoost, getFX, getState: getFX, getRarity, getElement,
+    setPointScale, setVisible, dispose, fit, report,
+    mats: { shells: shellMats, points: pointsMat, rune: ringMat },
+    materials: { shells: shellMats, points: pointsMat, rune: ringMat },
+    layers: { shells: shellEntries, runeRing: ringMesh, points: pointsObj }
+  };
+}
+
 /** 전 기능 합격 기준 묶음 (LOD·SOCKET·BOWSTRING 기준선 정의 후 조립). */
 export const GLB_TOOLKIT_STANDARD = Object.freeze({
   split: SPLIT_STANDARD, normalize: NORMALIZE_STANDARD, smooth: SMOOTH_STANDARD,
   lod: LOD_STANDARD, socket: SOCKET_STANDARD, bowstring: BOWSTRING_STANDARD,
-  bowstringRarity: BOWSTRING_RARITY_STANDARD, bowstringFlame: BOWSTRING_FLAME_STANDARD
+  bowstringRarity: BOWSTRING_RARITY_STANDARD, bowstringFlame: BOWSTRING_FLAME_STANDARD,
+  weaponFx: WEAPONFX_STANDARD
 });
 
 /* ───────────────────────── 기본 내보내기 ───────────────────────── */
@@ -3484,11 +5068,13 @@ export const GLB_TOOLKIT_STANDARD = Object.freeze({
 export default Object.freeze({
   MODULE_ID, MODULE_VERSION, REUSED_WEAPON_MODULE,
   SPLIT_STANDARD, NORMALIZE_STANDARD, SMOOTH_STANDARD, LOD_STANDARD, SOCKET_STANDARD, BOWSTRING_STANDARD,
-  BOWSTRING_RARITY_STANDARD, BOWSTRING_FLAME_STANDARD, GLB_TOOLKIT_STANDARD,
-  SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS, BOWSTRING_DEFAULTS,
+  BOWSTRING_RARITY_STANDARD, BOWSTRING_FLAME_STANDARD, WEAPONFX_STANDARD, GLB_TOOLKIT_STANDARD,
+  SPLIT_DEFAULTS, NORMALIZE_DEFAULTS, SMOOTH_DEFAULTS, LOD_DEFAULTS, SOCKET_DEFAULTS, BOWSTRING_DEFAULTS, WEAPONFX_DEFAULTS,
   BOWSTRING_RARITIES, BOWSTRING_RARITY_ORDER,
+  WEAPONFX_RARITIES, WEAPONFX_RARITY_ORDER, WEAPONFX_ELEMENTS, WEAPONFX_ELEMENT_ORDER, WEAPONFX_TYPE_ORDER,
   HANDEDNESS_CONVENTION, SOCKET_PRESETS, SOCKET_ALIASES,
   splitLeftRightGLB, normalizeEquipGLB, smoothSurfaceGLB, buildLodLevels, computeSocketFit,
   computeBowstringFit, attachBowstring, resolveBowstringRarity,
+  computeWeaponFXFit, attachWeaponFX, detectWeaponFXType, detectWeaponFXElement, resolveWeaponFXElement, resolveWeaponFXRarity,
   straightenBladeGLB, measureBladeBend, WEAPON_STRAIGHT_PRESETS, WEAPON_STRAIGHT_STANDARD
 });
