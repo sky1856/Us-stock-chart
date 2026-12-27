@@ -237,9 +237,13 @@
 .hv3-mini-cmp--w{left:-8px; top:50%; margin-top:-7.5px;}
 .hv3-mini-cmp--e{right:-8px; top:50%; margin-top:-7.5px;}
 .hv3-mini-label{
-  position:absolute; left:0; right:0; top:100%; margin-top:12px; text-align:center; white-space:nowrap;
-  font-family:var(--hv3-serif); font-weight:700; font-size:10px; line-height:1; letter-spacing:.14em;
-  color:rgba(240,214,160,.92); text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.8);
+  /* 2026-12-27 — 미니맵 '아래' 바깥 라벨 제거(좌하단 허공 정리) → 프레임 안쪽 상단 캡션으로 이동 (N 각인 아래) */
+  position:absolute; left:50%; top:8px; bottom:auto; transform:translateX(-50%); z-index:4;
+  padding:1px 6px; border-radius:4px; text-align:center; white-space:nowrap; pointer-events:none; line-height:1.15;
+  font-family:var(--hv3-serif); font-weight:700; font-size:8.5px; letter-spacing:.06em;
+  color:rgba(246,224,170,.95); text-shadow:0 1px 2px rgba(0,0,0,.95);
+  background:linear-gradient(180deg, rgba(16,12,8,.26), rgba(10,8,5,.66));
+  box-shadow:0 1px 3px rgba(0,0,0,.45);
 }
 @media (max-width:560px){
   .hv3-mini-cmp{width:12px; height:12px; font-size:7.5px;}
@@ -247,7 +251,7 @@
   .hv3-mini-cmp--s{bottom:-6px; margin-left:-6px;}
   .hv3-mini-cmp--w{left:-6px; margin-top:-6px;}
   .hv3-mini-cmp--e{right:-6px; margin-top:-6px;}
-  .hv3-mini-label{font-size:8.5px; margin-top:10px; letter-spacing:.1em;}
+  .hv3-mini-label{font-size:7px; top:7px; padding:0 4px; letter-spacing:.04em;}
   .hv3-lv.has-portrait .hv3-lv__text{height:14px; font-size:9px; padding:0 12px; bottom:-7px;}
   .hv3-lv.has-portrait .hv3-lv__text::before, .hv3-lv.has-portrait .hv3-lv__text::after{width:7px;}
   .hv3-lv.has-portrait .hv3-lv__text::before{left:-7px;}
@@ -347,8 +351,9 @@
   transition:border-color .15s, box-shadow .15s, transform .12s;
 }
 .hv3-slot__wm{
-  position:absolute; inset:15%; display:flex; align-items:center; justify-content:center;
-  color:#e0c48a; opacity:.30; pointer-events:none;
+  position:absolute; inset:13%; display:flex; align-items:center; justify-content:center;
+  color:#e0c48a; opacity:.36; pointer-events:none;
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.55));
 }
 .hv3-slot__wm svg{width:100%; height:100%; display:block;}
 .hv3-slot.is-filled .hv3-slot__wm{display:none;}
@@ -356,6 +361,8 @@
 .hv3-slot.is-armed{border-color:#fff0c4; box-shadow:0 0 0 2px rgba(242,214,150,.4), inset 0 0 12px rgba(242,214,150,.3); transform:translateY(2px);}
 .hv3-slot__ico{position:relative; z-index:1; width:74%; height:74%; display:flex; align-items:center; justify-content:center;}
 .hv3-slot__ico svg{width:100%; height:100%; display:block;}
+.hv3-slot__ico img{width:100%; height:100%; display:block; object-fit:contain; pointer-events:none;
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.85)) drop-shadow(0 0 4px rgba(255,210,140,.22));}
 .hv3-slot__cnt{
   position:absolute; right:1px; bottom:1px; z-index:2; font-style:normal; font-size:9px; font-weight:800;
   color:#f6e6c2; text-shadow:0 1px 2px #000; line-height:1;
@@ -525,25 +532,27 @@
   filter:drop-shadow(0 1px 2px rgba(0,0,0,.95));
 }
 .hv3-cbtn.is-locked .hv3-cbtn__lock{display:block;}
-.hv3-cbtn.is-locked .hv3-cbtn__img{filter:brightness(0) saturate(0) opacity(.46);}
+/* 2026-12-27 — 잠금 실루엣이 '검은 구멍'처럼 보이지 않게: 아이콘은 회색 톤으로 또렷하게 유지 */
+.hv3-cbtn.is-locked .hv3-cbtn__img{filter:grayscale(1) brightness(.82) contrast(1.06) opacity(.8);}
 .hv3-cbtn.is-locked{
-  border-color:rgba(118,108,88,.62);
+  border-color:rgba(158,144,114,.7);
+  background:radial-gradient(120% 120% at 38% 26%, #4a453c 0%, #2a2721 56%, #15120f 100%);
   box-shadow:0 0 0 1px rgba(8,7,5,.96), 0 3px 8px rgba(0,0,0,.55);
-  filter:saturate(.35) brightness(.88);
+  filter:none;
 }
 .hv3-cbtn.is-locked > svg.hv3-ic{opacity:.42;}
 .hv3-cbtn.is-locked::before{opacity:0 !important;}
 .hv3-cbtn.is-locked .hv3-cbtn__cd,
 .hv3-cbtn.is-locked .hv3-cbtn__thr{opacity:0 !important;}
-/* 공격 큰 원 — 유품 무기 수령 전 잠금 실루엣(파란 발광 링 꺼짐) */
+/* 공격 큰 원 — 유품 무기 수령 전 잠금: 푸른 발광만 거둔 회색-청 금속 링 + 교차검 실루엣(검은 구멍 금지) */
 .hv3-cbtn--atk.is-locked{
-  border-color:rgba(118,108,88,.62);
-  background:radial-gradient(120% 120% at 38% 26%, #3a3530 0%, #1b1815 56%, #0b0a09 100%);
-  box-shadow:0 0 0 1px rgba(8,7,5,.96), 0 4px 10px rgba(0,0,0,.6);
-  filter:saturate(.3) brightness(.9);
+  border-color:rgba(160,186,210,.66);
+  background:radial-gradient(circle at 40% 28%, rgba(158,190,220,.34) 0%, rgba(72,102,136,.46) 36%, rgba(30,46,68,.92) 72%, rgba(16,24,38,.98) 100%);
+  box-shadow:0 0 0 1px rgba(8,16,28,.95), 0 0 12px rgba(104,148,196,.34), inset 0 0 18px rgba(120,158,198,.30), 0 4px 10px rgba(0,0,0,.6);
+  filter:none;
 }
-.hv3-cbtn--atk.is-locked::after{animation:none; opacity:.12; box-shadow:none;}
-.hv3-cbtn--atk.is-locked > .hv3-cbtn__img{filter:brightness(0) saturate(0) opacity(.44);}
+.hv3-cbtn--atk.is-locked::after{animation:none; opacity:.22; box-shadow:none;}
+.hv3-cbtn--atk.is-locked > .hv3-cbtn__img{filter:grayscale(.9) brightness(.92) contrast(1.05) opacity(.86);}
 /* 12시 필살기 — 《등불 각성기》 */
 .hv3-cbtn--ult{border-color:rgba(214,178,106,.9);}
 .hv3-cbtn--ult::after{
@@ -1213,26 +1222,27 @@
   #a1Bag .gbag-frame{animation:none;}
 }
 
-/* ═══ #26 자동사냥 AUTO 토글 (미니맵 바로 아래 좌측) ═══════════════════════════
- *  기본 OFF(회색) · ON(황금 테두리) · 실제 사냥 중(is-active 녹색 점 맥박) · 수동 입력 우선(푸른 테) */
+/* ═══ #26 자동사냥 AUTO 미니 버튼 (2026-12-27 — 우하단 부채꼴 바깥 8~9시 여백의 컴팩트 원형)
+ *  기본 OFF(짙은 회색) · ON(황금 테) · 실제 사냥 중(is-active 녹색 링·점 점멸) · 수동 입력 우선(푸른 테)
+ *  긴 'AUTO 자동사냥' 알약(좌하단 미니맵 아래 허공) → 원형 42px · 상태 문구(.hv3-autohunt__sub)는 스크린리더·툴팁 전용 */
 .hv3-autohunt{
-  position:absolute; z-index:31; display:inline-flex; align-items:center; justify-content:center;
-  border-radius:14px; cursor:pointer; white-space:nowrap; font-weight:800; letter-spacing:.05em;
-  font-family:var(--hv3-serif); color:#cfc8b8;
-  background:linear-gradient(180deg, rgba(34,31,27,.92), rgba(14,12,10,.94));
-  border:1px solid rgba(160,150,130,.5);
-  box-shadow:0 3px 10px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,240,210,.08);
+  position:absolute; z-index:33; display:flex; flex-direction:column; align-items:center; justify-content:center;
+  gap:2px; padding:0; border-radius:50%; cursor:pointer; white-space:nowrap; pointer-events:auto; touch-action:none;
+  font-weight:800; letter-spacing:.02em; line-height:1; font-family:var(--hv3-sans); color:#cfc8b8;
+  -webkit-tap-highlight-color:transparent;
+  background:radial-gradient(120% 120% at 38% 26%, rgba(62,56,46,.94) 0%, rgba(28,24,19,.96) 58%, rgba(10,8,6,.98) 100%);
+  border:1px solid rgba(170,158,134,.62);
+  box-shadow:0 0 0 1px rgba(6,5,4,.94), 0 3px 8px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,240,210,.10);
   text-shadow:0 1px 2px rgba(0,0,0,.8);
-  transition:border-color .18s, color .18s, box-shadow .18s, background .18s;
+  transition:border-color .18s, color .18s, box-shadow .18s, background .18s, filter .14s;
 }
 .hv3-autohunt__dot{flex:none; border-radius:50%; background:#6b6458; box-shadow:inset 0 0 0 1px rgba(0,0,0,.5); transition:background .18s, box-shadow .18s;}
-.hv3-autohunt__sub{font-family:var(--hv3-sans); font-weight:600; letter-spacing:.02em; color:#9b9484;}
-.hv3-autohunt b{font-weight:800; color:#d8d1c0;}
-.hv3-autohunt.is-on{border-color:rgba(242,196,92,.85); color:#f6dca0; background:linear-gradient(180deg, rgba(78,54,20,.94), rgba(34,22,9,.95));}
+.hv3-autohunt__sub{position:absolute !important; width:1px; height:1px; margin:-1px; padding:0; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; border:0;}
+.hv3-autohunt b{font-weight:800; color:#d8d1c0; letter-spacing:.04em;}
+.hv3-autohunt.is-on{border-color:rgba(242,196,92,.9); color:#f6dca0; background:radial-gradient(120% 120% at 38% 26%, rgba(96,68,26,.95) 0%, rgba(46,30,10,.96) 58%, rgba(14,9,4,.98) 100%);}
 .hv3-autohunt.is-on b{color:#ffe6a8;}
-.hv3-autohunt.is-on .hv3-autohunt__sub{color:#e8c47a;}
 .hv3-autohunt.is-on .hv3-autohunt__dot{background:#f2c15a; box-shadow:0 0 6px rgba(242,193,90,.85), inset 0 0 0 1px rgba(0,0,0,.35);}
-.hv3-autohunt.is-active{border-color:rgba(255,214,112,.95); box-shadow:0 0 12px rgba(242,178,76,.42), 0 3px 10px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,240,210,.12);}
+.hv3-autohunt.is-active{border-color:rgba(255,214,112,.95); box-shadow:0 0 0 1px rgba(6,5,4,.94), 0 0 12px rgba(155,227,106,.55), 0 0 4px rgba(242,178,76,.45), inset 0 1px 0 rgba(255,240,210,.12);}
 .hv3-autohunt.is-active .hv3-autohunt__dot{background:#9be36a; box-shadow:0 0 8px rgba(155,227,106,.95), inset 0 0 0 1px rgba(0,0,0,.35); animation:hv3autopulse 1.1s ease-in-out infinite;}
 .hv3-autohunt[data-state="manual"]{border-color:rgba(150,190,230,.75);}
 .hv3-autohunt[data-state="manual"] .hv3-autohunt__dot{background:#7fb6e8;}

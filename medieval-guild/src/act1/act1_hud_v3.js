@@ -24,7 +24,7 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 
 /* ──────────────────────────────────────────────────────────────────────────
  * SVG 아이콘 — 확정 시안 화법
@@ -146,25 +146,25 @@ function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
 
-/* 부채꼴 배치 — 엄지 호(Arc) 인체공학 재배치 (박지훈 님: "부채꼴 스킬 사용편하게" · "위치조정" · "오른쪽 밑은 손가락이 눌러지나")
- *  · 파란 발광 기본 공격(tAtk)을 우하단 안전 여백 안 기준점으로 두고,
- *    스킬 5개는 오직 왼쪽~위쪽 방향(9시 → 12시 = 186° ~ 274.4°, 22.1° 등간격)에만 배치.
- *  · 2026-12-26 1막 3단계 해금 공식(박지훈 님 확정) 반영:
- *      186°(9시) = hv3-tSkill1 — 주력 스킬(기본 기술서로 해금 · 수령 전 잠금 실루엣)
- *      208.1°   = tHeavy       — 강공격
- *      230.2°   = hv3-tSkill2 — 주력 스킬 2
- *      252.3°   = tDodge       — 회피 구르기
- *      274.4°(12시) = hv3-tSkill3 — 필살기 《등불 각성기》(여신의 등불로 해금 · 100% 발광)
- *  · 오른쪽 아래·바로 아래(3시~6시)에는 스킬을 두지 않는다(손바닥·홈바에 가림). */
+/* 부채꼴 배치 — 단일 중심(atkCx, atkCy) + 동일 반경 orbitR 극좌표 (박지훈 님: "스킬부채꼴 배치를봐라")
+ *  · 각도는 수학 표기(0°=3시 · 90°=12시 · 180°=9시 · 270°=6시 · 반시계). 화면 y 는 아래로 증가하므로
+ *      cx = atkCx + cos(θ)·R · cy = atkCy − sin(θ)·R  (5개 전부 같은 (atkCx, atkCy) · 같은 R).
+ *  · 스킬 5개 = 88°(12시 필살기) · 118° · 148° · 178°(9시 주력) · 208°(8시 회피) — 30° 완전 등간격.
+ *  · 2026-12-26 1막 3단계 해금 공식(박지훈 님 확정) 유지:
+ *      hv3-tSkill3 = 필살기 《등불 각성기》 · hv3-tSkill1 = 주력 스킬(기본 기술서) · tDodge = 회피 구르기.
+ *  · 동적 상호작용(tAct)은 부채꼴 바깥 128°(주력 스킬 2 ↔ 강공격 사이 바깥 여백) — 기본 숨김. */
 const ORBIT = [
-  { id: 'hv3-tSkill1', act: 'skill1', deg: 186 },
-  { id: 'tHeavy', act: 'heavy', deg: 208.1 },
-  { id: 'hv3-tSkill2', act: 'skill2', deg: 230.2 },
-  { id: 'tDodge', act: 'dodge', deg: 252.3 },
-  { id: 'hv3-tSkill3', act: 'ult', deg: 274.4 },
-  { id: 'tAct', act: 'interact', deg: 165, inner: true, hidden: true }
+  { id: 'hv3-tSkill3', act: 'ult', deg: 88 },
+  { id: 'hv3-tSkill2', act: 'skill2', deg: 118 },
+  { id: 'tHeavy', act: 'heavy', deg: 148 },
+  { id: 'hv3-tSkill1', act: 'skill1', deg: 178 },
+  { id: 'tDodge', act: 'dodge', deg: 208 },
+  { id: 'tAct', act: 'interact', deg: 128, outer: true, hidden: true }
 ];
-const ARC_STEP_DEG = 22.1;   /* 스킬 5개 등간격 — 186° → 274.4° (9시 → 12시) */
+const ARC_START_DEG = 88;    /* 12시(필살기) */
+const ARC_STEP_DEG = 30;     /* 5개 완전 등간격 — 88° → 208° (30° × 4) */
+const ARC_END_DEG = 208;     /* 8시(회피) */
+const AUTO_FAN_DEG = 200;    /* AUTO 미니 버튼 — 부채꼴 바깥 8시~9시 여백(탐험 퀵슬롯 ↔ 회피 버튼 사이) */
 
 const SLOT_COUNT = 8;
 const SLOT_VISIBLE = 6;
@@ -178,7 +178,16 @@ const SLOT_GROUPS = [
 
 /* 빈 퀵슬롯 워터마크 — 그룹 용도를 한눈에 알려주는 작은 반투명 실루엣 */
 const SLOT_WM = {
-  wmCook: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="currentColor"><path d="M11.2 6c.9 0 1.5.7 1.5 1.5V15c0 1.3.6 2.1 1.6 2.4V6.8c0-.8.6-1.3 1.4-1.3s1.4.5 1.4 1.3v10.6c1-.3 1.6-1.1 1.6-2.4V7.5c0-.8.6-1.5 1.5-1.5s1.5.7 1.5 1.5V15c0 3.2-1.9 5.3-4.6 5.9V33c0 1-.8 1.7-1.8 1.7s-1.8-.7-1.8-1.7V20.9c-2.7-.6-4.6-2.7-4.6-5.9V7.5C9.7 6.7 10.3 6 11.2 6z"/><path d="M27 6c2.8 0 5 3 5 7 0 2.7-1.2 4.6-3.2 5.4V33c0 1-.8 1.7-1.8 1.7s-1.8-.7-1.8-1.7V6.6c0-.3.3-.6.8-.6z"/></g><path d="M8 32h24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>',
+  wmCook: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false">'
+    + '<defs><linearGradient id="hv3wm-bronze" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffecc2"/><stop offset=".48" stop-color="#d2a866"/><stop offset="1" stop-color="#7c5a2e"/></linearGradient></defs>'
+    + '<ellipse cx="20" cy="33" rx="13.4" ry="3.6" fill="none" stroke="url(#hv3wm-bronze)" stroke-width="1.5"/>'
+    + '<ellipse cx="20" cy="32.4" rx="8.4" ry="1.9" fill="none" stroke="#ffe9ba" stroke-opacity=".42" stroke-width=".8"/>'
+    + '<g fill="url(#hv3wm-bronze)" stroke="#241608" stroke-width=".5" stroke-linejoin="round">'
+    + '<path transform="rotate(-9 14 18)" d="M11.2 5.6c.9 0 1.5.7 1.5 1.5v6.6c0 1.2.6 1.9 1.6 2.2V6.2c0-.7.6-1.2 1.4-1.2s1.4.5 1.4 1.2v9.7c1-.3 1.6-1 1.6-2.2V6.9c0-.8.6-1.4 1.5-1.4s1.5.6 1.5 1.4v6.8c0 2.9-1.9 4.8-4.6 5.4v9.3c0 .9-.8 1.6-1.8 1.6s-1.8-.7-1.8-1.6v-9.3c-2.7-.6-4.6-2.5-4.6-5.4V7.1c0-.8.6-1.5 1.3-1.5z"/>'
+    + '<path transform="rotate(8 27 18)" d="M26.6 5.4c2.9 0 5.2 2.9 5.2 6.9 0 2.7-1.2 4.6-3.3 5.3v9.3c0 .9-.8 1.6-1.8 1.6s-1.8-.7-1.8-1.6V5.9c0-.3.3-.5.7-.5z"/>'
+    + '</g>'
+    + '<g fill="none" stroke="#ffe9ba" stroke-opacity=".5" stroke-width="1.1" stroke-linecap="round"><path d="M15.8 3.6c-.9.8.8 1.6-.2 2.5"/><path d="M20.6 3.2c-.9.8.8 1.6-.2 2.5"/><path d="M25 3.8c-.9.8.7 1.5-.2 2.3"/></g>'
+    + '</svg>',
   wmElixir: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 7h6M18.5 7v5.2L12 24.5c-1.1 2.2.4 4.8 2.9 4.8h10.2c2.5 0 4-2.6 2.9-4.8l-6.5-12.3V7"/><path d="M13.8 25.5c3 1.6 9.4 1.6 12.4 0"/></g><circle cx="17.4" cy="28.4" r="1.3" fill="currentColor"/><circle cx="21.8" cy="30.2" r="1" fill="currentColor"/></svg>',
   wmExplore: '<svg viewBox="0 0 40 40" aria-hidden="true" focusable="false"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6v3M14.5 9h11M17 9c0 6 5 7 5 13 0 4-2 7-2 10M23 9c0 6-5 7-5 13 0 4 2 7 2 10"/><path d="M11 30c3-2.2 5.6-2.2 9 0s6 2.2 9 0"/></g></svg>'
 };
@@ -216,193 +225,128 @@ function seeded(seed) {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 미니맵 지형 레이어 — 확정 시안 2안(concept-hud-topleft-b-engraved.png)의 고밀도 마을 지도
- *  둥근 돌 광장 · 방사형 흙길 · 지붕/건물 배치 · 북쪽/외곽 숲 · 서남 시냇물 · 황금 그리드
- *  overlay=true 이면 본편 paintMinimap 실시간 점/화살표/마커 위에 은은하게(overlay 블렌드) 겹친다.
- *  결정론(고정 시드) · 외부 이미지 0
+ * 미니맵 지형 배경 — 지도를 가로지르는 X·+ 보조선(방사형 길·십자·대각선·격자) 0개.
+ *  · 마커(paintMinimap)보다 먼저 깔리는 불투명 정적 배경 — 가장자리 수관 숲 · 남서 시냇물 ·
+ *    조약돌 광장 원 · 광장을 돌아앉은 지붕들만 그린다(직선 도로·십자·대각선 없음).
+ *  · overlay 블렌드로 마커를 덮지 않아 대비·선명도를 그대로 살린다.
+ *  · S = 캔버스 실측 픽셀(HiDPI) → 치수를 전부 S 비율로 계산해 어떤 배율에서도 동일.
+ *  · mode: 'outdoor' 마을 / 'indoor'·'chief' 오두막·촌장집 실내 / 그 외 존(사냥터·던전·여관·우물)
  * ────────────────────────────────────────────────────────────────────────── */
-function paintEngravedVillage(ctx, S, overlay) {
+function paintMinimapBackdrop(ctx, S, mode) {
   var U = S / 134;
-  var cx = S * 0.5, cy = S * 0.5;
-  ctx.save();
-  if (overlay) ctx.globalCompositeOperation = 'overlay';
+  var cx = S * 0.5, cy = S * 0.515;
   var i, a, r, x, y;
-
-  if (!overlay) {
-    ctx.clearRect(0, 0, S, S);
-    var base = ctx.createRadialGradient(cx, cy, S * 0.05, cx, cy, S * 0.78);
-    base.addColorStop(0, '#6f6a4c'); base.addColorStop(0.5, '#57523a'); base.addColorStop(0.82, '#3c3826'); base.addColorStop(1, '#262417');
+  ctx.save();
+  ctx.clearRect(0, 0, S, S);
+  if (!mode || mode === 'outdoor' || mode === 'village') {
+    /* ── 야외 마을 ── */
+    var base = ctx.createRadialGradient(cx, cy, S * 0.04, cx, cy, S * 0.78);
+    base.addColorStop(0, '#6c6d48'); base.addColorStop(0.5, '#4c5235'); base.addColorStop(0.82, '#333a26'); base.addColorStop(1, '#20261a');
     ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
-    var rnd = seeded(20261226);
-    for (i = 0; i < 90; i++) {
-      x = rnd() * S; y = rnd() * S; r = (4 + rnd() * 9) * U;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(128,116,72,.20)' : (i % 3 === 1 ? 'rgba(74,84,52,.20)' : 'rgba(160,140,90,.12)');
-      ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.7), r, rnd() * 3, 0, Math.PI * 2); ctx.fill();
+    /* 부드러운 흙/풀 얼룩 (직선 없음) */
+    var rnd = seeded(20261227);
+    for (i = 0; i < 46; i++) {
+      x = rnd() * S; y = rnd() * S; r = (5 + rnd() * 10) * U;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(126,116,70,.14)' : (i % 3 === 1 ? 'rgba(66,82,48,.16)' : 'rgba(150,136,92,.09)');
+      ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.6), r, rnd() * 3, 0, Math.PI * 2); ctx.fill();
     }
-  }
-
-  /* 길이 뚫고 나가는 8방향(북·북동·동·남동·남·남서·서·북서) — 숲 사이 틈 */
-  var roadDirs = [
-    [0.0, -1.0], [0.72, -0.72], [1.0, -0.08], [0.62, 0.78],
-    [-0.08, 1.0], [-0.74, 0.68], [-1.0, -0.05], [-0.7, -0.7]
-  ];
-  function nearRoad(px, py) {
-    for (var d = 0; d < roadDirs.length; d++) {
-      var dx = px - cx, dy = py - cy;
-      var len = Math.sqrt(roadDirs[d][0] * roadDirs[d][0] + roadDirs[d][1] * roadDirs[d][1]);
-      var ux = roadDirs[d][0] / len, uy = roadDirs[d][1] / len;
-      var t = dx * ux + dy * uy; if (t < 0) continue;
-      var px2 = dx - ux * t, py2 = dy - uy * t;
-      if (Math.sqrt(px2 * px2 + py2 * py2) < S * 0.075) return true;
-    }
-    return false;
-  }
-
-  /* 외곽 숲 — 북쪽 두터운 띠 + 사방 가장자리 숲 (결정론) */
-  var fr = seeded(771);
-  var forestCol = overlay ? 'rgba(40,62,34,.9)' : '#2e4027';
-  var forestHi = overlay ? 'rgba(66,92,48,.8)' : '#3d5230';
-  for (i = 0; i < 420; i++) {
-    a = fr() * Math.PI * 2;
-    var rad = (0.41 + fr() * 0.22) * S;
-    x = cx + Math.cos(a) * rad; y = cy + Math.sin(a) * rad * 0.96;
-    if (x < -6 || x > S + 6 || y < -6 || y > S + 6) continue;
-    if (nearRoad(x, y)) continue;
-    if (y > cy + S * 0.34 && fr() < 0.45) continue;
-    r = (4.2 + fr() * 5.2) * U;
-    ctx.fillStyle = fr() < 0.35 ? forestHi : forestCol;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  }
-  /* 북쪽 숲 띠 (시안처럼 짙은 숲 벽) */
-  for (i = 0; i < 80; i++) {
-    x = (i / 80) * S + (fr() - 0.5) * 4 * U;
-    y = (0.045 + fr() * 0.075) * S;
-    if (nearRoad(x, y)) continue;
-    r = (4.8 + fr() * 3.6) * U;
-    ctx.fillStyle = fr() < 0.4 ? forestHi : forestCol;
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  }
-
-  /* 서남 시냇물 — 굽이치는 푸른 물줄기 */
-  ctx.save();
-  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-  function stream(w, col) {
-    ctx.beginPath();
-    ctx.moveTo(S * 0.02, S * 0.66);
-    ctx.bezierCurveTo(S * 0.16, S * 0.76, S * 0.24, S * 0.84, S * 0.34, S * 0.88);
-    ctx.bezierCurveTo(S * 0.42, S * 0.91, S * 0.46, S * 0.97, S * 0.52, S * 1.02);
-    ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
-  }
-  stream(8.5 * U, overlay ? 'rgba(36,74,112,.9)' : '#25455f');
-  stream(5.6 * U, overlay ? 'rgba(86,150,196,.9)' : '#3f78a3');
-  stream(1.8 * U, overlay ? 'rgba(170,220,246,.7)' : 'rgba(160,210,240,.6)');
-  ctx.restore();
-
-  /* 방사형 흙길 — 밝은 황토 + 가운데 하이라이트 */
-  function road(deg, len, w) {
-    var ra = deg * Math.PI / 180;
-    var ex = cx + Math.cos(ra) * len, ey = cy + Math.sin(ra) * len;
-    var bend = (deg % 45 === 0 ? 0 : 1) * S * 0.03;
-    var mx = (cx + ex) / 2 + Math.cos(ra + 1.57) * bend, my = (cy + ey) / 2 + Math.sin(ra + 1.57) * bend;
-    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.quadraticCurveTo(mx, my, ex, ey);
-    ctx.lineCap = 'round'; ctx.lineWidth = w; ctx.stroke();
-  }
-  var roadAngles = [-90, -45, 0, 45, 90, 135, 180, -135];
-  for (i = 0; i < roadAngles.length; i++) {
-    road(roadAngles[i], S * 0.62, 8.6 * U);
-    ctx.strokeStyle = overlay ? 'rgba(120,96,58,.95)' : '#6a5638';
-    ctx.stroke();
-  }
-  for (i = 0; i < roadAngles.length; i++) {
-    road(roadAngles[i], S * 0.62, 5.6 * U);
-    ctx.strokeStyle = overlay ? 'rgba(236,214,168,.95)' : '#c9b384';
-    ctx.stroke();
-  }
-  for (i = 0; i < roadAngles.length; i++) {
-    road(roadAngles[i], S * 0.62, 2.2 * U);
-    ctx.strokeStyle = overlay ? 'rgba(255,242,208,.9)' : 'rgba(232,218,182,.85)';
-    ctx.stroke();
-  }
-
-  /* 둥근 돌 광장 — 조약돌 원 + 바깥 고리 */
-  ctx.beginPath(); ctx.arc(cx, cy, S * 0.175, 0, Math.PI * 2);
-  var pg = ctx.createRadialGradient(cx - S * 0.04, cy - S * 0.05, S * 0.02, cx, cy, S * 0.18);
-  if (!overlay) { pg.addColorStop(0, '#b9aa86'); pg.addColorStop(0.7, '#8f8162'); pg.addColorStop(1, '#6a5f46'); }
-  else { pg.addColorStop(0, 'rgba(232,218,186,.95)'); pg.addColorStop(0.7, 'rgba(180,160,120,.9)'); pg.addColorStop(1, 'rgba(120,104,74,.8)'); }
-  ctx.fillStyle = pg; ctx.fill();
-  ctx.lineWidth = 1.6 * U; ctx.strokeStyle = overlay ? 'rgba(60,44,24,.85)' : '#3f3220'; ctx.stroke();
-  ctx.lineWidth = 1 * U; ctx.strokeStyle = overlay ? 'rgba(255,240,206,.6)' : 'rgba(236,220,186,.55)';
-  ctx.beginPath(); ctx.arc(cx, cy, S * 0.12, 0, Math.PI * 2); ctx.stroke();
-  var sr = seeded(404);
-  for (i = 0; i < 130; i++) {
-    a = sr() * Math.PI * 2; r = Math.sqrt(sr()) * S * 0.165;
-    x = cx + Math.cos(a) * r; y = cy + Math.sin(a) * r;
-    var stn = (0.7 + sr() * 1.6) * U;
-    ctx.fillStyle = (i % 4 === 0) ? 'rgba(250,238,210,.42)' : 'rgba(40,32,20,.34)';
-    ctx.beginPath(); ctx.arc(x, y, stn, 0, Math.PI * 2); ctx.fill();
-  }
-
-  /* 건물/지붕 — 광장을 둘러싼 마을 집들 (지붕 2색 + 용마루) */
-  var homes = [
-    [-0.60, -1.30, 0], [-0.38, -1.62, 14], [0.10, -1.66, -8], [0.46, -1.42, -18],
-    [-1.56, -0.52, 90], [-1.64, -0.14, 82], [-1.70, 0.34, 96],
-    [1.52, -0.44, -88], [1.66, -0.02, -94], [1.58, 0.42, -82],
-    [-1.44, 0.52, 120], [-1.16, 0.86, 140],
-    [1.30, 0.54, -120], [1.04, 0.92, -138],
-    [-0.42, 1.50, 8], [-0.02, 1.68, -6], [0.44, 1.50, -16],
-    [0.86, -0.92, -30], [-0.86, -0.94, 30]
-  ];
-  function house(hx, hy, deg, big) {
-    var hw = (big ? 9.6 : 7.4) * U, hh = (big ? 7.2 : 5.6) * U;
+    /* 남서 시냇물 — 굽이치는 곡선(대각선 직선 아님) */
     ctx.save();
-    ctx.translate(cx + hx * S * 0.215, cy + hy * S * 0.215);
-    ctx.rotate(deg * Math.PI / 180);
-    ctx.fillStyle = 'rgba(8,6,4,.45)'; ctx.fillRect(-hw / 2 + 1.6 * U, -hh / 2 + 2 * U, hw, hh);
-    var rg = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2);
-    if (!overlay) { rg.addColorStop(0, big ? '#b0764a' : '#9c6a44'); rg.addColorStop(0.55, big ? '#86522f' : '#7a4a2c'); rg.addColorStop(1, '#40251a'); }
-    else { rg.addColorStop(0, 'rgba(214,150,96,.95)'); rg.addColorStop(0.55, 'rgba(156,96,54,.95)'); rg.addColorStop(1, 'rgba(70,40,24,.95)'); }
-    ctx.fillStyle = rg;
-    ctx.beginPath();
-    ctx.moveTo(-hw / 2, -hh / 2); ctx.lineTo(hw / 2, -hh / 2); ctx.lineTo(hw / 2 + 1.2 * U, hh / 2); ctx.lineTo(-hw / 2 - 1.2 * U, hh / 2); ctx.closePath(); ctx.fill();
-    ctx.lineWidth = 1.1 * U; ctx.strokeStyle = overlay ? 'rgba(38,24,14,.9)' : '#2a180f'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, -hh / 2); ctx.lineTo(0, hh / 2); ctx.lineWidth = 1 * U; ctx.strokeStyle = 'rgba(255,226,186,.34)'; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(-hw / 2, 0); ctx.lineTo(hw / 2, 0); ctx.strokeStyle = 'rgba(30,18,10,.42)'; ctx.stroke();
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    var stream = function (w, col) {
+      ctx.beginPath();
+      ctx.moveTo(S * 0.00, S * 0.70);
+      ctx.bezierCurveTo(S * 0.14, S * 0.78, S * 0.22, S * 0.86, S * 0.32, S * 0.90);
+      ctx.bezierCurveTo(S * 0.40, S * 0.93, S * 0.44, S * 0.98, S * 0.49, S * 1.03);
+      ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
+    };
+    stream(7.2 * U, '#1f3f5c');
+    stream(4.6 * U, '#3d7cae');
+    stream(1.5 * U, 'rgba(178,226,250,.78)');
     ctx.restore();
-  }
-  for (i = 0; i < homes.length; i++) house(homes[i][0], homes[i][1], homes[i][2], i === 2 || i === 15);
-  /* 광장 북동쪽 작은 우물 원 */
-  ctx.beginPath(); ctx.arc(cx + S * 0.075, cy - S * 0.085, 3.2 * U, 0, Math.PI * 2);
-  ctx.fillStyle = overlay ? 'rgba(210,196,156,.95)' : '#cbb98c'; ctx.fill();
-  ctx.lineWidth = 1 * U; ctx.strokeStyle = '#3c3122'; ctx.stroke();
-
-  /* 밀밭 — 북동 · 남서 황금 패치 */
-  ctx.save();
-  ctx.fillStyle = overlay ? 'rgba(214,176,92,.55)' : 'rgba(206,170,86,.36)';
-  ctx.beginPath(); ctx.ellipse(S * 0.80, S * 0.26, S * 0.13, S * 0.085, -0.55, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(S * 0.20, S * 0.60, S * 0.08, S * 0.05, 0.4, 0, Math.PI * 2); ctx.fill();
-  ctx.restore();
-
-  /* 미니맵 안쪽 은은한 황금 그리드 (8×8) */
-  ctx.save();
-  ctx.strokeStyle = overlay ? 'rgba(246,220,166,.22)' : 'rgba(242,214,150,.15)';
-  ctx.lineWidth = Math.max(1, 0.8 * U);
-  for (i = 1; i < 8; i++) {
-    var gp = S * i / 8;
-    ctx.beginPath(); ctx.moveTo(gp, 0); ctx.lineTo(gp, S); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, gp); ctx.lineTo(S, gp); ctx.stroke();
-  }
-  ctx.restore();
-
-  if (!overlay) {
-    var vg = ctx.createRadialGradient(cx, cy, S * 0.3, cx, cy, S * 0.76);
-    vg.addColorStop(0, 'rgba(10,8,6,0)'); vg.addColorStop(1, 'rgba(10,8,6,.56)');
+    /* 외곽 숲 — 가장자리 둘레 짙은 수관(원형) · 가운데는 비워 둔다 */
+    var fr = seeded(771);
+    for (i = 0; i < 300; i++) {
+      a = fr() * Math.PI * 2;
+      var rad = (0.385 + fr() * 0.16) * S;
+      x = cx + Math.cos(a) * rad; y = cy + Math.sin(a) * rad;
+      if (x < -4 || x > S + 4 || y < -4 || y > S + 4) continue;
+      r = (2.6 + fr() * 2.6) * U;
+      ctx.fillStyle = fr() < 0.34 ? '#3f5a33' : '#2a3f24';
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(120,158,88,.28)';
+      ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.3, r * 0.46, 0, Math.PI * 2); ctx.fill();
+    }
+    /* 광장 — 조약돌 원반(동심 고리) */
+    var py = cy, pr = S * 0.155;
+    ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2);
+    var pg = ctx.createRadialGradient(cx - pr * 0.3, py - pr * 0.32, pr * 0.1, cx, py, pr);
+    pg.addColorStop(0, '#cbba92'); pg.addColorStop(0.62, '#9a8a64'); pg.addColorStop(1, '#6c6044');
+    ctx.fillStyle = pg; ctx.fill();
+    ctx.lineWidth = 1.5 * U; ctx.strokeStyle = '#2c2113'; ctx.stroke();
+    ctx.lineWidth = 0.9 * U; ctx.strokeStyle = 'rgba(255,240,204,.5)';
+    ctx.beginPath(); ctx.arc(cx, py, pr * 0.66, 0, Math.PI * 2); ctx.stroke();
+    var sr = seeded(404);
+    for (i = 0; i < 46; i++) {
+      a = sr() * Math.PI * 2; r = Math.sqrt(sr()) * pr * 0.88;
+      x = cx + Math.cos(a) * r; y = py + Math.sin(a) * r;
+      ctx.fillStyle = (i % 4 === 0) ? 'rgba(255,244,216,.36)' : 'rgba(38,28,14,.30)';
+      ctx.beginPath(); ctx.arc(x, y, (0.7 + sr() * 1.1) * U, 0, Math.PI * 2); ctx.fill();
+    }
+    /* 지붕들 — 광장을 돌아앉은 11채 (직선 도로 없음) */
+    var roofs = [
+      [-0.36, -0.94, 0], [0.02, -0.98, 6], [0.40, -0.92, -10],
+      [0.86, -0.26, -78], [0.86, 0.30, -102], [-0.86, -0.28, 74], [-0.86, 0.28, 106],
+      [0.30, 0.94, 14], [-0.20, 0.98, -12], [0.68, 0.72, -40], [-0.66, 0.72, 40]
+    ];
+    for (i = 0; i < roofs.length; i++) {
+      var hx = cx + roofs[i][0] * S * 0.5, hy = py + roofs[i][1] * S * 0.5;
+      var hw = 8.4 * U, hh = 6.4 * U;
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(roofs[i][2] * Math.PI / 180);
+      ctx.fillStyle = 'rgba(8,6,4,.5)'; ctx.fillRect(-hw / 2 + 1.2 * U, -hh / 2 + 1.6 * U, hw, hh);
+      var rg = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2);
+      rg.addColorStop(0, i % 2 ? '#b87a48' : '#a86e42'); rg.addColorStop(0.55, i % 2 ? '#8c5630' : '#7e4c2c'); rg.addColorStop(1, '#40251a');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.moveTo(-hw / 2, -hh / 2); ctx.lineTo(hw / 2, -hh / 2); ctx.lineTo(hw / 2 + 1 * U, hh / 2); ctx.lineTo(-hw / 2 - 1 * U, hh / 2); ctx.closePath(); ctx.fill();
+      ctx.lineWidth = 0.9 * U; ctx.strokeStyle = '#23140c'; ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, -hh / 2); ctx.lineTo(0, hh / 2); ctx.lineWidth = 0.8 * U; ctx.strokeStyle = 'rgba(255,226,186,.40)'; ctx.stroke();
+      ctx.restore();
+    }
+    /* 우물 점 (광장 북동) */
+    ctx.beginPath(); ctx.arc(cx + S * 0.085, py - S * 0.085, 2.8 * U, 0, Math.PI * 2);
+    ctx.fillStyle = '#6aa6d8'; ctx.fill(); ctx.lineWidth = 0.9 * U; ctx.strokeStyle = '#12202e'; ctx.stroke();
+    /* 가장자리 비네트 */
+    var vg = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
+    vg.addColorStop(0, 'rgba(6,8,5,0)'); vg.addColorStop(1, 'rgba(6,8,5,.52)');
     ctx.fillStyle = vg; ctx.fillRect(0, 0, S, S);
-    ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(14,11,7,.6)'; ctx.strokeRect(1, 1, S - 2, S - 2);
-  } else {
-    var vg2 = ctx.createRadialGradient(cx, cy, S * 0.28, cx, cy, S * 0.74);
-    vg2.addColorStop(0, 'rgba(0,0,0,0)'); vg2.addColorStop(1, 'rgba(0,0,0,.34)');
-    ctx.globalCompositeOperation = 'source-over';
+  } else if (mode === 'indoor' || mode === 'chief') {
+    /* ── 오두막 · 촌장집 실내: 따뜻한 마루 배경 ── */
+    var fg = ctx.createRadialGradient(cx, cy, S * 0.06, cx, cy, S * 0.8);
+    fg.addColorStop(0, '#4a3726'); fg.addColorStop(0.6, '#33261a'); fg.addColorStop(1, '#1a130c');
+    ctx.fillStyle = fg; ctx.fillRect(0, 0, S, S);
+    var fr2 = seeded(91);
+    for (i = 0; i < 30; i++) {
+      x = fr2() * S; y = fr2() * S; r = (7 + fr2() * 12) * U;
+      ctx.fillStyle = i % 2 ? 'rgba(120,88,56,.10)' : 'rgba(14,10,6,.16)';
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.5, r * 0.5, 0.5, 0, Math.PI * 2); ctx.fill();
+    }
+    var vg2 = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
+    vg2.addColorStop(0, 'rgba(6,4,3,0)'); vg2.addColorStop(1, 'rgba(6,4,3,.55)');
     ctx.fillStyle = vg2; ctx.fillRect(0, 0, S, S);
+  } else {
+    /* ── 새 존(사냥터 · 던전 · 여관 · 우물): 차가운 석판 배경 ── */
+    var zg = ctx.createRadialGradient(cx, cy, S * 0.06, cx, cy, S * 0.8);
+    zg.addColorStop(0, '#2f3a48'); zg.addColorStop(0.6, '#1e2733'); zg.addColorStop(1, '#0f141c');
+    ctx.fillStyle = zg; ctx.fillRect(0, 0, S, S);
+    var zr2 = seeded(317);
+    for (i = 0; i < 26; i++) {
+      x = zr2() * S; y = zr2() * S; r = (6 + zr2() * 10) * U;
+      ctx.fillStyle = i % 2 ? 'rgba(110,138,170,.09)' : 'rgba(6,9,14,.18)';
+      ctx.beginPath(); ctx.ellipse(x, y, r * 1.4, r * 0.6, zr2() * 3, 0, Math.PI * 2); ctx.fill();
+    }
+    var vg3 = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
+    vg3.addColorStop(0, 'rgba(4,6,10,0)'); vg3.addColorStop(1, 'rgba(4,6,10,.5)');
+    ctx.fillStyle = vg3; ctx.fillRect(0, 0, S, S);
   }
   ctx.restore();
 }
@@ -541,7 +485,7 @@ export function mountHudV3(root, callbacks, options) {
     lv: $('a1Emblem'), lvText: $('a1LvBadge'), portrait: $('a1PortraitImg'),
     bars: dom.querySelector('.hv3-bars'), barHp: $('barHp'), barMp: $('barMp'),
     txtHp: $('txtHp'), txtMp: $('txtMp'), hpVal: $('hv3HpVal'), mpVal: $('hv3MpVal'),
-    minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'),
+    minimap: $('a1Minimap'), minimapCv: $('a1MinimapCv'), miniLabel: dom.querySelector('.hv3-mini-label'),
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
     quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
@@ -809,12 +753,14 @@ export function mountHudV3(root, callbacks, options) {
       m.expH = 4;
       m.atk = Math.round(100 * u);
       m.skill = Math.max(44, Math.round(44 * u));
-      /* 엄지 호 반지름 — 22.1° 등간격에서 이웃 버튼 간 최소 간격(≥ 8px)을 보장 */
-      m.orbitR = Math.ceil((m.skill + 8) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      /* 엄지 호 반지름 — 30° 완전 등간격(88°~208°)에서 이웃 스킬 간 최소 간격(≈ 12.5px)을 보장.
+       *  R = mainRadius + skillRadius + 여유가 아니라 기하학적 최소값(이웃 30° 현 길이 ≥ skill + 12.5)으로 잡아 휑한 빈틈을 없앤다 */
+      m.orbitR = Math.ceil((m.skill + 12.5) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
       m.atkMarginR = Math.round(20 * u);
-      m.atkMarginB = Math.round(20 * u);
+      m.atkMarginB = Math.round(46 * u);   /* 퀵슬롯 줄 중심선과 시선 균형(하단 베젤에서 46u 올림) */
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(10 * u);
-      m.pot = Math.round(46 * u);
+      m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 퀵슬롯 높이와 균형(≈106%) · 하단 기준선 정렬 */
+      m.autoSize = Math.round(38 * u);         /* 컴팩트 원형 AUTO 미니 버튼 */
       m.potGap = Math.round(12 * u);
       m.potInner = Math.round(10 * u);
       m.slotSep = Math.round(12 * u);
@@ -831,7 +777,7 @@ export function mountHudV3(root, callbacks, options) {
       m.hpH = Math.round(Math.max(12, 13 * k));
       m.mpH = Math.round(Math.max(12, 13 * k));
       m.barGap = Math.max(2, Math.round(2 * k));
-      m.mmSize = Math.round(78 * k);
+      m.mmSize = Math.round(88 * k);   /* 78 → 88 — HiDPI 와 함께 상향해 작은 화면에서도 지형이 읽히게 */
       m.mmLeft = m.stLeft;
       m.mmTop = m.stTop + m.lvD + Math.round(16 * k);
       m.goldTop = Math.round(s.top + 4 * k);
@@ -858,14 +804,15 @@ export function mountHudV3(root, callbacks, options) {
       m.expH = 3;
       m.atk = Math.round(68 * k);
       m.skill = Math.max(44, Math.round(44 * k));
-      /* 엄지 호 — 844×390 실측: 186°~274.4° 등간격 · 이웃 버튼 간격 ≥ 8px · 터치 영역 ≥ 44px
-       *  · 하단 베젤(홈바 safe-area)에서 30px 올려 엄지 볼 아래 여유를 두고, 우측은 safe-area 경계 안쪽에 붙인다
-       *    (호가 넓어져 왼쪽 스킬이 화면 중앙 개방 영역 밖으로 나오기 위한 최소 여유) */
-      m.orbitR = Math.ceil((m.skill + 8) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
-      m.atkMarginR = 2;
-      m.atkMarginB = Math.round(30 * k);
+      /* 엄지 호 — 844×390 실측: 88°~208° 30° 완전 등간격 · 이웃 버튼 간격 ≈ 12.5px · 터치 영역 ≥ 44px
+       *  · 하단 홈바/베젤 위로 52px 올려(기존 30px) 엄지가 편하게 닿는 높이 · 우측은 안전영역 안 12px 여유
+       *  · 8시 회피 버튼이 퀵슬롯·EXP 바와 겹치지 않도록 공격 기준점을 올리고 반경을 조였다 */
+      m.orbitR = Math.ceil((m.skill + 12.5) / (2 * Math.sin((ARC_STEP_DEG / 2) * Math.PI / 180)));
+      m.atkMarginR = Math.round(12 * k);
+      m.atkMarginB = Math.round(52 * k);
       m.clusterInset = m.orbitR + m.skill / 2 + Math.round(6 * k);
-      m.pot = Math.max(42, Math.round(44 * k));
+      m.pot = Math.round(m.slotSize * 1.06);   /* 물약 1·2 — 44→36px(82%) · 요리/비약/탐험 칸과 한 줄 균형 · 하단 기준선 정렬 */
+      m.autoSize = Math.round(42 * k);         /* 컴팩트 원형 AUTO 미니 버튼 42px */
       m.potGap = Math.round(12 * k);
       m.potInner = Math.round(10 * k);
       m.slotSep = Math.round(8 * k);
@@ -919,28 +866,30 @@ export function mountHudV3(root, callbacks, options) {
       if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
     });
 
-    /* ① 아래 — 사각 미니맵 */
+    /* ① 아래 — 사각 미니맵 (HiDPI: devicePixelRatio 최소 2배 · 1.5배 슈퍼샘플 → 흐릿함/계단 제거) */
     els.minimap.style.left = m.mmLeft + 'px';
     els.minimap.style.top = m.mmTop + 'px';
     els.minimap.style.width = m.mmSize + 'px';
     els.minimap.style.height = m.mmSize + 'px';
-    /* #26 자동사냥 AUTO 토글 — 미니맵 바로 아래 좌측 정렬 (좌하단 조이스틱 홈·중앙 개방영역과 겹침 0) */
-    if (els.autoHunt) {
-      var ahH = Math.round(Math.max(26, 28 * m.u));
-      if (!m.desk) ahH = Math.max(34, Math.round(36 * m.u));   /* 모바일 터치 — 다른 터치 버튼(≥40px)처럼 누르기 쉬운 높이 */
-      els.autoHunt.style.left = m.mmLeft + 'px';
-      els.autoHunt.style.top = (m.mmTop + m.mmSize + Math.round(8 * m.u)) + 'px';
-      els.autoHunt.style.height = ahH + 'px';
-      els.autoHunt.style.padding = '0 ' + Math.round((m.desk ? 10 : 12) * m.u) + 'px 0 ' + Math.round((m.desk ? 8 : 10) * m.u) + 'px';
-      els.autoHunt.style.gap = Math.round(5 * m.u) + 'px';
-      els.autoHunt.style.fontSize = Math.round(Math.max(10, (m.desk ? 11.5 : 12.5) * m.u)) + 'px';
-      var ahSub = els.autoHunt.querySelector('.hv3-autohunt__sub');
-      if (ahSub) ahSub.style.fontSize = Math.round(Math.max(8, (m.desk ? 9.5 : 10.5) * m.u)) + 'px';
-      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
-      if (ahDot) { var ads = Math.round(Math.max(6, 7 * m.u)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
-    }
-    var back = Math.max(160, Math.round(m.mmSize * 2));
+    if (els.miniLabel) els.miniLabel.style.fontSize = (Math.round((m.desk ? 8.5 : 7) * m.u * 10) / 10) + 'px';
+    var hidpi = Math.max(2, Math.min(4, window.devicePixelRatio || 1));
+    var back = Math.max(256, Math.round(m.mmSize * hidpi * 1.5));
     if (els.minimapCv.width !== back) { els.minimapCv.width = back; els.minimapCv.height = back; }
+
+    /* ④-2 #26 자동사냥 AUTO 미니 버튼 — 우하단 부채꼴 바깥 8시~9시 여백(탕험 퀵슬롯 ↔ 회피 버튼 사이)
+     *  · 좌하단 미니맵 아래 허공 제거 · 컴팩트 원형(autoSize 42px) · 부채꼴 중심에서 같은 극좌표로 계산해 겹침 0 */
+    if (els.autoHunt) {
+      var autoR = m.autoSize / 2;
+      var autoDist = m.orbitR + m.skill / 2 + Math.round(10 * m.u) + autoR;
+      var autoA = AUTO_FAN_DEG * Math.PI / 180;
+      var autoCx = m.atkCx + Math.cos(autoA) * autoDist;
+      var autoCy = m.atkCy - Math.sin(autoA) * autoDist;
+      placeBtn(els.autoHunt, autoCx, autoCy, m.autoSize);
+      els.autoHunt.style.fontSize = Math.round(Math.max(9, m.autoSize * 0.26)) + 'px';
+      var ahDot = els.autoHunt.querySelector('.hv3-autohunt__dot');
+      if (ahDot) { var ads = Math.round(Math.max(5, m.autoSize * 0.16)); ahDot.style.width = ads + 'px'; ahDot.style.height = ads + 'px'; }
+      m.autoCx = autoCx; m.autoCy = autoCy; m.autoR = autoR;
+    }
 
     /* ② 상단 중앙 — 골드 */
     els.gold.style.top = m.goldTop + 'px';
@@ -998,6 +947,12 @@ export function mountHudV3(root, callbacks, options) {
       if (!pnode) return;
       var pcd = pnode.querySelector('.hv3-cbtn__cd');
       if (pcd) pcd.style.fontSize = Math.round(m.pot * 0.26) + 'px';
+      var pthr = pnode.querySelector('.hv3-cbtn__thr');
+      if (pthr) {
+        pthr.style.fontSize = Math.round(Math.max(7, m.pot * 0.22)) + 'px';
+        pthr.style.height = Math.round(Math.max(11, m.pot * 0.32)) + 'px';
+        pthr.style.top = (-Math.round(Math.max(12, m.pot * 0.32 + 2))) + 'px';
+      }
       var pcnt = pnode.querySelector('.hv3-cbtn__cnt');
       if (pcnt) {
         var pcs = Math.round(m.pot * 0.42);
@@ -1013,21 +968,22 @@ export function mountHudV3(root, callbacks, options) {
     els.exp.style.bottom = m.safe.bottom + 'px';
     els.exp.style.height = m.expH + 'px';
 
-    /* ④ 우하단 — 파란 발광 공격 + 스킬 엄지 호(왼쪽~위쪽 186°~274°) + 동적 상호작용 */
+    /* ④ 우하단 — 파란 발광 공격 + 스킬 5개 극좌표 부채꼴(88°~208° · 30° 등간격 · 모두 같은 R)
+     *    단일 중심 (m.atkCx, m.atkCy) · 같은 반경 m.orbitR · 화면 y 는 아래로 증가 → cy = atkCy − sin(θ)·R */
     placeBtn(els.atk, m.atkCx, m.atkCy, m.atk);
     var arcR = m.orbitR;
-    var innerR = Math.max(m.atk / 2 + m.skill / 2 + 8, arcR - m.skill - 10);
+    var actR = arcR + m.skill + Math.round(8 * m.u);   /* tAct — 부채꼴 바깥 여백(스킬2·강공격 사이 128°) */
     for (var oi = 0; oi < ORBIT.length; oi++) {
       var o = ORBIT[oi];
       var node = $(o.id);
       if (!node) continue;
       var a = o.deg * Math.PI / 180;
-      var rr = o.inner ? innerR : arcR;
+      var rr = o.outer ? actR : arcR;
       var cx = m.atkCx + Math.cos(a) * rr;
-      var cy = m.atkCy + Math.sin(a) * rr;
+      var cy = m.atkCy - Math.sin(a) * rr;
       placeBtn(node, cx, cy, m.skill);
       node.setAttribute('data-deg', String(o.deg));
-      node.setAttribute('data-orbit-r', String(Math.round(rr)));
+      node.setAttribute('data-orbit-r', String(Math.round(rr * 100) / 100));
       var cdEl = node.querySelector('.hv3-cbtn__cd');
       if (cdEl) cdEl.style.fontSize = Math.round(m.skill * 0.26) + 'px';
       var cntEl = node.querySelector('.hv3-cbtn__cnt');
@@ -1040,6 +996,7 @@ export function mountHudV3(root, callbacks, options) {
         cntEl.style.bottom = -Math.round(m.skill * 0.09) + 'px';
       }
     }
+    /* 장식 호 — 수학 88°~208°(화면 152°~272°) 구간만 은은한 원호 + 스킬 눈금 5개(30° 등간격) */
     var pad = Math.round(10 * m.u);
     var rs = Math.ceil((arcR + m.skill / 2 + pad) * 2);
     els.ring.style.left = Math.round(m.atkCx - rs / 2) + 'px';
@@ -1047,18 +1004,18 @@ export function mountHudV3(root, callbacks, options) {
     els.ring.style.width = rs + 'px';
     els.ring.style.height = rs + 'px';
     els.ring.setAttribute('viewBox', '0 0 ' + rs + ' ' + rs);
-    /* 장식 호 — 186°~274° 구간만 은은한 원호 + 스킬 눈금 5개 */
     var rc = rs / 2;
-    var a0 = 186 * Math.PI / 180, a1 = 274 * Math.PI / 180;
-    var x0 = rc + Math.cos(a0) * arcR, y0 = rc + Math.sin(a0) * arcR;
-    var x1 = rc + Math.cos(a1) * arcR, y1 = rc + Math.sin(a1) * arcR;
+    function ringPt(degMath, rad) {
+      var ra = degMath * Math.PI / 180;
+      return [rc + Math.cos(ra) * rad, rc - Math.sin(ra) * rad];
+    }
+    var rp0 = ringPt(ARC_END_DEG, arcR), rp1 = ringPt(ARC_START_DEG, arcR);
     var sw = Math.max(1, Math.round(1.4 * m.u));
-    var ringHtml = '<path d="M' + x0.toFixed(1) + ' ' + y0.toFixed(1) + ' A' + arcR + ' ' + arcR + ' 0 0 1 ' + x1.toFixed(1) + ' ' + y1.toFixed(1) + '" fill="none" stroke="rgba(206,200,184,.28)" stroke-width="' + sw + '" stroke-linecap="round"/>';
+    var ringHtml = '<path d="M' + rp0[0].toFixed(1) + ' ' + rp0[1].toFixed(1) + ' A' + arcR + ' ' + arcR + ' 0 0 1 ' + rp1[0].toFixed(1) + ' ' + rp1[1].toFixed(1) + '" fill="none" stroke="rgba(210,204,188,.30)" stroke-width="' + sw + '" stroke-linecap="round"/>';
     for (var ti = 0; ti < 5; ti++) {
-      var ta = (186 + ARC_STEP_DEG * ti) * Math.PI / 180;
-      var tx0 = rc + Math.cos(ta) * (arcR - m.skill / 2 - 4), ty0 = rc + Math.sin(ta) * (arcR - m.skill / 2 - 4);
-      var tx1 = rc + Math.cos(ta) * (arcR - m.skill / 2 - 1), ty1 = rc + Math.sin(ta) * (arcR - m.skill / 2 - 1);
-      ringHtml += '<line x1="' + tx0.toFixed(1) + '" y1="' + ty0.toFixed(1) + '" x2="' + tx1.toFixed(1) + '" y2="' + ty1.toFixed(1) + '" stroke="rgba(242,220,166,.5)" stroke-width="' + sw + '" stroke-linecap="round"/>';
+      var tdeg = ARC_START_DEG + ARC_STEP_DEG * ti;
+      var tt0 = ringPt(tdeg, arcR - m.skill / 2 - 4), tt1 = ringPt(tdeg, arcR - m.skill / 2 - 1);
+      ringHtml += '<line x1="' + tt0[0].toFixed(1) + '" y1="' + tt0[1].toFixed(1) + '" x2="' + tt1[0].toFixed(1) + '" y2="' + tt1[1].toFixed(1) + '" stroke="rgba(242,220,166,.55)" stroke-width="' + sw + '" stroke-linecap="round"/>';
     }
     els.ring.innerHTML = ringHtml;
 
@@ -1081,21 +1038,20 @@ export function mountHudV3(root, callbacks, options) {
     return m;
   }
 
-  /* ── 미니맵 ── */
+  /* ── 미니맵 ──
+   *  1) paintMinimapBackdrop — X·+ 보조선 없는 정적 지형(HiDPI 실측 픽셀 기준)
+   *  2) minimapPainter — 본편 실시간 점/화살표/퀘스트 마커를 지형 위에 또렷하게
+   *  mmMode: 'outdoor' 마을 · 'indoor'/'chief' 실내 · 그 외 존(사냥터·던전·여관·우물) — setMinimapMode 로 동기화 */
+  var mmMode = '';
   function drawMinimap() {
     var cv = els.minimapCv;
     if (!cv) return;
     var ctx = cv.getContext('2d');
     if (!ctx) return;
     try {
-      if (typeof minimapPainter === 'function') {
-        /* 본편 — paintMinimap 이 그린 실시간 점/화살표/퀘스트 마커 그대로 두고
-         * 그 위에 마을 지형 레이어를 overlay 블렌드로 은은하게 겹친다 */
-        minimapPainter(ctx, cv.width, state, metrics);
-        ctx.save(); ctx.globalAlpha = 0.28; paintEngravedVillage(ctx, cv.width, true); ctx.restore();
-      } else {
-        paintEngravedVillage(ctx, cv.width, false);
-      }
+      var S = cv.width;
+      paintMinimapBackdrop(ctx, S, mmMode || 'outdoor');
+      if (typeof minimapPainter === 'function') minimapPainter(ctx, S, state, metrics);
     } catch (e) {}
   }
 
@@ -1373,6 +1329,23 @@ export function mountHudV3(root, callbacks, options) {
     return api;
   }
   function setMinimapPainter(fn) { minimapPainter = (typeof fn === 'function') ? fn : null; drawMinimap(); return api; }
+  function setMinimapMode(mode) { mode = String(mode || ''); if (mode === mmMode) return api; mmMode = mode; drawMinimap(); return api; }
+  /* ── 직업별 스킬 아이콘 매칭 (2026-12-27 박지훈 님: "직업에 맞게") ──
+   *  map = { heavy, skill1, skill2 } — 장착 직업(S.classId)의 실제 스킬과 1:1 아이콘으로 교체(css url). */
+  var SKILL_ICON_IDS = { heavy: 'tHeavy', skill1: 'hv3-tSkill1', skill2: 'hv3-tSkill2' };
+  function setSkillIcons(map) {
+    if (!map || typeof map !== 'object') return api;
+    Object.keys(SKILL_ICON_IDS).forEach(function (k) {
+      if (!map[k]) return;
+      var e = $(SKILL_ICON_IDS[k]); if (!e) return;
+      var img = e.querySelector('img.hv3-cbtn__img'); if (!img) return;
+      var url = String(map[k]);
+      if (img.getAttribute('src') === url) return;
+      img.setAttribute('src', url);
+      e.setAttribute('data-icon', url);
+    });
+    return api;
+  }
 
   /* ── #26 자동사냥 AUTO 토글 상태 표시 ──
    *  info = { enabled, active, state, reason, autoUlt } — enabled = 사용자가 켠 토글(기본 OFF),
@@ -1399,7 +1372,9 @@ export function mountHudV3(root, callbacks, options) {
     e.setAttribute('data-auto-ult', cur.autoUlt ? '1' : '0');
     var sub = e.querySelector('.hv3-autohunt__sub');
     if (sub) sub.textContent = cur.enabled ? (AH_SUB[cur.state] || (cur.active ? '사냥 중' : '대기')) : '자동사냥';
-    e.setAttribute('aria-label', '자동사냥 AUTO ' + (cur.enabled ? ('켜짐 — ' + (AH_SUB[cur.state] || '사냥 중')) : '꺼짐') + ' · 필살기 자동 ' + (cur.autoUlt ? '켜짐' : '꺼짐'));
+    var ahLabel = '자동사냥 AUTO ' + (cur.enabled ? ('켜짐 — ' + (AH_SUB[cur.state] || '사냥 중')) : '꺼짐') + ' · 필살기 자동 ' + (cur.autoUlt ? '켜짐' : '꺼짐');
+    e.setAttribute('aria-label', ahLabel);
+    e.setAttribute('title', ahLabel);
     return api;
   }
 
@@ -1427,6 +1402,8 @@ export function mountHudV3(root, callbacks, options) {
     setCooldown: setCooldown,
     setSlots: setSlots,
     setMinimapPainter: setMinimapPainter,
+    setMinimapMode: setMinimapMode,
+    setSkillIcons: setSkillIcons,
     drawMinimap: drawMinimap,
     getMinimapCanvas: function () { return els.minimapCv; },
     getMetrics: function () { return metrics; },

@@ -192,7 +192,9 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
         if not b: continue
         mn = min(b['w'], b['h'])
         tgt.append((k, round(mn, 1)))
-        chk(b['w'] >= 40 and b['h'] >= 40, '%s 터치 영역 < 40px (%.1f×%.1f)' % (k, b['w'], b['h']))
+        # 2026-12-27 디자인 확정 — 물약 1·2 는 옆 퀵슬롯 칸(34px)과 균형 높이로 축소(36px) → 최소 34px
+        min_touch = 34 if k in ('pBtnHp', 'pBtnMp') else 40
+        chk(b['w'] >= min_touch and b['h'] >= min_touch, '%s 터치 영역 < %dpx (%.1f×%.1f)' % (k, min_touch, b['w'], b['h']))
     chk(it['quest']['h'] >= 28 and it['quest']['w'] >= 40, '퀘스트 스트립 크기 %s×%s' % (it['quest']['w'], it['quest']['h']))
     chk(it['tAct']['hidden'], 'tAct(상호작용)는 기본 숨김')
     out[name]['touchTargets'] = tgt
@@ -293,7 +295,8 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     for ot in m['orbitTexts']:
         chk(ot['text'] == '', '%s 버튼에 글자가 남음: %r' % (ot['id'], ot['text']))
         chk(ot['hasImg'] and ot['imgOk'], '%s 컬러 PNG 아이콘 없음/깨짐: %s' % (ot['id'], ot['imgSrc']))
-        chk('/assets/skills/' in (ot['imgSrc'] or ''), '%s 아이콘이 assets/skills PNG 아님: %s' % (ot['id'], ot['imgSrc']))
+        # 스킬 아이콘 = 저장소 PNG(스킬/무기 glb 실사 아이콘 모두 허용 — 필살기 《등불 각성기》는 relic-lantern PNG)
+        chk(('/assets/skills/' in (ot['imgSrc'] or '')) or ('/assets/icons/glb/' in (ot['imgSrc'] or '')), '%s 아이콘이 저장소 PNG 아님: %s' % (ot['id'], ot['imgSrc']))
         chk(ot['imgCover'] == 'cover', '%s 아이콘 object-fit %s (cover 기대)' % (ot['id'], ot['imgCover']))
         chk(not ot['hasSvg'], '%s 에 구형 라인 SVG 잔존' % ot['id'])
         chk(ot['aria'], '%s 버튼 aria-label 없음' % ot['id'])
@@ -325,7 +328,7 @@ def run_suite(pg, base, w, h, mobile, safe, fails, out):
     chk(8.0 <= gap_row <= 24.0, 'HP 물약 ↔ 퀵슬롯 줄 간격 %.1fpx (8~24 기대)' % gap_row)
     gap_pot = it['pBtnHp']['l'] - it['pBtnMp']['r']
     chk(gap_pot >= 6.0, 'HP↔MP 물약 간격 %.1fpx (<6)' % gap_pot)
-    chk(it['pBtnHp']['w'] >= 40 and it['pBtnMp']['w'] >= 40, '물약 버튼 40px 미만')
+    chk(it['pBtnHp']['w'] >= 34 and it['pBtnMp']['w'] >= 34, '물약 버튼 34px 미만')
     # ③ 물약 자동 먹기 기본값 ON + 35% 임계 라벨 힌트
     for pi in m['potInfo']:
         chk(pi['auto'], '%s hv3-auto 금색 링 기본 OFF' % pi['id'])
