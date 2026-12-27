@@ -4,10 +4,12 @@
 //   ① 레벨업 자유 스탯 분배 — 힘(str) · 민첩(dex) · 지능(int) · 체력(vit), 레벨당 +3점
 //      (가방/캐릭터 창의 '+' 버튼이 그대로 호출하는 순수 API. 잘못된 입력은 상태를 바꾸지 않는다)
 //   ② 이동 속도 밸런스 정본 — 2026-12-26 20:35 확정 · mount_system.js 의 computeMoveSpeed 와 1:1 동일 공식
-//      · 기본 도보 4.20 m/s (100%) · 도보 최종 상한 135% (5.67 m/s)
+//      · 기본 도보 3.40 m/s (100% · 야외 마을·필드) · 실내(오두막·촌장집·여관·던전·수로) ×0.60 = 2.04 m/s
+//        (2026-12-27 실플레이 피드백 "캐릭 움직일때 너무빠른거 아니가 · 스케이트보드탄줄" — 4.20 → 3.40 · 실내 2.04)
+//      · 도보 최종 상한 135% (야외 4.59 m/s · 실내 2.754 m/s)
 //      · 신발 8등급: 일반 +4% · 고급 +7% · 희귀 +10% · 영웅 +13% · 세트 +15% · 전설 +16% · 유니크 +18% · 신화 +20%
 //      · 벌꿀 빵 +10% (walkBuffPct) · 도보 상한 135% 적용
-//      · 군마 탑승 ×1.75 (7.35 m/s) — 탑승 시 신발 옵션 50%만 반영 · 질주 ×1.20 → 탑승·질주 최종 상한 210% (8.82 m/s)
+//      · 군마 탑승 ×1.75 (5.95 m/s) — 탑승 시 신발 옵션 50%만 반영 · 질주 ×1.20 → 탑승·질주 최종 상한 210% (7.14 m/s)
 //   ③ 공격 속도 밸런스 정본 — 2026-12-26 20:40 확정
 //      · 무기별 기본 쿨타임: 단검/쌍검 0.42s · 한손검 0.58s · 활 0.65s · 완드/지팡이 0.68s · 양손 대검/워해머 0.95s
 //      · 장갑 8등급: 일반 +0% · 고급 +4% · 희귀 +8% · 영웅 +12% · 세트 +14% · 전설 +16% · 유니크 +18% · 신화 +22%
@@ -21,7 +23,7 @@
 //     stats.allocateStats({ dex: 1, vit: 1 }); // 묶음 분배(원자적 — 하나라도 실패하면 0점 소모)
 //     stats.resetStats();                   // 분배 초기화(전액 환급)
 //     stats.getDerivedStats();              // { maxHp, maxMp, physicalAttack, magicAttack, defense, critChancePct, dodgeChancePct }
-//     computeMoveSpeed({ shoeGrade: '신화', walkBuffPct: 0.10 });         // → 135% 상한 적용 5.67 m/s
+//     computeMoveSpeed({ shoeGrade: '신화', walkBuffPct: 0.10 });         // → 130% 4.42 m/s (야외) · indoor:true → 2.652 m/s (실내)
 //     computeAttackSpeed({ weaponType: '쌍검', gloveGrade: '유니크' });   // → effectiveCd
 //   헤드리스(Node)에서 전부 동작(결정적 · 난수 0 · 시계 0).
 // ─────────────────────────────────────────────────────────────────────────────
@@ -307,21 +309,28 @@ export function restorePlayerStats(snapshot, options = {}) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   ② 이동 속도 밸런스 정본 (2026-12-26 20:35 확정 · mount_system.js 와 1:1)
+   ② 이동 속도 밸런스 정본 (2026-12-27 개정 · mount_system.js 와 1:1)
+   · 2026-12-26 20:35 확정: 기본 도보 4.20 m/s · 상한 135% · 군마 175% · 질주 210% · 신발 +4~20% · 벌꿀 빵 +10%
+   · 2026-12-27 개정(박지훈 님 "스케이트보드탄줄" · "이속있는 신발도 안신었는데"): 맨발 기본 속도가 Mixamo 보폭의 3배(4.20/1.40)라
+     발이 땅을 박지 못하고 미끄러졌다 → 야외 기본 4.20 → 3.40 m/s · 실내 ×0.60 = 2.04 m/s 로 낮추고 상대 배율(신발·요리·상한 135%·군마 175%/210%)은 그대로 유지.
    ═══════════════════════════════════════════════════════════════════════════ */
-export const BASE_WALK_SPEED = 4.2;          // 기본 도보 100% (m/s)
+export const BASE_WALK_SPEED = 3.4;          // 기본 도보 100% — 야외(마을·필드) 맨발 기준 (m/s)
+export const INDOOR_SPEED_MULT = 0.6;        // 실내(오두막·촌장집·여관·던전·수로) 도보 배율
+export const INDOOR_WALK_SPEED = 2.04;       // 3.4 × 0.6 — 차분한 걷기~빠른 걸음
 export const WALK_SPEED_CAP_MULT = 1.35;     // 도보 최종 상한 135%
-export const WALK_SPEED_CAP = 5.67;          // 4.2 × 1.35
+export const WALK_SPEED_CAP = 4.59;          // 3.4 × 1.35 (야외)
+export const INDOOR_WALK_SPEED_CAP = 2.754;  // 2.04 × 1.35 (실내)
 export const MOUNT_SPEED_MULT = 1.75;        // 군마 탑승 기본 ×1.75
-export const MOUNT_BASE_SPEED = 7.35;        // 4.2 × 1.75
+export const MOUNT_BASE_SPEED = 5.95;        // 3.4 × 1.75
 export const MOUNT_SHOE_REFLECT = 0.5;       // 탑승 시 신발 옵션은 50%만 반영
 export const MOUNT_CHARGE_BOOST = 1.2;       // 질주 돌진 = 탑승 속도 × 1.20 (1.75 × 1.2 = 2.10)
 export const MOUNT_SPEED_CAP_MULT = 2.1;     // 탑승·질주 최종 상한 210%
-export const MOUNT_SPEED_CAP = 8.82;         // 4.2 × 2.10
+export const MOUNT_SPEED_CAP = 7.14;         // 3.4 × 2.10
 export const HONEY_BREAD_BUFF = 0.10;        // 벌꿀 빵 +10% (박지훈 님 확정 수치)
 
 export const SPEED_BALANCE = deepFreeze({
-  baseWalkSpeed: BASE_WALK_SPEED, walkCapMult: WALK_SPEED_CAP_MULT, walkCapSpeed: WALK_SPEED_CAP,
+  baseWalkSpeed: BASE_WALK_SPEED, indoorSpeedMult: INDOOR_SPEED_MULT, indoorWalkSpeed: INDOOR_WALK_SPEED,
+  walkCapMult: WALK_SPEED_CAP_MULT, walkCapSpeed: WALK_SPEED_CAP, indoorWalkCapSpeed: INDOOR_WALK_SPEED_CAP,
   mountMult: MOUNT_SPEED_MULT, mountBaseSpeed: MOUNT_BASE_SPEED, mountShoeReflect: MOUNT_SHOE_REFLECT,
   mountChargeBoost: MOUNT_CHARGE_BOOST, mountCapMult: MOUNT_SPEED_CAP_MULT, mountCapSpeed: MOUNT_SPEED_CAP,
   honeyBreadBuff: HONEY_BREAD_BUFF
@@ -370,7 +379,8 @@ export function resolveShoeBonus(gradeOrBonus) {
 /**
  * 이동 속도 단일 공식 — 가방 스탯 창과 인게임 player.speed 가 항상 같은 값을 쓴다.
  * mount_system.js 의 computeMoveSpeed 와 입력·반올림까지 1:1 동일(회귀 테스트로 전 등급 대조).
- * @param {object} input { mounted?, charging?, shoeGrade?, shoeBonus?, walkBuffPct?, buffPct? }
+ * @param {object} input { mounted?, charging?, shoeGrade?, shoeBonus?, walkBuffPct?, buffPct?, indoor? }
+ *   · indoor:true → 실내 도보(기본 2.04 m/s · 상한 2.754 m/s). 군마는 야외 전용이라 실외 기준(3.4)을 그대로 쓴다.
  */
 export function computeMoveSpeed(input = {}) {
   const o = isPlainObject(input) ? input : {};
@@ -382,18 +392,20 @@ export function computeMoveSpeed(input = {}) {
   }
   const buff = clamp(finiteOr(o.walkBuffPct, finiteOr(o.buffPct, 0)), 0, 1);
   const bonus = clamp(shoe + buff, 0, 1);
+  const indoor = o.indoor === true;
+  const baseSpeed = indoor ? INDOOR_WALK_SPEED : BASE_WALK_SPEED;
 
-  // ① 도보: 100% + 신발/버프 → 상한 135% (5.67 m/s)
+  // ① 도보: (실내 배율 0.60) × (100% + 신발/버프) → 상한 135% (야외 4.59 m/s · 실내 2.754 m/s)
   const walkMultRaw = 1 + bonus;
   const walkMult = Math.min(walkMultRaw, WALK_SPEED_CAP_MULT);
-  const walkSpeed = round3(BASE_WALK_SPEED * walkMult);
+  const walkSpeed = round3(baseSpeed * walkMult);
 
-  // ② 군마 탑승: ×1.75 × (1 + 보너스 × 50%) → 상한 210% (8.82 m/s)
+  // ② 군마 탑승 (야외 전용): ×1.75 × (1 + 보너스 × 50%) → 상한 210% (7.14 m/s)
   const mountMultRaw = MOUNT_SPEED_MULT * (1 + bonus * MOUNT_SHOE_REFLECT);
   const mountMult = Math.min(mountMultRaw, MOUNT_SPEED_CAP_MULT);
   const mountSpeed = round3(BASE_WALK_SPEED * mountMult);
 
-  // ③ 질주 돌진: 탑승 속도 × 1.20 → 상한 210% (8.82 m/s)
+  // ③ 질주 돌진: 탑승 속도 × 1.20 → 상한 210% (7.14 m/s)
   const chargeMultRaw = mountMult * MOUNT_CHARGE_BOOST;
   const chargeMult = Math.min(chargeMultRaw, MOUNT_SPEED_CAP_MULT);
   const chargeSpeed = round3(BASE_WALK_SPEED * chargeMult);
@@ -404,9 +416,9 @@ export function computeMoveSpeed(input = {}) {
   const speed = charging ? chargeSpeed : mounted ? mountSpeed : walkSpeed;
 
   return {
-    mounted, charging,
+    mounted, charging, indoor,
     shoeBonus: shoe, buffBonus: buff, totalBonus: bonus,
-    base: BASE_WALK_SPEED,
+    base: BASE_WALK_SPEED, baseSpeed, indoorMult: indoor ? INDOOR_SPEED_MULT : 1,
     walkMult: round3(walkMult), walkSpeed, walkCapped: walkMultRaw > WALK_SPEED_CAP_MULT + 1e-9,
     mountMult: round3(mountMult), mountSpeed, mountCapped: mountMultRaw > MOUNT_SPEED_CAP_MULT + 1e-9,
     chargeMult: round3(chargeMult), chargeSpeed, chargeCapped: chargeMultRaw > MOUNT_SPEED_CAP_MULT + 1e-9,
@@ -414,10 +426,10 @@ export function computeMoveSpeed(input = {}) {
   };
 }
 
-/** 가방/캐릭터 창 표시용 한글 문구 — 예: "이동 속도 135% (5.67 m/s · 도보·상한)" */
+/** 가방/캐릭터 창 표시용 한글 문구 — 예: "이동 속도 135% (4.59 m/s · 도보·상한)" · 실내 "이동 속도 100% (2.04 m/s · 도보·실내)" */
 export function formatMoveSpeed(input = {}) {
   const r = computeMoveSpeed(input);
-  const modeKo = r.charging ? '질주' : r.mounted ? '군마 탑승' : '도보';
+  const modeKo = r.charging ? '질주' : r.mounted ? '군마 탑승' : (r.indoor ? '도보·실내' : '도보');
   const capped = r.charging ? r.chargeCapped : r.mounted ? r.mountCapped : r.walkCapped;
   return '이동 속도 ' + formatNum(r.percent) + '% (' + formatNum(r.speed) + ' m/s · ' + modeKo + (capped ? '·상한' : '') + ')';
 }

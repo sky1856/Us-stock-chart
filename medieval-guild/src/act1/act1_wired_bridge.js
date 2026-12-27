@@ -19,8 +19,8 @@ import {
 import {
   createMountSystem, computeMoveSpeed as mountComputeMoveSpeed, MOUNT_MODELS, MOUNT_STATE, MOUNT_DEFAULTS,
   resolveShoeGrade, resolveShoeBonus, MOUNT_SPEED_MULT, MOUNT_SPEED_CAP_MULT, SADDLE_BAG_SLOTS
-} from './mount_system.js';
-import * as Stats from './player_stats_speed.js';
+} from './mount_system.js?v=2';
+import * as Stats from './player_stats_speed.js?v=2';
 import { createSaveSystem, createRespawnSystem, snapshotValuables, verifyNoLoss, DEFAULT_CHECKPOINTS, RESPAWN_RULES } from './save_and_respawn.js';
 import * as EnemyAI from './enemy_ai_balance.js';
 import { attachWeaponFX, computeWeaponFXFit, detectWeaponFXType, detectWeaponFXElement, resolveWeaponFXElement, resolveWeaponFXRarity, WEAPONFX_RARITIES, WEAPONFX_ELEMENTS, WEAPONFX_STANDARD, WEAPONFX_TYPE_ORDER, WEAPONFX_ELEMENT_ORDER } from './glb_toolkit_darkengine.js';

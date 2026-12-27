@@ -2,18 +2,19 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // · 박지훈 님 확정 규칙(2026-12-25): 「군마(탈것) 핵심 기능 5종」
 //    ① 호루라기 소환 — 제자리에서 즉시 소환(지연 summonDelayMs 후 도착 · 재소환 쿨다운 summonCooldownMs)
-//    ② 탑승·하차 — 야외 전용, 탑승 중 이동속도 ×1.75(7.35 m/s) · 하차 시 도보
+//    ② 탑승·하차 — 야외 전용, 탑승 중 이동속도 ×1.75(5.95 m/s) · 하차 시 도보
 //    ③ 질주 돌진 — 넉백(chargeKnockbackDistance) + 짧은 기절(chargeStunMs) · 대상 1회 판정 · 쿨다운
 //    ④ 마상 베기 — 부채꼴 판정(거리 slashRange · 각 slashArcDeg) + 쿨다운 + 피해 배율
 //    ⑤ 안장 가방 — 군마가 곁에 있을 때(소환 완료/탑승 중) 가방 +12칸
 //   + PR #795(낡은 군마·흑마·백마) · PR #799(중갑 흑마·중갑 백마 판금 마갑) 군마 5종 .glb 레지스트리 매핑
 // ─────────────────────────────────────────────────────────────────────────────
-// · 이동 속도 밸런스 정본(2026-12-26 20:35 박지훈 님 최종 확정 「반영」 — notes/darksalt-lantern-pilgrimage-plan.md 1:1 일치):
-//    · 기본 도보 100% = 4.20 m/s
-//    · 도보 최종 상한 CAP = 135% = 5.67 m/s
+// · 이동 속도 밸런스 정본(2026-12-27 개정 · player_stats_speed.js 와 1:1 — 2026-12-26 20:35 확정의 상대 배율 유지):
+//    · 기본 도보 100% = 3.40 m/s (야외 마을·필드 · 2026-12-27 "스케이트보드탄줄" 보정으로 4.20 → 3.40)
+//    · 실내(오두막·촌장집·여관·던전·수로) 도보 = ×0.60 = 2.04 m/s
+//    · 도보 최종 상한 CAP = 135% = 4.59 m/s (야외) · 2.754 m/s (실내)
 //    · 신발 등급별 이동 속도: 일반 +4% · 고급 +7% · 희귀 +10% · 영웅 +13% · 세트 +15% · 전설 +16% · 유니크 +18% · 신화 +20%
-//    · 군마 탑승 기본 = ×1.75 = 7.35 m/s (신발 옵션은 50%만 반영)
-//    · 군마 질주 돌진 = ×1.20(탑승 기준) → 최종 상한 ×2.10 = 8.82 m/s
+//    · 군마 탑승 기본 = ×1.75 = 5.95 m/s (신발 옵션은 50%만 반영)
+//    · 군마 질주 돌진 = ×1.20(탑승 기준) → 최종 상한 ×2.10 = 7.14 m/s
 //    · 가방 이동 속도 스탯 창과 실제 인게임 player.speed 가 항상 1:1 동일한 computeMoveSpeed() 공식을 공유한다.
 // ─────────────────────────────────────────────────────────────────────────────
 // · 공개 API (본편 act1.html 에 다음 PR에서 1줄로 붙인다):
@@ -49,17 +50,20 @@ function round2(v) { return Math.round(v * 100) / 100; }
 function finiteOr(v, fallback) { return Number.isFinite(v) ? v : fallback; }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   단일 기준표 ① — 이동 속도 밸런스 정본 (2026-12-26 20:35 확정)
+   단일 기준표 ① — 이동 속도 밸런스 정본 (2026-12-27 개정 · player_stats_speed.js 와 1:1)
    ═══════════════════════════════════════════════════════════════════════════ */
-export const BASE_WALK_SPEED = 4.2;          // 기본 도보 100% (m/s)
+export const BASE_WALK_SPEED = 3.4;          // 기본 도보 100% — 야외(마을·필드) 맨발 기준 (m/s)
+export const INDOOR_SPEED_MULT = 0.6;        // 실내(오두막·촌장집·여관·던전·수로) 도보 배율
+export const INDOOR_WALK_SPEED = 2.04;       // 3.4 × 0.6
 export const WALK_SPEED_CAP_MULT = 1.35;     // 도보 최종 상한 135%
-export const WALK_SPEED_CAP = 5.67;          // 4.2 × 1.35
+export const WALK_SPEED_CAP = 4.59;          // 3.4 × 1.35 (야외)
+export const INDOOR_WALK_SPEED_CAP = 2.754;  // 2.04 × 1.35 (실내)
 export const MOUNT_SPEED_MULT = 1.75;        // 군마 탑승 기본 ×1.75
-export const MOUNT_BASE_SPEED = 7.35;        // 4.2 × 1.75
+export const MOUNT_BASE_SPEED = 5.95;        // 3.4 × 1.75
 export const MOUNT_SHOE_REFLECT = 0.5;       // 탑승 시 신발 옵션은 50%만 반영
 export const MOUNT_CHARGE_BOOST = 1.2;       // 질주 돌진 = 탑승 속도 × 1.20 (1.75 × 1.2 = 2.10)
 export const MOUNT_SPEED_CAP_MULT = 2.1;     // 탑승·질주 최종 상한 210%
-export const MOUNT_SPEED_CAP = 8.82;         // 4.2 × 2.10
+export const MOUNT_SPEED_CAP = 7.14;         // 3.4 × 2.10
 export const SADDLE_BAG_SLOTS = 12;          // 안장 가방 +12칸
 
 export const SHOE_GRADES = deepFreeze({
@@ -108,7 +112,7 @@ export function resolveShoeBonus(gradeOrBonus) {
 
 /**
  * 이동 속도 단일 공식 — 가방 스탯 창과 인게임 player.speed 가 항상 같은 값을 쓴다.
- * @param {object} input { mounted?:boolean, charging?:boolean, shoeGrade?:string, shoeBonus?:number, walkBuffPct?:number }
+ * @param {object} input { mounted?:boolean, charging?:boolean, shoeGrade?:string, shoeBonus?:number, walkBuffPct?:number, indoor?:boolean }
  * @returns {object} speed(m/s) · multiplier(×) · percent(%) + 도보/탑승/질주 각각의 계산값
  */
 export function computeMoveSpeed(input = {}) {
@@ -121,18 +125,20 @@ export function computeMoveSpeed(input = {}) {
   }
   const buff = clamp(finiteOr(o.walkBuffPct, finiteOr(o.buffPct, 0)), 0, 1);
   const bonus = clamp(shoe + buff, 0, 1);
+  const indoor = o.indoor === true;
+  const baseSpeed = indoor ? INDOOR_WALK_SPEED : BASE_WALK_SPEED;
 
-  // ① 도보: 100% + 신발/버프 → 상한 135% (5.67 m/s)
+  // ① 도보: (실내 배율 0.60) × (100% + 신발/버프) → 상한 135% (야외 4.59 m/s · 실내 2.754 m/s)
   const walkMultRaw = 1 + bonus;
   const walkMult = Math.min(walkMultRaw, WALK_SPEED_CAP_MULT);
-  const walkSpeed = round3(BASE_WALK_SPEED * walkMult);
+  const walkSpeed = round3(baseSpeed * walkMult);
 
-  // ② 군마 탑승: ×1.75 × (1 + 보너스 × 50%) → 상한 210% (8.82 m/s)
+  // ② 군마 탑승 (야외 전용): ×1.75 × (1 + 보너스 × 50%) → 상한 210% (7.14 m/s)
   const mountMultRaw = MOUNT_SPEED_MULT * (1 + bonus * MOUNT_SHOE_REFLECT);
   const mountMult = Math.min(mountMultRaw, MOUNT_SPEED_CAP_MULT);
   const mountSpeed = round3(BASE_WALK_SPEED * mountMult);
 
-  // ③ 질주 돌진: 탑승 속도 × 1.20 → 상한 210% (8.82 m/s)
+  // ③ 질주 돌진: 탑승 속도 × 1.20 → 상한 210% (7.14 m/s)
   const chargeMultRaw = mountMult * MOUNT_CHARGE_BOOST;
   const chargeMult = Math.min(chargeMultRaw, MOUNT_SPEED_CAP_MULT);
   const chargeSpeed = round3(BASE_WALK_SPEED * chargeMult);
@@ -143,9 +149,9 @@ export function computeMoveSpeed(input = {}) {
   const speed = charging ? chargeSpeed : mounted ? mountSpeed : walkSpeed;
 
   return {
-    mounted, charging,
+    mounted, charging, indoor,
     shoeBonus: shoe, buffBonus: buff, totalBonus: bonus,
-    base: BASE_WALK_SPEED,
+    base: BASE_WALK_SPEED, baseSpeed, indoorMult: indoor ? INDOOR_SPEED_MULT : 1,
     walkMult: round3(walkMult), walkSpeed, walkCapped: walkMultRaw > WALK_SPEED_CAP_MULT + 1e-9,
     mountMult: round3(mountMult), mountSpeed, mountCapped: mountMultRaw > MOUNT_SPEED_CAP_MULT + 1e-9,
     chargeMult: round3(chargeMult), chargeSpeed, chargeCapped: chargeMultRaw > MOUNT_SPEED_CAP_MULT + 1e-9,
@@ -409,6 +415,7 @@ export function createMountSystem(options = {}) {
     const input = {
       mounted: o.mounted != null ? !!o.mounted : isMounted(),
       charging: o.charging != null ? !!o.charging : isCharging(),
+      indoor: o.indoor != null ? !!o.indoor : !outdoor,
       buffPct: o.buffPct != null ? o.buffPct : (o.walkBuffPct != null ? o.walkBuffPct : equip.walkBuffPct)
     };
     if (o.shoeBonus != null) input.shoeBonus = o.shoeBonus;
