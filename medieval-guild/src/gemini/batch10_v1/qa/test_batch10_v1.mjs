@@ -18,6 +18,8 @@ import {
   createBossPhaseState,
   updateBossHp,
   triggerBossPattern,
+  rederiveDropCandidate,
+  classifyHostDropReceiptReadback,
 } from '../ai_endgame_boss_phases_v1.js';
 
 import {
@@ -36,17 +38,27 @@ import {
   deserializeVillageLedger,
 } from '../ai_act1_npc_shop_inn_v1.js';
 
-function innCtx(txId, overrides = {}) {
+function npcCtx(txId, npcRole, revision, overrides = {}) {
   return {
-    alive: true,
-    proximityToken: 'tok-inn-1',
+    proximityToken: `tok-${txId}`,
     accountId: 'acc1',
-    sceneId: 'hometown_inn',
+    characterId: 'char1',
+    npcId: `npc-${npcRole}`,
+    npcRole,
+    sceneId: 'hometown',
     distanceM: 2,
-    revision: 7,
+    revision,
     txId,
     ...overrides,
   };
+}
+function innCtx(txId, revision = 7, overrides = {}) {
+  return npcCtx(txId, 'innkeeper', revision, {
+    alive: true, proximityToken: 'tok-inn-1', sceneId: 'hometown_inn', ...overrides,
+  });
+}
+function mkLedger(gold = 300, revision = 7) {
+  return createVillageLedgerState({ gold, accountId: 'acc1', characterId: 'char1', revision });
 }
 
 import {
@@ -141,21 +153,21 @@ test('mythic set registry: canonical epic, codex check blocks fake common set, u
 });
 
 test('village npc ledger: merchant, blacksmith, inn, dup tx block, serialization round-trip', () => {
-  let s = createVillageLedgerState({ gold: 300 });
-  const buy = merchantTrade(s, { txId: 'tx_b1', itemId: 'hp_potion', quantity: 2, side: 'buy' });
+  let s = mkLedger(300);
+  const buy = merchantTrade(s, { txId: 'tx_b1', itemId: 'hp_potion', quantity: 2, side: 'buy' }, npcCtx('tx_b1', 'merchant', 7));
   assert.equal(buy.ok, true);
   assert.equal(buy.state.gold, 250);
-  assert.equal(merchantTrade(buy.state, { txId: 'tx_b1', itemId: 'hp_potion', quantity: 2, side: 'buy' }).reason, 'DUPLICATE_TX_ID');
+  assert.equal(merchantTrade(buy.state, { txId: 'tx_b1', itemId: 'hp_potion', quantity: 2, side: 'buy' }, npcCtx('tx_b1', 'merchant', 8)).reason, 'DUPLICATE_TX_ID');
 
-  const rep = blacksmithService(buy.state, { txId: 'tx_r1', action: 'repair' });
+  const rep = blacksmithService(buy.state, { txId: 'tx_r1', action: 'repair' }, npcCtx('tx_r1', 'blacksmith', 8));
   assert.equal(rep.ok, true);
   assert.equal(rep.state.gearDurability, 100);
 
-  const enh = blacksmithService(rep.state, { txId: 'tx_e1', action: 'enhance' });
+  const enh = blacksmithService(rep.state, { txId: 'tx_e1', action: 'enhance' }, npcCtx('tx_e1', 'blacksmith', 9));
   assert.equal(enh.ok, true);
   assert.equal(enh.state.gearEnhanceLevel, 1);
 
-  const rest = innRest(enh.state, 'tx_i1', innCtx('tx_i1'));
+  const rest = innRest(enh.state, 'tx_i1', innCtx('tx_i1', 10));
   assert.equal(rest.ok, true);
   assert.equal(rest.state.timeOfDay, 'day');
 
@@ -218,9 +230,12 @@ test('DOT 8091045896 counterexamples: siege atomicity, boss clock/drop, set forg
   assert.equal(kill1.guaranteedDrops.length, 0);
   assert.equal(kill1.candidateDrops.length, 2);
   const kill2 = updateBossHp(b0, { newHp: 0, timeMs: 1000 });
-  assert.equal(kill2.ok, false);
-  assert.equal((kill2.guaranteedDrops || []).length, 0);
-  assert.equal((kill2.candidateDrops || []).length, 0);
+  // No local claim consumption: replay re-derives the identical unpaid
+  // candidate (host durable ledger is the only exactly-once authority).
+  assert.equal(kill2.ok, true);
+  assert.equal(kill2.guaranteedDrops.length, 0);
+  assert.equal(kill2.actualDrops.length, 0);
+  assert.deepEqual(kill2.dropCandidate, kill1.dropCandidate);
   assert.equal(updateBossHp(kill1.state, { newHp: 1, timeMs: 2000 }).ok, false);
 
   // 3 set forgery + array getter
@@ -236,16 +251,16 @@ test('DOT 8091045896 counterexamples: siege atomicity, boss clock/drop, set forg
   assert.equal(getterCalls, 0);
 
   // 4 npc caps / toString / HP0 inn
-  const full = JSON.parse(JSON.stringify(createVillageLedgerState({ gold: 1000 })));
+  const full = JSON.parse(JSON.stringify(mkLedger(1000)));
   full.inventory.hp_potion = 999999999;
-  assert.equal(merchantTrade(full, { txId: 'tx_cap', itemId: 'hp_potion', quantity: 1, side: 'buy' }).ok, false);
+  assert.equal(merchantTrade(full, { txId: 'tx_cap', itemId: 'hp_potion', quantity: 1, side: 'buy' }, npcCtx('tx_cap', 'merchant', 7)).ok, false);
   let toStringCalls = 0;
   const evilId = { toString() { toStringCalls += 1; return 'hp_potion'; } };
-  assert.equal(merchantTrade(createVillageLedgerState({ gold: 1000 }), { txId: 'tx_evil', itemId: evilId, quantity: 1, side: 'buy' }).ok, false);
+  assert.equal(merchantTrade(mkLedger(1000), { txId: 'tx_evil', itemId: evilId, quantity: 1, side: 'buy' }, npcCtx('tx_evil', 'merchant', 7)).ok, false);
   assert.equal(toStringCalls, 0);
-  const dead = JSON.parse(JSON.stringify(createVillageLedgerState({ gold: 1000 })));
+  const dead = JSON.parse(JSON.stringify(mkLedger(1000)));
   dead.hp = 0;
-  assert.equal(innRest(dead, 'tx_dead', innCtx('tx_dead')).ok, false);
+  assert.equal(innRest(dead, 'tx_dead', innCtx('tx_dead', 7)).ok, false);
 
   // 5 map speed + flags getter + start lock
   assert.equal(findRoute({ from: 'hometown', to: 'east_watchtower', unlockedFlags: [], speedMPerMin: Number.MIN_VALUE }).ok, false);
@@ -259,8 +274,8 @@ test('DOT 8091045896 counterexamples: siege atomicity, boss clock/drop, set forg
 });
 
 test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn bound token', async () => {
-  assert.equal(BOSS_MODULE_VERSION, '1.2.0');
-  assert.equal(NPC_MODULE_VERSION, '1.2.0');
+  assert.equal(BOSS_MODULE_VERSION, '1.3.0');
+  assert.equal(NPC_MODULE_VERSION, '1.3.0');
 
   // P0 boss: same account/encounter/boss, saveRevision 1 -> 2 only.
   const mkBoss = (saveRevision) => createBossPhaseState({
@@ -285,12 +300,17 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
   assert.equal(killSr1.dropCandidate.applied, false);
   assert.equal(killSr1.dropCandidate.verified, false);
 
-  // saveRevision 2: SAME receipt, already issued in-process, zero candidate.
+  // saveRevision 2: SAME receipt+payload re-derived (local Set must not
+  // consume the unpaid candidate); only the CAS condition refreshes.
   const killSr2 = updateBossHp(mkBoss(2), { newHp: 0, timeMs: 1000, saveRevision: 2 });
-  assert.equal(killSr2.ok, false);
-  assert.equal(killSr2.reason, 'DROP_ALREADY_ISSUED');
+  assert.equal(killSr2.ok, true);
   assert.equal(killSr2.dropCandidate.receiptId, killSr1.dropCandidate.receiptId);
-  assert.equal(killSr2.candidateDrops.length, 0);
+  assert.equal(killSr2.dropCandidate.payloadDigest, killSr1.dropCandidate.payloadDigest);
+  assert.equal(killSr2.dropCandidate.claimState, 'UNCONFIRMED');
+  assert.equal(killSr2.dropCandidate.alreadyPaid, false);
+  assert.equal(killSr2.dropCandidate.localClaimConsumed, false);
+  assert.equal(killSr2.dropCandidate.casCondition.expectedSaveRevision, 2);
+  assert.equal(killSr2.candidateDrops.length, 2);
   assert.equal(killSr2.actualDrops.length, 0);
   assert.equal(killSr2.applied, false);
   assert.equal(killSr2.verified, false);
@@ -320,10 +340,10 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
 
   // merchant/blacksmith: same original state + tx twice -> same explicit CAS
   // candidate, applied/verified false on success AND failure.
-  const ledger = createVillageLedgerState({ gold: 300 });
+  const ledger = mkLedger(300);
   const buyReq = { txId: 'tx_cas_buy', itemId: 'hp_potion', quantity: 1, side: 'buy' };
-  const buy1 = merchantTrade(ledger, buyReq);
-  const buy2 = merchantTrade(ledger, buyReq);
+  const buy1 = merchantTrade(ledger, buyReq, npcCtx('tx_cas_buy', 'merchant', 7));
+  const buy2 = merchantTrade(ledger, buyReq, npcCtx('tx_cas_buy', 'merchant', 7));
   for (const buy of [buy1, buy2]) {
     assert.equal(buy.ok, true);
     assert.equal(buy.applied, false);
@@ -332,7 +352,12 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
     assert.equal(buy.stateIsCandidate, true);
     assert.equal(buy.hostCasCandidate.kind, 'merchant_trade');
     assert.equal(buy.hostCasCandidate.txId, 'tx_cas_buy');
-    assert.equal(buy.hostCasCandidate.claim, 'INSERT_TX_IF_ABSENT_AND_CAS_EXPECTED_STATE');
+    assert.equal(buy.hostCasCandidate.claim, 'INSERT_TX_ID_AND_TOKEN_CLAIM_KEY_IF_ABSENT_AND_CAS_EXPECTED_STATE');
+    assert.equal(buy.hostCasCandidate.binding.accountId, 'acc1');
+    assert.equal(buy.hostCasCandidate.binding.characterId, 'char1');
+    assert.equal(buy.hostCasCandidate.expectedRevision, 7);
+    assert.equal(buy.hostCasCandidate.nextRevision, 8);
+    assert.equal(typeof buy.hostCasCandidate.tokenClaimKey, 'string');
     assert.deepEqual(buy.hostCasCandidate.expectedState, ledger);
     assert.deepEqual(buy.hostCasCandidate.nextState, buy.state);
     assert.equal(buy.hostCasCandidate.applied, false);
@@ -340,16 +365,16 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
   }
   assert.equal(buy1.hostCasCandidate.candidateId, buy2.hostCasCandidate.candidateId);
   // Applying the candidate once makes the replay fail the tx check.
-  assert.equal(merchantTrade(buy1.state, buyReq).reason, 'DUPLICATE_TX_ID');
-  const buyFail = merchantTrade(ledger, { txId: 'tx_cas_bad', itemId: 'hp_potion', quantity: 999, side: 'buy' });
+  assert.equal(merchantTrade(buy1.state, buyReq, npcCtx('tx_cas_buy', 'merchant', 8)).reason, 'DUPLICATE_TX_ID');
+  const buyFail = merchantTrade(ledger, { txId: 'tx_cas_bad', itemId: 'hp_potion', quantity: 999, side: 'buy' }, npcCtx('tx_cas_bad', 'merchant', 7));
   assert.equal(buyFail.ok, false);
   assert.equal(buyFail.applied, false);
   assert.equal(buyFail.verified, false);
   assert.equal(buyFail.hostCasCandidate, null);
 
   const repReq = { txId: 'tx_cas_repair', action: 'repair' };
-  const rep1 = blacksmithService(ledger, repReq);
-  const rep2 = blacksmithService(ledger, repReq);
+  const rep1 = blacksmithService(ledger, repReq, npcCtx('tx_cas_repair', 'blacksmith', 7));
+  const rep2 = blacksmithService(ledger, repReq, npcCtx('tx_cas_repair', 'blacksmith', 7));
   for (const rep of [rep1, rep2]) {
     assert.equal(rep.ok, true);
     assert.equal(rep.applied, false);
@@ -360,7 +385,7 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
     assert.deepEqual(rep.hostCasCandidate.nextState, rep.state);
   }
   assert.equal(rep1.hostCasCandidate.candidateId, rep2.hostCasCandidate.candidateId);
-  const repFail = blacksmithService(rep1.state, { txId: 'tx_cas_repair2', action: 'repair' });
+  const repFail = blacksmithService(rep1.state, { txId: 'tx_cas_repair2', action: 'repair' }, npcCtx('tx_cas_repair2', 'blacksmith', 8));
   assert.equal(repFail.ok, false);
   assert.equal(repFail.applied, false);
   assert.equal(repFail.verified, false);
@@ -374,17 +399,17 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
   assert.equal(noCtx.applied, false);
   assert.equal(noCtx.verified, false);
   assert.equal(noCtx.hostCasCandidate, null);
-  assert.equal(innRest(ledger, 'tx_inn_1', { alive: true }).reason, 'PROXIMITY_TOKEN_REQUIRED');
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { accountId: '' })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { sceneId: '' })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { distanceM: MAX_INN_PROXIMITY_DISTANCE_M + 0.01 })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { distanceM: -1 })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { alive: false })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { revision: -1 })).ok, false);
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_other')).reason, 'TX_BINDING_MISMATCH');
-  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', { extra: 1 })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', { alive: true }).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { accountId: '' })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { sceneId: '' })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { distanceM: MAX_INN_PROXIMITY_DISTANCE_M + 0.01 })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { distanceM: -1 })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { alive: false })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { revision: -1 })).ok, false);
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_other', 7)).reason, 'TX_BINDING_MISMATCH');
+  assert.equal(innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7, { extra: 1 })).ok, false);
   let ctxGetterCalls = 0;
-  const getterCtx = innCtx('tx_inn_1');
+  const getterCtx = innCtx('tx_inn_1', 7);
   Object.defineProperty(getterCtx, 'proximityToken', {
     enumerable: true,
     get() { ctxGetterCalls += 1; return 'tok'; },
@@ -392,22 +417,21 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
   assert.equal(innRest(ledger, 'tx_inn_1', getterCtx).ok, false);
   assert.equal(ctxGetterCalls, 0);
 
-  const rest1 = innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1'));
-  const rest2 = innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1'));
+  const rest1 = innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7));
+  const rest2 = innRest(ledger, 'tx_inn_1', innCtx('tx_inn_1', 7));
   for (const rest of [rest1, rest2]) {
     assert.equal(rest.ok, true);
     assert.equal(rest.applied, false);
     assert.equal(rest.verified, false);
     assert.equal(rest.hostCasRequired, true);
-    assert.deepEqual(rest.hostCasCandidate.tokenBinding, {
-      accountId: 'acc1',
-      sceneId: 'hometown_inn',
-      distanceM: 2,
-      alive: true,
-      revision: 7,
-      txId: 'tx_inn_1',
-      proximityToken: 'tok-inn-1',
-    });
+    assert.equal(rest.hostCasCandidate.tokenBinding.accountId, 'acc1');
+    assert.equal(rest.hostCasCandidate.tokenBinding.characterId, 'char1');
+    assert.equal(rest.hostCasCandidate.tokenBinding.npcRole, 'innkeeper');
+    assert.equal(rest.hostCasCandidate.tokenBinding.sceneId, 'hometown_inn');
+    assert.equal(rest.hostCasCandidate.tokenBinding.revision, 7);
+    assert.equal(rest.hostCasCandidate.tokenBinding.txId, 'tx_inn_1');
+    assert.equal(rest.hostCasCandidate.tokenBinding.proximityToken, 'tok-inn-1');
+    assert.equal(typeof rest.hostCasCandidate.tokenClaimKey, 'string');
     assert.equal(rest.hostCasCandidate.proximityToken, 'tok-inn-1');
     assert.equal(rest.hostCasCandidate.expectedRevision, 7);
     assert.equal(rest.hostCasCandidate.nextRevision, 8);
@@ -417,4 +441,85 @@ test('DOT 8114745497: boss receipt pinned to encounter, npc CAS candidates, inn 
     assert.equal(rest.hostCasCandidate.verified, false);
   }
   assert.equal(rest1.hostCasCandidate.candidateId, rest2.hostCasCandidate.candidateId);
+});
+
+test('DOT 8123125791: boss candidate not locally consumed, npc authority binding', () => {
+  // (a) Host CAS failure / ack loss: identical receipt+payload re-derives
+  // every time; already-paid only from durable host readback.
+  const b0 = createBossPhaseState({
+    bossId: 'final_monarch', maxHp: 5000, encounterId: 'enc-812', accountId: 'acc-812', saveRevision: 4,
+  });
+  const kill = updateBossHp(b0, { newHp: 0, timeMs: 100 });
+  assert.equal(kill.ok, true);
+  assert.equal(kill.dropCandidate.claimState, 'UNCONFIRMED');
+  assert.equal(kill.dropCandidate.alreadyPaid, false);
+  for (let i = 0; i < 3; i += 1) {
+    const again = updateBossHp(b0, { newHp: 0, timeMs: 100 });
+    assert.equal(again.ok, true);
+    assert.deepEqual(again.dropCandidate, kill.dropCandidate);
+  }
+  const rederived = rederiveDropCandidate(kill.state);
+  assert.equal(rederived.ok, true);
+  assert.deepEqual(rederived.dropCandidate, kill.dropCandidate);
+  const terminal = updateBossHp(kill.state, { newHp: 0, timeMs: 200 });
+  assert.equal(terminal.ok, false);
+  assert.deepEqual(terminal.dropCandidate, kill.dropCandidate);
+  assert.equal(terminal.actualDrops.length, 0);
+
+  const cand = kill.dropCandidate;
+  const noRecord = classifyHostDropReceiptReadback(cand, null);
+  assert.equal(noRecord.classification, 'UNCONFIRMED_RETRYABLE');
+  assert.equal(noRecord.retryable, true);
+  assert.equal(noRecord.alreadyPaid, false);
+  const claimed = classifyHostDropReceiptReadback(cand, {
+    receiptId: cand.receiptId, payloadDigest: cand.payloadDigest, status: 'CLAIMED',
+    accountId: 'acc-812', encounterId: 'enc-812', bossId: 'final_monarch',
+  });
+  assert.equal(claimed.classification, 'CLAIMED_UNPAID');
+  assert.equal(claimed.alreadyPaid, false);
+  const paid = classifyHostDropReceiptReadback(cand, {
+    receiptId: cand.receiptId, payloadDigest: cand.payloadDigest, status: 'PAID',
+    accountId: 'acc-812', encounterId: 'enc-812', bossId: 'final_monarch',
+  });
+  assert.equal(paid.classification, 'ALREADY_PAID');
+  assert.equal(paid.actualDrops.length, 0);
+  assert.equal(paid.applied, false);
+  const mismatch = classifyHostDropReceiptReadback(cand, {
+    receiptId: cand.receiptId, payloadDigest: 'forged', status: 'PAID',
+  });
+  assert.equal(mismatch.ok, false);
+  assert.equal(mismatch.classification, 'MISMATCH_HOLD');
+
+  // (b) NPC authority binding: account/character/revision exact match.
+  const ledger = mkLedger(300, 7);
+  const req = { txId: 'tx_bind', itemId: 'mp_potion', quantity: 1, side: 'buy' };
+  assert.equal(merchantTrade(ledger, req).ok, false); // no hostContext
+  assert.equal(merchantTrade(ledger, req, npcCtx('tx_bind', 'merchant', 7, { accountId: 'accB' })).ok, false);
+  assert.equal(merchantTrade(ledger, req, npcCtx('tx_bind', 'merchant', 7, { characterId: 'charB' })).ok, false);
+  assert.equal(merchantTrade(ledger, req, npcCtx('tx_bind', 'merchant', 6)).ok, false); // stale rev
+  assert.equal(merchantTrade(ledger, req, npcCtx('tx_bind', 'blacksmith', 7)).ok, false); // role
+  const buy = merchantTrade(ledger, req, npcCtx('tx_bind', 'merchant', 7));
+  assert.equal(buy.ok, true);
+  assert.equal(buy.state.gold, 280); // MP potion 20G parity
+  assert.equal(buy.state.revision, 8);
+  assert.equal(buy.hostCasCandidate.binding.accountId, 'acc1');
+  assert.equal(buy.hostCasCandidate.expectedRevision, 7);
+
+  // Same inn token across accounts: identical tokenClaimKey so the host
+  // insert-if-absent claim blocks cross-account reuse.
+  const ledgerB = createVillageLedgerState({ gold: 300, accountId: 'accB', characterId: 'charB', revision: 7 });
+  const restA = innRest(ledger, 'tx_rest_a', innCtx('tx_rest_a', 7));
+  const restB = innRest(ledgerB, 'tx_rest_b', innCtx('tx_rest_b', 7, {
+    accountId: 'accB', characterId: 'charB', sceneId: 'arbitrary_scene',
+  }));
+  assert.equal(restA.ok, true);
+  assert.equal(restB.ok, true); // candidate only; host token claim decides
+  assert.equal(restA.hostCasCandidate.tokenClaimKey, restB.hostCasCandidate.tokenClaimKey);
+  assert.equal(restA.applied, false);
+  assert.equal(restB.applied, false);
+  // Token bound to original revision: stale revision fails closed.
+  assert.equal(innRest(ledger, 'tx_rest_c', innCtx('tx_rest_c', 6)).ok, false);
+  // Create without binding fails closed.
+  assert.equal(createVillageLedgerState({ gold: 300 }).ok, false);
+  assert.equal(createVillageLedgerState().ok, false);
 });

@@ -103,3 +103,8 @@ node --test medieval-guild/src/gemini/batch10_v1/qa/test_batch10_v1.mjs
 - 본편 미배선이므로 브라우저·실기기 동작과 본편 배선 후 계약은 해당 없음/미검증.
 - 본편에 2막 성채 런타임·보스 페이즈·세트 보너스·NPC 원장 시스템이 없어 실제 런타임 대조는 불가(자산명·기존 계약 기준 대조만 수행).
 - 독립 프로브 `work/batch10_verify/probe.mjs`는 검증용으로 이 PR에 커밋하지 않았습니다.
+
+### DOT 8123125791 P0 보완 (boss/NPC v1.3.0)
+- 보스: 미지급 후보를 소비하던 로컬 Set 제거. 동일 receipt+payloadDigest 후보는 호스트 CAS 실패/응답유실 후에도 재도출 가능하고, `classifyHostDropReceiptReadback`가 durable host receipt 조회로 UNCONFIRMED_RETRYABLE/CLAIMED_UNPAID/ALREADY_PAID/MISMATCH_HOLD를 구분한다. 실제 지급은 호스트 원장 claim 이후에만 가능하며 모듈은 `applied/verified=false` 유지.
+- NPC: state에 accountId/characterId/revision 권위 결속, 전 NPC hostContext 필수(exact 일치), 후보에 binding/expectedRevision/nextRevision/tokenClaimKey 포함. 토큰 단독 해시 claim key로 계정 교차 재사용을 호스트가 차단할 수 있다. 토큰 인증·단회 claim·CAS 적용은 호스트 몫이며 미검증.
+- QA `qa/test_batch10_v1.mjs` 10/10.
