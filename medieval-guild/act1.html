@@ -187,7 +187,7 @@ body.hv3-skill-open #a1CamToggle, body.hv3-skill-open #a1Quests{opacity:0;pointe
 #a1PortalFade.is-on{opacity:1;}
 /* ── 촌장님 「아버지의 기본 기술서」 · 광장 성소 《여신의 등불》 수령 팝업 ── */
 #a1SkillBookPop,#a1RelicPop{position:fixed;inset:0;z-index:56;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.2);}
-/* 토스트는 수령 팝업 위 — 《여신의 등불》 점화 토스트가 팝업과 함께 읽힌다 */
+/* 2026-12-28 — 수령 팝업이 획득을 알리는 동안에는 토스트 가로줄을 띄우지 않는다(팝업 1회 = 고지 끝). z-index 는 일반 토스트용으로 유지 */
 #a1Toast{z-index:59;}
 /* 귀환 포탈 한글 명패 — 귀환 포탈 머리 위에 떠오르는 푸른 빛 이름판 */
 #a1PortalTag{position:fixed;left:0;top:0;z-index:26;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:10px;white-space:nowrap;font:600 12.5px var(--serif);letter-spacing:.01em;color:#e6f5ff;background:rgba(6,14,26,.76);border:1px solid rgba(110,200,255,.6);box-shadow:0 0 16px rgba(70,170,255,.42), inset 0 0 10px rgba(70,170,255,.16);text-shadow:0 0 8px rgba(90,190,255,.8);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:none;}
@@ -1279,7 +1279,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=4"></script>
 <!-- #19 여관 소문 · 떠돌이 상인 + #21 1막 기초 복구 5종 진화 (별도 모듈 · 기존 코드 최소 수정) -->
 <script type="module" src="./src/act1/act1_inn_rumors.js?v=1"></script>
-<script type="module" src="./src/act1/act1_village_growth.js?v=1"></script>
+<script type="module" src="./src/act1/act1_village_growth.js?v=2"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
 import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=14';

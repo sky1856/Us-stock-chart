@@ -967,7 +967,27 @@
     return S.mats.rustIron >= c.mats.rustIron && S.mats.roughLeather >= c.mats.roughLeather && S.gold >= c.gold;
   };
 
+  /* ------------------------------------------------------ 토스트 — 2026-12-28 수령 팝업 단일 고지
+   *  박지훈 님: "유물 얻고나서 뒤에 유물얻었습니다 하면서 가로줄 여러게 뜨던데" · "그거 촌스러워" · "유품 팝업하면 끝이지"
+   *  · 1회 획득 = 모던 수령 팝업(#a1ItemPop · #a1RelicPop · #a1SkillBookPop · #a1LetterPop) 1회만.
+   *  · 수령 팝업이 열리는 순간 이미 떠 있던 획득 잡음 토스트(촌장 대사·여신 강림 안내)는 회수하고,
+   *    팝업이 떠 있는 동안 발생하는 레거시 토스트(유품 받음·퀘스트 완료·점화 해금·기본 공격 활성화 등)는
+   *    팝업이 이미 같은 내용을 알리므로 띄우지 않는다 → 가로줄 중복 0건. */
+  var RECEIVE_POP_IDS = ['a1ItemPop', 'a1RelicPop', 'a1SkillBookPop', 'a1LetterPop'];
+  function receivePopupOpen() {
+    for (var i = 0; i < RECEIVE_POP_IDS.length; i++) {
+      var p = el(RECEIVE_POP_IDS[i]);
+      if (p && !p.classList.contains('a1-hidden')) return true;
+    }
+    return false;
+  }
+  function clearToasts() {
+    var host = el('a1Toast');
+    if (!host) return;
+    while (host.firstChild) host.removeChild(host.firstChild);
+  }
   function toast(html) {
+    if (receivePopupOpen()) return;   /* 수령 팝업이 획득을 알리는 중 — 중복 가로줄 금지 */
     var d = document.createElement('div');
     d.className = 'a1-toast a1-glass';
     d.innerHTML = html;   /* 미니멀 SVG 아이콘 + 한글 — OS 이모지 0 */
@@ -1247,13 +1267,14 @@
 
   /* ------------------------------------------------------ 퀘스트 (#55 1막 메인 10단계)
    *  idx 0 상자 → 1 편지 → 2 빛기둥 → 3 들짐승 → 4 화덕 길 → 5 고블린 → 6 유품 연마 → 7 망루 실종 → 8 정찰대장 → 9 최종 보고 */
-  function questProgress(idx, n) {
+  function questProgress(idx, n, silent) {
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
     if (!q || !cfg || q.done) return;
     q.count += (n || 1);
     if (q.count >= cfg.target) {
       q.done = true;
-      toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.title);
+      /* silent=true — 수령 팝업이 획득을 이미 알렸으므로 「퀘스트 완료」 가로줄을 겹쳐 띄우지 않는다 */
+      if (!silent) toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.title);
       if (idx === 0) { gainExp(12); }
       if (idx === 1) { gainExp(20); }
       if (idx === 2) { gainExp(30); }
@@ -1516,6 +1537,7 @@
     el('popDesc').textContent = h.desc;
     var pop = el('a1ItemPop');
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 팝업이 열리면 남아 있던 토스트 가로줄은 즉시 회수 — 모던 팝업 1회만 */
     var ok = el('popOk');
     var handler = function () {
       ok.removeEventListener('click', handler);
@@ -1649,13 +1671,13 @@
     grantGear(heirloomItem());   // 무기 슬롯이 비어 있으면 자동 장착(가방·스탯·3D 손 반영), 이미 차 있으면 가방 보관
     /* 2026-12-27 — 싼 단발 전자음(pickup 660→990Hz) → 다크 판타지 획득 사운드(heirloom: 저음 드론 + 5도·옥타브 하프 아르페지오 + 종 + 고역 잔향) */
     sfx('heirloom');
-    questProgress(0, 1);
-    toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
-    /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 */
+    /* 2026-12-28 — 모던 유품 팝업이 이미 획득을 알린다. 뒤따르던 레거시 토스트 3줄
+     *  (아버지의 유품을 받아 들었다 · 기본 공격 활성화 · 퀘스트 완료 — 오두막의 참나무 상자) 삭제 → "유품 팝업하면 끝" */
+    questProgress(0, 1, true);
+    /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 (HUD 반영만, 토스트 없음) */
     if (!S.unlocked.attack) {
       S.unlocked.attack = true;
       syncSkillHud();
-      toast(icoSvg('sword') + ' 기본 공격 활성화 — 큰 원을 누르면 아버지의 유품으로 벤다');
     }
     INDOOR_STATE.chestDone = true;
     /* 다크엔진 실내 유품 상자 — setChestOpen(1) 로 뚜껑이 활짝 열리고 유품 빛기둥이 쏟아진다 */
@@ -2266,6 +2288,7 @@
     if (el('letterTier')) el('letterTier').textContent = L.tier;
     if (el('letterDesc')) el('letterDesc').textContent = L.desc;
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 편지 수령 팝업이 열리면 직전 촌장 대사 토스트 가로줄 회수 — 팝업 1회만 */
     LETTER_POP.open = true;
     if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
     A1.letterOpen = true;
@@ -2280,10 +2303,10 @@
     if (CHIEF_STATE.letterDone) return;
     CHIEF_STATE.letterDone = true;
     S.letter = true;
-    questProgress(1, 1);   /* #55 2단계 「촌장님께 온 편지」 완료 */
+    /* 2026-12-28 — 편지 수령 팝업이 알렸다 → 퀘스트 완료·편지 받음 토스트 2줄 삭제(팝업 1회로 끝) */
+    questProgress(1, 1, true);   /* #55 2단계 「촌장님께 온 편지」 완료 */
     if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
     sfx('level');
-    toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 촌장님의 말씀을 더 들어 보자');
     A1.updateHud();
     /* ② 이어서 촌장님: “아버지가 너에게 남긴 마지막 기술서다” → 기본 기술서 수령 → 9시 주력 스킬 해금·등록 */
     if (!S.unlocked.skillBook) openSkillBookPopup();
@@ -2629,6 +2652,7 @@
     (function () { var sbi = el('skillBookIcon'); if (!sbi) return; var g = (BAG_ICONS && BAG_ICONS.SKILLBOOK_GLB && BAG_ICONS.SKILLBOOK_GLB[S.classId]) || 'con-skill-book'; sbi.src = glbPath(g); })();
     if (el('skillBookDesc')) el('skillBookDesc').textContent = '“아버지가 너에게 남긴 마지막 기술서다. 검을 쥐었다면, 이제 몸이 기억할 차례다.” — 기술서를 펼치면 9시 자리의 주력 스킬 「' + sd.name + '」이 손에 익는다.';
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 기술서 수령 팝업이 열리면 남아 있던 토스트 가로줄 회수 */
     SKILLBOOK_POP.open = true;
     sfx('pickup');
     A1.updateHud();
@@ -2643,10 +2667,9 @@
   function receiveSkillBook() {
     if (S.unlocked.skillBook) return;
     S.unlocked.skillBook = true;
-    var sd = skillDef(1);
     sfx('level');
     layeredSfx('ult_ignite');
-    toast(icoSvg('scroll') + ' 아버지의 기본 기술서를 익혔다 — 9시 주력 스킬 「' + (sd ? sd.name : '회전 베기') + '」 해금!');
+    /* 2026-12-28 — 기술서 수령 팝업이 이미 해금을 알린다 → 뒤따르던 토스트 가로줄 삭제 */
     syncSkillHud();
     A1.updateHud();
   }
@@ -2658,6 +2681,9 @@
     if (el('relicTier')) el('relicTier').textContent = '1단계 · ' + RELIC_DEF.stageName;
     if (el('relicDesc')) el('relicDesc').textContent = RELIC_DEF.desc;
     pop.classList.remove('a1-hidden');
+    /* 2026-12-28 — 《여신의 등불》 수령 팝업이 열리면 직전 여신 강림 안내 토스트 회수,
+     *  팝업이 떠 있는 동안의 점화 해금·퀘스트 완료 토스트는 toast() 가드가 막는다 → 팝업 1회만 */
+    clearToasts();
     RELIC_POP.open = true;
     sfx('chest');
     A1.updateHud();
