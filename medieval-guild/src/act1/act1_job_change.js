@@ -76,6 +76,8 @@ const SKILL_ICON_BY_CLASS = Object.freeze({ warrior: 'b23-book-warrior-crimson',
 const AURA_ICON = Object.freeze({ flame: 'b23-aura-flame', frost: 'b23-aura-frost', lightning: 'b23-aura-lightning', holy: 'b23-aura-holy', venom: 'b23-aura-venom' });
 const SCROLL_ICON = 'b23-scroll-class-change';
 const CLASS_BOOK_LEGEND_ICON = 'b23-book-legend-gold';
+const CLASS_BOOK_MYTHIC_ICON = 'b23-book-mythic-crimson';
+const GENERIC_BOOK_ICON = 'con-skill-book';
 
 const win = (typeof window !== 'undefined') ? window : {};
 const doc = (typeof document !== 'undefined') ? document : null;
@@ -151,18 +153,32 @@ export function displayName(skillId) {
   const d = DISPLAY[skillId]; if (d && d.name) return d.name;
   const s = SKILL_CATALOG[skillId]; return s ? s.nameKo : skillId;
 }
+/* 스킬 카드(#73 스킬 선택창)용 — 각 스킬의 무기 모티프(act1_skill_catalog 아이콘)·오라 책·전설 책 */
 function skillIconName(skill) {
   const d = DISPLAY[skill.id];
-  if (skill.category === 'shared_aura') return (d && d.icon) || AURA_ICON[skill.element] || 'b23-aura-flame';
+  if (skill.category === 'shared_aura') return AURA_ICON[skill.element] || (d && d.icon) || 'b23-aura-flame';
   if (skill.rarity === 'legendary') return CLASS_BOOK_LEGEND_ICON;
   return (d && d.icon) || SKILL_ICON_BY_CLASS[skill.hostClassId] || 'b23-book-warrior-crimson';
 }
 export function skillIconUrl(skill) { return iconPath(skillIconName(skill)); }
+/* 스킬책 아이콘 단일 기준표 (Batch 23 실사 책·두루마리 PNG) — 무기/방패 아이콘을 섞지 않는다.
+ *   전사·궁수·마법사·도적 스킬책 → 직업별 책 (b23-book-*)
+ *   공통 오라 책 → 속성별 오라 책 (b23-aura-*)
+ *   전설 → b23-book-legend-gold · 신화 → b23-book-mythic-crimson · 전직 변경권 → b23-scroll-class-change
+ *   등급 테두리는 행/칸의 r-<rarity> CSS 변수(--rc/--rt)로 그린다. */
+export function bookIconName(skill) {
+  if (!skill) return GENERIC_BOOK_ICON;
+  if (skill.category === 'shared_aura') return AURA_ICON[skill.element] || 'b23-aura-flame';
+  if (skill.rarity === 'legendary') return CLASS_BOOK_LEGEND_ICON;
+  if (skill.rarity === 'mythic') return CLASS_BOOK_MYTHIC_ICON;
+  return SKILL_ICON_BY_CLASS[skill.hostClassId] || 'b23-book-warrior-crimson';
+}
 export function bookIconUrl(itemId) {
   const it = SKILL_ITEM_BY_ITEM_ID[itemId] || null;
-  if (it) return iconPath(skillIconName(SKILL_CATALOG[it.skillId]));
+  if (it) return iconPath(bookIconName(SKILL_CATALOG[it.skillId]));
   if (itemId === CHANGE_SCROLL_ITEM_ID) return iconPath(SCROLL_ICON);
-  return iconPath('con-skill-book');
+  /* 기본 스킬책 선택권(일반·고급) · 미등록 id — 스킬 미지정 범용 스킬책 아이콘 */
+  return iconPath(GENERIC_BOOK_ICON);
 }
 
 /* 갈래 메타 — 정본(PROMOTION_BRANCHES) + 노트 표시용 무기 라벨(act1_skill_catalog.js 갈래 label) */
@@ -1012,7 +1028,7 @@ function renderShopTab() {
       const can = gold >= price;
       const learnedTxt = st.learned ? ('습득 레벨 ' + st.level + ' / ' + st.maxLevel) : '미습득';
       html += '<div class="jc-row r-' + s.rarity + '" data-jc-shop="' + esc(s.id) + '">' +
-        '<span class="pic"><img src="' + esc(skillIconUrl(s)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
+        '<span class="pic"><img src="' + esc(bookIconUrl(s.itemId)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
         '<span class="tx"><b>' + esc(displayName(s.id)) + '</b><small><span class="r">' + RARITY_KO[s.rarity] + '</span> · ' + esc(branchNameKo(b.id)) + ' · ' + esc(st.role || '') + '</small></span>' +
         '<span class="state">' + esc(learnedTxt) + '</span>' +
         '<span class="price' + (can ? '' : ' no') + '">' + price + ' G</span>' +
@@ -1065,7 +1081,7 @@ function renderBooksTab() {
       }
       const branch = sk.category === 'shared_aura' ? '공통 보조 오라' : (CLASS_KO[sk.hostClassId] + ' · ' + branchNameKo(sk.branchId));
       html += '<div class="jc-row r-' + sk.rarity + '" data-jc-book="' + esc(b.uid) + '">' +
-        '<span class="pic"><img src="' + esc(skillIconUrl(sk)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
+        '<span class="pic"><img src="' + esc(bookIconUrl(sk.itemId)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
         '<span class="tx"><b>' + esc(displayName(sk.id)) + ' — 스킬책</b><small><span class="r">' + RARITY_KO[sk.rarity] + '</span> · ' + esc(branch) + ' · ' + esc(sub) + '</small></span>' +
         badge +
         '<button type="button" class="jc-btn sm" data-jc-act="learn" data-jc-arg="' + esc(b.uid) + '"' + (canUse ? '' : ' disabled') + ' aria-label="' + esc(displayName(sk.id) + ' 스킬책 배우기') + '">배우기</button>' +
@@ -1292,7 +1308,7 @@ export const API = {
   skillStates, skillStateOf, canLearn, learnReasonKo,
   requirement, open: openJob, close: closeJob, setTab, selectBranch, uiState, npcDistanceNow,
   promote, changeBranch, buySkillBook, buyChangeScroll, learnBook, rollDrop, syncDrops: function () { syncClass(); tickDrops(); return API.info(); },
-  countScrolls, setAtNpc, displayName, skillIconUrl, bookIconUrl, branchNameKo, weaponLineKo,
+  countScrolls, setAtNpc, displayName, skillIconUrl, bookIconName, bookIconUrl, branchNameKo, weaponLineKo,
   /* QA 전용 — 실제 규칙 경로(구매/드랍/학습/전직)를 그대로 호출한다 */
   qaGrantBook: function (skillId) {
     syncClass();
