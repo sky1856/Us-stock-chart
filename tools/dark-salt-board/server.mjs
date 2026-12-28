@@ -1,3 +1,5 @@
+import {dirname} from 'node:path';
+import {signingKey,auditedReader} from './audit.mjs';
 import {engines,classify,groupHistory} from './engines.mjs';
 import {keyPath} from './dot-key.mjs';
 import {generateKeyPairSync} from 'node:crypto';
@@ -19,12 +21,13 @@ const actor=identity(demo?'demo':(await gh('user')).login,process.argv[2]);
 let data=empty();
 const keys=demo?generateKeyPairSync('ed25519'):null;
 if(demo)data.dotPublicKey=keys.publicKey.export({type:'spki',format:'pem'});
-const privateKey=actor.endsWith('/DOT')?(demo?keys.privateKey:await readFile(keyPath,'utf8').catch(()=>null)):null;
 // The signing authority lives with reviewed code, never in the writable ledger.
 const trusted=demo?data.dotPublicKey:await readFile(new URL('dot-public.pem',import.meta.url),'utf8').catch(e=>{
   if(e.code==='ENOENT')return null;
   throw e;
 });
+const privateKey=actor.endsWith('/DOT')?(demo?keys.privateKey:await signingKey(keyPath,trusted)):null;
+const audit=auditedReader(gh,dirname(keyPath),trusted);
 const store=demo?{
   async inspect(pr,t){return {head:pr.toString(16).padStart(40,'0'),paths:t.paths,base:'b'.repeat(40),digest:'d'.repeat(64)};},
   async read(){return {board:data,sha:data.revision};},
@@ -34,19 +37,15 @@ const store=demo?{
   }
  }:{
   inspect:pr=>inspectPR(pr),
-  async read(){
-    const r=await gh(endpoint+'?ref='+encodeURIComponent(branch));
-    if(!r.sha||!r.content||r.encoding!=='base64')throw new Error('공유 목록을 읽을 수 없습니다.');
-    const board=JSON.parse(Buffer.from(r.content,'base64').toString());
-    if(board.dotPublicKey && board.dotPublicKey!==trusted)throw new Error('공개 키를 확인하고 최신 보드 코드를 사용하세요.');
-    return {sha:r.sha,board:{...board,dotPublicKey:trusted}};
-  },
+  read:audit,
   async write(sha,content,message){
     const record=JSON.parse(content);
     delete record.dotPublicKey;
     const bytes=JSON.stringify(record,null,2)+'\n';
     const r=await gh(endpoint,{branch,sha,message,content:Buffer.from(bytes).toString('base64')});
     if(!r.commit?.sha)throw new Error('저장 확인 실패. 새로고침하세요.');
+    const saved=await audit(r.commit.sha);
+    if(saved.sha!==r.content?.sha)throw Error('저장 파일 확인 실패');
   }
 };
 createServer(async(req,res)=>{

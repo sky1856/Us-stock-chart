@@ -181,3 +181,58 @@ test('동일 HEAD·경로에서도 기준 커밋과 파일 변경을 확인',asy
  await assert.rejects(submit(store,D,approve,key),/기준 커밋/);
  assert.equal(board.tasks[0].status,'review');
 });
+
+import {auditedReader,anchor,signingKey,successor} from './audit.mjs';
+import {mkdtemp,rm,writeFile,chmod,symlink} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+async function temp(t){
+ const dir=await mkdtemp(join(tmpdir(),'board-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ return dir;
+}
+const completed=change(review,D,approve,undefined,key);
+test('승인 삭제, 재개 및 동일 버전 변경 거부',()=>{
+ assert.throws(()=>successor(completed,start));
+ const edit=structuredClone(review);
+ edit.tasks[0].version=5;edit.revision=5;
+ assert.throws(()=>successor(completed,edit),/승인/);
+ assert.throws(()=>successor(review,{...review,tasks:[{...review.tasks[0],title:'다른 제목'}]}),/버전/);
+});
+function fixture(){
+ const a='1'.repeat(40),b='2'.repeat(40),c='3'.repeat(40);
+ const boards={[anchor]:review,[a]:completed,[b]:start,[c]:completed};
+ const parents={[a]:anchor,[b]:a,[c]:b};
+ const mock={head:a,api:async path=>{
+  const sha=path.slice(-40);
+  if(path.includes('/branches/'))return {commit:{sha:mock.head}};
+  if(path.includes('/git/'))return {sha,parents:[{sha:parents[sha]}]};
+  return {sha,encoding:'base64',content:Buffer.from(JSON.stringify(boards[sha])).toString('base64')};
+ }};
+ return mock;
+}
+test('재시작 후 커밋 되돌리기 및 저장 응답 불일치 탐지',async t=>{
+ const dir=await temp(t),f=fixture();
+ const read=auditedReader(f.api,dir,start.dotPublicKey);
+ const views=await Promise.all([read(),read()]);
+ assert.deepEqual(views[1].board,completed);
+ await assert.rejects(read(anchor),/저장 직후/);
+ f.head=anchor;
+ await assert.rejects(auditedReader(f.api,dir,start.dotPublicKey)(),/이력 단절/);
+});
+test('첫 조회에서 중간 승인 삭제 후 복구도 감지',async t=>{
+ const f=fixture();f.head='3'.repeat(40);
+ await assert.rejects(auditedReader(f.api,await temp(t),start.dotPublicKey)(),/삭제/);
+});
+test('운영 키 누락, 다른 키, 접근 권한 및 링크 검사',{skip:!process.getuid},async t=>{
+ const path=join(await temp(t),'private');
+ assert.equal(await signingKey(path,start.dotPublicKey),null);
+ await writeFile(path,key.export({type:'pkcs8',format:'pem'}),{mode:0o600});
+ assert.equal(await signingKey(path,null),null);
+ assert.equal((await signingKey(path,start.dotPublicKey)).asymmetricKeyType,'ed25519');
+ await assert.rejects(signingKey(path,generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'pem'})),/불일치/);
+ await symlink(path,path+'.link');
+ await assert.rejects(signingKey(path+'.link',start.dotPublicKey));
+ await chmod(path,0o644);
+ await assert.rejects(signingKey(path,start.dotPublicKey),/권한/);
+});

@@ -1,13 +1,17 @@
 # 본편 및 UI 연동
 
-[전체 엔진 목록](README.md) · 86건
+[전체 엔진 목록](README.md) · 89건
 
 브랜치 표기는 실제 개발자와 다를 수 있습니다. 파일 링크에서 전체 변경 내역을 확인할 수 있습니다.
 
-## 본편 병합 (78건)
+## 본편 병합 (82건)
 
 | PR | 작업 | 개발자 또는 브랜치 | 커밋 | 변경 파일 | 검증 근거 |
 |---|---|---|---|---|---|
+| [#902](https://github.com/sky1856/Us-stock-chart/pull/902) | 🦖 티라노 v2 — 3D 이빨·구강 정리·황금 눈·등 돌기·걷기 클립 + iPhone 인터랙티브 뷰어 (preview/trex, 격리) | 브랜치 CHOCO | [60a8d967](https://github.com/sky1856/Us-stock-chart/commit/60a8d967ee9eafc478460f99b86769bc6f58a97b) | [2개](https://github.com/sky1856/Us-stock-chart/pull/902/files) | 원문 확인 |
+| [#899](https://github.com/sky1856/Us-stock-chart/pull/899) | 🧹 1막 최종 마감 묶음 — Batch 25 실사 아이콘 12종(238→250) · #57 드랍 배분표 · #a1MenuPop 모바일 4항목 · HUD 중복 미니맵/AUTO 정리 | 브랜치 CHOCO | [d9f6fee2](https://github.com/sky1856/Us-stock-chart/commit/d9f6fee2600481b2e2a7f458642aad1db457b9a5) | [20개](https://github.com/sky1856/Us-stock-chart/pull/899/files) | 원문 확인 |
+| [#898](https://github.com/sky1856/Us-stock-chart/pull/898) | 🧍 1막 #74 캐릭터 창 v3 — 투구 메달리온 오픈 · 11칸 · 3D 360° 회전 · 칭호 선택 · 스탯 미리보기 · 단일 전투 공식 | 브랜치 CHOCO | [1e9c212c](https://github.com/sky1856/Us-stock-chart/commit/1e9c212ce56f25017015a81ab75f43d954b4f58c) | [11개](https://github.com/sky1856/Us-stock-chart/pull/898/files) | 원문 확인 |
+| [#897](https://github.com/sky1856/Us-stock-chart/pull/897) | 🐶 1막 #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 | 브랜치 CHOCO | [397c3db4](https://github.com/sky1856/Us-stock-chart/commit/397c3db40e64515a1fdcdc51c7ece7c93eeb74af) | [6개](https://github.com/sky1856/Us-stock-chart/pull/897/files) | 원문 확인 |
 | [#892](https://github.com/sky1856/Us-stock-chart/pull/892) | 📜 1막 마감 #50·#51·#54·#55·#56 스토리·여신·10단계·보상 | 브랜치 CHOCO | [1e84924e](https://github.com/sky1856/Us-stock-chart/commit/1e84924e10f31e79c35f22288bc11930cd1a437c) | [9개](https://github.com/sky1856/Us-stock-chart/pull/892/files) | 원문 확인 |
 | [#893](https://github.com/sky1856/Us-stock-chart/pull/893) | ✨ 1막 #73 스킬 선택창(드래그 앤 드롭 + \[슬롯 장착\]) · 가방 실사 아이콘 238종 실배선 · 메뉴 4항목 보강 | 브랜치 CHOCO | [cb1ac3a5](https://github.com/sky1856/Us-stock-chart/commit/cb1ac3a528ca984b7d15a78f95aa5c33f71daace) | [9개](https://github.com/sky1856/Us-stock-chart/pull/893/files) | 원문 확인 |
 | [#891](https://github.com/sky1856/Us-stock-chart/pull/891) | 💥 1막 #64 타격감·이펙트·음향 업그레이드 — 화면 흔들림 0 · 속성 VFX · 3단 타격음 | 브랜치 CHOCO | [7529f1ca](https://github.com/sky1856/Us-stock-chart/commit/7529f1ca933eb7c043cd4cd85bff7e4ea90a23a2) | [5개](https://github.com/sky1856/Us-stock-chart/pull/891/files) | 원문 확인 |
@@ -87,11 +91,10 @@
 | [#70](https://github.com/sky1856/Us-stock-chart/pull/70) | 《소금과 소문》 스케일 업 1단계 — 대륙·도시·NPC·마차 진화 3D 확장 | 브랜치 CHOCO | [0c7c58c6](https://github.com/sky1856/Us-stock-chart/commit/0c7c58c6ed05d7d4020f8a438f4f4c2e9d23366e) | [8개](https://github.com/sky1856/Us-stock-chart/pull/70/files) | 원문 확인 |
 | [#69](https://github.com/sky1856/Us-stock-chart/pull/69) | feat(medieval-guild): 《소금과 소문》 MVP — 풀 3D 대륙 디오라마 + 턴제 무역 | 브랜치 CHOCO | [c283b955](https://github.com/sky1856/Us-stock-chart/commit/c283b9559e69690739f6c15ebfe70292258fe5a8) | [41개](https://github.com/sky1856/Us-stock-chart/pull/69/files) | 원문 확인 |
 
-## 미병합 · 완료 미확인 (8건)
+## 미병합 · 완료 미확인 (7건)
 
 | PR | 작업 | 개발자 또는 브랜치 | 커밋 | 변경 파일 | 검증 근거 |
 |---|---|---|---|---|---|
-| [#897](https://github.com/sky1856/Us-stock-chart/pull/897) | 🐶 1막 #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 | 브랜치 CHOCO | [67f0c8a3](https://github.com/sky1856/Us-stock-chart/commit/67f0c8a3d982f82a110188fd1f8616ae2a2371c6) | [6개](https://github.com/sky1856/Us-stock-chart/pull/897/files) | 원문 확인 |
 | [#711](https://github.com/sky1856/Us-stock-chart/pull/711) | 🎵 BGM 4종 실연결 확인(변경 0) + CC0 소품 GLB 3종(와인통·상자·랜턴) 마을 lazy-load 실배치 — ?v=93 후보 (Draft) | 브랜치 CHOCO | [90347003](https://github.com/sky1856/Us-stock-chart/commit/90347003372de7a1d4de343a69432ad8639ad02c) | [3개](https://github.com/sky1856/Us-stock-chart/pull/711/files) | 원문 확인 |
 | [#710](https://github.com/sky1856/Us-stock-chart/pull/710) | 🏃 《다크 솔트》 ?v=93 — UAL 필수 모션 7종 연결 (Roll·Sprint\_Loop·Hit\_Chest·Death01·Idle\_Talking\_Loop·Idle\_Torch\_Loop·Interact) (Draft) | 브랜치 CHOCO | [53950985](https://github.com/sky1856/Us-stock-chart/commit/5395098570bf9b611dbe40efb0b1d3494ce1e7bf) | [4개](https://github.com/sky1856/Us-stock-chart/pull/710/files) | 원문 확인 |
 | [#702](https://github.com/sky1856/Us-stock-chart/pull/702) | CHOCO — 《다크 솔트》 첫 화면 2단계 개편: 🌅 노을 절벽 UE5 4직업 단체(2.5D) + 최신 경갑 8종 상세 (Draft) | 브랜치 CHOCO | [7df51168](https://github.com/sky1856/Us-stock-chart/commit/7df5116837337db1b9b887ac6c8aaa9a848fddfb) | [27개](https://github.com/sky1856/Us-stock-chart/pull/702/files) | 원문 확인 |

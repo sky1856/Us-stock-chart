@@ -1,13 +1,16 @@
 # 다크엔진 · 다크초코
 
-[전체 엔진 목록](README.md) · 162건
+[전체 엔진 목록](README.md) · 166건
 
 브랜치 표기는 실제 개발자와 다를 수 있습니다. 파일 링크에서 전체 변경 내역을 확인할 수 있습니다.
 
-## 본편 병합 (125건)
+## 본편 병합 (129건)
 
 | PR | 작업 | 개발자 또는 브랜치 | 커밋 | 변경 파일 | 검증 근거 |
 |---|---|---|---|---|---|
+| [#903](https://github.com/sky1856/Us-stock-chart/pull/903) | 🏰 2막 아덴 외성 대도시·내성 성채 1차 씬 — 운하·인도교·나룻배·노점 시장 · 해자·쇠사슬 도개교·쇠창살·지하수로 창살 (격리 모듈 · act1.html 0줄) | 브랜치 CHOCO | [abb2c26c](https://github.com/sky1856/Us-stock-chart/commit/abb2c26ca78a1e395314eda7811a47153570045e) | [5개](https://github.com/sky1856/Us-stock-chart/pull/903/files) | 원문 확인 |
+| [#901](https://github.com/sky1856/Us-stock-chart/pull/901) | 🛣️ 1→2막 연결 필드 2종(① 노을 가도 · ② 성문 언덕길) + 전용 BGM 2곡 | 브랜치 CHOCO | [223cf384](https://github.com/sky1856/Us-stock-chart/commit/223cf384d3cd0a1aed8a9428aa5ff0e9fb801bc8) | [8개](https://github.com/sky1856/Us-stock-chart/pull/901/files) | 원문 확인 |
+| [#900](https://github.com/sky1856/Us-stock-chart/pull/900) | 🌀 1막 #65·#66 이동 포탈 UI · 개인 귀환 포탈 · 고향 마을 일반 주민 5명 | 브랜치 CHOCO | [1326856b](https://github.com/sky1856/Us-stock-chart/commit/1326856bdf31fdea60edfb6386f57d68ef940525) | [9개](https://github.com/sky1856/Us-stock-chart/pull/900/files) | 원문 확인 |
 | [#887](https://github.com/sky1856/Us-stock-chart/pull/887) | 🛠️ 1막 #45~#49: 공격 방향 360° · 나무 전체 반투명(0.26) · 이동 중 오작동 공격 · 백뷰 카메라 분리 · 사전 로딩/컴파일 | 브랜치 CHOCO | [c3601559](https://github.com/sky1856/Us-stock-chart/commit/c3601559da0ed6e7981d8a783ec3afa54caf8c2b) | [8개](https://github.com/sky1856/Us-stock-chart/pull/887/files) | 원문 확인 |
 | [#878](https://github.com/sky1856/Us-stock-chart/pull/878) | 🤖 1막 배선2 — 초코여신 .glb(누끼 0) · AUTO 자동사냥 · 무기 FX (#35·#26·#24·#28) | 브랜치 CHOCO | [8fb2d11e](https://github.com/sky1856/Us-stock-chart/commit/8fb2d11e2ea9887fe7f090c40a50386769194248) | [11개](https://github.com/sky1856/Us-stock-chart/pull/878/files) | 원문 확인 |
 | [#874](https://github.com/sky1856/Us-stock-chart/pull/874) | 🔌 1막 본편 배선 — 잿빛 슬라임 .glb·필드/던전 리셋·전조/빛기둥·무기 공식·자동 타깃·촌장 실내 | 브랜치 CHOCO | [a8c2d350](https://github.com/sky1856/Us-stock-chart/commit/a8c2d350695f749d63f9666379697303b4669576) | [7개](https://github.com/sky1856/Us-stock-chart/pull/874/files) | 원문 확인 |
@@ -73,6 +76,7 @@
 | [#497](https://github.com/sky1856/Us-stock-chart/pull/497) | feat(dark-salt): ⚡ 다크초코 3D 엔진 v4.9.15(차기 17탄) 물빛 커스틱스·낙엽/재 드리프트·보스 룬 결계 벽 모듈 — onBeforeCompile 0드로우콜 커스틱스 · Points GPU 드리프트 · 거리 반응형 육각 결계 | 브랜치 CHOCO | [2a45bc99](https://github.com/sky1856/Us-stock-chart/commit/2a45bc99d11aaebf46491aea4703b7f948abdf04) | [4개](https://github.com/sky1856/Us-stock-chart/pull/497/files) | 원문 확인 |
 | [#490](https://github.com/sky1856/Us-stock-chart/pull/490) | feat(dark-salt): ⚡ 다크초코 3D 엔진 v4.9.14(차기 16탄) 불빛 3옥타브 플리커·전설 장비/보석 1드로우콜 글린트·보스/영웅 시전 게이지 링 모듈 — 0드로우콜 플리커 · onBeforeCompile 글린트 · ShaderMaterial 시전 링 | 브랜치 CHOCO | [e52daa76](https://github.com/sky1856/Us-stock-chart/commit/e52daa76e521e9bee60448a2494e5d4a2bcc36e8) | [4개](https://github.com/sky1856/Us-stock-chart/pull/490/files) | 원문 확인 |
 | [#476](https://github.com/sky1856/Us-stock-chart/pull/476) | feat(dark-salt): ⚡ 다크초코 3D 엔진 v4.9.13(차기 15탄) 날씨 순환 환경 디렉터·캐릭터 버프 오라(룬 링+제곱 프레넬)·모바일 셰이더 프리워밍 모듈 — 1드로우콜 onBeforeCompile · ShaderMaterial 룬 링 · budgetMs 분산 큐 | 브랜치 CHOCO | [c28718f1](https://github.com/sky1856/Us-stock-chart/commit/c28718f1b9d6e5f5f25bcc2af4fe4458c6382956) | [4개](https://github.com/sky1856/Us-stock-chart/pull/476/files) | 원문 확인 |
+| [#471](https://github.com/sky1856/Us-stock-chart/pull/471) | feat(dark-salt): ⚡ 다크초코 3D 엔진 v4.9.12(차기 14탄) 성소 빛줄기+부유 먼지 입자·히트스탑+스프링-댐퍼 넉백+림 플래시·다크뮤즈 블록 브리지 모듈 | [CHOCO](https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609) · MUSE 분류 확인 | [716dbb14](https://github.com/sky1856/Us-stock-chart/commit/716dbb1436cbc646cb34a4758a3b2bfc43ed1737) | [4개](https://github.com/sky1856/Us-stock-chart/pull/471/files) | [다크초코 v4.9.12 · 다크뮤즈 브리지 포함](https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609) |
 | [#460](https://github.com/sky1856/Us-stock-chart/pull/460) | feat(dark-salt): ⚡ 다크초코 3D 엔진 v4.9.11(차기 13탄) 걷기→뛰기 S커브 가속 블렌딩·돌판 물웅덩이 반사·모닥불 열기 아지랑이+불티 모듈 — 1드로우콜 onBeforeCompile · 프레넬 하늘 반사 · ShaderMaterial 2종 · 텍스처 0MB | 브랜치 CHOCO | [2725c980](https://github.com/sky1856/Us-stock-chart/commit/2725c9805d26ff29e6f6bb0e3eb2e1501a234300) | [4개](https://github.com/sky1856/Us-stock-chart/pull/460/files) | 원문 확인 |
 | [#534](https://github.com/sky1856/Us-stock-chart/pull/534) | ⚡ 다크초코 3D 엔진 v4.9 통합 (?v=84) — 13~24탄 12 PR 병합 + MUSE 4건·DOT 반례 4건 보완 + 본편 브리지 연결 | 브랜치 CHOCO | [f341fdea](https://github.com/sky1856/Us-stock-chart/commit/f341fdea3606ff1f64597cfa947f9f95dc80453a) | [53개](https://github.com/sky1856/Us-stock-chart/pull/534/files) | 원문 확인 |
 | [#505](https://github.com/sky1856/Us-stock-chart/pull/505) | fix(dark-salt): 컷신 중 마을 HUD(상호작용 버튼·거리 라벨·튜토리얼) 숨김 — 데스크톱 스킵 겹침 제거 | 브랜치 CHOCO | [499791c4](https://github.com/sky1856/Us-stock-chart/commit/499791c48552e34eea511f61b284b72e661451b4) | [1개](https://github.com/sky1856/Us-stock-chart/pull/505/files) | 원문 확인 |

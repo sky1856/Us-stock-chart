@@ -28,12 +28,12 @@
   },
   {
     "pr": 868,
-    "head": "43eea18065bbdf3d673aaa0f0c57b41f24fa6950",
+    "head": "9cd3d40731a14c5af9f9b4a3c62fa2d05335cad7",
     "engine": "ai",
     "developer": "GEMINI",
     "roles": "CHOCO 등록·연동 / MUSE 보완 / DOT 독립 검수",
-    "note": "v1.4.0 (859cef1c) 8건 및 독립 6,469건 통과 후 혼합 전직권 계보 보류. 최신 v1.5.0 (43eea180)은 별도 재검수 필요",
-    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+    "note": "v1.6.0 · DOT 10/10 및 독립 892/892 모듈 통과 · 원장 및 본편 연동 보류",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8135563521"
   },
   {
     "pr": 894,
@@ -52,5 +52,437 @@
     "roles": "DOT 독립 검수",
     "note": "닷 직접 4,213건 및 독립 700건 통과 · 파일럿 23건은 ASTRA 실행",
     "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 438,
+    "head": "0cf2222c82e6d588e89d97d8eb54a2edbe4f5497",
+    "engine": "assembly",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "34/34",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 442,
+    "head": "8d6f6ef0c0871ed747861e0934eb49c8a17e7aef",
+    "engine": "assembly",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "22/22 · 스택 PR",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 447,
+    "head": "b85c490242c5f40d32d387260822ed2aa3730d3d",
+    "engine": "assembly",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "규격 문서 · 스택 PR",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 449,
+    "head": "4cdc568f40673986c43b548e2c3e64259feac835",
+    "engine": "assembly",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "v49.4 · 17/17 · 스택 PR",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 451,
+    "head": "8692189849aec19e4866362910a54accdaa98b2e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 452,
+    "head": "b819ee2d09ab3c776e5e9c8fd9aec29965876a4c",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 453,
+    "head": "315edd6f1a875911a6e5e743fc065fe323645e10",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "v0.5.6 · 30/30",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 455,
+    "head": "557b9a0cfa946b2ff886e4f1cae5082be21b19a0",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 456,
+    "head": "7cdfd6e1507d8cd498839691d77b6f1d5e6e38e0",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 457,
+    "head": "152ea5fe4be77c2392716e7c2c1fef3784d6d82d",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 458,
+    "head": "17279b4948bd31473d3362938605d4bca094c3ac",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 459,
+    "head": "6fb8eea43d90b41ded518fc4baaa05853b1b2f5e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 461,
+    "head": "b6de7a0ae50213095b62ebc18fad9b688da7c4d7",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 463,
+    "head": "0b9932217b6d0c10a21c42c15840d5e7a2e4ebbb",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 464,
+    "head": "e62cf414762e02c9eb57fee17ab7d18201e28014",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 465,
+    "head": "05a46831b015f0accea019d06a75d52dc02d3ae3",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 466,
+    "head": "6027f14395e735051a1f6bffbe1bd87c7e28ae0a",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 467,
+    "head": "216f52e3a7c6684d395076f02ac5aa681af0d6aa",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 468,
+    "head": "c24ea97d4ee20f4fab41a175e5001c2ea23c244e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 469,
+    "head": "a3a476b03947605e6cf898d67ae1924ed377ebcd",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 470,
+    "head": "0385d9ef89ac14fa5f7a261456d4892253f06602",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 471,
+    "head": "716dbb1436cbc646cb34a4758a3b2bfc43ed1737",
+    "engine": "dark",
+    "developer": "CHOCO",
+    "roles": "MUSE 분류 확인",
+    "note": "다크초코 v4.9.12 · 다크뮤즈 브리지 포함",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 472,
+    "head": "094636225c44966c1b41a47ddc5f3e7c5511b2e9",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 473,
+    "head": "289275c80232ae71e872f2e42e296ce80005a0d6",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 474,
+    "head": "6e1214fc3c82718b0ae9d245badd87d20129de35",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 477,
+    "head": "d3acc6cb533ef123843a720fd2ebb1af0b8ecd04",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 478,
+    "head": "58c42cec223a795361b37816ff466c2c2e1bec24",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 479,
+    "head": "e84769e944aa5d965964c37e116fdeca688f6b80",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 480,
+    "head": "57da0fb1a8515a5ede44431b68878eb5807c950b",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 481,
+    "head": "a100f8ba5f29f1a5066eb3c0a062df68c9194528",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 482,
+    "head": "efde05f23e954380c8285df3551fba12f781461e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 483,
+    "head": "7801bbb87cc6018c9f394f43ff333e328bfa7c0d",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 484,
+    "head": "bbdfe45c684d4b3a1c5526caf9eac9fd115f400b",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "26건 병합 후 합동 QA 29/29 · 런타임 배선·GPU·실기기 미검증",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 485,
+    "head": "ed010cbf16b0c99a0754a8a421e083ac3ba64294",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 486,
+    "head": "36146244dbc0db5c84771867d70ebe4585c312be",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 487,
+    "head": "242e9eb0f14d0e7c7ef54e4f0875b39cfdb4cdbf",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 488,
+    "head": "22cde469c7cadd1890398023cfa7d7c8952d0264",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 491,
+    "head": "3c5810c2e9792529389a47e11865a1c078209b06",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 492,
+    "head": "bce395ca9cf36aae88107467f3e0f7f72666a20e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 493,
+    "head": "5e17e9702b34f1d922e46c9fa286246d941096c7",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 494,
+    "head": "14953099e7b2b2882572bef1f718dd20e6ed79c0",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 495,
+    "head": "35cc35387cfa1abfb03335694f5b4413ff33f650",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 496,
+    "head": "7581e1f0c7d45a8de366b1d9e4bab8a39b9697d4",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 498,
+    "head": "5822dc898a00bbdc6bc987bdc91f8c323ae6ec5e",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "미병합 · 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 532,
+    "head": "dec6abd099e02cd9d39e3f84c7c88dbe013a028b",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "v4.2.3 · 33/33 · finalPass/mergeAllowed=false · 배선 및 닷 최종 검수 미확인",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 679,
+    "head": "0a38796607dad00ab0ecfade81e66962dd6f04f5",
+    "engine": "muse",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "78/78 · 기본 OFF · ?darkmuse=1 전용",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 759,
+    "head": "31ac572679464bba4337e5450e5059d65d65ad56",
+    "engine": "cinema",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "v4.7.0 · 300/300 및 모듈 33/33 · verified/applied/releaseReady=false",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
+  },
+  {
+    "pr": 776,
+    "head": "79363709ee5467005d99a1bf21d330f16fd58772",
+    "engine": "cinema",
+    "developer": "MUSE",
+    "roles": "MUSE 분류 확인",
+    "note": "v1.2.1 · 호스트 42, 에셋 27, 어댑터 8, 통합 101건",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8134434609"
   }
 ]
