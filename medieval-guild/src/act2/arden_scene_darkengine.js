@@ -16,10 +16,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createCastleComposition, CASTLE_STANDARD } from './castle_kit_darkengine.js';
+import { createCastleComposition, CASTLE_STANDARD, castleTerrainHeight } from './castle_kit_darkengine.js';
 
 export const MODULE_ID = 'arden_scene_darkengine';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0'; // 2차 폴리시: GLSL 물 셰이더 · 판석 코블스톤 · 지하수로 터널 · 경량화
 
 /* ── 단일 배치 기준표 (초안 좌표 → QA·미니맵·충돌이 같은 표를 읽는다) ── */
 export const ARDEN_LAYOUT = Object.freeze({
@@ -38,6 +38,358 @@ export const ARDEN_LAYOUT = Object.freeze({
 const G = ARDEN_LAYOUT.groundY;
 const B25 = './assets/models/batch25/';
 const B24 = './assets/models/batch24/';
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   0. 절차 노이즈 · 신규 텍스처 페인터 (Math.random 0 · 외부 이미지/CDN 0 · 결정론)
+   ═════════════════════════════════════════════════════════════════════════════ */
+function mod(a, n) { return ((a % n) + n) % n; }
+function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+function hash2i(x, y, seed) {
+  let h = Math.imul((x | 0) + 1013, 374761393) ^ Math.imul((y | 0) + 7919, 668265263) ^ Math.imul((seed | 0) + 17, 1274126177);
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  h ^= h >>> 16;
+  return ((h >>> 0) % 100003) / 100003;
+}
+/** 타일링 가능한 값 노이즈 (period 격자 주기) */
+function tileNoise(u, v, period, seed) {
+  const x = u * period, y = v * period;
+  const x0 = Math.floor(x), y0 = Math.floor(y);
+  const fx = x - x0, fy = y - y0;
+  const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+  const xa = mod(x0, period), xb = mod(x0 + 1, period), ya = mod(y0, period), yb = mod(y0 + 1, period);
+  const a = hash2i(xa, ya, seed), b = hash2i(xb, ya, seed), c = hash2i(xa, yb, seed), d = hash2i(xb, yb, seed);
+  return a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+}
+function tileFbm(u, v, period, seed, oct = 3) {
+  let s = 0, amp = 1, norm = 0, p = period;
+  for (let o = 0; o < oct; o++) { s += amp * tileNoise(u, v, p, seed + o * 131); norm += amp; amp *= 0.5; p *= 2; }
+  return s / norm;
+}
+
+/* ── ① 아덴 외성 돌길 — 부정형 판석/코블스톤 절차 PBR (동글동글 점박이 교체) ──
+   타일러블 Worley(부정형 석재) + 흙 줄눈 + 미세 이끼·모래 먼지 + 미세 알갱이. */
+function paintArdenFlagstone(u, v, seed = 7411) {
+  const G = 6;                       // 4m 타일당 6×6 부정형 판석 (석재 ~0.67m)
+  const gx = u * G, gy = v * G;
+  const cx = Math.floor(gx), cy = Math.floor(gy);
+  let f1 = 9, f2 = 9, cid = 0, ox1 = 0, oy1 = 0;
+  for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
+    const nx = cx + ox, ny = cy + oy;
+    const wxn = mod(nx, G), wyn = mod(ny, G);
+    const jx = 0.16 + 0.68 * hash2i(wxn, wyn, seed + 3);
+    const jy = 0.16 + 0.68 * hash2i(wxn, wyn, seed + 17);
+    const dx = gx - (nx + jx), dy = gy - (ny + jy);
+    const d = Math.hypot(dx, dy);
+    if (d < f1) { f2 = f1; f1 = d; cid = wxn + wyn * G + 1; ox1 = dx; oy1 = dy; }
+    else if (d < f2) f2 = d;
+  }
+  const edge = f2 - f1;              // 0 = 두 석재 경계
+  const nMacro = tileFbm(u, v, 4, seed + 21, 2);
+  const nMid = tileFbm(u, v, 12, seed + 33, 2);
+  const nFine = tileFbm(u, v, 44, seed + 45, 2);
+  const jointW = 0.030 + 0.032 * nMid + 0.018 * nMacro;
+  const jointT = 1 - smoothT(jointW, jointW + 0.048, edge);
+  // 석재 색 — 따뜻한 화강암/사암 팔레트 (석재별 색조 편차)
+  const pal = [
+    [0.60, 0.565, 0.505], [0.535, 0.515, 0.475], [0.635, 0.585, 0.495],
+    [0.49, 0.475, 0.445], [0.58, 0.54, 0.46], [0.56, 0.53, 0.50]
+  ];
+  const r1 = hash2i(cid, 11, seed + 5), r2 = hash2i(cid, 23, seed + 9), r3 = hash2i(cid, 37, seed + 13);
+  const pa = pal[Math.floor(r1 * pal.length) % pal.length], pb = pal[Math.floor(r2 * pal.length) % pal.length];
+  const mixv = 0.35 * r3;
+  const baseR = pa[0] + (pb[0] - pa[0]) * mixv, baseG = pa[1] + (pb[1] - pa[1]) * mixv, baseB = pa[2] + (pb[2] - pa[2]) * mixv;
+  const bevel = smoothT(0.0, 0.17, edge);                 // 경계→중앙으로 들린 면취
+  const tilt = 1 + (ox1 * 0.06 + oy1 * 0.09) * 0.6;       // 석재별 미세 기울기
+  let shade = (0.83 + 0.17 * bevel) * (0.90 + 0.2 * nMacro) * (0.93 + 0.14 * nMid) * (0.96 + 0.08 * nFine) * (0.87 + 0.26 * r2) * tilt;
+  let sr = baseR * shade + (nFine - 0.5) * 0.055, sg = baseG * shade + (nFine - 0.5) * 0.05, sb = baseB * shade + (nFine - 0.5) * 0.04;
+  // 줄눈 가까이 모래·흙 먼지가 옅게 스민다
+  const dustT = (1 - bevel) * clamp01((tileFbm(u, v, 7, seed + 55, 2) - 0.42) * 1.8) * 0.55;
+  sr += (0.40 - sr) * dustT; sg += (0.35 - sg) * dustT; sb += (0.27 - sb) * dustT;
+  // 줄눈 — 어두운 흙 + 물기 있는 곳에 미세 이끼
+  const jn = 0.86 + 0.32 * nMid;
+  let jr = 0.30 * jn, jg = 0.26 * jn, jb = 0.205 * jn;
+  const mossT = clamp01((tileFbm(u, v, 5, seed + 77, 2) - 0.56) * 2.6) * (0.55 + 0.45 * nFine);
+  jr += (0.195 - jr) * mossT * 0.75; jg += (0.25 - jg) * mossT * 0.75; jb += (0.12 - jb) * mossT * 0.75;
+  const r = sr + (jr - sr) * jointT, g = sg + (jg - sg) * jointT, b = sb + (jb - sb) * jointT;
+  // 높이 — 석재 상판 들림 · 줄눈 골 · 알갱이
+  const hs = 0.34 + 0.5 * bevel + 0.09 * (nMid - 0.5) + 0.05 * (nFine - 0.5);
+  const hj = 0.10 + 0.08 * nMid + 0.05 * nFine;
+  const h = hs + (hj - hs) * jointT;
+  return [clamp01(r), clamp01(g), clamp01(b), clamp01(h)];
+}
+function smoothT(a, b, x) { const t = clamp01((x - a) / (b - a || 1)); return t * t * (3 - 2 * t); }
+function makeArdenCobbleTextures(size = 512) {
+  const rgba = new Uint8Array(size * size * 4), hbuf = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = (y + 0.5) / size;
+    for (let x = 0; x < size; x++) {
+      const c = paintArdenFlagstone((x + 0.5) / size, v);
+      const i = (y * size + x) * 4;
+      rgba[i] = Math.round(c[0] * 255); rgba[i + 1] = Math.round(c[1] * 255); rgba[i + 2] = Math.round(c[2] * 255); rgba[i + 3] = 255;
+      const h = Math.round(c[3] * 255); hbuf[i] = hbuf[i + 1] = hbuf[i + 2] = h; hbuf[i + 3] = 255;
+    }
+  }
+  const cvOf = (buf) => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = size;
+    const ctx = cv.getContext('2d'); const img = ctx.createImageData(size, size); img.data.set(buf); ctx.putImageData(img, 0, 0);
+    return cv;
+  };
+  const mk = (cv, srgb) => {
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 4, 1 / 4);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+    t.anisotropy = 4; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.needsUpdate = true;
+    return t;
+  };
+  return { map: mk(cvOf(rgba), true), bumpMap: mk(cvOf(hbuf), false), size };
+}
+
+/* ── ② 물 셰이더 — 실시간 GLSL (외부 텍스처 0 · 절차 노이즈 캔버스 1장) ──
+   이중 방향 흐름 잔물결 · 깊이/호안 그라데이션 · 프레넬 하늘·햇빛 반사 · 은은한 스페큘러 · 호안/창살/교각 포말. */
+function makeWaterNoiseTexture(size = 256) {
+  const data = new Uint8Array(size * size * 4);
+  const H = new Float32Array(size * size);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    H[y * size + x] = tileFbm((x + 0.5) / size, (y + 0.5) / size, 6, 4711, 4);
+  }
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const xm = (x - 1 + size) % size, xp = (x + 1) % size, ym = (y - 1 + size) % size, yp = (y + 1) % size;
+    const dx = (H[y * size + xp] - H[y * size + xm]) * 7.0;
+    const dy = (H[yp * size + x] - H[ym * size + x]) * 7.0;
+    const i = (y * size + x) * 4;
+    const u = (x + 0.5) / size, v = (y + 0.5) / size;
+    data[i] = Math.round(clamp01(0.5 + dx) * 255);
+    data[i + 1] = Math.round(clamp01(0.5 + dy) * 255);
+    data[i + 2] = Math.round(clamp01(H[y * size + x]) * 255);
+    data[i + 3] = Math.round(clamp01(tileFbm(u, v, 24, 9137, 2)) * 255);
+  }
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const ctx = cv.getContext('2d'); const img = ctx.createImageData(size, size); img.data.set(data); ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.generateMipmaps = true;
+  tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 2; tex.needsUpdate = true;
+  return tex;
+}
+
+const WATER_VERT = /* glsl */`
+#include <fog_pars_vertex>
+varying vec3 vWatWorld;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWatWorld = wp.xyz;
+  vec4 mv = viewMatrix * wp;
+  vFogDepth = -mv.z;
+  gl_Position = projectionMatrix * mv;
+}
+`;
+
+const WATER_FRAG = /* glsl */`
+uniform float uTime;
+uniform sampler2D uNoise;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uShallow;
+uniform vec3 uMid;
+uniform vec3 uDeep;
+uniform vec3 uSkyHorizon;
+uniform vec3 uSkyZenith;
+uniform vec3 uFoam;
+uniform float uWave;
+varying vec3 vWatWorld;
+#include <fog_pars_fragment>
+
+float watRectSD(vec2 p, vec2 hs, float r) {
+  vec2 q = abs(p) - (hs - r);
+  return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+// 해석적 수심 0..1 — 해자(섬 둘레 사인 단면) + 외성 운하(수로 양끝 0 → 중앙 1)
+float watDepth01(vec2 p) {
+  float sd = watRectSD(p, vec2(30.5, 25.5), 7.0);
+  float t = clamp(sd / 10.0, 0.0, 1.0);
+  float moat = (sd > 0.0 && sd < 10.0) ? pow(max(sin(3.14159265 * t), 0.0), 0.85) : 0.0;
+  float e = 2.55 - abs(p.x - 19.0);
+  float canal = smoothstep(34.0, 35.8, p.y) * smoothstep(0.0, 1.25, e);
+  return clamp(max(moat, canal), 0.0, 1.0);
+}
+void main() {
+  vec2 p = vWatWorld.xz;
+  float depth = watDepth01(p);
+
+  // 이중 방향 흐름 잔물결 — 주류는 남쪽(+Z)으로 길게 늘어진 줄무늬 흐름, 교차 잔파는 다른 방향으로
+  vec2 fl = vec2(0.0, 1.0);
+  vec3 nA = texture2D(uNoise, vec2(p.x * 0.200, p.y * 0.095) + fl * uTime * 0.055).rgb;
+  vec3 nB = texture2D(uNoise, p * 0.42 + vec2(0.50, 0.30) * uTime * 0.042).rgb;
+  vec3 nC = texture2D(uNoise, p * 0.85 + fl * uTime * 0.130).rgb;
+  vec2 g = (nA.rg * 2.0 - 1.0) * 0.54 + (nB.rg * 2.0 - 1.0) * 0.42 + (nC.rg * 2.0 - 1.0) * 0.22;
+  float rough = mix(0.45, 1.0, depth);
+  vec3 N = normalize(vec3(g.x * uWave * rough, 1.0, g.y * uWave * rough));
+
+  vec3 V = normalize(cameraPosition - vWatWorld);
+  float ndv = clamp(dot(N, V), 0.0, 1.0);
+  float fres = pow(1.0 - ndv, 5.0);
+
+  // 깊이 그라데이션 — 호안·석벽 근처 얕은 청록 → 중앙 깊은 다크 틸/남청
+  vec3 body = mix(uShallow, uMid, smoothstep(0.01, 0.30, depth));
+  body = mix(body, uDeep, smoothstep(0.32, 0.95, depth));
+  body *= 0.86 + 0.22 * nA.b + 0.07 * (nC.b - 0.5);
+  body += uMid * 0.22 * smoothstep(0.55, 0.82, nA.b) * depth; // 남향 흐름 줄무늬
+
+  // 프레넬 하늘 반사 + 황혼 태양 반사 (과한 거울처럼 튀지 않게 최대 반사율 제한)
+  vec3 R = reflect(-V, N);
+  float up = clamp(R.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.45)) * 0.9;
+  float sunGlow = pow(max(dot(R, uSunDir), 0.0), 5.0);
+  sky += uSunColor * sunGlow * 0.16;
+  float fk = clamp(0.03 + 0.97 * fres, 0.0, 0.40);
+  vec3 col = mix(body, sky, fk);
+
+  // 은은한 스페큘러 + 잔반짝임 (중세 황혼 톤 — 은은하게)
+  vec3 Hh = normalize(uSunDir + V);
+  float ndh = max(dot(N, Hh), 0.0);
+  float spec = pow(ndh, 220.0) * 0.85 + pow(ndh, 42.0) * 0.05;
+  float sparkle = smoothstep(0.80, 0.97, texture2D(uNoise, p * 1.1 + vec2(uTime * 0.042, uTime * 0.018)).a);
+  col += uSunColor * (spec + ndh * ndh * sparkle * 0.20 * rough);
+
+  // 호안벽·도개교 기둥·인도교·창살 아래 얇은 흰 물거품(edge foam) — 레이스처럼 얇고 끊어지게
+  float band = 1.0 - smoothstep(0.012, 0.16, depth);
+  float fnA = texture2D(uNoise, vec2(p.x * 0.62, p.y * 0.36) + fl * uTime * vec2(0.045, 0.200) + vec2(0.31, 0.17)).b;
+  float fnB = texture2D(uNoise, p * 1.55 - fl * uTime * 0.105).a;
+  float foam = smoothstep(0.44, 0.95, band * (0.40 + 1.08 * fnA)) * (0.42 + 0.58 * fnB) * 0.85;
+  // 지하수로 쇠창살 앞 소용돌이 포말
+  float gz = exp(-pow((p.y - 27.86) / 0.42, 2.0)) * (1.0 - smoothstep(1.55, 2.45, abs(p.x - 19.0)));
+  foam = max(foam, gz * (0.35 + 0.65 * fnB) * 0.62);
+  // 인도교 교각 옆 잔포말
+  float pier = (exp(-pow((p.y - 48.0) / 0.50, 2.0)) + exp(-pow((p.y - 64.0) / 0.50, 2.0))) * smoothstep(1.45, 2.50, abs(p.x - 19.0));
+  foam = max(foam, pier * (0.28 + 0.42 * fnB) * 0.42);
+
+  // 지하수로 터널 안쪽 물은 깊은 암흑으로
+  float tun = (1.0 - smoothstep(26.9, 27.55, p.y)) * (1.0 - smoothstep(1.55, 2.2, abs(p.x - 19.0))) * step(25.0, p.y);
+  foam *= (1.0 - tun);
+  col = mix(col, col * vec3(0.08, 0.11, 0.15), tun);
+
+  col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.62);
+
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+  #include <fog_fragment>
+}
+`;
+function createArdenWaterMaterial(noiseTex) {
+  const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
+    uTime: { value: 0 },
+    uSunDir: { value: new THREE.Vector3(-86, 82, 102).normalize() },
+    uSunColor: { value: new THREE.Color(0xffd2a0).multiplyScalar(1.5) },
+    uShallow: { value: new THREE.Color(0x2f6e6b) },
+    uMid: { value: new THREE.Color(0x1b4c5c) },
+    uDeep: { value: new THREE.Color(0x0d2836) },
+    uSkyHorizon: { value: new THREE.Color(0x7f7d7a) },
+    uSkyZenith: { value: new THREE.Color(0x3f5b7c) },
+    uFoam: { value: new THREE.Color(0xc3d2cf) },
+    uWave: { value: 0.28 }
+  }]);
+  uniforms.uNoise = { value: noiseTex };
+  const mat = new THREE.ShaderMaterial({
+    name: 'ArdenWaterGLSL', uniforms,
+    vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
+    fog: true, transparent: false, depthWrite: true, side: THREE.FrontSide
+  });
+  mat.name = 'ArdenWaterGLSL';
+  mat.extensions = { derivatives: true };
+  return mat;
+}
+
+/* ── ③ GLB 2K 텍스처 → 1K/512 다운스케일 (GPU 텍스처 메모리 75%↑ 절감 · 퀄리티 유지) ── */
+const GLB_TEX_SLOTS = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
+function downscaleGLBTexture(tex, cap) {
+  const img = tex.image; const w = img.width || 0, h = img.height || 0;
+  const s = Math.min(1, cap / Math.max(w, h));
+  const cw = Math.max(1, Math.round(w * s)), ch = Math.max(1, Math.round(h * s));
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, cw, ch);
+  const nt = new THREE.CanvasTexture(cv);
+  nt.name = (tex.name || 'glb_tex') + '_' + cw;
+  nt.flipY = tex.flipY; nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT;
+  nt.magFilter = tex.magFilter; nt.minFilter = tex.minFilter; nt.colorSpace = tex.colorSpace;
+  nt.anisotropy = Math.min(4, tex.anisotropy || 1); nt.generateMipmaps = true; nt.needsUpdate = true;
+  return nt;
+}
+
+/* ── ④ 지형 저해상도 리빌드 (150×132 → 100×88, 높이·정점색 동일 · 삼각형 39.6k → 17.6k) ── */
+function rebuildArdenTerrain(env) {
+  const old = env.terrain.geometry;
+  const opos = old.attributes.position, ocol = old.attributes.color;
+  const OLD_SX = 150, OLD_SZ = 132, TW = 200, TD = 180, TZ = 14;
+  const grid = new Float32Array((OLD_SX + 1) * (OLD_SZ + 1) * 3);
+  for (let i = 0; i < opos.count; i++) {
+    const ix = Math.round((opos.getX(i) + TW / 2) / TW * OLD_SX);
+    const iz = Math.round((opos.getZ(i) - TZ + TD / 2) / TD * OLD_SZ);
+    if (ix < 0 || ix > OLD_SX || iz < 0 || iz > OLD_SZ) continue;
+    const o = (iz * (OLD_SX + 1) + ix) * 3;
+    grid[o] = ocol.getX(i); grid[o + 1] = ocol.getY(i); grid[o + 2] = ocol.getZ(i);
+  }
+  const SX = 100, SZ = 88;
+  const g = new THREE.PlaneGeometry(TW, TD, SX, SZ);
+  g.rotateX(-Math.PI / 2); g.translate(0, 0, TZ);
+  const pos = g.attributes.position;
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    pos.setY(i, castleTerrainHeight(x, z));
+    const u = (x + TW / 2) / TW * OLD_SX, v = (z - TZ + TD / 2) / TD * OLD_SZ;
+    const x0 = Math.min(OLD_SX - 1, Math.max(0, Math.floor(u))), z0 = Math.min(OLD_SZ - 1, Math.max(0, Math.floor(v)));
+    const fx = Math.min(1, Math.max(0, u - x0)), fz = Math.min(1, Math.max(0, v - z0));
+    const i00 = (z0 * (OLD_SX + 1) + x0) * 3, i10 = i00 + 3, i01 = i00 + (OLD_SX + 1) * 3, i11 = i01 + 3;
+    for (let k = 0; k < 3; k++) {
+      const a = grid[i00 + k] + (grid[i10 + k] - grid[i00 + k]) * fx;
+      const b = grid[i01 + k] + (grid[i11 + k] - grid[i01 + k]) * fx;
+      col[i * 3 + k] = a + (b - a) * fz;
+    }
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.computeVertexNormals(); g.computeBoundingSphere();
+  env.terrain.geometry = g;
+  old.dispose();
+  env.stats.terrainTris = Math.round(g.index.count / 3);
+  env.stats.terrainVerts = pos.count;
+  env.stats.terrainSegments = [SX, SZ];
+  return g;
+}
+
+/* ── ⑤ 미사용 성채 양식(royal/frontier) 정리 — 숨은 조립체·중복 머티리얼/텍스처 해제 ── */
+function pruneUnusedCastleStyles(comp, keepId, keepMats) {
+  const keep = new Set(keepMats.filter(Boolean));
+  const removed = { styles: [], tris: 0, materials: 0, textures: 0 };
+  for (const id of comp.styles) {
+    if (id === keepId) continue;
+    const asm = comp.assemblies[id], pack = comp.stylePacks[id];
+    if (asm && asm.group) {
+      let tris = 0;
+      asm.group.traverse((o) => { if (o.isMesh && o.geometry) { tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; o.geometry.dispose(); } });
+      comp.group.remove(asm.group);
+      removed.tris += tris;
+    }
+    if (pack) {
+      const texKeep = new Set();
+      for (const m of keep) for (const k of GLB_TEX_SLOTS) if (m[k]) texKeep.add(m[k]);
+      for (const m of Object.values(pack.materials)) {
+        if (keep.has(m)) continue;
+        m.dispose(); removed.materials += 1;
+      }
+      for (const t of Object.values(pack.textures)) {
+        for (const tx of [t.map, t.bumpMap]) if (tx && !texKeep.has(tx)) { tx.dispose(); removed.textures += 1; }
+      }
+      if (pack.noiseTex && !texKeep.has(pack.noiseTex)) { pack.noiseTex.dispose(); removed.textures += 1; }
+    }
+    removed.styles.push(id);
+  }
+  removed.tris = Math.round(removed.tris);
+  return removed;
+}
+
 
 /* ═════════════════════════════════════════════════════════════════════════════
    1. 지오메트리 헬퍼 (미터 UV · 비인덱스 병합 배처)
@@ -287,15 +639,23 @@ export function createArdenWorld(opts = {}) {
     m.name = (src.name || 'mat') + '_city';
     return m;
   };
+  // 아덴 외성 돌길 — 동글동글 점박이 코블 대신 부정형 판석/화강암 절차 PBR (512² canvas · 4m 타일 · Math.random 0)
+  const ardenCobble = makeArdenCobbleTextures(512);
   const cityMats = Object.assign({}, royal, {
-    cobble: plainMat(royal.cobble, { roughness: 0.95, color: 0xc9b89e }),
+    cobble: plainMat(royal.cobble, { map: ardenCobble.map, bumpMap: ardenCobble.bumpMap, bumpScale: 1.7, roughness: 0.95, color: 0xe8dfd0 }),
     trim: plainMat(royal.trim, { roughness: 0.9, color: 0xc7b497 }),
     base: plainMat(royal.base, { roughness: 0.95, color: 0xd2c2a6 }),
     roof: plainMat(royal.roof, { color: 0xc7b399, roughness: 0.8 }),
     plaster: plainMat(royal.plaster, { color: 0xf0e2c8 })
   });
-  // 해자·운하 물빛 — 정본 시안의 청록빛 수로
-  comp.env.waterMat.color.setHex(0x3d7f92); comp.env.waterMat.roughness = 0.1; comp.env.waterMat.opacity = 0.94; comp.env.waterMat.needsUpdate = true;
+  // 해자·운하 물 — 실시간 GLSL 커스텀 물 셰이더 (깊이 그라데이션 · 이중 흐름 잔물결 · 프레넬 하늘/햇빛 · 호안 포말)
+  const waterNoiseTex = makeWaterNoiseTexture(256);
+  const waterMat = createArdenWaterMaterial(waterNoiseTex);
+  const waterUniforms = waterMat.uniforms;
+  comp.env.water.material = waterMat;
+  comp.env.water.renderOrder = 2;
+  comp.env.water.receiveShadow = false; // 커스텀 셰이더 물은 그림자 샘플러를 쓰지 않는다
+  comp.env.water.name = 'ArdenWaterGLSL';
   // 화강암 → 아덴의 따뜻한 회색 석재: 절차 텍스처를 자체 발광 0.44 로 끌어올림
   for (const k of ['stone', 'trim', 'base', 'roof', 'plank', 'wood', 'cobble', 'plaster']) {
     const m = iron[k]; if (!m) continue;
@@ -309,17 +669,30 @@ export function createArdenWorld(opts = {}) {
   comp.setGate(0.35, { immediate: true });
   const gate = comp.assemblies.ironclad.gate;
   gate.portcullis.visible = false;
+  // 경량화 ① — 쓰지 않는 성채 양식(royal · frontier) 조립체 제거 + 중복 머티리얼/텍스처 해제 (도시가 쓰는 royal 재질은 유지)
+  const prunedStyles = pruneUnusedCastleStyles(comp, 'ironclad', [
+    ...Object.values(iron),
+    cityMats.cobble, cityMats.trim, cityMats.base, cityMats.roof, cityMats.plaster,
+    royal.stone, royal.wood, royal.glass, royal.dark, royal.gold, royal.iron, royal.banner
+  ]);
 
   /* ── ② 해자 환경 정리 — 도시 영역 평탄화 + 운하 도랑 파기 ── */
   const env = comp.env;
   {
-    const tg = env.terrain.geometry; const pa = tg.attributes.position;
+    // 경량화 ② — 지형 메시 저해상도 리빌드(150×132 → 100×88, 높이·정점색 동일) 후 도시 평탄화·운하 도랑
+    const tg = rebuildArdenTerrain(env); const pa = tg.attributes.position;
     for (let i = 0; i < pa.count; i++) {
       const x = pa.getX(i), z = pa.getZ(i);
+      const ax = Math.abs(x - 19);
+      if (z > 33.0 && ax < 4.3) {
+        // 운하 입구가 해자 바깥 둑을 뚫고 이어지도록 (z 33.0~34.4 부드럽게 걸친 뚝 제거)
+        const tc = THREE.MathUtils.smoothstep(z, 33.0, 34.4);
+        pa.setY(i, THREE.MathUtils.lerp(pa.getY(i), -2.78, tc));
+        continue;
+      }
       if (z <= 34.8) continue;   // 해자(z<35.5)는 원래 지형·수면 유지
       const t = THREE.MathUtils.smoothstep(z, 34.8, 35.4);
       let flat = 0.10;
-      const ax = Math.abs(x - 19);
       if (z > 35.0) {
         if (ax < 4.3) flat = -2.78;   // 운하 도랑
         else if (ax < 5.1) flat = 0.10 + (-2.78 - 0.10) * (1 - (ax - 4.3) / 0.8) * 0.55;
@@ -327,12 +700,13 @@ export function createArdenWorld(opts = {}) {
       pa.setY(i, THREE.MathUtils.lerp(pa.getY(i), flat, t));
     }
     pa.needsUpdate = true; tg.computeVertexNormals(); tg.computeBoundingSphere();
-    // 도시 반경 수목·바위 정리(도개교 앞 조망 확보)
+    // 도시 반경 수목·바위 정리(도개교 앞 조망 확보) + 지하수로 개구부 안쪽 바위 제거 — 숨김 대신 제거(메시·삼각형 계상에서도 제외)
+    const wwx = ARDEN_LAYOUT.waterway.x;
     for (const ch of env.group.children.slice()) {
       if (!ch.name) continue;
-      if (ch.name.startsWith('CastleTree') || ch.name.startsWith('CastleRock')) {
-        if (ch.position.z > 33.5) ch.visible = false;
-      }
+      if (!(ch.name.startsWith('CastleTree') || ch.name.startsWith('CastleRock'))) continue;
+      const inWaterwayMouth = ch.name.startsWith('CastleRock') && Math.abs(ch.position.x - wwx) < 4.3 && ch.position.z > 23.0 && ch.position.z < 32.5;
+      if (ch.position.z > 33.5 || inWaterwayMouth) env.group.remove(ch);
     }
   }
 
@@ -435,21 +809,34 @@ export function createArdenWorld(opts = {}) {
 
   const cityGroup = B.finalize(); group.add(cityGroup);
 
-  /* ── ④ 지하수로 출구 (해자 안쪽 기슭 · 녹슨 쇠창살) — 절차 석조 + b25 GLB ── */
+  /* ── ④ 지하수로 출구 (해자 안쪽 기슭 · 녹슨 쇠창살) — 절차 석조 + 실제 안쪽 터널 암흑 ── */
   {
     const HB = new Batch(iron, 'WaterwayPortal');
     const ww = L.waterway;
-    // 머리벽 + 좌우 날개벽
-    HB.add('base', boxG(7.6, 6.4, 1.3), ww.x, -1.7 + 3.2, 26.2);
+    // 머리벽 — 쇠창살 뒤 실제 개구부(x 17.2..20.8 · y −1.75..3.35)를 남기고 좌·우벽 + 상인방으로 분할
+    HB.add('base', boxG(2.0, 6.4, 1.3), ww.x - 2.8, -1.7 + 3.2, 26.2);   // 좌벽 x 15.2..17.2
+    HB.add('base', boxG(2.0, 6.4, 1.3), ww.x + 2.8, -1.7 + 3.2, 26.2);   // 우벽 x 20.8..22.8
+    HB.add('base', boxG(3.6, 1.35, 1.3), ww.x, 4.025, 26.2);            // 상인방 y 3.35..4.7
     HB.add('trim', boxG(8.1, 0.3, 1.6), ww.x, 4.62, 26.2);
     for (const sx of [-1, 1]) {
       HB.add('trim', boxG(1.0, 5.6, 2.6), ww.x + sx * 3.55, 0.1, 27.0);
       HB.add('base', boxG(0.4, 5.6, 0.4), ww.x + sx * 4.15, 0.0, 28.1);
     }
-    // 어둠 구멍(뒤)
-    const hole = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 3.4), new THREE.MeshBasicMaterial({ color: 0x05060a }));
-    hole.position.set(ww.x, 0.25, 26.9); hole.name = 'WaterwayDarkMouth'; group.add(hole);
     const hg = HB.finalize(); group.add(hg);
+    // 수로 터널 안쪽 — 머리벽 두께(1.3m)를 따라 들어가는 어두운 석조 수로(내부 면만 렌더 · 입구→안쪽 암흑 그라데이션)
+    const TW2 = 3.6, TH2 = 5.6, TD2 = 1.24, TCZ = 26.22, TCY = 0.6;
+    const tg = new THREE.BoxGeometry(TW2, TH2, TD2);
+    const tpos = tg.attributes.position, tcol = new Float32Array(tpos.count * 3);
+    const zBack = TCZ - TD2 / 2;
+    for (let i = 0; i < tpos.count; i++) {
+      const kz = THREE.MathUtils.clamp(((tpos.getZ(i) + TCZ) - zBack) / TD2, 0, 1); // 0=안쪽(암흑) → 1=입구
+      const ky = THREE.MathUtils.clamp(((tpos.getY(i) + TCY) + TH2 / 2) / TH2, 0, 1); // 0=바닥 → 1=천장
+      const sh = (0.22 + 2.05 * kz * kz) * (1.12 - 0.42 * ky);
+      tcol[i * 3] = 0.036 * sh; tcol[i * 3 + 1] = 0.052 * sh; tcol[i * 3 + 2] = 0.075 * sh;
+    }
+    tg.setAttribute('color', new THREE.BufferAttribute(tcol, 3));
+    const tunnel = new THREE.Mesh(tg, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false }));
+    tunnel.name = 'WaterwayTunnelInterior'; tunnel.position.set(ww.x, TCY, TCZ); tunnel.renderOrder = 1; group.add(tunnel);
   }
 
   /* ── ④b 도시 가로수 — 성채 조경 라이브러리(nature_darkengine) 재사용 ── */
@@ -469,23 +856,25 @@ export function createArdenWorld(opts = {}) {
   }
 
   /* ── ⑤ b25/b24 GLB 2막 소품·NPC 배치표 ── */
+  /* texCap: 임베드 2K 텍스처를 로드 시 1K(512)로 다운스케일 — GPU 텍스처 메모리 절감, 화면상 화질 유지
+     shadow: false — 가는 기둥·깃발대·내부 창살 등 그림자 기여가 거의 없는 소품은 그림자 패스에서 제외 */
   const glbDefs = {
-    'bridge': { url: B25 + 'b25-arden-canal-wooden-bridge-sf3d.glb', tris: 18200 },
-    'grate': { url: B25 + 'b25-arden-waterway-grate-sf3d.glb', tris: 38368 },
-    'portcullis': { url: B25 + 'b25-arden-portcullis-sf3d.glb', tris: 27560 },
-    'stallRed': { url: B25 + 'b25-arden-market-stall-red-sf3d.glb', tris: 57168 },
-    'stallBlue': { url: B25 + 'b25-arden-market-stall-blue-sf3d.glb', tris: 51772 },
-    'lantern': { url: B25 + 'b25-arden-street-lantern-post-sf3d.glb', tris: 6400 },
-    'board': { url: B25 + 'b25-arden-mercenary-notice-board-sf3d.glb', tris: 21752 },
-    'innSign': { url: B25 + 'b25-arden-guild-inn-sign-sf3d.glb', tris: 17672 },
-    'forge': { url: B25 + 'b25-arden-forge-anvil-hearth-sf3d.glb', tris: 27788 },
-    'boat': { url: B25 + 'b25-arden-canal-mooring-boat-sf3d.glb', tris: 22992 },
-    'chainPost': { url: B25 + 'b25-arden-drawbridge-chain-post-sf3d.glb', tris: 26232 },
-    'cart': { url: B25 + 'b25-arden-wooden-cargo-cart-sf3d.glb', tris: 25276 },
-    'captain': { url: B24 + 'b24-arden-captain-sf3d.glb', tris: 20728 },
-    'guard': { url: B24 + 'b24-arden-crossbow-guard-sf3d.glb', tris: 15100 },
-    'scholar': { url: B24 + 'b24-arden-scholar-sf3d.glb', tris: 15744 },
-    'banner': { url: B24 + 'b24-arden-banner-stand-sf3d.glb', tris: 8744 }
+    'bridge': { url: B25 + 'b25-arden-canal-wooden-bridge-sf3d.glb', tris: 18200, texCap: 1024 },
+    'grate': { url: B25 + 'b25-arden-waterway-grate-sf3d.glb', tris: 38368, texCap: 1024, shadow: false },
+    'portcullis': { url: B25 + 'b25-arden-portcullis-sf3d.glb', tris: 27560, texCap: 1024 },
+    'stallRed': { url: B25 + 'b25-arden-market-stall-red-sf3d.glb', tris: 57168, texCap: 1024 },
+    'stallBlue': { url: B25 + 'b25-arden-market-stall-blue-sf3d.glb', tris: 51772, texCap: 1024 },
+    'lantern': { url: B25 + 'b25-arden-street-lantern-post-sf3d.glb', tris: 6400, texCap: 512, shadow: false },
+    'board': { url: B25 + 'b25-arden-mercenary-notice-board-sf3d.glb', tris: 21752, texCap: 1024 },
+    'innSign': { url: B25 + 'b25-arden-guild-inn-sign-sf3d.glb', tris: 17672, texCap: 1024, shadow: false },
+    'forge': { url: B25 + 'b25-arden-forge-anvil-hearth-sf3d.glb', tris: 27788, texCap: 1024 },
+    'boat': { url: B25 + 'b25-arden-canal-mooring-boat-sf3d.glb', tris: 22992, texCap: 1024 },
+    'chainPost': { url: B25 + 'b25-arden-drawbridge-chain-post-sf3d.glb', tris: 26232, texCap: 1024 },
+    'cart': { url: B25 + 'b25-arden-wooden-cargo-cart-sf3d.glb', tris: 25276, texCap: 1024 },
+    'captain': { url: B24 + 'b24-arden-captain-sf3d.glb', tris: 20728, texCap: 1024 },
+    'guard': { url: B24 + 'b24-arden-crossbow-guard-sf3d.glb', tris: 15100, texCap: 1024 },
+    'scholar': { url: B24 + 'b24-arden-scholar-sf3d.glb', tris: 15744, texCap: 1024 },
+    'banner': { url: B24 + 'b24-arden-banner-stand-sf3d.glb', tris: 8744, texCap: 512, shadow: false }
   };
 
   /* instances: {key, x, z, y?, h?(높이 m) | w?(너비 m), face?(앞면 방향 rad, 0=+Z), rotY?, sink?, collide?} */
@@ -534,6 +923,7 @@ export function createArdenWorld(opts = {}) {
   const dynamic = { ferry: null, ferryT: 0, glows: [] };
   const loaded = {}; // key → {scene, size}
   let glbTris = 0;
+  const glbTexStat = { source: 0, downscaled: 0, srcBytes: 0, capBytes: 0 };
 
   function loadGLB(key) {
     return new Promise((resolve) => {
@@ -544,13 +934,36 @@ export function createArdenWorld(opts = {}) {
         src.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(src);
         const size = box.getSize(new THREE.Vector3());
+        const cap = def.texCap || 1024;
+        const seenTex = new Set();
         src.traverse((o) => {
           if (o.isMesh) {
-            o.castShadow = true; o.receiveShadow = true;
+            o.castShadow = def.shadow !== false; o.receiveShadow = true;
             if (o.material) {
-              o.material.side = THREE.FrontSide;
-              if (o.material.map) o.material.map.anisotropy = 4;
-              o.material.metalness = Math.min(1, (o.material.metalness ?? 0));
+              const mats = Array.isArray(o.material) ? o.material : [o.material];
+              for (const m of mats) {
+                m.side = THREE.FrontSide;
+                m.metalness = Math.min(1, (m.metalness ?? 0));
+                for (const slot of GLB_TEX_SLOTS) {
+                  const t = m[slot];
+                  if (!t || seenTex.has(t.uuid)) continue;
+                  seenTex.add(t.uuid);
+                  const img = t.image; const w = (img && img.width) || 0, h = (img && img.height) || 0;
+                  if (w && h) {
+                    glbTexStat.source += 1;
+                    glbTexStat.srcBytes += w * h * 4 * 1.334;
+                    if (Math.max(w, h) > cap) {
+                      // 경량화 ③ — 2K 임베드 텍스처(베이스컬러·노멀)를 1K/512 캔버스로 다운스케일
+                      m[slot] = downscaleGLBTexture(t, cap);
+                      t.dispose(); glbTexStat.downscaled += 1;
+                      glbTexStat.capBytes += cap * cap * 4 * 1.334;
+                    } else {
+                      t.anisotropy = 4; glbTexStat.capBytes += w * h * 4 * 1.334;
+                    }
+                  } else if (t.map) t.anisotropy = 4;
+                }
+                m.needsUpdate = true;
+              }
             }
           }
         });
@@ -566,10 +979,8 @@ export function createArdenWorld(opts = {}) {
     const wrap = new THREE.Group();
     wrap.name = def.name || ('GLB_' + def.key + '_' + idx);
     const inst = src.scene.clone(true);
-    // 스케일 결정: 높이(h) 또는 너비(w) 지정
     const s = def.h ? def.h / src.size.y : (def.w ? def.w / src.size.x : 1);
     inst.scale.setScalar(s);
-    // 바닥 정렬용: 원본 bbox 기준
     const cx = (src.min.x + src.max.x) / 2, cz = (src.min.z + src.max.z) / 2;
     inst.position.set(-cx * s, -src.min.y * s, -cz * s);
     wrap.add(inst);
@@ -651,6 +1062,7 @@ export function createArdenWorld(opts = {}) {
     const keys = Object.keys(glbDefs);
     let done = 0; const total = keys.length;
     await Promise.all(keys.map((k) => loadGLB(k).then(() => { done += 1; if (opts.onProgress) opts.onProgress(done / total); })));
+    const instancedKeys = new Set();
     instances.forEach((def, i) => {
       const w = instantiate(def, i);
       if (def.dynamic && w) dynamic.ferry = w;
@@ -672,6 +1084,8 @@ export function createArdenWorld(opts = {}) {
       dynamic.ferry.position.set(19.9, -1.72 + Math.sin(t * 1.6) * 0.035, z);
       dynamic.ferry.rotation.y = Math.PI / 2 + (dir > 0 ? 0 : Math.PI) + Math.sin(t * 0.9) * 0.02;
     }
+    // 물 셰이더 시간 (남향 흐름 잔물결·포말·반짝임)
+    waterUniforms.uTime.value = t;
     // 가로등·화덕 글로우 일렁임
     for (const sp of dynamic.glows) {
       const k = 1 + 0.09 * Math.sin(t * 9.2 + sp.userData.phase) + 0.05 * Math.sin(t * 21.3 + sp.userData.phase * 1.7);
@@ -685,21 +1099,48 @@ export function createArdenWorld(opts = {}) {
     let t = 0; obj.traverse((o) => { if (o.isMesh && o.geometry) { const g = o.geometry; t += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
     return Math.round(t);
   }
+  function textureVramMB() {
+    const seen = new Set(); let bytes = 0, count = 0;
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const slot of GLB_TEX_SLOTS) {
+          const t = m[slot]; if (!t || seen.has(t.uuid)) continue; seen.add(t.uuid);
+          const img = t.image; const w = img ? (img.width || 0) : 0, h = img ? (img.height || 0) : 0;
+          if (w && h) { bytes += w * h * 4 * 1.334; count += 1; }
+        }
+      }
+    });
+    return { textures: count, mb: +(bytes / 1048576).toFixed(1) };
+  }
   function getStats() {
+    const vram = textureVramMB();
     return {
       moduleId: MODULE_ID, version: MODULE_VERSION,
       tris: countTris(group), glbTris, houses: houses.length, glbs: instances.length, glbKeys: Object.keys(glbDefs).length,
       gate: comp.getGateState(), castle: { style: comp.style, tris: comp.assemblies.ironclad.stats.tris },
-      cityTris: cityGroup.userData.tris, cityBatchParts: cityGroup.children.length
+      cityTris: cityGroup.userData.tris, cityBatchParts: cityGroup.children.length,
+      water: { shader: 'ArdenWaterGLSL', uniforms: Object.keys(waterUniforms).length },
+      perf: {
+        terrainTris: env.stats.terrainTris, terrainSegments: env.stats.terrainSegments,
+        prunedStyles: prunedStyles.styles, prunedTris: prunedStyles.tris, prunedMaterials: prunedStyles.materials, prunedTextures: prunedStyles.textures,
+        glbTexSource: glbTexStat.source, glbTexDownscaled: glbTexStat.downscaled,
+        glbTexSrcMB: +(glbTexStat.srcBytes / 1048576).toFixed(1), glbTexCapMB: +(glbTexStat.capBytes / 1048576).toFixed(1),
+        textureVram: vram
+      }
     };
   }
   function dispose() {
     group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
     comp.dispose(); ardenBannerTex.dispose();
+    waterMat.dispose(); waterNoiseTex.dispose(); ardenCobble.map.dispose(); ardenCobble.bumpMap.dispose();
   }
 
   const world = {
     moduleId: MODULE_ID, version: MODULE_VERSION, group, comp, royalMats: royal, ironMats: iron,
+    waterMat, waterUniforms, cobbleTextures: ardenCobble, prunedStyles, glbTexStat,
     layout: ARDEN_LAYOUT, colliders, pois, houses, ready, update, getStats, dispose,
     dynamic, state, lights, anchors: {
       spawn: L.spawn, gate: { x: L.gate.x, z: L.gate.stopZ }, bridges: L.bridges, canalX: L.canal.x,

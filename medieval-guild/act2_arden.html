@@ -241,6 +241,10 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+/* ── 경량화: 정적 도시 + 황혼 태양 그림자 맵은 2프레임마다만 갱신한다.
+   게임 루프에서 평균 그림자 패스(삼각형·드로우콜)를 절반으로 줄이되 해상도/품질은 그대로. ── */
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.22;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -270,6 +274,7 @@ scene.add(fill);
 /* ── 월드 ── */
 const world = createArdenWorld({ scene, onProgress: (p) => { bootBar.style.width = Math.round(8 + p * 92) + '%'; } });
 scene.add(world.group);
+window.__ARDEN_WORLD__ = world; window.__ARDEN_SCENE__ = scene; window.__ARDEN_RENDERER__ = renderer; window.__ARDEN_CAMERA__ = camera; window.__ARDEN_THREE__ = THREE;
 const L = ARDEN_LAYOUT;
 
 /* ── 플레이어 (실제 3D 기사 리그 · Mixamo 클립 내장 GLB) ── */
@@ -742,7 +747,10 @@ function simulate(dt) {
     else poiPrompt.classList.remove('show');
   }
 }
-function renderFrame() { applyCamera(0); renderer.render(scene, camera); probe.frames += 1; }
+function renderFrame(updateShadow = true) {
+  if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = !!updateShadow;
+  applyCamera(0); renderer.render(scene, camera); probe.frames += 1;
+}
 function stepOnce(dt, render = true) { simulate(dt); if (render) renderFrame(); drawMinimap(); }
 
 /* ── QA · 프리셋 API ── */
@@ -801,10 +809,10 @@ window.addEventListener('resize', () => {
   else { hintMove.style.display = 'none'; }
 
   if (!manual) {
-    let last = performance.now();
+    let last = performance.now(); let frameIdx = 0;
     function loop(now) {
       const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
-      simulate(dt); renderFrame(); if ((probe.frames % 6) === 0) drawMinimap();
+      simulate(dt); renderFrame((frameIdx++ & 1) === 0); if ((probe.frames % 6) === 0) drawMinimap();
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
