@@ -89,9 +89,23 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
     current=await read();
     if(!same(current.installed,sortedPairs(expected))||!same(policy(current),initial))throw Error('inventory or policy drift');
    };
+   // Waves record historical commits. Row success requires a confirmed
+   // workspace snapshot, including the policy and pre-existing modules.
+   async function confirmSnapshot(expected){
+    try{await assertState(expected);}
+    catch(error){
+     for(const row of rows){
+      if(row.status==='applied-isolated'||row.status==='already-applied'){
+       row.status='hold';
+       row.reason='inventory-unconfirmed';
+      }
+     }
+     throw error;
+    }
+   }
    for(const wave of plan.waves){
     // Prior wave must be fully committed and visible before new preparation.
-    checkpoint();await assertState(installed);checkpoint();
+    checkpoint();await confirmSnapshot(installed);checkpoint();
     const fresh=await coordinator.plan();checkpoint();
     if(wave.ids.some(k=>fresh.rows.find(r=>r.id===k)?.status!=='candidate'))throw Error('candidate changed');
     const before=new Map(installed),working=new Map(installed);
@@ -121,7 +135,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      }catch(e){problem=err(e);if(committing)committing.failure=problem;else sharedFailure=true;}
     }
     if(problem!==null){
-     let clean=true,inventoryRestored=false;
+     let clean=true,inventoryRestored=false,cleanupIncident=null;
      // Begin failure without a returned transaction is never assumed clean.
      for(const r of recs.slice().reverse()){
       r.rollbackAck=null;r.rollbackError=null;
@@ -138,7 +152,12 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
       }catch(e){r.rollbackAck=false;r.rollbackError=err(e)||'empty exception';}
       observeDeadline();if(r.rollbackAck!==true)clean=false;
      }
-     try{await assertState(before);inventoryRestored=true;}catch{clean=false;}observeDeadline();
+     try{await confirmSnapshot(before);inventoryRestored=true;}
+     catch(error){
+      clean=false;
+      cleanupIncident=incident('rollback-inventory',err(error));
+     }
+     observeDeadline();
      for(const r of recs){
       const row=rows.find(x=>x.id===r.id);
       if(!r.beginAttempted){row.status='hold';row.reason='not-started';continue;}
@@ -150,7 +169,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
      waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem,inventoryRestored,rollbackReceipts:Object.freeze(recs.map(r=>Object.freeze({id:r.id,beginAttempted:r.beginAttempted,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError})))});
      lease.hold();
-     return report(clean?'replan-required':'cleanup-hold',rows,waves,problem,sharedFailure?incident('wave-inventory',problem):null);
+     return report(clean?'replan-required':'cleanup-hold',rows,waves,problem,cleanupIncident??(sharedFailure?incident('wave-inventory',problem):null));
     }
     for(const r of recs){installed.set(r.id,modules.get(r.id).version);const row=rows.find(x=>x.id===r.id);row.status='applied-isolated';row.reason=null;}
     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:'committed-isolated'});
