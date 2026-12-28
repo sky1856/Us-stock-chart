@@ -1266,6 +1266,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 <!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
 <script type="module" src="./src/act1/act1_wired_bridge.js?v=4"></script>
+<!-- #19 여관 소문 · 떠돌이 상인 + #21 1막 기초 복구 5종 진화 (별도 모듈 · 기존 코드 최소 수정) -->
+<script type="module" src="./src/act1/act1_inn_rumors.js?v=1"></script>
+<script type="module" src="./src/act1/act1_village_growth.js?v=1"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
 import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=11';
