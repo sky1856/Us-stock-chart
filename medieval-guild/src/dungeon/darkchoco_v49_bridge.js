@@ -1527,6 +1527,18 @@ export function createV49Bridge(THREE, renderer, hooks) {
       return 'pending';
     } catch (e) { return 'unknown'; }
   }
+  // A submitPrewarm job pumps the shared queue, not just its own material.
+  // Once empty, only the last slice is guaranteed to have reached a terminal
+  // scheduler state. Retire the remaining pumps without touching other IDs.
+  function retirePrewarmPump(id) {
+    const budget = astra.frameBudget;
+    if (!budget || typeof budget.forget !== 'function') return false;
+    try {
+      if (budget.forget(id) === true) return true;
+      if (typeof budget.cancel !== 'function' || budget.cancel(id) !== true) return false;
+      return budget.forget(id) === true;
+    } catch (e) { mark('prewarm.retire', e); return false; }
+  }
   function prewarmEnqueue(id, material, opts) {
     if (disposed) return Object.freeze({ ok: false, reason: 'disposed' });
     if (!m.prewarm || !material || material.isMaterial !== true) return Object.freeze({ ok: false, reason: m.prewarm ? 'no-material' : 'prewarm-unavailable' });
@@ -1623,8 +1635,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
         // 완료된 프리워밍 잡은 스케줄러 기록에서 제거(forget)해 고유 층 ID 가 누적되지 않게 한다.
         if (prewarmJobPending && prewarmJobId && m.prewarm) {
           const pst = m.prewarm.getState ? m.prewarm.getState() : null;
-          if (pst && pst.remaining === 0) {
-            if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(prewarmJobId); } catch (e) { /* noop */ } }
+          if (pst && pst.remaining === 0 && retirePrewarmPump(prewarmJobId)) {
             prewarmJobId = null; prewarmQueueId = null; prewarmJobPending = false;
           }
         }
@@ -1638,7 +1649,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
             for (const ent of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
               if (prewarmV93Status.size >= 64) prewarmV93Status.clear();
               prewarmV93Status.set(ent.qid, ent.outcome ? ent.outcome() : failedIds.has(ent.qid) ? 'failed' : 'done');
-              if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(ent.jid); } catch (e) { /* noop */ } }
+              if (!retirePrewarmPump(ent.jid)) prewarmV93Jobs.push(ent);
             }
           }
         }
@@ -1977,7 +1988,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
       prewarmJobId = null; prewarmJobPending = false;
     }
     for (const ent of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
-      if (astra.frameBudget && typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(ent.jid); } catch (e) { /* noop */ } }
+      retirePrewarmPump(ent.jid);
     }
     prewarmV93Status.clear();
     // v85 실배선 정리 — 씬 소유권·재질·액터·라이트 스왑 원복
