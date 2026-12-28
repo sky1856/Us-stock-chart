@@ -26,7 +26,7 @@
 
 export const BLOCK_META = Object.freeze({
   blockId: 'dark-salt-light-ai-v1',
-  version: '1.2.0',
+  version: '2.0.0',
   kind: 'lifecycle',
   deps: Object.freeze([]),
   isLlm: false,
@@ -58,7 +58,7 @@ export const CLASS_KO = Object.freeze({ warrior: '전사', ranger: '궁수', mag
 export function normalizeClassId(v) {
   if (typeof v !== 'string') return null;
   if (CLASS_ID.includes(v)) return v;
-  return CLASS_ALIAS[v] || null;
+  return Object.prototype.hasOwnProperty.call(CLASS_ALIAS, v) ? CLASS_ALIAS[v] : null;
 }
 const CLASS_ROLES = Object.freeze({
   warrior: Object.freeze(['melee', 'brute']),
@@ -513,7 +513,7 @@ function generateProfiles(input, fixedClass) {
     if (!validProfile(profile)) return fail('GENERATED_INVALID');
     const card = hireCardFor(profile);
     if (!card.ok) return fail('GENERATED_INVALID');
-    profiles.push(freeze({ id: 'merc_' + combo, combo, classId, axes: freeze({ ...axes }),
+    profiles.push(freeze({ id: 'merc_' + classId + '_' + combo, combo, classId, axes: freeze({ ...axes }),
       profile: freeze(profile), hireCard: card.hireCard }));
   }
   return freeze({ ok: true, count: profiles.length, profiles: freeze(profiles), verified: false, applied: false });
@@ -569,6 +569,8 @@ function validCharacter(c) {
   const skills = validSkillList(s.skills);
   if (!hostiles || !allies || !skills) return null;
   if (hostiles.some((h) => h.id === s.id) || allies.some((a) => a.id === s.id)) return null;
+  const allyIds = new Set(allies.map((a) => a.id));
+  if (hostiles.some((h) => allyIds.has(h.id))) return null; // same ID on both teams: ambiguous, fail closed
   const loot = s.loot === null ? null : validEntity(s.loot);
   if (s.loot !== null && !loot) return null;
   return { ...s, hostiles, allies, skills, loot };
@@ -583,7 +585,7 @@ function validCharacter(c) {
 function decideOne(cfg, profile, ch, tick) {
   const intent = decideRaw(cfg, profile, ch, tick);
   const classId = profile.classId || null;
-  if (!classId || ch.hp <= 0) return intent;
+  if (!classId || ch.hp <= 0 || intent.state === 'ordered_retreat') return intent;
   const living = ch.hostiles.filter((h) => h.hp > 0);
   if (!living.length) return intent;
   const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
@@ -637,22 +639,30 @@ function decideRaw(cfg, profile, ch, tick) {
   const wantsRetreat = profile.trait === 'berserk' ? false
     : profile.tactic === 'retreat' || hpRatio <= retreatAt;
 
+  // Command priority: an explicit retreat order (and low-hp retreat)
+  // outranks every personality hard branch. Berserk is the one stated
+  // exception: it never retreats, and that is visible in its state.
+  if (living.length && profile.trait !== 'berserk' && (profile.tactic === 'retreat' || hpRatio <= retreatAt)) {
+    const threat = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
+    return { ...base, action: 'retreat', state: profile.tactic === 'retreat' ? 'ordered_retreat' : 'retreat',
+      targetId: threat.id, move: dir(threat, ch), score: 1 };
+  }
+
   // --- extreme personality traits: hard branches, not weight nudges ---
   const trait = profile.trait;
   const ward = ch.allies.find((a) => a.id === ch.focusTargetId && a.hp > 0)
     || [...ch.allies].filter((a) => a.hp > 0).sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0] || null;
   const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || a.hp - b.hp || (a.id < b.id ? -1 : 1))[0] || null;
   const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0] || null;
+  const basicRange = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
   const strike = (t, state) => {
     const dmg = bestSkill(ch.skills, 'damage');
     const d = dist(ch, t);
-    const reach = dmg && dmg.range > 2.2 ? dmg.range : 1.6;
-    if (d > reach) return { ...base, action: 'chase', state, targetId: t.id, move: dir(ch, t), score: 1 };
-    if (dmg && d <= dmg.range && (trait === 'kill_stealer' || trait === 'heal_obsessed'
+    const skillWanted = dmg && d <= dmg.range && (trait === 'kill_stealer' || trait === 'heal_obsessed'
       ? dmg.power >= t.hp // kill-shot only: MP miser / steal the last hit
-      : trait === 'berserk' ? hpRatio < 0.6 : dmg.power >= 80)) {
-      return { ...base, action: 'skill', state, targetId: t.id, skillId: dmg.id, score: 1 };
-    }
+      : trait === 'berserk' ? hpRatio < 0.6 : dmg.power >= 80);
+    if (skillWanted) return { ...base, action: 'skill', state, targetId: t.id, skillId: dmg.id, score: 1 };
+    if (d > basicRange) return { ...base, action: 'chase', state, targetId: t.id, move: dir(ch, t), score: 1 };
     return { ...base, action: 'attack', state, targetId: t.id, score: 1 };
   };
   if (trait === 'greedy' && ch.loot && hpRatio > 0.3) {
@@ -844,15 +854,15 @@ function decideRaw(cfg, profile, ch, tick) {
   }
 
   const dmg = bestSkill(ch.skills, 'damage');
-  const attackRange = dmg ? Math.max(1.6, Math.min(dmg.range, 2.2)) : 1.6;
-  if (best.d > attackRange && !(dmg && best.d <= dmg.range && dmg.range > 2.2)) {
-    return { ...base, action: 'chase', state: 'chase', targetId: target.id, move: dir(ch, target), score: round(best.score) };
-  }
+  const basicRange2 = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
   if (dmg && best.d <= dmg.range) {
     const utility = clamp01(dmg.power / 200 + (1 - target.hp / target.maxHp) * 0.3 + aggression * 0.2);
     if (utility >= diff.skillThreshold && (trait !== 'heal_obsessed' || dmg.power >= target.hp)) {
       return { ...base, action: 'skill', state: 'attack', targetId: target.id, skillId: dmg.id, score: round(utility) };
     }
+  }
+  if (best.d > basicRange2) {
+    return { ...base, action: 'chase', state: 'chase', targetId: target.id, move: dir(ch, target), score: round(best.score) };
   }
   return { ...base, action: 'attack', state: 'attack', targetId: target.id, score: round(best.score) };
 }
@@ -889,29 +899,165 @@ export function adjustDifficulty(input) {
   return freeze({ ok: true, current: s.current, next: DIFFICULTY[next], changed: next !== idx, reason, pressure: round(pressure), verified: false, applied: false });
 }
 
+
+// ---------- v2: memory / morale / squad / bark / boss / perf ----------
+// Lightweight first: features degrade before the budget breaks.
+// PERF_BUDGET is a contract, not a measurement: module size cap, ops
+// cap per tick (tickBudget), decisions cap per tick, and degradation
+// levels that switch features off in order (bark -> squad/morale
+// detail -> far actors keep their last intent). Real-device FPS is
+// NOT proven by any of this.
+export const PERF_BUDGET = Object.freeze({
+  maxModuleBytes: 98304,
+  defaultMaxThinkPerTick: 16,
+  maxThinkPerTickCap: 64,
+  nearDistance: 10, midDistance: 24,
+  farThinkMultiplier: 4, midThinkMultiplier: 2,
+  degradation: Object.freeze(['full', 'bark_off', 'squad_morale_simple', 'far_keep_intent']),
+  note: 'Budget contract only. Node bench ms/tick is not real-device FPS.',
+});
+export const MEMORY_EVENT = Object.freeze(['player_helped', 'player_healed', 'ally_died', 'witnessed_death',
+  'order_followed', 'order_ignored', 'harmed_by', 'saved_by_player', 'loot_stolen']);
+const MEMORY_FIELDS = ['affinity', 'grudge', 'trust', 'trauma', 'obedience', 'grudgeTargetId', 'eventsSeen'];
+const freshMemory = () => ({ affinity: 0, grudge: 0, trust: 0.5, trauma: 0, obedience: 0.5, grudgeTargetId: null, eventsSeen: 0 });
+function validMemory(m) {
+  const s = snap(m, MEMORY_FIELDS);
+  if (!s) return null;
+  if (!isNum(s.affinity, -1, 1) || !isNum(s.grudge, 0, 1) || !isNum(s.trust, 0, 1) ||
+      !isNum(s.trauma, 0, 1) || !isNum(s.obedience, 0, 1)) return null;
+  if (!(s.grudgeTargetId === null || isId(s.grudgeTargetId))) return null;
+  if (!isInt(s.eventsSeen, 0, 1000000)) return null;
+  return s;
+}
+const clampSigned = (v) => Math.min(1, Math.max(-1, v));
+function applyMemoryEvent(mem, ev) {
+  const a = ev.amount;
+  switch (ev.type) {
+    case 'player_helped': mem.affinity = clampSigned(mem.affinity + 0.2 * a); mem.trust = clamp01(mem.trust + 0.15 * a); break;
+    case 'player_healed': case 'saved_by_player':
+      mem.affinity = clampSigned(mem.affinity + 0.3 * a); mem.trust = clamp01(mem.trust + 0.25 * a);
+      mem.trauma = clamp01(mem.trauma - 0.1 * a); break;
+    case 'ally_died': case 'witnessed_death':
+      mem.trauma = clamp01(mem.trauma + 0.35 * a); mem.affinity = clampSigned(mem.affinity - 0.05 * a); break;
+    case 'order_followed': mem.obedience = clamp01(mem.obedience + 0.12 * a); mem.trust = clamp01(mem.trust + 0.05 * a); break;
+    case 'order_ignored': mem.obedience = clamp01(mem.obedience - 0.15 * a); break;
+    case 'harmed_by': mem.grudge = clamp01(mem.grudge + 0.4 * a); mem.grudgeTargetId = ev.targetId;
+      mem.affinity = clampSigned(mem.affinity - 0.1 * a); break;
+    case 'loot_stolen': mem.affinity = clampSigned(mem.affinity - 0.25 * a); mem.trust = clamp01(mem.trust - 0.2 * a); break;
+    default: return false;
+  }
+  mem.eventsSeen = Math.min(1000000, mem.eventsSeen + 1);
+  for (const k of ['affinity','grudge','trust','trauma','obedience']) mem[k] = round(mem[k]);
+  return true;
+}
+const EVENT_FIELDS = ['type', 'characterId', 'targetId', 'amount', 'tick'];
+function validEvent(e) {
+  const s = snap(e, EVENT_FIELDS);
+  if (!s || !MEMORY_EVENT.includes(s.type) || !isId(s.characterId)) return null;
+  if (!(s.targetId === null || isId(s.targetId))) return null;
+  if (s.type === 'harmed_by' && !s.targetId) return null;
+  if (!isNum(s.amount, 0.01, 1) || !isInt(s.tick, 0, 1000000000)) return null;
+  return s;
+}
+// Morale: ally deaths + being outnumbered shake everyone except the
+// fearless; personality decides who breaks first.
+const FEARLESS = new Set(['berserk', 'zealot', 'reckless', 'stoic', 'disciplined', 'oathkeeper']);
+const FRAGILE = new Set(['coward', 'cautious', 'mercenary_pragmatist', 'greedy', 'looter']);
+export function moraleFor(profile, character, memory) {
+  const p = validProfile(profile); const ch = validCharacter(character);
+  if (!p || !ch) return fail('INVALID_INPUT');
+  const mem = memory === null || memory === undefined ? freshMemory() : validMemory(memory);
+  if (!mem) return fail('INVALID_MEMORY');
+  return freeze({ ok: true, morale: round(moraleScore(p, ch, mem)), verified: false, applied: false });
+}
+function moraleScore(profile, ch, mem) {
+  const deadAllies = ch.allies.filter((a) => a.hp <= 0).length;
+  const livingAllies = ch.allies.filter((a) => a.hp > 0).length;
+  const livingHostiles = ch.hostiles.filter((h) => h.hp > 0).length;
+  let m = 0.75 - deadAllies * 0.22 - Math.max(0, livingHostiles - livingAllies - 1) * 0.08
+    - mem.trauma * 0.3 + mem.trust * 0.15 + mem.affinity * 0.05;
+  if (FEARLESS.has(profile.trait)) m += 0.35;
+  if (FRAGILE.has(profile.trait)) m -= 0.2;
+  return clamp01(m);
+}
+// Boss phases by hp band: pattern switches are deterministic.
+export function bossPhaseFor(hpRatio) {
+  if (!isNum(hpRatio, 0, 1)) return fail('INVALID_INPUT');
+  const phase = hpRatio > 0.66 ? 1 : hpRatio > 0.33 ? 2 : 3;
+  return freeze({ ok: true, phase, enraged: phase === 3, verified: false, applied: false });
+}
+// Combat barks: short, funny, personality-first. Data only; host shows.
+const BARK = Object.freeze({
+  berserk: ['더! 더 세게!', '피가 끓는다!'], coward: ['으악, 저쪽이다!', '살려줘, 아니 됐어!'],
+  greedy: ['반짝이는 거 내 거!', '줍고 싸우자!'], kill_stealer: ['마지막은 내 거!', '그거 내 킬이야!'],
+  heal_obsessed: ['피 빠진다, 가만있어!', '치료부터!'], duelist: ['강한 놈 나와라!', '약한 놈은 비켜!'],
+  assassin: ['등 뒤 조심해라.', '한 놈만 지운다.'], shadow_guard: ['주인공 뒤에 있어!', '내가 막는다!'],
+  vengeful: ['갚아주마!', '너부터다!'], zealot: ['영광을 위하여!', '죽음도 두렵지 않다!'],
+  cautious: ['거리 유지, 서두르지 마.', '약해질 때까지 기다려.'], disciplined: ['명령대로 한다.', '목표 확인.'],
+  wild_card: ['간다, 어디로든!', '본인도 모른다!'], medic: ['붕대 준비!', '죽지 마, 치료한다!'],
+  default: ['간다!', '집중해!'], retreat: ['물러난다!', '다음에 보자!'],
+  shaken: ['이, 이건 아니야...', '수가 너무 많아!'], boss: ['감히 덤비느냐!', '여기서 끝낸다!'],
+});
+function barkFor(profile, intent, morale, seed, tick) {
+  let pool = null; let trigger = intent.action;
+  if (intent.action === 'retreat') pool = BARK.retreat;
+  else if (morale < 0.3 && !FEARLESS.has(profile.trait)) { pool = BARK.shaken; trigger = 'shaken'; }
+  else if (intent.state && intent.state.startsWith('boss_phase')) { pool = BARK.boss; trigger = 'boss'; }
+  else pool = BARK[profile.trait] || BARK.default;
+  const idx = Math.floor(jitter(seed, tick, intent.characterId, trigger) * pool.length) % pool.length;
+  return freeze({ trigger, textKo: pool[idx] });
+}
+const SQUAD_FIELDS = ['focusTargetId', 'healerId', 'anchorX', 'anchorY'];
+function validSquad(sq) {
+  if (sq === null) return null;
+  const s = snap(sq, SQUAD_FIELDS);
+  if (!s) return undefined;
+  if (!(s.focusTargetId === null || isId(s.focusTargetId))) return undefined;
+  if (!(s.healerId === null || isId(s.healerId))) return undefined;
+  if (!isNum(s.anchorX, -MAX_COORD, MAX_COORD) || !isNum(s.anchorY, -MAX_COORD, MAX_COORD)) return undefined;
+  return s;
+}
+const BOSS_FIELDS = ['characterId'];
+function validBoss(b) {
+  if (b === null) return null;
+  const s = snap(b, BOSS_FIELDS);
+  if (!s || !isId(s.characterId)) return undefined;
+  return s;
+}
+function checksum(text) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+  return ('00000000' + h.toString(16)).slice(-8);
+}
+
 // ---------- transplantable module ----------
 
 const CONFIG_FIELDS = ['seed', 'difficulty', 'tickBudget', 'maxActors'];
+const CONFIG_FIELDS_PERF = ['seed', 'difficulty', 'tickBudget', 'maxActors', 'maxThinkPerTick'];
 export function createLightAiModule(config) {
-  const cfg = snap(config, CONFIG_FIELDS);
+  const cfg = snap(config, CONFIG_FIELDS_PERF) || snap(config, CONFIG_FIELDS);
   if (!cfg) return fail('INVALID_CONFIG');
   if (!isInt(cfg.seed, 0, 4294967295) || !DIFFICULTY.includes(cfg.difficulty) ||
-      !isInt(cfg.tickBudget, 16, 100000) || !isInt(cfg.maxActors, 1, 128)) return fail('INVALID_CONFIG');
+      !isInt(cfg.tickBudget, 16, 100000) || !isInt(cfg.maxActors, 1, 256)) return fail('INVALID_CONFIG');
+  const maxThinkPerTick = cfg.maxThinkPerTick === undefined ? PERF_BUDGET.defaultMaxThinkPerTick : cfg.maxThinkPerTick;
+  if (!isInt(maxThinkPerTick, 1, PERF_BUDGET.maxThinkPerTickCap)) return fail('INVALID_CONFIG');
 
   let phase = 'created'; // created -> ready -> disposed
   let ctx = null;
   let cursor = 0;
-  let busy = false; // reentry guard for host emitIntent callback
-  const attached = new Map(); // id -> { profile, thinkEvery, offset }
+  let busy = false; // reentry guard: whole update, incl. hostile snapshot
+  let pendingDispose = false;
+  let revision = 0;
+  const attached = new Map(); // id -> { profile, thinkEvery, offset, memory, lastIntent, lastBarkTick }
 
   const guard = () => (phase === 'disposed' ? 'DISPOSED' : phase !== 'ready' ? 'NOT_INITIALIZED' : busy ? 'REENTRANT' : null);
+  const finishDispose = () => { phase = 'disposed'; attached.clear(); ctx = null; pendingDispose = false; };
 
   const api = {
     meta: BLOCK_META,
     init(hostCtx) {
       if (phase === 'disposed') return fail('DISPOSED');
       if (phase === 'ready') return freeze({ ok: true, alreadyInitialized: true, verified: false, applied: false });
-      // ctx is host-injected (import 0): { hostId, emitIntent? }
       let hostId = null; let emitIntent = null;
       try {
         if (!isPlainObject(hostCtx)) return fail('INVALID_CTX');
@@ -938,82 +1084,269 @@ export function createLightAiModule(config) {
       const p = validProfile(profile);
       if (!p) return fail('INVALID_PROFILE');
       const thinkEvery = DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks;
-      attached.set(characterId, { profile: p, thinkEvery, offset: attached.size % thinkEvery });
-      return freeze({ ok: true, characterId, attachedCount: attached.size, verified: false, applied: false });
+      attached.set(characterId, { profile: p, thinkEvery, offset: attached.size % thinkEvery,
+        memory: freshMemory(), lastIntent: null, lastBarkTick: -1000000 });
+      revision += 1;
+      return freeze({ ok: true, characterId, attachedCount: attached.size, revision, verified: false, applied: false });
     },
     detach(characterId) {
       const g = guard(); if (g) return fail(g);
       if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
       attached.delete(characterId);
-      return freeze({ ok: true, characterId, attachedCount: attached.size, verified: false, applied: false });
+      revision += 1;
+      return freeze({ ok: true, characterId, attachedCount: attached.size, revision, verified: false, applied: false });
     },
     swapProfile(characterId, profile) {
       const g = guard(); if (g) return fail(g);
       if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
       const p = validProfile(profile); // validate fully before replacing: atomic
       if (!p) return fail('INVALID_PROFILE');
+      // Class is host-fixed at attach: personality may swap, class may
+      // not (and a classed slot cannot drop its class). Class change
+      // needs detach + re-attach, an explicit host decision.
+      const cur = attached.get(characterId).profile;
+      if ((cur.classId || null) !== (p.classId || null)) return fail('CLASS_CHANGE_REQUIRES_REATTACH');
       attached.get(characterId).profile = p;
-      return freeze({ ok: true, characterId, verified: false, applied: false });
+      revision += 1;
+      return freeze({ ok: true, characterId, revision, verified: false, applied: false });
     },
     attachedIds() {
       if (phase === 'disposed') return fail('DISPOSED');
-      return freeze({ ok: true, ids: [...attached.keys()].sort(), verified: false, applied: false });
+      return freeze({ ok: true, ids: [...attached.keys()].sort(), revision, verified: false, applied: false });
     },
-    // state: { tick, characters:[character...] } — only attached ids decide;
-    // unattached rows are ignored, attached-but-missing rows hold.
+    recordEvent(event) {
+      const g = guard(); if (g) return fail(g);
+      const ev = validEvent(event);
+      if (!ev) return fail('INVALID_EVENT');
+      const slot = attached.get(ev.characterId);
+      if (!slot) return fail('NOT_ATTACHED');
+      if (!applyMemoryEvent(slot.memory, ev)) return fail('INVALID_EVENT');
+      revision += 1;
+      return freeze({ ok: true, characterId: ev.characterId, memory: freeze({ ...slot.memory }), revision, verified: false, applied: false });
+    },
+    memoryOf(characterId) {
+      const g = guard(); if (g) return fail(g);
+      if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
+      return freeze({ ok: true, characterId, memory: freeze({ ...attached.get(characterId).memory }), verified: false, applied: false });
+    },
+    serialize() {
+      const g = guard(); if (g) return fail(g);
+      const slots = [...attached.keys()].sort().map((id) => {
+        const slot = attached.get(id);
+        return { characterId: id, profile: slot.profile, memory: { ...slot.memory } };
+      });
+      const body = { version: '2.0.0', revision, cursor, slots };
+      const snapshot = freeze({ ...body, checksum: checksum(JSON.stringify(body)) });
+      return freeze({ ok: true, snapshot, revision, verified: false, applied: false });
+    },
+    restore(input) {
+      const g = guard(); if (g) return fail(g);
+      const s = snap(input, ['snapshot', 'expectedRevision']);
+      if (!s || !isInt(s.expectedRevision, 0, 1000000000)) return fail('INVALID_RESTORE');
+      if (s.expectedRevision !== revision) return fail('STALE_REVISION');
+      const snapBody = snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'checksum']);
+      if (!snapBody || snapBody.version !== '2.0.0' || !isInt(snapBody.revision, 0, 1000000000) ||
+          !isInt(snapBody.cursor, 0, 1000000) || typeof snapBody.checksum !== 'string') return fail('INVALID_SNAPSHOT');
+      const rows = snapArray(snapBody.slots, cfg.maxActors);
+      if (!rows) return fail('INVALID_SNAPSHOT');
+      const body = { version: snapBody.version, revision: snapBody.revision, cursor: snapBody.cursor, slots: rows };
+      if (checksum(JSON.stringify(body)) !== snapBody.checksum) return fail('SNAPSHOT_CHECKSUM_MISMATCH');
+      // Validate everything before replacing anything: atomic restore.
+      const next = new Map(); const thinkEvery = DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks;
+      for (const row of rows) {
+        const r = snap(row, ['characterId', 'profile', 'memory']);
+        if (!r || !isId(r.characterId) || next.has(r.characterId)) return fail('INVALID_SNAPSHOT');
+        const p = validProfile(r.profile); const mem = validMemory(r.memory);
+        if (!p || !mem) return fail('INVALID_SNAPSHOT');
+        next.set(r.characterId, { profile: p, thinkEvery, offset: next.size % thinkEvery,
+          memory: { ...mem }, lastIntent: null, lastBarkTick: -1000000 });
+      }
+      attached.clear();
+      for (const [id, slot] of next) attached.set(id, slot);
+      cursor = snapBody.cursor;
+      revision += 1;
+      return freeze({ ok: true, attachedCount: attached.size, revision, verified: false, applied: false });
+    },
+    // state: { tick, characters } or v2 { tick, characters, events, squad, boss }
     update(dt, state) {
       const g = guard(); if (g) return fail(g);
       if (!isNum(dt, 0.0001, 0.25)) return fail('INVALID_DT');
-      const s = snap(state, ['tick', 'characters']);
-      if (!s || !isInt(s.tick, 0, 1000000000)) return fail('INVALID_STATE');
-      const rows = snapArray(s.characters, cfg.maxActors);
-      if (!rows) return fail('INVALID_STATE');
-      const seen = new Set(); const byId = new Map();
-      for (const r of rows) {
-        const c = validCharacter(r);
-        if (!c || seen.has(c.id)) return fail('INVALID_STATE');
-        seen.add(c.id); byId.set(c.id, c);
-      }
-      // Decide within tick budget, round-robin stagger across ticks.
-      const ids = [...attached.keys()].sort();
-      const intents = [];
-      let opsUsed = 0; let deferred = 0;
-      const start = ids.length ? cursor % ids.length : 0;
-      const ordered = ids.slice(start).concat(ids.slice(0, start));
-      let decided = 0;
-      for (const id of ordered) {
-        const slot = attached.get(id);
-        const ch = byId.get(id);
-        if (!ch) { intents.push({ characterId: id, action: 'hold', state: 'hold', targetId: null, skillId: null, move: null, score: 0, reason: 'MISSING_STATE' }); continue; }
-        const due = (s.tick + slot.offset) % slot.thinkEvery === 0 || ch.hp <= 0;
-        if (!due) { intents.push({ characterId: id, action: 'hold', state: 'think_wait', targetId: null, skillId: null, move: null, score: 0 }); continue; }
-        const ops = opsFor(ch);
-        if (opsUsed + ops > cfg.tickBudget) {
-          deferred += 1;
-          intents.push({ characterId: id, action: 'hold', state: 'budget_deferred', targetId: null, skillId: null, move: null, score: 0 });
-          continue;
+      busy = true; // hostile snapshot may reenter (Proxy traps): guard all of it
+      try {
+        const s = snap(state, ['tick', 'characters', 'events', 'squad', 'boss']) || snap(state, ['tick', 'characters']);
+        if (!s || !isInt(s.tick, 0, 1000000000)) return fail('INVALID_STATE');
+        const rows = snapArray(s.characters, cfg.maxActors);
+        if (!rows) return fail('INVALID_STATE');
+        const seen = new Set(); const byId = new Map();
+        for (const r of rows) {
+          const c = validCharacter(r);
+          if (!c || seen.has(c.id)) return fail('INVALID_STATE');
+          seen.add(c.id); byId.set(c.id, c);
         }
-        opsUsed += ops; decided += 1;
-        intents.push(decideOne(cfg, slot.profile, ch, s.tick));
+        let events = [];
+        if (s.events !== undefined) {
+          const rawEvents = snapArray(s.events, 32);
+          if (!rawEvents) return fail('INVALID_STATE');
+          for (const e of rawEvents) {
+            const ev = validEvent(e);
+            if (!ev || ev.tick > s.tick) return fail('INVALID_STATE');
+            events.push(ev);
+          }
+        }
+        const squad = s.squad === undefined ? null : validSquad(s.squad);
+        if (squad === undefined) return fail('INVALID_STATE');
+        const boss = s.boss === undefined ? null : validBoss(s.boss);
+        if (boss === undefined) return fail('INVALID_STATE');
+        if (phase !== 'ready') return fail('DISPOSED');
+        // Events apply atomically after full validation.
+        for (const ev of events) {
+          const slot = attached.get(ev.characterId);
+          if (slot) applyMemoryEvent(slot.memory, ev);
+        }
+        if (events.length) revision += 1;
+
+        const ids = [...attached.keys()].sort();
+        // Degradation: budget first, features second.
+        const degradationLevel = ids.length > 128 ? 3 : ids.length > 64 ? 2 : ids.length > 32 ? 1 : 0;
+        const features = { bark: degradationLevel < 1, squad: degradationLevel < 2,
+          morale: degradationLevel < 2, memory: true, boss: true };
+        const intents = [];
+        let opsUsed = 0; let deferred = 0; let decided = 0;
+        const start = ids.length ? cursor % ids.length : 0;
+        const ordered = ids.slice(start).concat(ids.slice(0, start));
+        for (const id of ordered) {
+          const slot = attached.get(id);
+          const ch = byId.get(id);
+          if (!ch) { intents.push(enrich({ characterId: id, action: 'hold', state: 'hold', targetId: null, skillId: null, move: null, score: 0, reason: 'MISSING_STATE' }, slot, null, s.tick, features)); continue; }
+          if (ch.hp <= 0) { // death is immediate, never budget-deferred
+            const dead = enrich(decideOne(cfg, slot.profile, ch, s.tick), slot, ch, s.tick, features);
+            slot.lastIntent = dead; intents.push(dead); continue;
+          }
+          // Distance-based think interval: near = often, far = rarely.
+          const living = ch.hostiles.filter((h) => h.hp > 0);
+          const nearestDist = living.length ? Math.min(...living.map((h) => dist(ch, h))) : Infinity;
+          const mult = nearestDist <= PERF_BUDGET.nearDistance ? 1
+            : nearestDist <= PERF_BUDGET.midDistance ? PERF_BUDGET.midThinkMultiplier : PERF_BUDGET.farThinkMultiplier;
+          const due = (s.tick + slot.offset) % (slot.thinkEvery * mult) === 0;
+          if (!due || decided >= maxThinkPerTick) {
+            if (degradationLevel >= 3 && slot.lastIntent && nearestDist > PERF_BUDGET.midDistance) {
+              intents.push({ ...slot.lastIntent, state: 'keep_intent' });
+            } else {
+              intents.push(enrich({ characterId: id, action: 'hold', state: due ? 'budget_deferred' : 'think_wait', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            }
+            if (due) deferred += 1;
+            continue;
+          }
+          const ops = opsFor(ch) + events.length + (squad ? 4 : 0) + (boss ? 2 : 0);
+          if (opsUsed + ops > cfg.tickBudget) {
+            deferred += 1;
+            intents.push(enrich({ characterId: id, action: 'hold', state: 'budget_deferred', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            continue;
+          }
+          opsUsed += ops; decided += 1;
+          let intent = decideV2(cfg, slot, ch, s.tick, features ? squad : null, boss, features);
+          intent = enrich(intent, slot, ch, s.tick, features);
+          slot.lastIntent = intent;
+          intents.push(intent);
+        }
+        cursor = ids.length ? (start + Math.max(1, decided)) % ids.length : 0;
+        intents.sort((a, b) => (a.characterId < b.characterId ? -1 : 1));
+        const result = freeze({ ok: true, tick: s.tick, intents, opsUsed, tickBudget: cfg.tickBudget, deferred,
+          perf: freeze({ decided, maxThinkPerTick, degradationLevel, features: freeze(features) }),
+          revision, verified: false, applied: false });
+        if (ctx && ctx.emitIntent) {
+          // Single batch delivery: no partial per-intent emission.
+          try { ctx.emitIntent(result); }
+          catch { return fail('HOST_EMIT_FAILED'); }
+        }
+        return result;
+      } finally {
+        busy = false;
+        if (pendingDispose) finishDispose();
       }
-      cursor = ids.length ? (start + Math.max(1, decided)) % ids.length : 0;
-      intents.sort((a, b) => (a.characterId < b.characterId ? -1 : 1));
-      const result = freeze({ ok: true, tick: s.tick, intents, opsUsed, tickBudget: cfg.tickBudget, deferred, verified: false, applied: false });
-      if (ctx.emitIntent) {
-        busy = true;
-        try { for (const intent of intents) ctx.emitIntent(intent); }
-        catch { return fail('HOST_EMIT_FAILED'); }
-        finally { busy = false; }
-      }
-      return result;
     },
     dispose() {
       if (phase === 'disposed') return freeze({ ok: true, alreadyDisposed: true, verified: false, applied: false });
-      phase = 'disposed';
-      attached.clear();
-      ctx = null;
+      if (busy) { pendingDispose = true; return freeze({ ok: true, deferred: true, verified: false, applied: false }); }
+      finishDispose();
       return freeze({ ok: true, verified: false, applied: false });
     },
   };
   return freeze({ ok: true, ai: Object.freeze(api), verified: false, applied: false });
+}
+
+// v2 decision wrapper: squad cooperation, morale break, boss phases,
+// memory (grudge/trust/trauma) layered over the v1 personality core.
+function decideV2(cfg, slot, ch, tick, squad, boss, features) {
+  const profile = slot.profile; const mem = slot.memory;
+  const living = ch.hostiles.filter((h) => h.hp > 0);
+  const base = { characterId: ch.id, targetId: null, skillId: null, move: null };
+  // Boss phase patterns override normal monster behaviour.
+  if (boss && boss.characterId === ch.id && profile.kind === 'monster' && living.length) {
+    const phase = bossPhaseFor(ch.hp / ch.maxHp).phase;
+    const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
+    const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
+    const dmg = bestSkill(ch.skills, 'damage');
+    if (phase === 3) {
+      if (dmg && dist(ch, weakest) <= dmg.range) return { ...base, action: 'skill', state: 'boss_phase3_enrage', targetId: weakest.id, skillId: dmg.id, score: 1, bossPhase: 3 };
+      return { ...base, action: dist(ch, weakest) <= 1.6 ? 'attack' : 'chase', state: 'boss_phase3_enrage', targetId: weakest.id, move: dist(ch, weakest) <= 1.6 ? null : dir(ch, weakest), score: 1, bossPhase: 3 };
+    }
+    if (phase === 2) {
+      const t = strongest;
+      if (dmg && dist(ch, t) <= dmg.range) return { ...base, action: 'skill', state: 'boss_phase2', targetId: t.id, skillId: dmg.id, score: 1, bossPhase: 2 };
+      return { ...base, action: dist(ch, t) <= 1.6 ? 'attack' : 'chase', state: 'boss_phase2', targetId: t.id, move: dist(ch, t) <= 1.6 ? null : dir(ch, t), score: 1, bossPhase: 2 };
+    }
+    const intent = decideOne(cfg, profile, ch, tick);
+    return { ...intent, state: 'boss_phase1', bossPhase: 1 };
+  }
+  // Morale break: shaken fragile personalities fall back; fearless hold.
+  const morale = moraleScore(profile, ch, mem);
+  if (features.morale && living.length && morale < 0.25 && !FEARLESS.has(profile.trait) &&
+      profile.tactic !== 'retreat' && ch.hp / ch.maxHp > 0.3) {
+    const threat = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
+    return { ...base, action: 'retreat', state: 'morale_break', targetId: threat.id, move: dir(threat, ch), score: round(1 - morale) };
+  }
+  // Grudge memory: hunt the remembered attacker when present.
+  if (mem.grudgeTargetId && mem.grudge >= 0.4) {
+    const t = living.find((h) => h.id === mem.grudgeTargetId);
+    if (t && profile.tactic !== 'retreat') {
+      const dmg = bestSkill(ch.skills, 'damage');
+      const basicRange = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
+      if (dmg && dist(ch, t) <= dmg.range && dmg.power >= 80) return { ...base, action: 'skill', state: 'grudge', targetId: t.id, skillId: dmg.id, score: round(mem.grudge) };
+      return { ...base, action: dist(ch, t) <= basicRange ? 'attack' : 'chase', state: 'grudge', targetId: t.id, move: dist(ch, t) <= basicRange ? null : dir(ch, t), score: round(mem.grudge) };
+    }
+  }
+  // Squad: shared focus target + healer protection + formation anchor.
+  let effective = ch;
+  if (features.squad && squad) {
+    if (squad.focusTargetId && living.some((h) => h.id === squad.focusTargetId) &&
+        (mem.obedience >= 0.35 || profile.trait === 'disciplined' || profile.trait === 'loyalist' || profile.trait === 'pack_hunter')) {
+      effective = { ...ch, focusTargetId: squad.focusTargetId };
+    }
+    if (squad.healerId && squad.healerId !== ch.id && living.length &&
+        (profile.role === 'melee' || profile.role === 'brute')) {
+      const healer = ch.allies.find((a) => a.id === squad.healerId && a.hp > 0);
+      const threat = healer ? living.filter((h) => dist(healer, h) <= 4)
+        .sort((a, b) => dist(healer, a) - dist(healer, b) || (a.id < b.id ? -1 : 1))[0] : null;
+      if (healer && threat) {
+        const shield = bestSkill(ch.skills, 'shield');
+        if (shield && dist(ch, healer) <= shield.range) return { ...base, action: 'protect', state: 'protect_healer', targetId: healer.id, skillId: shield.id, score: 1 };
+        return { ...base, action: dist(ch, threat) <= 1.6 ? 'attack' : 'chase', state: 'protect_healer', targetId: threat.id, move: dist(ch, threat) <= 1.6 ? null : dir(ch, threat), score: 1 };
+      }
+    }
+    if (!living.length && Math.hypot(ch.x - squad.anchorX, ch.y - squad.anchorY) > 2) {
+      return { ...base, action: 'chase', state: 'formation', targetId: null, move: dir(ch, { x: squad.anchorX, y: squad.anchorY }), score: 0 };
+    }
+  }
+  return decideOne(cfg, profile, effective, tick);
+}
+function enrich(intent, slot, ch, tick, features) {
+  const morale = ch ? round(moraleScore(slot.profile, ch, slot.memory)) : null;
+  let bark = null;
+  if (features.bark && ch && ch.hp > 0 && tick - slot.lastBarkTick >= 180 &&
+      ['attack', 'skill', 'retreat', 'heal', 'protect'].includes(intent.action)) {
+    bark = barkFor(slot.profile, intent, morale === null ? 1 : morale, 0, tick);
+    slot.lastBarkTick = tick;
+  }
+  return { ...intent, morale, bark, bossPhase: intent.bossPhase === undefined ? null : intent.bossPhase };
 }

@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   BLOCK_META, PROFILE_PRESETS, MERCENARY_ROSTER, PERSONALITY_AXES, generateMercenaryProfiles, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
   CLASS_ID, CLASS_ROSTER, CLASS_TRAIT_POOL, HIRE_CARD_SPEC, normalizeClassId, hireCardFor, generateClassMercenaryProfiles,
+  PERF_BUDGET, MEMORY_EVENT, moraleFor, bossPhaseFor,
 } from '../src/muse/dark_salt_light_ai_v1.js';
 
 let passed = 0;
@@ -75,8 +76,8 @@ check('ctx injection: emitIntent receives intents, forged ctx rejected', () => {
   assert.equal(ai.init({ hostId: 'h', emitIntent: (i) => got.push(i) }).ok, true);
   ai.attach('m1', monsterProfile);
   ai.update(1 / 60, { tick: 0, characters: [char('m1', 100, 100, 0, 0)] });
-  assert.equal(got.length, 1);
-  assert.equal(got[0].action, 'idle');
+  assert.equal(got.length, 1); // single batch delivery, no partial emission
+  assert.equal(got[0].intents[0].action, 'idle');
 });
 check('host emit reentry is blocked, module still usable after', () => {
   const ai = makeAi();
@@ -499,7 +500,8 @@ check('class gate: ranger/mage never melee-charge, warrior holds line, rogue fla
   assert.equal(decide(mk('mage', 'mage', 'zealot', 'focus'), close('m1')).action, 'retreat');
   const warriorRetreat = { ...mk('warrior', 'melee', 'none', 'retreat') };
   const wIntent = decide(warriorRetreat, close('w1'));
-  assert.notEqual(wIntent.action, 'retreat');
+  assert.equal(wIntent.action, 'retreat'); // explicit order outranks class gate (DOT P0)
+  assert.equal(wIntent.state, 'ordered_retreat');
   const rogueDuel = decide(mk('rogue', 'skirmisher', 'duelist_weak', 'focus'),
     char('g1', 90, 100, 0, 0, [ent('strong', 300, 300, 2, 0, 90), ent('weak', 10, 100, 4, 0, 0)], [], [skill('dmg', 'damage', 6, 90)]));
   assert.equal(rogueDuel.targetId, 'weak');
@@ -541,6 +543,172 @@ check('hire detail: behavior/strength/weakness/synergy, selected-only, caps', ()
   assert.equal(berserk.oneLine, '피 빠질수록 신난다');
   assert.ok(berserk.detail.behavior.includes('피'));
   assert.ok(berserk.detail.weakness.length > 0 && berserk.detail.synergy.length > 0);
+});
+
+// --- v2: DOT HOLD counterexamples ---
+check('dot hold: prototype class ids, generated id collision, class swap gate', () => {
+  for (const bad of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) assert.equal(normalizeClassId(bad), null, bad);
+  assert.equal(generateClassMercenaryProfiles({ seed: 7, count: 4, classId: 'constructor' }).ok, false);
+  const ids = new Set();
+  for (const c of CLASS_ID) for (const x of generateClassMercenaryProfiles({ seed: 7, count: 12, classId: c }).profiles) ids.add(x.id);
+  assert.equal(ids.size, 48);
+  const ai = readyAi();
+  const ranger = { kind: 'companion', classId: 'ranger', role: 'ranger', tactic: 'balanced', trait: 'cautious', aggression: 0.4, retreatHpRatio: 0.3, weights: { ...W } };
+  ai.attach('r1', ranger);
+  assert.equal(ai.swapProfile('r1', { ...ranger, classId: 'warrior', role: 'melee', trait: 'berserk' }).reason, 'CLASS_CHANGE_REQUIRES_REATTACH');
+  const { classId, ...legacy } = ranger;
+  assert.equal(ai.swapProfile('r1', legacy).reason, 'CLASS_CHANGE_REQUIRES_REATTACH');
+  assert.equal(ai.swapProfile('r1', { ...ranger, trait: 'sniper' }).ok, true);
+});
+check('dot hold: retreat order, team id overlap, hp0 budget, range honesty', () => {
+  const aggressive = { ...companionProfile, tactic: 'retreat', aggression: 1, trait: 'hothead', role: 'brute' };
+  assert.equal(decide(aggressive, char('c1', 90, 100, 0, 0, [ent('e1', 100, 100, 2, 0, 50)])).action, 'retreat');
+  const berserkOrder = { ...aggressive, trait: 'berserk' };
+  assert.notEqual(decide(berserkOrder, char('c1', 90, 100, 0, 0, [ent('e1', 100, 100, 2, 0, 50)])).action, 'retreat');
+  const overlap = readyAi(); overlap.attach('c1', companionProfile);
+  assert.equal(overlap.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0,
+    [ent('x', 50, 100, 2, 0)], [ent('x', 50, 100, 1, 0)])] }).ok, false);
+  const tight = readyAi({ tickBudget: 16 });
+  tight.attach('d1', monsterProfile);
+  const dead = tight.update(1 / 60, { tick: 0, characters: [char('d1', 0, 100, 0, 0,
+    [ent('a', 1, 1, 1, 0), ent('b', 1, 1, 2, 0), ent('c', 1, 1, 3, 0), ent('d', 1, 1, 4, 0), ent('e', 1, 1, 5, 0)])] });
+  assert.equal(dead.intents[0].action, 'dead');
+  const far = decide({ ...monsterProfile, role: 'mage' },
+    char('m1', 100, 100, 0, 0, [ent('e1', 100, 100, 20, 0, 10)], [], [skill('weak', 'damage', 30, 1)]));
+  assert.notEqual(far.action, 'attack');
+});
+check('dot hold: proxy dispose during snapshot, emit dispose single batch', () => {
+  const ai = readyAi(); ai.attach('m1', monsterProfile);
+  const evil = new Proxy({ tick: 0, characters: [char('m1', 100, 100, 0, 0)] }, {
+    ownKeys(t) { ai.dispose(); return Reflect.ownKeys(t); },
+  });
+  const r = ai.update(1 / 60, evil);
+  assert.equal(r.ok, true);
+  assert.equal(ai.update(1 / 60, { tick: 12, characters: [] }).reason, 'DISPOSED');
+  let batches = 0;
+  const ai2 = makeAi(); ai2.init({ hostId: 'h', emitIntent: () => { batches += 1; ai2.dispose(); } });
+  ai2.attach('a', monsterProfile); ai2.attach('b', monsterProfile);
+  const r2 = ai2.update(1 / 60, { tick: 0, characters: [char('a', 100, 100, 0, 0), char('b', 100, 100, 1, 0)] });
+  assert.equal(r2.ok, true); assert.equal(batches, 1);
+  assert.equal(ai2.update(1 / 60, { tick: 12, characters: [] }).reason, 'DISPOSED');
+});
+
+// --- v2 features ---
+check('v2 memory: affinity/grudge/trust/trauma/obedience + grudge hunt', () => {
+  const ai = readyAi(); ai.attach('c1', { ...companionProfile, tactic: 'balanced', trait: 'none', role: 'melee' });
+  assert.equal(ai.recordEvent({ type: 'saved_by_player', characterId: 'c1', targetId: null, amount: 1, tick: 0 }).ok, true);
+  assert.equal(ai.recordEvent({ type: 'ally_died', characterId: 'c1', targetId: null, amount: 1, tick: 1 }).ok, true);
+  assert.equal(ai.recordEvent({ type: 'order_followed', characterId: 'c1', targetId: null, amount: 1, tick: 2 }).ok, true);
+  const mem = ai.memoryOf('c1').memory;
+  assert.ok(mem.affinity > 0 && mem.trust > 0.5 && mem.trauma > 0 && mem.obedience > 0.5);
+  assert.equal(ai.recordEvent({ type: 'harmed_by', characterId: 'c1', targetId: 'e9', amount: 1, tick: 3 }).ok, true);
+  const r = ai.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0,
+    [ent('e1', 10, 100, 1, 0, 0), ent('e9', 90, 100, 2, 0, 0)])] });
+  assert.equal(r.intents[0].state, 'grudge'); assert.equal(r.intents[0].targetId, 'e9');
+  assert.equal(ai.recordEvent({ type: 'nope', characterId: 'c1', targetId: null, amount: 1, tick: 0 }).ok, false);
+  assert.ok(MEMORY_EVENT.includes('witnessed_death'));
+});
+check('v2 morale: ally deaths + outnumbered break fragile, fearless holds', () => {
+  const scene = (id) => char(id, 90, 100, 0, 0,
+    [ent('e1', 90, 100, 3, 0, 50), ent('e2', 90, 100, 4, 0, 50), ent('e3', 90, 100, 5, 0, 50), ent('e4', 90, 100, 6, 0, 50)],
+    [ent('dead1', 0, 100, 1, 0), ent('dead2', 0, 100, 1, 1)]);
+  const coward = { ...companionProfile, trait: 'coward', tactic: 'balanced', role: 'melee', aggression: 0.5, retreatHpRatio: 0.1 };
+  const zealot = { ...coward, trait: 'zealot' };
+  assert.ok(moraleFor(coward, scene('x'), null).morale < moraleFor(zealot, scene('x'), null).morale);
+  const ai = readyAi(); ai.attach('c1', coward);
+  ai.recordEvent({ type: 'witnessed_death', characterId: 'c1', targetId: null, amount: 1, tick: 0 });
+  const r = ai.update(1 / 60, { tick: 0, characters: [scene('c1')] });
+  assert.equal(r.intents[0].state, 'morale_break');
+  assert.ok(r.intents[0].morale < 0.25);
+});
+check('v2 squad: shared focus, healer protection, formation anchor', () => {
+  const ai = readyAi();
+  ai.attach('w1', { kind: 'companion', classId: 'warrior', role: 'melee', tactic: 'balanced', trait: 'disciplined', aggression: 0.6, retreatHpRatio: 0.1, weights: { ...W } });
+  const r = ai.update(1 / 60, { tick: 0,
+    characters: [char('w1', 90, 100, 0, 0, [ent('weak', 10, 100, 2, 0, 0), ent('boss', 300, 300, 3, 0, 90)],
+      [ent('healer', 80, 100, 1, 0)], [skill('shield1', 'shield', 6, 50)], null)],
+    events: [], squad: { focusTargetId: 'boss', healerId: 'healer', anchorX: 0, anchorY: 0 }, boss: null });
+  assert.equal(r.intents[0].state, 'protect_healer');
+  const ai2 = readyAi();
+  ai2.attach('w1', { kind: 'companion', classId: 'warrior', role: 'melee', tactic: 'balanced', trait: 'disciplined', aggression: 0.6, retreatHpRatio: 0.1, weights: { ...W } });
+  const r2 = ai2.update(1 / 60, { tick: 0, characters: [char('w1', 90, 100, 10, 10)],
+    events: [], squad: { focusTargetId: null, healerId: null, anchorX: 0, anchorY: 0 }, boss: null });
+  assert.equal(r2.intents[0].state, 'formation');
+});
+check('v2 bark: personality line with cooldown, boss phases switch', () => {
+  const ai = readyAi();
+  ai.attach('b1', { ...companionProfile, trait: 'berserk', tactic: 'balanced', role: 'brute', aggression: 1, retreatHpRatio: 0 });
+  const scene = char('b1', 30, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]);
+  const r = ai.update(1 / 60, { tick: 0, characters: [scene] });
+  assert.ok(r.intents[0].bark && r.intents[0].bark.textKo.length > 0);
+  const r2 = ai.update(1 / 60, { tick: 12, characters: [scene] });
+  assert.equal(r2.intents[0].bark, null); // cooldown
+  assert.equal(bossPhaseFor(0.9).phase, 1); assert.equal(bossPhaseFor(0.5).phase, 2);
+  assert.equal(bossPhaseFor(0.2).phase, 3); assert.equal(bossPhaseFor(2).ok, false);
+  const bossAi = readyAi(); bossAi.attach('boss', monsterProfile);
+  const mk = (hp) => bossAi.update(1 / 60, { tick: 0, characters: [char('boss', hp, 1000, 0, 0,
+    [ent('weak', 10, 100, 2, 0, 0), ent('strong', 300, 300, 3, 0, 90)], [], [skill('dmg', 'damage', 6, 90)])],
+    events: [], squad: null, boss: { characterId: 'boss' } }).intents[0];
+  assert.equal(mk(900).bossPhase, 1);
+  assert.equal(mk(500).state, 'boss_phase2');
+  const p3 = mk(200); assert.equal(p3.state, 'boss_phase3_enrage'); assert.equal(p3.targetId, 'weak');
+});
+check('v2 serialize/restore: roundtrip, checksum, stale revision, atomic reject', () => {
+  const ai = readyAi();
+  ai.attach('c1', { kind: 'companion', classId: 'ranger', role: 'ranger', tactic: 'focus', trait: 'sniper', aggression: 0.7, retreatHpRatio: 0.4, weights: { ...W } });
+  ai.recordEvent({ type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 });
+  const snap = ai.serialize();
+  assert.equal(snap.ok, true);
+  const ai2 = readyAi();
+  assert.equal(ai2.restore({ snapshot: snap.snapshot, expectedRevision: 0 }).ok, true);
+  assert.deepEqual(ai2.attachedIds().ids, ['c1']);
+  assert.ok(ai2.memoryOf('c1').memory.affinity > 0);
+  assert.equal(ai2.restore({ snapshot: snap.snapshot, expectedRevision: 0 }).reason, 'STALE_REVISION');
+  const tampered = JSON.parse(JSON.stringify(snap.snapshot));
+  tampered.slots[0].memory.trust = 1;
+  const ai3 = readyAi();
+  assert.equal(ai3.restore({ snapshot: tampered, expectedRevision: 0 }).ok, false);
+  assert.deepEqual(ai3.attachedIds().ids, []);
+});
+check('v2 perf guardrails: think cap, distance stagger, degradation, size budget', () => {
+  const src = readFileSync(new URL('../src/muse/dark_salt_light_ai_v1.js', import.meta.url));
+  assert.ok(src.length <= PERF_BUDGET.maxModuleBytes, src.length + ' > ' + PERF_BUDGET.maxModuleBytes);
+  const ai = readyAi({ tickBudget: 100000, maxActors: 256, maxThinkPerTick: 8 });
+  const chars = [];
+  for (let n = 0; n < 64; n++) { ai.attach('a' + n, monsterProfile); chars.push(char('a' + n, 90, 100, 0, 0, [ent('e', 90, 100, 2, 0, 10)])); }
+  const r = ai.update(1 / 60, { tick: 0, characters: chars });
+  assert.ok(r.perf.decided <= 8, JSON.stringify(r.perf));
+  assert.equal(r.perf.degradationLevel, 1);
+  assert.equal(r.perf.features.bark, false); // budget first, bark off
+  // far actors think rarely: same actor, far enemy, most ticks hold
+  const farAi = readyAi({ maxThinkPerTick: 16 });
+  farAi.attach('f1', monsterProfile);
+  let holds = 0;
+  for (let tick = 0; tick < 48; tick++) {
+    const rr = farAi.update(1 / 60, { tick, characters: [char('f1', 90, 100, 0, 0, [ent('e', 90, 100, 60, 0, 10)])] });
+    if (rr.intents[0].state === 'think_wait') holds += 1;
+  }
+  assert.ok(holds >= 40, 'far holds ' + holds);
+});
+check('v2 bench: 32/64/128/256 actors ms/tick within caps (node, not device FPS)', () => {
+  for (const n of [32, 64, 128, 256]) {
+    const ai = readyAi({ tickBudget: 4000, maxActors: 256, maxThinkPerTick: 16 });
+    const chars = [];
+    for (let i = 0; i < n; i++) {
+      ai.attach('a' + i, i % 2 ? companionProfile : monsterProfile);
+      chars.push(char('a' + i, 80, 100, i % 8, i % 5,
+        [ent('p1', 60, 100, 3, 3, 40), ent('p2', 90, 100, 6, 1, 20)],
+        [ent('ally', 40, 100, 1, 1)], [skill('s1', 'damage', 4, 90), skill('s2', 'heal', 6, 60)]));
+    }
+    const ticks = 300; const t0 = Date.now();
+    for (let tick = 0; tick < ticks; tick++) {
+      const r = ai.update(1 / 60, { tick, characters: chars });
+      assert.ok(r.opsUsed <= 4000 && r.perf.decided <= 16);
+    }
+    const msPerTick = (Date.now() - t0) / ticks;
+    console.log('  bench ' + n + ' actors: ' + msPerTick.toFixed(3) + ' ms/tick (node, not device FPS)');
+    assert.ok(msPerTick < 16, n + ' actors ' + msPerTick);
+  }
 });
 
 console.log('\n' + passed + '/' + passed + ' PASS');
