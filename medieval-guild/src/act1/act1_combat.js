@@ -2355,6 +2355,7 @@
   /* ------------------------------------------------------ 실외 상호작용 */
   function outdoorInteract() {
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) { enterPortal(); return; }
+    if (typeof WAYPOINT_SPOTS !== 'undefined' && dist(player.x, player.z, WAYPOINT_SPOTS.village.x, WAYPOINT_SPOTS.village.z) < WAYPOINT_REACH) { openWaypointUI('village'); return; }
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
     if (dist(player.x, player.z, INN_DOOR.x, INN_DOOR.z) < INN_DOOR.r) { zoneTravel('inn', 'fromVillage', { via: 'inn_door' }); return; }
     var G = CFG.GODDESS;
@@ -2916,17 +2917,20 @@
     'cave:dungeon_ore': '숨겨진 광맥 굴 들어가기',
     'cave:dungeon_crypt': '잊혀진 지하 묘지 들어가기',
     dungeonExit: '동쪽 사냥터로 돌아가기',
-    dungeonPortal: '귀환 포탈로 나가기',
+    dungeonPortal: '귀환 포탈로 나가기 — 고향 마을',
     cryptDoor: '젖은 철문으로 돌아가기',
     /* #58 숨은 비밀상자(강아지가 찾아낸 뒤에만 열기 가능) · #60 요리 불 곁 */
     secretChest: '숨은 보물상자 열기',
     innHearth: '벽난로 앞에서 요리하기',
-    cookHearth: '벽난로 앞에서 요리하기'
+    cookHearth: '벽난로 앞에서 요리하기',
+    waypoint: '이동 포탈 열기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
-    /* 주인공 개인 귀환 포탈(PR #821) — 가까이 있으면 상호작용으로 진입 */
+    /* 주인공 개인 귀환 포탈(#65) — 광장 서쪽 빈자리 · 가까이 있으면 상호작용으로 진입 */
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) return 'portal';
+    /* #65 거점 고정 이동 포탈 — 마을 광장 동쪽 사이드(9.4,-1.0) */
+    if (typeof WAYPOINT_SPOTS !== 'undefined' && dist(player.x, player.z, WAYPOINT_SPOTS.village.x, WAYPOINT_SPOTS.village.z) < WAYPOINT_REACH) return 'waypoint';
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) return 'chiefDoor';
     /* #55 6단계 — 대장장이 브란은 화덕 반경(2.35m) 안에 서 있으므로, 브란 바로 앞(2.0m 이내)에서는 화덕보다 브란과의 대화를 우선한다 */
     var npcPre = nearestOutdoorNpc(player.x, player.z);
@@ -2954,6 +2958,7 @@
     if (key === 'chief' || key === 'chiefAfter') return '대화';
     if (key === 'goddess') return '가호';
     if (key === 'portal') return '이동';
+    if (key === 'waypoint') return '이동';
     if (key === 'exit' || key === 'chiefDoorOut' || key === 'chiefExit' || key === 'innExit' || key === 'wellLadder' || key === 'wellStairs') return '나가기';
     if (key === 'cabin' || key === 'chiefDoor' || key === 'innDoor' || key === 'well' || key === 'innHatch') return '들어가기';
     if (key === 'chest' || key === 'door' || key === 'wellChest' || key === 'wellIronDoor' || key === 'forge') return '열기';
@@ -2984,6 +2989,7 @@
       A1.interactVisible = false;
     } else {
       var label = INTERACT_TEXT[key] || (key.indexOf('npc:') === 0 ? '말 걸기' : key);
+      if (key === 'waypoint') label = '이동 포탈 열기 — ' + (waypointCurrentId() === 'watchtower' ? '동쪽 망루' : '고향 마을');
       var shortLab = interactShortLabel(key);
       A1.interactLabel = shortLab;
       if (h) h.setInteract(true, shortLab); else if (btn) btn.classList.remove('a1-hidden');
@@ -4896,6 +4902,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
+    if (typeof WPS !== 'undefined' && WPS.open) { closeWaypointUI(); return; }
     if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open || CHIEF_MEET.active) return;
     if (isNewZoneMode(A1.mode)) { zoneInteract(); return; }
     if (A1.mode === 'indoor') {
@@ -4978,6 +4985,11 @@
       }
       if (ORDER_POP.open) {
         if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' || (e.code === 'KeyE' && !e.repeat)) { closeOrderPopup(); e.preventDefault(); }
+        return;
+      }
+      /* #65 이동 포탈 창이 열려 있으면 Esc · Enter · E 로 닫기만 한다 */
+      if (WPS.open) {
+        if (e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat)) { closeWaypointUI(); e.preventDefault(); }
         return;
       }
       keys[e.code] = true;
@@ -6335,6 +6347,7 @@
       },
       hitfeel: A1.hitfeelState(),
       portal: A1.portalState(),
+      waypoint: A1.waypointState(),
       zoneExt: A1.zoneState ? A1.zoneState() : null,
       npcTalk: A1.npcTalkState(),
       kills: S.kills,
@@ -6424,6 +6437,7 @@
       goddess: { awakened: !!(S.goddess && S.goddess.awakened), buffUntil: (S.goddess && S.goddess.buffUntil) || 0 },
       q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, pillarNotice: !!S.pillarNotice, act1Done: !!S.act1Done,
       storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null,
+      waypoints: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
       equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
       stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
       respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
@@ -6505,6 +6519,11 @@
     S.skillBooks = Array.isArray(p.skillBooks) ? p.skillBooks.slice() : [];
     S.bossReward = p.bossReward || null;
     if (S.bossReward && S.bossReward.claimed) { EXT.east.bossIntroDone = true; EXT.east.bossDefeated = true; }
+    if (p.waypoints) {
+      WPS.discovered.village = !!p.waypoints.village; WPS.discovered.watchtower = !!p.waypoints.watchtower;
+      if (WPS.portals.village) { try { WPS.portals.village.setAwake(!!WPS.discovered.village, true); } catch (e) {} }
+      if (WPS.portals.watchtower) { try { WPS.portals.watchtower.setAwake(!!WPS.discovered.watchtower, true); } catch (e2) {} }
+    }
     if (p.equipped) {
       S.equipped = makeEmptyEquipped();
       EQUIP_SLOT_IDS.forEach(function (k) { var it = itemByIdForSave(p.equipped[k]); if (it && it.slot === k) S.equipped[k] = it; });
@@ -8229,26 +8248,203 @@
   A1.audioZoneNow = audioZoneNow;
 
   /* ══════════════════════════════════════════════════════════════════════════
-   * PR #821 주인공 개인 귀환 포탈 (portal_diablo_darkengine.js) 본편 실연결
-   *  · 탐험 퀵슬롯(하단 4·5번칸) 또는 P 키 → 주인공 앞 1.45m에 푸른 차원 균열 소환(portal.open())
-   *  · 안으로 걸어 들어가면(isPlayerInside) 또는 상호작용 버튼 → 마을 광장 귀환 / 직전 사냥터 왕복
-   *    · 사냥터(마을 안전지대 밖)에서 소환 → 「고향 마을 귀환 포탈」 → 들어가면 광장 모닥불 앞 귀환
-   *    · 마을 안전지대 안에서 소환 → 「직전 사냥터로 돌아가는 포탈」 → 들어가면 직전 사냥터 좌표로 복귀
-   *  · 도착지에 쌍둥이 포탈이 함께 열리고 새 포탈을 소환하면 이전 포탈은 자동 소멸(dispose)
-   *  · r169 다크엔진 마을 씬(town.getScene())에 추가하고 매 프레임 카메라 포우즈를 넘겨 update(dt, cam)
+   * #65 (2026-12-28) 이동 포탈(웨이포인트) + 개인 귀환 포탈 — 완전 분리 개편
+   * ──────────────────────────────────────────────────────────────────────────
+   *  ① 거점 고정 포탈(푸른빛 룬 석조 아치 · act1_waypoint_darkengine.js · 시안 waypoint-portal-ui-mockup.png)
+   *     · 고향 마을 광장 **동쪽 사이드**(9.4, -1.0) / 동쪽 망루 **남동 사이드**(124.5, 9.0) — 시야 안 가리는 사이드
+   *     · 처음엔 꺼진 돌(잠들었다) → 밟으면 **푸른빛으로 깨어남** → 「이동 포탈」 창
+   *       · 1막 시점엔 연결된 타 지역이 아직 없으므로 「현재 위치」 줄 + 「미발견」 잠금 줄만 (군더더기 문구 0)
+   *       · 발걸음으로 발견한 거점은 [이동] 버튼으로 원터치 왕복 (작은 고향 마을 ↔ 동쪽 망루)
+   *     · 던전 보스 홀 복귀 포탈 → **마을 사이드 이동 포탈 앞** 귀환 (leaveDungeonByPortal)
+   *  ② 개인 귀환 포탈(보랏빛 차원 균열 소용돌이 · portal_diablo_darkengine.js — 별도 색·모양)
+   *     · 탐험 슬롯 4번(푸른 오브) / P 키 — 마을 광장 **서쪽 빈자리**(-9.8, 0.3 · 모닥불·여신·우물·NPC·고정 포탈과 겹침 0)에 임시 생성
+   *     · 사냥터에서 열면 방금 자리를 기억 → 광장 빈자리로 귀환 → 다시 밟으면 방금 자리 복귀 + 포탈 자동 소멸
+   *     · 마을에서 열면 광장 빈자리에 열림 → 밟으면 방금 자리로 복귀 + 자동 소멸 (재방문 가능)
+   * ══════════════════════════════════════════════════════════════════════════ */
+
+  /* ── 단일 좌표 기준표 (충돌체·여신 2.35·모닥불·우물·NPC 3종·파수견 순찰길·마을 길과 겹침 0 검증) ── */
+  var WAYPOINT_SPOTS = {
+    village: { id: 'village', name: '작은 고향 마을', x: 9.4, z: -1.0, yaw: -1.413, arrive: { x: 7.42, z: -0.68, yaw: 1.729 } },
+    watchtower: { id: 'watchtower', name: '동쪽 망루', x: 124.5, z: 9.0, yaw: -2.583, arrive: { x: 123.44, z: 7.31, yaw: 0.559 } }
+  };
+  var WAYPOINT_REACH = 2.6;
+  var PERSONAL_SPOT = { x: -9.8, z: 0.3, yaw: 1.550, arrive: { x: -7.80, z: 0.34, yaw: -1.592 } };
+
+  /* ── 거점 이동 포탈 상태 ── */
+  var WPS = {
+    mod: null, loading: false, error: null,
+    discovered: { village: false, watchtower: false },
+    portals: { village: null, watchtower: null },
+    inside: { village: false, watchtower: false },
+    ui: null, uiLoading: false, uiError: null,
+    open: false, current: null,
+    opens: 0, awakens: 0, travels: 0, lastTravel: null, lastAwaken: null
+  };
+  function loadWaypointMod() {
+    if (WPS.mod || WPS.loading) return;
+    WPS.loading = true;
+    import('./act1_waypoint_darkengine.js?v=1').then(function (M) { WPS.loading = false; WPS.mod = M; WPS.error = null; })
+      .catch(function (e) { WPS.loading = false; WPS.error = String((e && e.message) || e); });
+  }
+  function ensureWaypointUI() {
+    if (WPS.ui || WPS.uiLoading) return WPS.ui;
+    if (typeof document === 'undefined' || !el('a1WaypointUI')) return null;
+    WPS.uiLoading = true;
+    import('./act1_waypoint_ui.js?v=1').then(function (M) {
+      WPS.uiLoading = false; WPS.uiError = null;
+      WPS.ui = M.createWaypointUI({ onTravel: waypointTravel, onClose: waypointUiClosed });
+      if (WPS.open) WPS.ui.open({ current: WPS.current, discovered: WPS.discovered });
+    }).catch(function (e) { WPS.uiLoading = false; WPS.uiError = String((e && e.message) || e); });
+    return WPS.ui;
+  }
+  function waypointCurrentId() {
+    if (A1.mode === 'outdoor') return 'village';
+    if (A1.mode === 'east') return 'watchtower';
+    return null;
+  }
+  function waypointCreatePortal(id) {
+    var spot = WAYPOINT_SPOTS[id]; if (!spot) return null;
+    if (WPS.portals[id]) return WPS.portals[id];
+    var M = WPS.mod; if (!M || !M.createWaypointPortal) return null;
+    var scene = null, gy = 0;
+    if (id === 'village') {
+      var town = portalTown(); if (!town || !town.getScene) return null;
+      scene = town.getScene();
+      gy = (WORLD.village && WORLD.village.api && WORLD.village.api.getHeight) ? WORLD.village.api.getHeight(spot.x, spot.z) : 0;
+    } else if (id === 'watchtower') {
+      if (!EXT.east.ctl || !EXT.east.ctl.getScene) return null;
+      scene = EXT.east.ctl.getScene();
+      gy = (EXT.eastMod && EXT.eastMod.getHeight) ? EXT.eastMod.getHeight(spot.x, spot.z) : 0;
+    }
+    if (!scene) return null;
+    try {
+      var p = M.createWaypointPortal({
+        position: { x: spot.x, y: gy, z: spot.z }, rotationY: spot.yaw,
+        awake: !!WPS.discovered[id], seed: (id === 'village' ? 0x0d17a001 : 0x0d17a002)
+      });
+      scene.add(p.group);
+      WPS.portals[id] = p;
+      if (WPS.discovered[id]) { try { p.setAwake(true, true); } catch (e) {} }
+      return p;
+    } catch (e) { WPS.error = String((e && e.message) || e); return null; }
+  }
+  function waypointAwaken(id, silent) {
+    if (!WAYPOINT_SPOTS[id] || WPS.discovered[id]) return false;
+    WPS.discovered[id] = true;
+    WPS.awakens++; WPS.lastAwaken = { id: id, at: nowMs() };
+    var p = WPS.portals[id] || waypointCreatePortal(id);
+    if (p) { try { p.awaken(); } catch (e) {} }
+    if (!silent) { sfx('portal'); toast(icoSvg('lantern') + ' ' + WAYPOINT_SPOTS[id].name + ' 이동 포탈이 푸른빛으로 깨어났다'); }
+    autosave('waypoint');
+    return true;
+  }
+  function openWaypointUI(id) {
+    var cur = waypointCurrentId();
+    var wid = id || cur;
+    if (!wid || !WAYPOINT_SPOTS[wid]) return false;
+    if (!WPS.discovered[wid]) waypointAwaken(wid, false);
+    WPS.open = true; WPS.current = cur; WPS.opens++;
+    ensureWaypointUI();
+    if (WPS.ui) { try { WPS.ui.open({ current: cur, discovered: WPS.discovered }); } catch (e) { WPS.uiError = String((e && e.message) || e); } }
+    sfx('ui');
+    lastInteractKey = '@';
+    try { setInteract(null); } catch (e2) {}
+    return true;
+  }
+  function waypointRefreshInteract() {
+    try {
+      if (A1.mode === 'outdoor') setInteract(outdoorTarget());
+      else if (isNewZoneMode(A1.mode)) setInteract(zoneTarget());
+    } catch (e) {}
+  }
+  function closeWaypointUI() {
+    if (!WPS.open) return false;
+    WPS.open = false;
+    if (WPS.ui) { try { WPS.ui.close(); } catch (e) {} }
+    sfx('ui');
+    lastInteractKey = '@';
+    waypointRefreshInteract();
+    return true;
+  }
+  function waypointUiClosed() {
+    /* UI 모듈의 ✕·닫기 버튼 콜백 — 상태만 정리 */
+    if (WPS.open) { WPS.open = false; lastInteractKey = '@'; waypointRefreshInteract(); }
+  }
+  function waypointTravel(id) {
+    if (!WAYPOINT_SPOTS[id] || !WPS.discovered[id]) return false;
+    var cur = waypointCurrentId();
+    if (id === cur) return false;
+    WPS.open = false;
+    if (WPS.ui) { try { WPS.ui.close(); } catch (e) {} }
+    lastInteractKey = '@';
+    var ok = false;
+    if (id === 'village') ok = zoneTravel('village', 'waypoint', { via: 'waypoint' });
+    else if (id === 'watchtower') ok = zoneTravel('east_field', 'waypoint', { via: 'waypoint' });
+    if (ok) { WPS.travels++; WPS.lastTravel = { id: id, from: cur, at: nowMs() }; }
+    return ok;
+  }
+  function updateWaypointTag(id, spot, d) {
+    var tag = el('a1WaypointTag'); if (!tag) return;
+    if (d > 5.4) { if (tag.style.display !== 'none') tag.style.display = 'none'; return; }
+    var p = WPS.portals[id];
+    var topY = (p && p.group) ? p.group.position.y + 3.62 : ((WORLD.groundY ? WORLD.groundY(spot.x, spot.z) : 0) + 3.62);
+    var sp = toScreen(spot.x, topY, spot.z);
+    if (sp.behind) { tag.style.display = 'none'; return; }
+    tag.textContent = '이동 포탈 · ' + spot.name;
+    tag.style.left = sp.x.toFixed(1) + 'px'; tag.style.top = (sp.y - 4).toFixed(1) + 'px';
+    tag.style.display = 'block';
+  }
+  /** 고정 포탈 비주얼만 갱신(지연 생성 · 셰이더 · 빛 · 티끌) — 이동 포탈 창이 열려 루프가 잠시 멈춘 동안에도
+   *  밟는 순간의 「푸른빛 깨어남」 연출이 창 뒤에서 그대로 이어진다 */
+  function updateWaypointVisuals(dt) {
+    if (WPS.mod) {
+      if (!WPS.portals.village && A1.mode === 'outdoor' && portalTown() && portalTown().getScene) waypointCreatePortal('village');
+      if (!WPS.portals.watchtower && EXT.east.ctl && EXT.east.ctl.getScene) waypointCreatePortal('watchtower');
+    }
+    var camW = (WORLD && WORLD.cam) ? WORLD.cam : null;
+    if (WPS.portals.village) { try { WPS.portals.village.update(dt, camW); } catch (e) { WPS.error = String((e && e.message) || e); } }
+    if (WPS.portals.watchtower) {
+      var camE = (EXT.east.ctl && EXT.east.ctl.getCamera) ? EXT.east.ctl.getCamera() : camW;
+      try { WPS.portals.watchtower.update(dt, camE); } catch (e2) { WPS.error = String((e2 && e2.message) || e2); }
+    }
+  }
+  /** 매 프레임 — 고정 포탈 비주얼 + 밟으면 깨어남 + 이동 포탈 창 + 이름표 */
+  function updateWaypoints(dt) {
+    var curId = waypointCurrentId();
+    if (curId && !WPS.mod) loadWaypointMod();
+    updateWaypointVisuals(dt);
+    var tag = el('a1WaypointTag');
+    if (curId === null) { if (tag && tag.style.display !== 'none') tag.style.display = 'none'; return; }
+    var spot = WAYPOINT_SPOTS[curId];
+    var d = dist(player.x, player.z, spot.x, spot.z);
+    var R = (WPS.mod && WPS.mod.WAYPOINT_PORTAL_SPEC) ? WPS.mod.WAYPOINT_PORTAL_SPEC.triggerRadius : 1.45;
+    if (d <= R) {
+      if (!WPS.inside[curId]) {
+        WPS.inside[curId] = true;
+        if (!WPS.discovered[curId]) waypointAwaken(curId, false);
+        if (!WPS.open && !EXT.travel.busy) openWaypointUI(curId);
+      }
+    } else if (d > R + 0.85) {
+      WPS.inside[curId] = false;
+    }
+    updateWaypointTag(curId, spot, d);
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 개인 귀환 포탈 (portal_diablo_darkengine.js — 보랏빛 차원 균열 · 고정 포탈과 별도 색·모양)
+   *  · 탐험 슬롯 4번(푸른 오브) 또는 P 키 → 마을 광장 **서쪽 빈자리**(-9.8, 0.3)에 임시 생성
+   *  · 사냥터에서 열면: 방금 자리를 기억 → 광장 빈자리로 귀환 → 다시 밟으면 방금 자리 복귀 + 자동 소멸
+   *  · 마을에서 열면: 광장 빈자리에 열림 → 밟으면 방금 자리로 복귀 + 자동 소멸 (재방문 가능)
+   *  · r169 다크엔진 마을 씬(town.getScene())에 추가하고 매 프레임 update(dt, cam)
    * ══════════════════════════════════════════════════════════════════════════ */
   var PORTAL = {
     mod: null, loading: false, error: null,
-    obj: null, mode: null,          // 'toTown' | 'toField'
-    at: null,                       // {x, z} 현재 포탈 자리
-    anchor: null,                   // 직전 사냥터 좌표 {x, z, yaw}
-    casts: 0, enters: 0, trips: 0, lastTrip: null, graceT: 0
+    obj: null, mode: null,          // 'return' = 안으로 들어가면 방금 자리로 복귀
+    at: null,                       // {x, z} 현재 포탈 자리(항상 PERSONAL_SPOT)
+    anchor: null,                   // 방금 자리 {zone:'village'|'east_field', x, z, yaw}
+    casts: 0, enters: 0, trips: 0, lastTrip: null, graceT: 0, pendingReturn: null, disposes: 0
   };
-  var VILLAGE_PLAZA_RETURN = { x: 0.0, z: 4.2, yaw: Math.PI };
-  var FIELD_DEFAULT = { x: 19.5, z: 2.6, yaw: Math.PI / 2 };
   function portalTown() { return (WORLD.village && WORLD.village.town) || null; }
-  function portalInVillage(x, z) { return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(x, z, 0)); }
-  function portalLabelFor(mode) { return mode === 'toTown' ? '고향 마을 귀환 포탈' : '직전 사냥터로 돌아가는 포탈'; }
   function loadPortalMod(cb) {
     if (PORTAL.mod) { cb(PORTAL.mod); return; }
     if (PORTAL.loading) { setTimeout(function () { loadPortalMod(cb); }, 80); return; }
@@ -8257,42 +8453,54 @@
       .catch(function (e) { PORTAL.loading = false; PORTAL.error = String((e && e.message) || e); cb(null); });
   }
   function disposePortal() {
-    if (PORTAL.obj) { try { PORTAL.obj.dispose(); } catch (e) {} PORTAL.obj = null; }
+    if (PORTAL.obj) { try { PORTAL.obj.dispose(); } catch (e) {} PORTAL.obj = null; PORTAL.disposes++; }
     PORTAL.mode = null; PORTAL.at = null; PORTAL.graceT = 0;
-    var t = el('a1PortalTag'); if (t) t.style.display = 'none';
+    var t = el('a1PortalTag'); if (t) { t.style.display = 'none'; t.classList.remove('is-personal'); }
   }
-  function setPortalTag(text) {
-    var t = el('a1PortalTag'); if (t) { t.textContent = text || ''; t.style.display = text ? 'block' : 'none'; }
+  function setPortalTag(text, personal) {
+    var t = el('a1PortalTag'); if (!t) return;
+    t.textContent = text || ''; t.style.display = text ? 'block' : 'none';
+    t.classList.toggle('is-personal', !!personal);
   }
   function portalSummon() {
     if (S.dead) return false;
-    if (A1.mode !== 'outdoor') { toast(icoSvg('lantern') + ' 차원 포탈은 야외에서만 열린다'); return false; }
+    if (A1.mode !== 'outdoor' && A1.mode !== 'east') { toast(icoSvg('lantern') + ' 개인 귀환 포탈은 마을과 사냥터에서만 열린다'); return false; }
+    if (EXT.travel.busy) return false;
+    if (PORTAL.obj && PORTAL.mode) {
+      if (A1.mode === 'outdoor') { toast(icoSvg('lantern') + ' 개인 귀환 포탈이 이미 광장 빈자리에 열려 있다 — 들어가면 방금 자리로 돌아간다'); return false; }
+      return false;
+    }
     var town0 = portalTown();
     if (!town0 || !town0.getScene) { toast(icoSvg('lantern') + ' 마을이 아직 깨어나지 않았다 — 잠시 후 다시'); return false; }
     loadPortalMod(function (M) {
       if (!M || !M.createDiabloPortal) { toast('포탈을 열지 못했다 — 잠시 후 다시'); return; }
       var town2 = portalTown(); if (!town2 || !town2.getScene) return;
-      if (PORTAL.obj) disposePortal();        /* 새 포탈 생성 시 이전 포탈 자동 소멸 */
-      var yaw = player.yaw;
-      var px = clamp(player.x + Math.sin(yaw) * 1.45, W.bounds.minX + 1, W.bounds.maxX - 1);
-      var pz = clamp(player.z + Math.cos(yaw) * 1.45, W.bounds.minZ + 1, W.bounds.maxZ - 1);
-      var gy = WORLD.groundY(px, pz);
-      var mode = portalInVillage(player.x, player.z) ? 'toField' : 'toTown';
-      if (mode === 'toTown') PORTAL.anchor = { x: player.x, z: player.z, yaw: player.yaw };
+      if (PORTAL.obj) disposePortal();
+      var gy = (WORLD.village && WORLD.village.api && WORLD.village.api.getHeight) ? WORLD.village.api.getHeight(PERSONAL_SPOT.x, PERSONAL_SPOT.z) : 0.03;
+      var obj;
       try {
-        var obj = M.createDiabloPortal({
-          position: { x: px, y: gy, z: pz }, rotationY: yaw + Math.PI, label: portalLabelFor(mode),
-          autoLoop: false, audio: true, labelDom: true, intensity: 1.0, seed: (0x0d1ab10 + PORTAL.casts) >>> 0
+        obj = M.createDiabloPortal({
+          position: { x: PERSONAL_SPOT.x, y: gy, z: PERSONAL_SPOT.z }, rotationY: PERSONAL_SPOT.yaw, label: '개인 귀환 포탈',
+          autoLoop: false, audio: true, labelDom: true, intensity: 1.0, seed: (0x0d1ab10 + PORTAL.casts) >>> 0,
+          tint: [0.98, 0.60, 1.36], lightColor: 0x9a6bff
         });
         town2.getScene().add(obj.group);
-        PORTAL.obj = obj; PORTAL.mode = mode; PORTAL.at = { x: px, z: pz }; PORTAL.graceT = 0.45;
-        obj.open();
-        setPortalTag(portalLabelFor(mode));
       } catch (e) { PORTAL.error = String((e && e.message) || e); toast('포탈을 열지 못했다'); return; }
+      PORTAL.obj = obj; PORTAL.mode = 'return'; PORTAL.at = { x: PERSONAL_SPOT.x, z: PERSONAL_SPOT.z };
+      PORTAL.graceT = 1.2;
+      obj.open();
+      setPortalTag('개인 귀환 포탈', true);
       PORTAL.casts++;
       sfx('portal');
       if (WORLD.village) WORLD.village.forceRender = true;
-      toast(icoSvg('lantern') + (mode === 'toTown' ? ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 마을 광장으로 귀환한다' : ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 직전 사냥터로 돌아간다'));
+      if (A1.mode === 'east') {
+        PORTAL.anchor = { zone: 'east_field', x: player.x, z: player.z, yaw: player.yaw };
+        toast(icoSvg('lantern') + ' 개인 귀환 포탈이 광장 빈자리에 열렸다 — 다시 들어가면 방금 자리로 돌아간다');
+        zoneTravel('village', 'personal_portal', { via: 'personal_portal' });
+      } else {
+        PORTAL.anchor = { zone: 'village', x: player.x, z: player.z, yaw: player.yaw };
+        toast(icoSvg('lantern') + ' 개인 귀환 포탈이 광장 빈자리에 열렸다 — 들어가면 방금 자리로 돌아간다');
+      }
       A1.updateHud();
     });
     return true;
@@ -8300,50 +8508,47 @@
   function enterPortal() {
     if (!PORTAL.obj || !PORTAL.mode) return false;
     if (PORTAL.graceT > 0) return false;
-    var mode = PORTAL.mode;
-    var dest, label, zoneId, zoneName, zoneSub;
-    if (mode === 'toTown') {
-      dest = VILLAGE_PLAZA_RETURN; zoneId = 'village'; zoneName = '작은 고향 마을'; zoneSub = '광장 모닥불 곱 — 차원 포탈로 귀환했다';
-      label = portalLabelFor('toField');
-    } else {
-      dest = PORTAL.anchor || FIELD_DEFAULT; zoneId = 'east'; zoneName = '동쪽 초원 사냥터'; zoneSub = '차원 포탈 앞 — 직전 사냥터로 돌아왔다';
-      label = portalLabelFor('toTown');
-    }
+    var anchor = PORTAL.anchor;
+    if (!anchor) { toast(icoSvg('lantern') + ' 아직 돌아갈 자리가 없다'); return false; }
     try { PORTAL.obj.playEnterSound(); } catch (e) {}
     sfx('portal');
+    PORTAL.enters++; PORTAL.trips++;
+    PORTAL.lastTrip = { from: waypointCurrentId() || 'village', to: anchor.zone, at: nowMs() };
+    /* 자동 소멸 — 들어가면 포탈은 닫히며 사라진다(재방문은 슬롯을 다시 누르면 새로 열림) */
+    var obj = PORTAL.obj;
+    try { obj.close(); } catch (e2) {}
+    PORTAL.obj = null; PORTAL.mode = null; PORTAL.at = null; PORTAL.anchor = null; PORTAL.graceT = 0;
+    setPortalTag('', false);
+    setTimeout(function () { try { obj.dispose(); } catch (e3) {} PORTAL.disposes++; }, 520);
+    if (anchor.zone === 'east_field' && A1.mode !== 'east') {
+      /* 마을에서 다시 들어감 → 방금 전 사냥터 자리로 복귀 */
+      PORTAL.pendingReturn = { zone: 'east_field', x: anchor.x, z: anchor.z, yaw: anchor.yaw };
+      var ok = zoneTravel('east_field', 'fromVillage', { via: 'personal_portal_return' });
+      if (!ok) PORTAL.pendingReturn = null;
+      return ok;
+    }
+    /* 같은 월드(마을) 안 — 방금 자리로 직접 복귀 */
     var fade = el('a1PortalFade'); if (fade) fade.classList.add('is-on');
-    player.x = dest.x; player.z = dest.z; if (dest.yaw != null) player.yaw = dest.yaw;
+    player.x = anchor.x; player.z = anchor.z; if (anchor.yaw != null) player.yaw = anchor.yaw;
     player.group.position.set(player.x, WORLD.groundY(player.x, player.z), player.z);
     player.group.rotation.y = player.yaw;
-    /* 도착지 앞에 쌍둥이 포탈 — 모드 반전 + 재진입 유예 */
-    var yaw = player.yaw;
-    var nx = clamp(player.x + Math.sin(yaw) * 1.7, W.bounds.minX + 1, W.bounds.maxX - 1);
-    var nz = clamp(player.z + Math.cos(yaw) * 1.7, W.bounds.minZ + 1, W.bounds.maxZ - 1);
-    try {
-      PORTAL.obj.group.position.set(nx, WORLD.groundY(nx, nz), nz);
-      PORTAL.obj.group.rotation.y = yaw + Math.PI;
-      PORTAL.obj.setOpenness(1);
-      PORTAL.obj.setLabel(label);
-    } catch (e) {}
-    PORTAL.mode = mode === 'toTown' ? 'toField' : 'toTown';
-    PORTAL.at = { x: nx, z: nz };
-    PORTAL.graceT = 1.1;
-    setPortalTag(label);
-    PORTAL.enters++; PORTAL.trips++;
-    PORTAL.lastTrip = { from: mode === 'toTown' ? 'field' : 'village', to: mode === 'toTown' ? 'village' : 'field', at: nowMs() };
     if (WORLD.village) WORLD.village.forceRender = true;
-    setZone(zoneId, zoneName, zoneSub);
-    toast(icoSvg('lantern') + (mode === 'toTown' ? ' 고향 마을 광장으로 귀환했다' : ' 직전 사냥터로 돌아왔다'));
+    toast(icoSvg('lantern') + ' 방금 있던 자리로 돌아왔다');
     A1.updateHud();
     setTimeout(function () { var f = el('a1PortalFade'); if (f) f.classList.remove('is-on'); }, 260);
     return true;
   }
   function updatePortal(dt) {
-    if (!PORTAL.obj) return;
+    if (!PORTAL.obj) {
+      var tag0 = el('a1PortalTag'); if (tag0 && tag0.style.display !== 'none') tag0.style.display = 'none';
+      return;
+    }
     if (PORTAL.graceT > 0) PORTAL.graceT = Math.max(0, PORTAL.graceT - dt);
     var town = portalTown();
     if (!town || !town.getCamera) return;
-    try { PORTAL.obj.update(dt, town.getCamera()); } catch (e) { PORTAL.error = String((e && e.message) || e); }
+    /* 사냥터(다른 존)에서는 포탈이 마을 씬에만 있으므로 카메라를 넘기지 않는다(라벨 자동 숨김) */
+    var camFor = (A1.mode === 'outdoor') ? town.getCamera() : null;
+    try { PORTAL.obj.update(dt, camFor); } catch (e) { PORTAL.error = String((e && e.message) || e); }
     /* 한글 명패를 포탈 머리 위(2.75m)에 투영 — act1 탑다운 카메라에서도 이름이 또렷하게 */
     var tag = el('a1PortalTag');
     if (tag && PORTAL.at) {
@@ -8358,6 +8563,7 @@
   }
   A1.portalSummon = portalSummon;
   A1.portalEnter = enterPortal;
+
 
   /* ══════════════════════════════════════════════════════════════════════════
    * PR #843-3 군마(탈것) 실연결 — mount_system.js (호루라기·탑승 175%·하차·질주 210%·마상 베기·안장 가방 +12칸)
@@ -8513,12 +8719,48 @@
       loaded: !!PORTAL.mod, loading: !!PORTAL.loading, error: PORTAL.error,
       open: !!(o && o.state === 'open'), phase: o ? o.state : 'closed', openness: o ? Math.round(o.openness * 1000) / 1000 : 0,
       mode: PORTAL.mode, at: PORTAL.at, anchor: PORTAL.anchor, label: o && o.getLabel ? o.getLabel() : null,
+      spot: { x: PERSONAL_SPOT.x, z: PERSONAL_SPOT.z, yaw: PERSONAL_SPOT.yaw, arrive: PERSONAL_SPOT.arrive },
       inside: !!(o && PORTAL.at && o.isPlayerInside && o.isPlayerInside({ x: player.x, z: player.z })),
       graceT: Math.round(PORTAL.graceT * 100) / 100,
       casts: PORTAL.casts, enters: PORTAL.enters, trips: PORTAL.trips, lastTrip: PORTAL.lastTrip,
+      pendingReturn: PORTAL.pendingReturn ? { zone: PORTAL.pendingReturn.zone, x: PORTAL.pendingReturn.x, z: PORTAL.pendingReturn.z } : null,
       info: info ? { phase: info.phase, openness: info.openness, sparks: info.sparks, triangles: info.triangles, lightIntensity: info.lightIntensity, position: info.position } : null,
       scene: !!(o && o.group && o.group.parent)
     };
+  };
+  A1.waypointState = function () {
+    var defs = (WPS.ui && WPS.ui.defs) ? WPS.ui.defs : [
+      { id: 'village', name: '작은 고향 마을' }, { id: 'watchtower', name: '동쪽 망루' },
+      { id: 'arden_outer', name: '아덴 외성 대도시' }, { id: 'arden_inner', name: '아덴 내성 (성채)' }
+    ];
+    var cur = waypointCurrentId();
+    var list = [];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      list.push({ id: d.id, name: d.name, discovered: !!WPS.discovered[d.id], state: d.id === cur ? 'current' : (WPS.discovered[d.id] ? 'go' : 'locked') });
+    }
+    var pv = WPS.portals.village, pt = WPS.portals.watchtower;
+    return {
+      loaded: !!WPS.mod, loading: !!WPS.loading, error: WPS.error, uiReady: !!WPS.ui, uiError: WPS.uiError,
+      open: WPS.open, current: cur, opens: WPS.opens, awakens: WPS.awakens, travels: WPS.travels, lastTravel: WPS.lastTravel, lastAwaken: WPS.lastAwaken,
+      discovered: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
+      spots: WAYPOINT_SPOTS, inside: { village: !!WPS.inside.village, watchtower: !!WPS.inside.watchtower },
+      portals: {
+        village: pv ? Object.assign({ inScene: !!(pv.group && pv.group.parent) }, pv.getState()) : null,
+        watchtower: pt ? Object.assign({ inScene: !!(pt.group && pt.group.parent) }, pt.getState()) : null
+      },
+      list: list, ui: WPS.ui ? WPS.ui.state() : null
+    };
+  };
+  A1.waypointOpen = function (id) { return openWaypointUI(id || waypointCurrentId() || 'village'); };
+  A1.waypointClose = closeWaypointUI;
+  A1.waypointTravel = waypointTravel;
+  A1.waypointAwaken = function (id, silent) { return waypointAwaken(id, !!silent); };
+  A1.waypointDebugReset = function () {
+    WPS.discovered.village = false; WPS.discovered.watchtower = false;
+    for (var k in WPS.portals) if (WPS.portals[k]) { try { WPS.portals[k].setAwake(false, true); } catch (e) {} }
+    WPS.inside.village = false; WPS.inside.watchtower = false;
+    return true;
   };
 
   /* ══════════════════════════════════════════════════════════════════════════
@@ -8683,7 +8925,7 @@
   function ensureRouter() {
     if (EXT.router || EXT.routerLoading) return;
     EXT.routerLoading = true;
-    import('./act1_world_router.js?v=2').then(function (R) {
+    import('./act1_world_router.js?v=3').then(function (R) {
       EXT.routerMod = R;
       EXT.router = R.createWorldRouter({ hooks: ROUTER_HOOKS, initialZone: 'village', initialSpawn: 'default' });
       EXT.routerLoading = false; EXT.routerError = null;
@@ -9076,8 +9318,9 @@
     var bossDead = !!(st && st.bossDefeated);
     try { var rec = dungeonRec(zid); if (rec && rec.inst && rec.inst.returnToTown) rec.inst.returnToTown({ via: 'portal' }); } catch (e) {}
     if (bossDead) resetDungeon(zid, 'portal_after_boss');   /* 대장 처치 완료 후 포탈 이탈 → 전체 리셋 */
-    A1.lastPortalLeave = { zoneId: zid, bossDead: bossDead, progressKept: !bossDead, at: nowMs() };
-    return zoneTravel('east_field', DUNGEON_CAVE_KEY[zid] || 'fromVillage', { via: bossDead ? 'dungeon_portal_reset' : 'dungeon_portal_keep' });
+    A1.lastPortalLeave = { zoneId: zid, bossDead: bossDead, progressKept: !bossDead, to: 'village', at: nowMs() };
+    /* #65 (2026-12-28) — 던전 보스 홀 복귀 포탈을 타면 고향 마을 「사이드 이동 포탈」 앞으로 귀환 */
+    return zoneTravel('village', 'waypoint', { via: bossDead ? 'dungeon_portal_reset' : 'dungeon_portal_keep' });
   }
   A1.dungeonState = function () {
     var zid = (A1.mode === 'dungeon') ? EXT.zoneId : null;
@@ -9121,7 +9364,13 @@
     if (!mode) return false;
     EXT.zoneId = (zoneId === 'village') ? null : zoneId;
     A1.mode = mode;
-    if (zoneId === 'village') { WORLD.mode = 'outdoor'; showLayer3D(null); setInteriorActive(null, null); }
+    if (zoneId === 'village') {
+      WORLD.mode = 'outdoor'; showLayer3D(null); setInteriorActive(null, null);
+      /* #65 (2026-12-28) — 실내(오두막·촌장집)에서 라우터로 바로 마을에 들어올 때도 r169 실내 레이어(#a1Cabin3D·#a1Chief3D)를 끄기
+       * (r147 투명 오버레이 #a1Canvas 뒤 #a1Village3D 마을이 그대로 비치도록 — WORLD.exitToOutdoor 와 동일한 레이어 정리) */
+      var _cab = el('a1Cabin3D'); if (_cab) _cab.classList.add('a1-hidden');
+      var _chf = el('a1Chief3D'); if (_chf) _chf.classList.add('a1-hidden');
+    }
     else {
       WORLD.mode = 'zone';
       showLayer3D(mode === 'east' ? 'east' : 'zone');
@@ -9141,6 +9390,13 @@
       WORLD.isInVillageSafeZone = function () { return true; };
     }
     player.x = to.x; player.z = to.z; player.yaw = (typeof to.yaw === 'number' ? to.yaw : Math.PI);
+    /* #65 개인 귀환 포탈로 돌아오면 — 방금 전 사냥터 자리로 정확히 복귀 */
+    if (PORTAL.pendingReturn && PORTAL.pendingReturn.zone === zoneId) {
+      var _pr = PORTAL.pendingReturn; PORTAL.pendingReturn = null;
+      player.x = _pr.x; player.z = _pr.z; if (typeof _pr.yaw === 'number') player.yaw = _pr.yaw;
+    }
+    if (zoneId === 'village') WPS.inside.village = false;
+    if (zoneId === 'east_field') WPS.inside.watchtower = false;
     if (player.group && player.group.parent !== WORLD.scene) WORLD.scene.add(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
     setPlayerBlobVisibleExt(mode !== 'inn');
@@ -9622,6 +9878,8 @@
       return null;
     }
     if (A1.mode === 'east') {
+      /* #65 동쪽 망루 거점 이동 포탈 — 망루 남동 사이드(124.5, 9.0) */
+      if (dist(px, pz, WAYPOINT_SPOTS.watchtower.x, WAYPOINT_SPOTS.watchtower.z) < WAYPOINT_REACH) return 'waypoint';
       for (var i = 0; i < EAST_CAVES.length; i++) {
         var c = EAST_CAVES[i];
         if (dist(px, pz, c.x, c.z) < 2.6) return 'cave:' + c.zone;
@@ -9656,6 +9914,7 @@
     if (tgt === 'cryptDoor') { zoneTravel('well_secret', 'fromCryptDoor', { via: 'iron_door' }); return; }
     if (tgt === 'dungeonExit') { resetDungeon(EXT.zoneId, 'entrance'); zoneTravel('east_field', DUNGEON_CAVE_KEY[EXT.zoneId] || 'fromVillage', { via: 'entrance' }); return; }
     if (tgt === 'dungeonPortal') { leaveDungeonByPortal(); return; }
+    if (tgt === 'waypoint') { openWaypointUI('watchtower'); return; }
     if (tgt.indexOf('cave:') === 0) { zoneTravel(tgt.slice(5), 'fromField', { via: 'cave' }); return; }
   }
   function openNotePopup() {
@@ -9945,6 +10204,8 @@
      * 아래 chief 모드 브랜치가 카메라·WORLD.tick(다크엔진 촌장집 렌더)·r147 오버레이 렌더를 그대로 이어 간다. */
     /* 2026-12-26 — 마을 NPC 대화창이 열려 있으면 가방과 같은 방식으로 세계를 잠시 멈춘다 */
     if (NPC_TALK.open) { LOOP_LOCK = 'npctalk'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    /* #65 이동 포탈 창이 열려 있으면 세계를 잠시 멈춘다 — 단, 포탈의 푸른빛 깨어남 연출은 창 뒤에서 계속 */
+    if (WPS.open) { LOOP_LOCK = 'waypoint'; updateWaypointVisuals(dt); WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
     var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
     if (cin && cin.active && cin.kind === 'goddess') { LOOP_LOCK = 'goddess'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
@@ -9988,7 +10249,8 @@
     }
     var dkLoop = dogKit(); if (dkLoop && dkLoop.update) dkLoop.update(dt, rafT);   /* #18·#58·#60 — 동행 강아지 추적·비밀상자 탐지·요리 버프 */
     updateFx(dt);
-    updatePortal(dt);        /* PR #821 주인공 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
+    updatePortal(dt);        /* #65 개인 귀환 포탈(광장 서쪽 빈자리) — 매 프레임 셰이더/진입 판정 */
+    updateWaypoints(dt);     /* #65 거점 고정 이동 포탈 — 생성·셰이더/빛·밟으면 깨어남 + 이동 포탈 창 */
     WORLD.tick(rafT, dt);
     zoneExtTick(dt, rafT);   /* 2026-12-26: 새 존(여관·사냥터·던전·비밀 수로) r169 3D 레이어 갱신·렌더 + 마을 촌장님 NPC */
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
@@ -10318,6 +10580,9 @@
       setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
       /* 2026-12-26 1막 본편 개통 — 단일 월드 라우터(act1_world_router.js) 부트 + 마을 촌장님.glb 준비 */
       ensureRouter();
+      /* #65 이동 포탈(웨이포인트) 모듈·UI 미리 준비 — 첫 발걸음에 깨어나는 연출이 바로 뜨게 */
+      ensureWaypointUI();
+      loadWaypointMod();
       try { window.addEventListener('resize', function () { resizeZone3D(); }); } catch (e) {}
       if (WORLD.village && WORLD.village.town) ensureChiefNpc();
 
