@@ -1169,20 +1169,32 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     }
     job.run(Object.freeze({ THREE, renderer, frame: frames, id: job.id }));
   }
+  // A hook may retire this job and reuse its ID before returning. Compare
+  // record identity and publish only after the final external clock sample.
+  let pumping = false, resetCount = 0;
+  function ownsJob(job) {
+    return !state.disposed && jobs.get(job.id) === job && job.outcome === 'pending';
+  }
   function runOne(job) {
     job.attempts += 1;
     const t0 = nowMs();
-    let failed = false;
+    if (!ownsJob(job)) return null;
+    let outcome, message;
     try {
-      failed = compileJob(job) === false;
-      job.outcome = failed ? 'stale' : 'done';
+      outcome = compileJob(job) === false ? 'stale' : 'done';
     } catch (e) {
-      job.outcome = 'failed';
-      failed = true;
-      const msg = String((e && e.message) || e).slice(0, 240);
-      if (errors.length < 64) errors.push(Object.freeze({ id: job.id, kind: job.kind, message: msg }));
+      outcome = 'failed';
+      try { message = String((e && e.message) || e).slice(0, 240); }
+      catch { message = 'compile failed'; }
     }
+    if (!ownsJob(job)) return null;
     const t1 = nowMs();
+    if (!ownsJob(job)) return null;
+    job.outcome = outcome;
+    const failed = outcome !== 'done';
+    if (outcome === 'failed' && errors.length < 64) {
+      errors.push(Object.freeze({ id: job.id, kind: job.kind, message }));
+    }
     const measured = (t0 !== null && t1 !== null) ? Math.max(0, t1 - t0) : null;
     job.actualMs = measured;
     if (measured !== null) {
@@ -1207,7 +1219,18 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     return true;
   }
 
+  function idleFrame() {
+    return Object.freeze({ frame: frames, ran: 0, usedMs: 0, budgetMs: cur.budgetMs,
+      ids: Object.freeze([]), done: jobsDone, total: jobsAdded, remaining: queue.length,
+      complete: queue.length === 0, ranOverBudget: false, measuredLastFrame: null });
+  }
   function tickFrame() {
+    if (pumping || state.disposed) return idleFrame();
+    pumping = true;
+    try { return runFrameBatch(); } finally { pumping = false; }
+  }
+  function runFrameBatch() {
+    const generation = resetCount;
     frames += 1;
     let used = 0;
     let ran = 0;
@@ -1219,6 +1242,10 @@ export function createShaderPrewarm(THREE, renderer, opts) {
         if (ran > 0 && used + job.estMs > cur.budgetMs + 1e-9) break;
         if (ran === 0 && job.estMs > cur.budgetMs + 1e-9) overflowRuns += 1;
         const ok = runOne(job);
+        if (ok === null) {
+          if (state.disposed || resetCount !== generation) return idleFrame();
+          break;
+        }
         used += job.estMs; ran += 1; ids.push(job.id);
         if (!ok) frameErrors += 1;
       }
@@ -1242,16 +1269,24 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     return any ? round4(s) : null;
   }
   function drainAll() {
-    if (state.disposed) return Object.freeze({ ran: 0, done: jobsDone, errors: 0, complete: true });
-    let ran = 0; let errs = 0;
-    const saved = queue;
-    queue = saved.slice();
-    while (queue.length > 0) {
-      const job = queue[0];
-      const ok = runOne(job); ran += 1;
-      if (!ok) errs += 1;
+    if (pumping || state.disposed) {
+      return Object.freeze({ ran: 0, done: jobsDone, errors: 0, complete: queue.length === 0 });
     }
-    return Object.freeze({ ran, done: jobsDone, errors: errs, complete: queue.length === 0 });
+    pumping = true;
+    try {
+      const generation = resetCount;
+      let ran = 0, errs = 0;
+      while (queue.length > 0) {
+        const ok = runOne(queue[0]);
+        if (ok === null) {
+          if (resetCount !== generation) { ran = 0; errs = 0; }
+          break;
+        }
+        ran += 1;
+        if (!ok) errs += 1;
+      }
+      return Object.freeze({ ran, done: jobsDone, errors: errs, complete: queue.length === 0 });
+    } finally { pumping = false; }
   }
   function retirePending() {
     for (const job of queue) {
@@ -1261,6 +1296,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     queue = [];
   }
   function reset() {
+    resetCount += 1;
     retirePending(); jobs.clear(); completedOrder = [];
     seq = 0; frames = 0; framesWithWork = 0; jobsAdded = 0; jobsDone = 0; rejects = 0; compileCalls = 0; overflowRuns = 0;
     lastFrameUsedMs = 0; lastFrameJobs = 0; lastFrameJobsIds = Object.freeze([]); maxFrameUsedMs = 0; totalMeasuredMs = 0;
