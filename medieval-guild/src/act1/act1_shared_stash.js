@@ -2,7 +2,10 @@
  * 《꺼져가는 등불의 순례》 1막 — act1_shared_stash.js  (Batch 12 / PR #868 통합)
  *
  *   계정 공용 창고 — 계정(`acct_local_main`)의 4캐릭터(전사·궁수·마법사·도적)가 함께 쓰는 48칸 보관함(6×4 × 2페이지).
- *   저장 키: `darksalt_shared_stash_v1` (localStorage · ?mode=new 초기화)
+ *   저장 키: `darksalt_shared_stash_v1` (localStorage · 계정 공용 — 새 캐릭터 시작/?mode=new 로도 초기화하지 않는다)
+ *   · 2026-12-29 v2.1 (DOT 04:30 P0) — 입출고는 캐릭터 저장(saveNow)→창고 저장(persistStash) 결과를 모두 확인한 뒤에만 확정하고,
+ *     어느 하나라도 실패하면 메모리·캐릭터를 원상 복구하고 ok:false 를 돌려준다(복제/유실/거짓 성공 0).
+ *     일괄 이동은 인덱스가 아니라 장비 객체 UID(`uid`/`itemUid`) 기반 + 중복 요청 차단.
  *   · 2026-12-28 v2 — 24칸 → 48칸 확장(창고 1 · 창고 2) · 기존 24칸 세이브는 자동 확장(보관 물건 보존).
  *   · 정본 원장 maxSlots 도 48로 생성하고, 기존 24칸 스냅샷은 같은 계정 원장(48칸)으로 재입고해 승계한다.
  *
@@ -37,7 +40,7 @@ import { SKILL_ITEM_BY_ITEM_ID, SKILL_CATALOG, SKILL_BOOK_CHOICE_CATALOG } from 
  * 모듈 URL(?v=) 이중 로드로 인한 인스턴스 분리(상태 불일치)를 막기 위해 직접 import 하지 않는다. */
 
 export const MODULE_ID = 'act1_shared_stash';
-export const MODULE_VERSION = '2.0.0';
+export const MODULE_VERSION = '2.1.0';
 export const STORAGE_KEY = 'darksalt_shared_stash_v1';
 export const MAX_SLOTS = 48;                 /* 6×4 × 2페이지 = 48칸 (정본 HARD_MAX_SLOTS 60 이내) */
 export const SLOTS_PER_PAGE = 24;            /* 창고 1 · 창고 2 — 페이지당 6×4 */
@@ -98,14 +101,6 @@ function ping(kind) { if (!QUIET) sfx(kind); }
 let SNAP = null;
 let CANON = null;     // shared_stash_ledger_v1 state (frozen)
 
-function bootModeNew() {
-  try {
-    const A = a1();
-    const bm = (A && A.saveState) ? A.saveState().bootMode : null;
-    if (bm === 'new') return true;
-    return new URLSearchParams(win.location.search).get('mode') === 'new';
-  } catch (e) { return false; }
-}
 function freshSnap() {
   const r = createSharedStashState({ accountId: ACCOUNT_ID, characterIds: CHARACTER_IDS.slice(), maxSlots: MAX_SLOTS });
   if (!r || !r.ok) return null;
@@ -154,7 +149,8 @@ function upgradeCanonSlots(state) {
 }
 function loadStash() {
   if (SNAP && CANON) return SNAP;
-  if (bootModeNew()) { SNAP = freshSnap(); persistStash(); try { if (win.localStorage) win.localStorage.removeItem(STORAGE_KEY); } catch (e) {} return SNAP; }
+  /* 계정 공용 창고 — 새 캐릭터 시작(?mode=new)이나 다른 직업으로 갈아타도 지우지 않는다.
+   * 초기화는 오직 명시적 QA 리셋(qaResetAll/qaResetStashOnly) 또는 저장본이 없을 때의 새 생성뿐이다. */
   let raw = null;
   try { const s = win.localStorage ? win.localStorage.getItem(STORAGE_KEY) : null; raw = s ? JSON.parse(s) : null; } catch (e2) { raw = null; }
   if (raw && raw.v === 1 && raw.accountId === ACCOUNT_ID && raw.canon && typeof raw.canon.json === 'string') {
@@ -186,13 +182,82 @@ function loadStash() {
 function persistStash() {
   try {
     if (!SNAP || !CANON) return false;
+    const ls = win.localStorage;
+    if (!ls || typeof ls.setItem !== 'function') return false;   /* 저장소가 없으면 성공이라고 하지 않는다 */
+    const prevUpdatedAt = SNAP.updatedAt;
     SNAP.updatedAt = Date.now();
     SNAP.canon = { revision: CANON.revision, digest: CANON.stateDigest, json: serializeSharedStash(CANON).json };
-    if (win.localStorage) win.localStorage.setItem(STORAGE_KEY, JSON.stringify(SNAP));
+    const body = JSON.stringify(SNAP);
+    ls.setItem(STORAGE_KEY, body);
+    if (typeof ls.getItem === 'function') {
+      const back = ls.getItem(STORAGE_KEY);
+      if (back !== body) { SNAP.updatedAt = prevUpdatedAt; return false; }   /* 쓰기 확인 실패 = 저장 안 됨 */
+    }
     return true;
   } catch (e) { return false; }
 }
 function applyCanon(nextState) { CANON = nextState; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   P0 거래 커밋 도우미 — 캐릭터 저장 → 창고 저장 순서로 확인, 실패 시 원상 복구
+   ═══════════════════════════════════════════════════════════════════════════ */
+function charSaveNow() {
+  try {
+    const A = a1();
+    if (!A || typeof A.saveNow !== 'function') return { ok: true, skipped: true };
+    const r = A.saveNow();
+    if (!r || r.ok !== true) return { ok: false, reason: (r && (r.reason || r.error)) || 'save_failed' };
+    return { ok: true };
+  } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+}
+function restorePlainInPlace(target, source) {
+  if (!target || !source) return;
+  Object.keys(target).forEach(function (k) { delete target[k]; });
+  Object.keys(source).forEach(function (k) { target[k] = source[k]; });
+}
+function restoreBackpack(S, bp) {
+  if (!S || !Array.isArray(S.backpack) || !Array.isArray(bp)) return;
+  S.backpack.length = 0;
+  for (let i = 0; i < bp.length; i++) S.backpack.push(bp[i]);
+}
+function restoreJob(job, snap) {
+  if (!job || !snap) return;
+  Object.keys(job).forEach(function (k) { delete job[k]; });
+  Object.keys(snap).forEach(function (k) { job[k] = snap[k]; });
+}
+/* 실패 복구 — 메모리 원복 + 이미 써 버린 저장소가 있으면 원래 스냅샷으로 다시 되돌린다 */
+function rollbackAfterStashFail(before, revertChar) {
+  SNAP = before.snap; CANON = before.canon;
+  if (revertChar) { try { revertChar(); } catch (e) {} }
+  try { if (SNAP && CANON) persistStash(); } catch (e) {}
+}
+function rollbackAfterCharFail(before, revertChar) {
+  SNAP = before.snap; CANON = before.canon;
+  if (revertChar) { try { revertChar(); } catch (e) {} }
+}
+
+/* 장비 객체 UID — 가방의 같은 도감 id 라도 다른 객체면 다른 UID(외부 uid/itemUid 우선, 없으면 객체별 일련번호) */
+const GEAR_UID_WEAK = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+let GEAR_UID_SEQ = 0;
+function ensureGearUid(it) {
+  if (!it || typeof it !== 'object') return null;
+  if (typeof it.uid === 'string' && it.uid) return it.uid;
+  if (typeof it.itemUid === 'string' && it.itemUid) return it.itemUid;
+  if (GEAR_UID_WEAK) {
+    let v = GEAR_UID_WEAK.get(it);
+    if (!v) { v = 'cg' + (++GEAR_UID_SEQ).toString(36); GEAR_UID_WEAK.set(it, v); }
+    return v;
+  }
+  if (typeof it.__stashUid === 'string' && it.__stashUid) return it.__stashUid;
+  try { Object.defineProperty(it, '__stashUid', { value: 'cg' + (++GEAR_UID_SEQ).toString(36), enumerable: false, configurable: true }); return it.__stashUid; } catch (e) { return null; }
+}
+function findGearIndexByUid(bp, uid) {
+  if (!Array.isArray(bp) || !uid) return -1;
+  for (let i = 0; i < bp.length; i++) { if (ensureGearUid(bp[i]) === uid) return i; }
+  return -1;
+}
+let BATCH_BUSY = false;
+
 function nextStashTx() { SNAP.txSeq = (SNAP.txSeq | 0) + 1; return 'stx_' + SNAP.txSeq.toString(36); }
 function nextStashReceipt() { SNAP.receiptSeq = (SNAP.receiptSeq | 0) + 1; return 'src_' + SNAP.receiptSeq.toString(36); }
 function nextHostUid(kind) { SNAP.host.seq = (SNAP.host.seq | 0) + 1; return 'st_' + (kind === 'gear' ? 'g' : 'm') + SNAP.host.seq.toString(36); }
@@ -228,6 +293,7 @@ export function depositBook(uid) {
   else if (sc && sc.qty === 1 && !sc.consumed) { itemId = CHANGE_SCROLL_ITEM_ID; isScroll = true; }
   else return { ok: false, error: 'ITEM_NOT_OWNED', message: '가방에 없는 스킬책이다' };
 
+  const before = { snap: clone(SNAP), canon: CANON, job: clone(job) };
   const txId = nextStashTx();
   let res = null;
   try {
@@ -235,8 +301,9 @@ export function depositBook(uid) {
       accountId: ACCOUNT_ID, characterId: charIdNow(), txId: txId, expectedRevision: CANON.revision,
       item: { itemUid: uid, itemId: itemId, qty: 1 },
     });
-  } catch (e) { return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
+  } catch (e) { SNAP = before.snap; CANON = before.canon; return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
   if (!res || !res.ok) {
+    SNAP = before.snap; CANON = before.canon;
     const m = res && res.error === 'STASH_FULL' ? '공유 창고 48칸이 가득 찼다' : ('맡기지 못했다 (' + (res && res.error) + ')');
     return { ok: false, error: res ? res.error : 'FAILED', detail: res ? res.detail : null, message: m };
   }
@@ -249,10 +316,27 @@ export function depositBook(uid) {
   } else {
     job.books.splice(bidx, 1);
   }
-  J().persistState();
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit', uid: uid, itemId: itemId, at: Date.now(), txId: txId };
-  persistStash();
+  /* ① 캐릭터 저장 확인 → ② 창고 저장 확인. 어느 하나라도 실패하면 메모리·저장본 모두 원상 복구 */
+  const cs = charSaveNow();
+  let jp = false;
+  if (cs.ok) { try { jp = J().persistState() === true; } catch (e) { jp = false; } }
+  const revert = function (rewrite) {
+    restoreJob(job, before.job);
+    if (rewrite) {
+      if (cs.ok) charSaveNow();
+      if (jp) { try { J().persistState(); } catch (e) {} }
+    }
+  };
+  if (!cs.ok || !jp) {
+    rollbackAfterCharFail(before, function () { revert(true); });
+    return { ok: false, error: 'SAVE_FAILED', reason: !cs.ok ? (cs.reason || 'save_failed') : 'job_save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, function () { revert(true); });
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
+  }
   ping('ui');
   say('공유 창고에 맡김 — ' + itemLabel(itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: uid, itemId: itemId, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
@@ -262,16 +346,17 @@ export function withdrawCanonical(itemUid) {
   loadStash();
   const item = CANON.items.filter(function (it) { return it.itemUid === itemUid; })[0];
   if (!item) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
+  const job = J().getState();
+  const before = { snap: clone(SNAP), canon: CANON, job: clone(job) };
   const txId = nextStashTx();
   let res = null;
   try {
     res = withdrawFromSharedStash(CANON, {
       accountId: ACCOUNT_ID, characterId: charIdNow(), txId: txId, expectedRevision: CANON.revision, itemUid: itemUid,
     });
-  } catch (e) { return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
-  if (!res || !res.ok) return { ok: false, error: res ? res.error : 'FAILED', detail: res ? res.detail : null, message: '꺼내지 못했다 (' + (res && res.error) + ')' };
+  } catch (e) { SNAP = before.snap; CANON = before.canon; return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
+  if (!res || !res.ok) { SNAP = before.snap; CANON = before.canon; return { ok: false, error: res ? res.error : 'FAILED', detail: res ? res.detail : null, message: '꺼내지 못했다 (' + (res && res.error) + ')' }; }
   applyCanon(res.state);
-  const job = J().getState();
   const gotUid = res.withdrawnItemUid || itemUid;
   if (res.itemId === CHANGE_SCROLL_ITEM_ID) {
     const st = job.scrolls[itemUid];
@@ -285,10 +370,24 @@ export function withdrawCanonical(itemUid) {
   } else {
     job.books.push({ uid: gotUid, itemId: res.itemId });
   }
-  J().persistState();
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw', uid: gotUid, itemId: res.itemId, at: Date.now(), txId: txId };
-  persistStash();
+  const cs = charSaveNow();
+  let jp = false;
+  if (cs.ok) { try { jp = J().persistState() === true; } catch (e) { jp = false; } }
+  const revert = function () {
+    restoreJob(job, before.job);
+    if (cs.ok) charSaveNow();
+    if (jp) { try { J().persistState(); } catch (e) {} }
+  };
+  if (!cs.ok || !jp) {
+    rollbackAfterCharFail(before, revert);
+    return { ok: false, error: 'SAVE_FAILED', reason: !cs.ok ? (cs.reason || 'save_failed') : 'job_save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, revert);
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
+  }
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: gotUid, itemId: res.itemId, skillId: res.skillId || null, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
@@ -320,14 +419,18 @@ function gearIconUrl(it) {
   return null;
 }
 
-export function depositGear(backpackIndex) {
+export function depositGear(indexOrUid) {
   loadStash();
   const A = a1(); const S = A && A.S;
   if (!S || !Array.isArray(S.backpack)) return { ok: false, error: 'NO_GAME', message: '가방을 읽지 못했다' };
-  const idx = backpackIndex | 0;
-  const it = S.backpack[idx];
+  /* 숫자 인자는 단일 선택 UI·기존 QA 호환용 인덱스. 일괄 이동은 반드시 UID 문자열로 찾는다 */
+  let idx = -1;
+  if (typeof indexOrUid === 'number') idx = indexOrUid | 0;
+  else if (typeof indexOrUid === 'string' && indexOrUid) idx = findGearIndexByUid(S.backpack, indexOrUid);
+  const it = idx >= 0 ? S.backpack[idx] : null;
   if (!it) return { ok: false, error: 'ITEM_NOT_FOUND', message: '가방에 없는 장비다' };
   if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
+  const before = { snap: clone(SNAP), canon: CANON, bp: S.backpack.slice() };
   const uid = nextHostUid('gear');
   SNAP.host.items.push({
     uid: uid, kind: 'gear', key: String(it.id || ''), name: String(it.name || '장비'),
@@ -336,7 +439,17 @@ export function depositGear(backpackIndex) {
   S.backpack.splice(idx, 1);
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_gear', uid: uid, itemId: it.id || null, at: Date.now() };
-  persistStash();
+  /* ① 캐릭터 저장 확인 → ② 창고 저장 확인. 실패 시 메모리·캐릭터·저장본 원상 복구 */
+  const cs = charSaveNow();
+  const revert = function () { restoreBackpack(S, before.bp); if (cs.ok) charSaveNow(); };
+  if (!cs.ok) {
+    rollbackAfterCharFail(before, function () { restoreBackpack(S, before.bp); });
+    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, revert);
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
+  }
   ping('ui');
   say('공유 창고에 맡김 — ' + (it.name || '장비') + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -351,11 +464,21 @@ export function withdrawGear(uid) {
   if (idx < 0) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 장비다' };
   const h = SNAP.host.items[idx];
   if (!h.snapshot || typeof h.snapshot !== 'object') return { ok: false, error: 'SNAPSHOT_MISSING', message: '장비 기록이 손상되었다' };
+  const before = { snap: clone(SNAP), canon: CANON, bp: S.backpack.slice() };
   S.backpack.push(clone(h.snapshot));
   SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_gear', uid: uid, itemId: h.key, at: Date.now() };
-  persistStash();
+  const cs = charSaveNow();
+  const revert = function () { restoreBackpack(S, before.bp); if (cs.ok) charSaveNow(); };
+  if (!cs.ok) {
+    rollbackAfterCharFail(before, function () { restoreBackpack(S, before.bp); });
+    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, revert);
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
+  }
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + h.name + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -375,17 +498,27 @@ export function depositMaterial(key, qty) {
   let moved = 0;
   if (stack) {
     moved = Math.min(n, 99 - stack.qty);
-    stack.qty += moved;
   } else {
     if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
     moved = n;
-    SNAP.host.items.push({ uid: nextHostUid('mat'), kind: 'material', key: key, name: MAT_LABEL[key], qty: moved, depositedBy: charIdNow(), snapshot: null });
   }
   if (moved <= 0) return { ok: false, error: 'STACK_QTY_EXCEEDED', message: '같은 재료 스택이 99개로 가득 찼다' };
+  const before = { snap: clone(SNAP), canon: CANON, mats: clone(S.mats) };
+  if (stack) stack.qty += moved;
+  else SNAP.host.items.push({ uid: nextHostUid('mat'), kind: 'material', key: key, name: MAT_LABEL[key], qty: moved, depositedBy: charIdNow(), snapshot: null });
   S.mats[key] = have - moved;
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_material', key: key, qty: moved, at: Date.now() };
-  persistStash();
+  const cs = charSaveNow();
+  const revert = function () { restorePlainInPlace(S.mats, before.mats); if (cs.ok) charSaveNow(); };
+  if (!cs.ok) {
+    rollbackAfterCharFail(before, function () { restorePlainInPlace(S.mats, before.mats); });
+    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, revert);
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
+  }
   ping('ui');
   say('공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -400,12 +533,22 @@ export function withdrawMaterial(uid, qty) {
   if (idx < 0) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 재료다' };
   const h = SNAP.host.items[idx];
   let n = Math.max(1, Math.min(h.qty, qty == null ? h.qty : (qty | 0)));
+  const before = { snap: clone(SNAP), canon: CANON, mats: clone(S.mats) };
   S.mats[h.key] = (S.mats[h.key] | 0) + n;
   h.qty -= n;
   if (h.qty <= 0) SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_material', key: h.key, qty: n, at: Date.now() };
-  persistStash();
+  const cs = charSaveNow();
+  const revert = function () { restorePlainInPlace(S.mats, before.mats); if (cs.ok) charSaveNow(); };
+  if (!cs.ok) {
+    rollbackAfterCharFail(before, function () { restorePlainInPlace(S.mats, before.mats); });
+    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
+  }
+  if (!persistStash()) {
+    rollbackAfterStashFail(before, revert);
+    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
+  }
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + h.name + ' ×' + n + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -493,7 +636,9 @@ export function listCarried(filter) {
   if (S && Array.isArray(S.backpack)) {
     S.backpack.forEach(function (it, i) {
       if (f !== 'all' && f !== 'gear') return;
-      out.push({ key: 'g:' + i, source: 'gear', idx: i, uid: null, name: it.name || (it.id || '장비'), sub: '장비 · 가방', detail: gearStatLine(it), qty: 1, rarity: it.rarity || 'common', rarityKo: ({ common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설', set: '세트', unique: '유니크', mythic: '신화' })[it.rarity] || (it.rarity || '일반'), icon: gearIconUrl(it) });
+      /* 인덱스가 아니라 장비 객체의 안정 UID 로 키를 만든다 — 가방 순서가 밀려도 다른 장비가 선택되지 않는다 */
+      const guid = ensureGearUid(it);
+      out.push({ key: 'g:' + (guid || ('i' + i)), source: 'gear', idx: i, uid: guid, name: it.name || (it.id || '장비'), sub: '장비 · 가방', detail: gearStatLine(it), qty: 1, rarity: it.rarity || 'common', rarityKo: ({ common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설', set: '세트', unique: '유니크', mythic: '신화' })[it.rarity] || (it.rarity || '일반'), icon: gearIconUrl(it) });
     });
   }
   if (S && S.mats) {
@@ -523,56 +668,67 @@ export function listCarried(filter) {
 /* ═══════════════════════════════════════════════════════════════════════════
    그룹 일괄 이동 — 선택한 칸들을 한 번에 맡기기 / 꺼내기
    ═══════════════════════════════════════════════════════════════════════════ */
-function gearKeyIndex(k) {
-  if (typeof k !== 'string' || k.indexOf('g:') !== 0) return -1;
-  const n = parseInt(k.slice(2), 10);
-  return Number.isFinite(n) ? n : -1;
+/* 중복 요청 차단 — 같은 키/UID 를 한 번만 남기고 몇 건이 중복이었는지 센다 */
+function dedupeRequests(list) {
+  const seen = new Set(); const out = []; let dup = 0;
+  for (let i = 0; i < list.length; i++) {
+    const k = list[i];
+    if (seen.has(k)) { dup += 1; continue; }
+    seen.add(k); out.push(k);
+  }
+  return { list: out, duplicates: dup };
 }
+const BATCH_CRITICAL = { STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, NO_GAME: 1 };
 export function depositBatch(keys) {
   loadStash();
-  const list = Array.isArray(keys) ? keys.slice() : [];
-  if (!list.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
-  /* 장비는 가방 인덱스가 밀리지 않게 뒤에서부터 맡긴다 */
-  const ordered = list.slice().sort(function (a, b) { return gearKeyIndex(b) - gearKeyIndex(a); });
+  if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };
+  const raw = Array.isArray(keys) ? keys.filter(function (x) { return typeof x === 'string' && x; }) : [];
+  if (!raw.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
+  const deduped = dedupeRequests(raw);
+  const ordered = deduped.list;
   let moved = 0; let lastErr = null;
-  QUIET = true;
+  BATCH_BUSY = true; QUIET = true;
   try {
     for (let i = 0; i < ordered.length; i++) {
       const k = ordered[i]; let r = null;
-      if (k.indexOf('g:') === 0) r = depositGear(gearKeyIndex(k));
+      /* 장비 키(g:<UID>)는 반드시 정확한 UID 로만 찾는다 — 인덱스로 오해석하지 않는다 */
+      if (k.indexOf('g:') === 0) r = depositGear(k.slice(2));
       else if (k.indexOf('m:') === 0) r = depositMaterial(k.slice(2), 99);
       else if (k.indexOf('b:') === 0 || k.indexOf('s:') === 0) r = depositBook(k.slice(2));
       else r = { ok: false, error: 'UNKNOWN_KEY', message: '알 수 없는 물건이다' };
-      if (r && r.ok) moved += 1; else { lastErr = r; if (r && r.error === 'STASH_FULL') break; }
+      if (r && r.ok) moved += 1; else { lastErr = r; if (r && BATCH_CRITICAL[r.error]) break; }
     }
-  } finally { QUIET = false; }
-  const failed = list.length - moved;
+  } finally { BATCH_BUSY = false; QUIET = false; }
+  const failed = ordered.length - moved;
   let msg = '';
-  if (moved > 0) { sfx('ui'); toast('공유 창고에 ' + moved + '개 맡김 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 자리 부족으로 남음') : '')); }
+  if (moved > 0) { sfx('ui'); toast('공유 창고에 ' + moved + '개 맡김 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 맡기지 못함') : '')); }
   if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 맡기지 못했다';
-  return { ok: moved > 0, moved: moved, failed: failed, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
+  return { ok: moved > 0, moved: moved, failed: failed, duplicates: deduped.duplicates, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
 }
 export function withdrawBatch(uids) {
   loadStash();
-  const list = Array.isArray(uids) ? uids.filter(function (x) { return typeof x === 'string'; }) : [];
-  if (!list.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
+  if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };
+  const raw = Array.isArray(uids) ? uids.filter(function (x) { return typeof x === 'string' && x; }) : [];
+  if (!raw.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
+  const deduped = dedupeRequests(raw);
+  const ordered = deduped.list;
   let moved = 0; let lastErr = null;
-  QUIET = true;
+  BATCH_BUSY = true; QUIET = true;
   try {
-    for (let i = 0; i < list.length; i++) {
-      const uid = list[i]; let r = null;
+    for (let i = 0; i < ordered.length; i++) {
+      const uid = ordered[i]; let r = null;
       if (CANON.items.some(function (it) { return it.itemUid === uid; })) r = withdrawCanonical(uid);
       else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'gear'; })) r = withdrawGear(uid);
       else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'material'; })) r = withdrawMaterial(uid, null);
       else r = { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
-      if (r && r.ok) moved += 1; else lastErr = r;
+      if (r && r.ok) moved += 1; else { lastErr = r; if (r && BATCH_CRITICAL[r.error]) break; }
     }
-  } finally { QUIET = false; }
-  const failed = list.length - moved;
+  } finally { BATCH_BUSY = false; QUIET = false; }
+  const failed = ordered.length - moved;
   let msg = '';
   if (moved > 0) { sfx('ui'); toast('공유 창고에서 ' + moved + '개 꺼냄 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 꺼내지 못함') : '')); }
   if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 꺼내지 못했다';
-  return { ok: moved > 0, moved: moved, failed: failed, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
+  return { ok: moved > 0, moved: moved, failed: failed, duplicates: deduped.duplicates, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -740,7 +896,7 @@ function onFootAction() {
     const v = pool.filter(function (x) { return x.key === key; })[0];
     if (!v) { clearFocus(); render(); return; }
     if (side === 'carry') {
-      if (v.source === 'gear') r = depositGear(v.idx);
+      if (v.source === 'gear') r = depositGear(v.uid);   /* 인덱스가 아닌 장비 UID — 선택 뒤 가방이 바뀌어도 다른 장비를 맡기지 않는다 */
       else if (v.source === 'material') r = depositMaterial(v.matKey || v.key, v.qty);
       else r = depositBook(v.uid);
       UI.lastAction = r ? { act: 'deposit-' + v.source, key: key, ok: !!r.ok, error: r.error || null, message: r.message || null, at: Date.now() } : null;
@@ -755,7 +911,8 @@ function onFootAction() {
   else UI.msg = (r && r.message) || '';
   clearSelection(); clearFocus();
   render();
-  try { const A = a1(); if (r && r.ok && A && A.saveNow) A.saveNow(); } catch (e) {}
+  /* 입출고 함수가 내부에서 saveNow·persistStash 결과를 확인하고 커밋(실패 시 롤백)하므로
+   * UI 는 반환된 r.ok 만 믿는다 — 반환값을 무시한 별도 저장 호출 없음. */
 }
 
 function cellHtml(side, v) {

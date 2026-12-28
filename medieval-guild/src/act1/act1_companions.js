@@ -1084,6 +1084,7 @@
     if (dom.hall) dom.hall.classList.add('cp-hidden');
     hallNoteMsg = null; hallNoteKind = '';
     stopShowcase();
+    cancelShowcasePending();
     return true;
   }
 
@@ -1250,10 +1251,13 @@
    * ══════════════════════════════════════════════════════════════════════════ */
   var hallSel = 'merc_warrior';
   var SH = {
-    version: '2.0.0', state: 'idle', error: null,
+    version: '2.1.0', state: 'idle', error: null,
     renderer: null, scene: null, camera: null, canvas: null,
     pivot: null, spin: null, model: null, currentId: null,
     cache: {}, loadingId: null,
+    /* P1 — 요청 세대(generation) + id별 pending 토큰: A→B→A 빠른 전환 중 도착하는
+     *  stale B 실패 / 옛 A 성공이 현재 상태·모델·오류를 더럽히지 않게 한다. */
+    reqSeq: 0, pending: {}, loadErrors: {},
     yaw: 0.30, dragging: false, dragId: null, lastX: 0, lastDragAt: 0,
     running: false, rafId: 0, lastT: 0, frames: 0, w: 0, h: 0, camDist: 0, pedTop: 0.260, contexts: 0
   };
@@ -1463,18 +1467,26 @@
     SH.camera.updateProjectionMatrix();
   }
 
+  function selectedShowcaseState() {
+    var merc = mercById(hallSel);
+    var id = merc ? merc.id : null;
+    var cached = !!(id && SH.cache[id]);
+    var pending = !!(id && SH.pending[id]);
+    var ready = !!(cached && SH.currentId === id && SH.state === 'ready');
+    var failed = !!(id && !cached && !pending && SH.loadErrors[id]);
+    return { id: id, cached: cached, pending: pending, ready: ready, failed: failed };
+  }
   function updateShowcaseUi() {
     var st = document.getElementById('cpHallStage3d');
     if (!st) return;
-    var merc = mercById(hallSel);
-    var ready = !!(merc && SH.cache[merc.id] && SH.currentId === merc.id && SH.state === 'ready');
-    st.setAttribute('data-model', merc ? merc.id : '');
-    st.setAttribute('data-state', ready ? 'ready' : (SH.state === 'error' ? 'error' : 'loading'));
-    st.classList.toggle('is-ready', ready);
+    var sel = selectedShowcaseState();
+    st.setAttribute('data-model', sel.id || '');
+    st.setAttribute('data-state', sel.ready ? 'ready' : (sel.failed ? 'error' : 'loading'));
+    st.classList.toggle('is-ready', sel.ready);
     var load = document.getElementById('cpHallLoad');
     if (load) {
-      load.style.display = ready ? 'none' : 'flex';
-      load.textContent = (SH.state === 'error' && SH.loadingId === null) ? '3D 모델을 불러오지 못했습니다' : '3D 모델 불러오는 중…';
+      load.style.display = sel.ready ? 'none' : 'flex';
+      load.textContent = sel.failed ? '3D 모델을 불러오지 못했습니다' : '3D 모델 불러오는 중…';
     }
   }
 
@@ -1483,38 +1495,76 @@
     if (!obj || !SH.spin) return false;
     while (SH.spin.children.length) SH.spin.remove(SH.spin.children[0]);
     SH.spin.add(obj);
-    SH.model = obj; SH.currentId = id; SH.state = 'ready';
+    SH.model = obj; SH.currentId = id; SH.state = 'ready'; SH.error = null;
     updateShowcaseUi();
     return true;
+  }
+  /* 진행 중 요청 전부 무효화 — 도착해도 이제 pending 토큰이 없어 무시된다 */
+  function cancelShowcasePending() {
+    var keys = Object.keys(SH.pending);
+    for (var i = 0; i < keys.length; i++) delete SH.pending[keys[i]];
+    SH.loadingId = null;
+  }
+  function showcaseFail(id, token, err) {
+    if (SH.pending[id] !== token) return;   /* stale failure — 현재 상태 건드리지 않음 */
+    delete SH.pending[id];
+    SH.loadErrors[id] = err;
+    if (SH.loadingId === id) SH.loadingId = null;
+    /* 현재 선택된 용병일 때만 상태·오류 반영 */
+    if (hallSel === id && SH.currentId !== id) { SH.state = 'error'; SH.error = err; }
+    updateShowcaseUi();
   }
 
   function showcaseLoad(id) {
     var T = shThree(); var merc = mercById(id);
     if (!T || !merc) return false;
     if (!ensureShowcase()) { updateShowcaseUi(); return false; }
-    if (SH.cache[id]) { if (SH.currentId !== id) attachShowcaseModel(id); updateShowcaseUi(); return true; }
-    if (SH.loadingId === id) { updateShowcaseUi(); return true; }
+    if (SH.cache[id]) {
+      SH.error = null;
+      if (SH.currentId !== id) attachShowcaseModel(id);
+      SH.loadingId = SH.pending[id] ? id : null;
+      updateShowcaseUi();
+      return true;
+    }
+    /* 같은 id 요청이 이미 진행 중이면 새로 시작하지 않고 선택만 되돌린다 (A→B→A 시 중복 로드 0) */
+    if (SH.pending[id]) {
+      SH.loadingId = id;
+      if (hallSel === id && !SH.cache[id] && !SH.loadErrors[id]) SH.state = 'loading';
+      updateShowcaseUi();
+      return true;
+    }
     if (!T.GLTFLoader) { SH.state = 'error'; SH.error = 'gltf-loader-missing'; updateShowcaseUi(); return false; }
-    SH.loadingId = id; SH.loadingFailure = null;
+    var token = ++SH.reqSeq;
+    SH.pending[id] = token;
+    SH.loadingId = id;
+    SH.error = null;
     if (SH.currentId !== id) { SH.state = 'loading'; }
     updateShowcaseUi();
     try {
       new T.GLTFLoader().load(merc.glb, function (gltf) {
+        if (SH.pending[id] !== token) return;   /* stale success — 무시(캐시·모델·상태 오염 0) */
         try {
-          var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]);
-          if (!sc) { SH.loadingId = null; SH.state = 'error'; SH.error = 'empty-glb'; updateShowcaseUi(); return; }
+          var sc = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]));
+          if (!sc) { showcaseFail(id, token, 'empty-glb'); return; }
           var obj = normalizeMercModel(T, sc, merc.height || 1.82);
+          delete SH.pending[id];
           SH.cache[id] = obj;
+          delete SH.loadErrors[id];
           if (SH.loadingId === id) SH.loadingId = null;
+          SH.error = null;
           if (hallOpen && hallSel === id) attachShowcaseModel(id);
           updateShowcaseUi();
-        } catch (e) { if (SH.loadingId === id) SH.loadingId = null; SH.error = String((e && e.message) || e); if (hallSel === id) SH.state = 'error'; updateShowcaseUi(); }
+        } catch (e) {
+          if (SH.pending[id] !== token) return;
+          showcaseFail(id, token, String((e && e.message) || e));
+        }
       }, undefined, function () {
-        if (SH.loadingId === id) SH.loadingId = null;
-        SH.error = 'glb-load-failed:' + id; if (hallSel === id) SH.state = 'error'; updateShowcaseUi();
+        if (SH.pending[id] !== token) return;   /* stale failure — 무시 */
+        showcaseFail(id, token, 'glb-load-failed:' + id);
       });
     } catch (e) {
-      SH.loadingId = null; SH.state = 'error'; SH.error = String((e && e.message) || e); updateShowcaseUi(); return false;
+      if (SH.pending[id] === token) showcaseFail(id, token, String((e && e.message) || e));
+      return false;
     }
     return true;
   }
@@ -1705,7 +1755,7 @@
         cards: cards, slots: slots, name: tk('.cp-h2-name'), skill: tk('.cp-h2-skill'), cost: tk('.cp-h2-cost'),
         chips: (function () { var out = [], l = dom.hall ? dom.hall.querySelectorAll('.cp-h2-chip') : []; for (var j = 0; j < l.length; j++) out.push(l[j].textContent.replace(/\s+/g, ' ').trim()); return out; })(),
         action: act ? { label: act.textContent, disabled: !!act.disabled, hire: act.getAttribute('data-hire'), dismiss: act.getAttribute('data-dismiss') } : null,
-        showcase: { state: SH.state, error: SH.error, currentId: SH.currentId, loadingId: SH.loadingId, cached: Object.keys(SH.cache), yaw: Math.round(SH.yaw * 1000) / 1000, frames: SH.frames, running: SH.running, dragging: SH.dragging, w: SH.w, h: SH.h, camDist: Math.round(SH.camDist * 100) / 100, contexts: SH.contexts,
+        showcase: { state: SH.state, error: SH.error, currentId: SH.currentId, loadingId: SH.loadingId, cached: Object.keys(SH.cache), pending: Object.keys(SH.pending), loadErrors: Object.assign({}, SH.loadErrors), reqSeq: SH.reqSeq, yaw: Math.round(SH.yaw * 1000) / 1000, frames: SH.frames, running: SH.running, dragging: SH.dragging, w: SH.w, h: SH.h, camDist: Math.round(SH.camDist * 100) / 100, contexts: SH.contexts,
           canvasInStage: !!(SH.canvas && SH.canvas.parentNode && SH.canvas.parentNode.id === 'cpHallStage3d'), contextLost: ctx ? !!(ctx.isContextLost && ctx.isContextLost()) : null },
         rects: hallRects()
       };
