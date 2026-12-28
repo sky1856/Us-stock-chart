@@ -26,7 +26,7 @@
 
 export const BLOCK_META = Object.freeze({
   blockId: 'dark-salt-light-ai-v1',
-  version: '1.1.0',
+  version: '1.2.0',
   kind: 'lifecycle',
   deps: Object.freeze([]),
   isLlm: false,
@@ -48,6 +48,142 @@ export const TRAIT = Object.freeze(['none', 'shadow_guard', 'kill_stealer', 'hea
   'looter', 'gambler', 'stoic', 'hothead', 'cautious', 'reckless', 'loyalist', 'mercenary_pragmatist', 'zealot', 'sadist',
   'protector_of_weak', 'giant_slayer', 'pack_hunter', 'lone_wolf', 'ambusher', 'skirmish_kiter', 'anchor', 'avenger_ward',
   'treasure_hunter', 'bloodthirsty', 'disciplined', 'wild_card', 'sentinel', 'raider', 'duelist_weak', 'oathkeeper']);
+
+// Canonical classes (main-game canon): warrior/ranger/mage/rogue.
+// 'archer' is an engine/pack alias for ranger and is normalized at the
+// host boundary; paladin is a future class and is rejected for now.
+export const CLASS_ID = Object.freeze(['warrior', 'ranger', 'mage', 'rogue']);
+export const CLASS_ALIAS = Object.freeze({ archer: 'ranger' });
+export const CLASS_KO = Object.freeze({ warrior: '전사', ranger: '궁수', mage: '마법사', rogue: '도적' });
+export function normalizeClassId(v) {
+  if (typeof v !== 'string') return null;
+  if (CLASS_ID.includes(v)) return v;
+  return CLASS_ALIAS[v] || null;
+}
+const CLASS_ROLES = Object.freeze({
+  warrior: Object.freeze(['melee', 'brute']),
+  ranger: Object.freeze(['ranger']),
+  mage: Object.freeze(['mage', 'support']),
+  rogue: Object.freeze(['skirmisher']),
+});
+const CLASS_DEFAULT_ROLE = Object.freeze({ warrior: 'melee', ranger: 'ranger', mage: 'mage', rogue: 'skirmisher' });
+// Traits a class may carry: personality never overrides class identity.
+export const CLASS_TRAIT_POOL = Object.freeze({
+  warrior: Object.freeze(['shadow_guard','berserk','radius_guard','duelist','vengeful','brawler','bodyguard','shieldbearer','stoic','hothead','reckless','loyalist','zealot','protector_of_weak','giant_slayer','anchor','avenger_ward','bloodthirsty','disciplined','oathkeeper','coward','bully','executioner','pack_hunter']),
+  ranger: Object.freeze(['kill_stealer','sniper','cautious','skirmish_kiter','sentinel','treasure_hunter','opportunist','loyalist','disciplined','pack_hunter','lone_wolf','ambusher','coward','greedy','mercenary_pragmatist','duelist_weak']),
+  mage: Object.freeze(['heal_obsessed','tactician','medic','gambler','cautious','loyalist','disciplined','mercenary_pragmatist','coward','greedy','zealot','opportunist','executioner','sadist']),
+  rogue: Object.freeze(['assassin','greedy','opportunist','looter','raider','ambusher','lone_wolf','pack_hunter','sadist','bully','bloodthirsty','wild_card','treasure_hunter','mercenary_pragmatist','duelist_weak','vengeful','executioner','coward']),
+});
+// Hire-card data contract (설명창): DATA ONLY, no UI code here. Per the
+// UI quality gates, any hire-window UI needs a mockup confirmed by the
+// user before implementation; this spec is what that mockup must show:
+// personality name + one short line + class + 2-3 combat tags, nothing
+// more (no text wall; detail belongs to the selected card's one line).
+export const HIRE_CARD_SPEC = Object.freeze({
+  fields: Object.freeze(['nameKo', 'oneLine', 'classId', 'classKo', 'tags', 'detail']),
+  nameKoMaxChars: 16, oneLineMaxChars: 32, tagsMin: 2, tagsMax: 3,
+  detailFields: Object.freeze(['behavior', 'strength', 'weakness', 'synergy']),
+  detailMaxChars: 56, detailVisibility: 'selected-only',
+  uiImplementation: 'mockup-confirm-first',
+  note: 'Data contract only. Hire-window UI must pass mockup confirmation before any UI code.',
+});
+const TRAIT_KO = Object.freeze({
+  none:'무난한', shadow_guard:'그림자 방패', kill_stealer:'킬 스틸러', heal_obsessed:'힐 집착', berserk:'광전사',
+  radius_guard:'반경 수호자', assassin:'암살자', coward:'겁쟁이', greedy:'탐욕가', duelist:'결투가', vengeful:'복수귀',
+  opportunist:'기회주의자', executioner:'처형인', bully:'약자 사냥꾼', sniper:'저격수', brawler:'난투꾼',
+  tactician:'전술가', bodyguard:'호위무사', medic:'전장 의무병', shieldbearer:'방패병', looter:'전리품 수집가',
+  gambler:'도박꾼', stoic:'금욕 수행자', hothead:'다혈질', cautious:'신중파', reckless:'무모한 돌격병',
+  loyalist:'충성파', mercenary_pragmatist:'실리 용병', zealot:'광신도', sadist:'가학자',
+  protector_of_weak:'약자 수호자', giant_slayer:'거인 학살자', pack_hunter:'무리 사냥꾼', lone_wolf:'고독한 늑대',
+  ambusher:'매복자', skirmish_kiter:'카이팅 달인', anchor:'닻', avenger_ward:'주인공 복수자',
+  treasure_hunter:'보물 사냥꾼', bloodthirsty:'피에 굶주린 자', disciplined:'규율 병사', wild_card:'와일드카드',
+  sentinel:'파수꾼', raider:'약탈자', duelist_weak:'약자 결투가', oathkeeper:'맹세 지킴이',
+});
+const TRAIT_TAGS = Object.freeze({
+  shadow_guard:['보호','대신맞기'], kill_stealer:['마무리','거리유지'], heal_obsessed:['힐우선','MP절약'],
+  berserk:['폭주','후퇴없음'], radius_guard:['반경수호','호위'], assassin:['최약체','잠복'], coward:['도망','복귀'],
+  greedy:['전리품우선'], duelist:['1대1','최강자'], vengeful:['복수','집중'], opportunist:['빈틈','마무리'],
+  executioner:['처형','스킬'], bully:['약자사냥'], sniper:['저격','거리유지'], brawler:['몸싸움','근접'],
+  tactician:['위협제거','전술'], bodyguard:['호위','보호'], medic:['치료우선'], shieldbearer:['방패','보호'],
+  looter:['전리품우선'], gambler:['올인','스킬'], stoic:['자리지킴','버티기'], hothead:['돌진','근접'],
+  cautious:['거리유지','신중'], reckless:['돌격','후퇴없음'], loyalist:['집중공격','충성'],
+  mercenary_pragmatist:['실리','이길싸움만'], zealot:['순교돌진'], sadist:['약자괴롭힘'],
+  protector_of_weak:['약자보호'], giant_slayer:['거인전담'], pack_hunter:['집중공격','무리'],
+  lone_wolf:['고립사냥'], ambusher:['매복','잠복'], skirmish_kiter:['카이팅','거리유지'], anchor:['자리지킴'],
+  avenger_ward:['주인공복수','보호'], treasure_hunter:['전리품우선'], bloodthirsty:['돌진','마무리'],
+  disciplined:['지정목표','규율'], wild_card:['예측불가'], sentinel:['반경감시'], raider:['약탈','전리품'],
+  duelist_weak:['이길결투만'], oathkeeper:['맹세','보호'], none:['무난'],
+});
+
+// Detailed personality explanation: shown ONLY when the card is
+// selected/expanded (text-wall gate). Default hire screen stays short.
+const TRAIT_DETAIL = Object.freeze({
+  none:['시키는 대로 무난하게 싸운다','어디에 넣어도 무난하다','특별히 잘하는 게 없다','아무 조합에나'],
+  shadow_guard:['주인공 옆에 붙어 대신 맞는다','주인공이 잘 안 죽는다','혼자서는 화력이 약하다','몸 약한 주인공과'],
+  kill_stealer:['다 죽어가는 적만 골라 마무리한다','마무리가 확실하다','멀쩡한 적은 잘 안 친다','화력 강한 아군과'],
+  heal_obsessed:['아군 피가 조금만 빠져도 힐부터 한다','파티가 오래 버틴다','공격은 거의 안 한다','탱커와 함께'],
+  berserk:['피가 빠질수록 더 세게 달려든다','후반 화력이 무섭다','치료 없으면 빨리 눕는다','힐러와 함께'],
+  radius_guard:['지정한 아군 반경을 절대 안 떠난다','호위 대상이 안전하다','멀리 있는 적은 무시한다','궁수·마법사와'],
+  assassin:['약한 적 등 뒤만 노리고 기다린다','한 놈은 확실히 지운다','뭉친 적 앞에선 구경만 한다','미끼 역할 아군과'],
+  coward:['위험하면 도망갔다가 안전하면 돌아온다','잘 안 죽는다','중요할 때 자리에 없을 수 있다','든든한 전위와'],
+  greedy:['전리품이 보이면 싸움을 멈추고 줍는다','돈은 확실히 번다','전투 중에 딴짓을 한다','전위를 맡아줄 아군과'],
+  duelist:['가장 강한 적과 1대1만 한다','보스전에서 든든하다','약한 적은 쳐다도 안 본다','잡몹 처리 아군과'],
+  vengeful:['자기를 때린 놈부터 끝까지 쫓는다','맞은 만큼 갚아준다','엉뚱한 놈에게 끌려갈 수 있다','힐러와 함께'],
+  opportunist:['빈틈이 보일 때만 달려든다','위험한 짓을 안 한다','기회가 없으면 구경만 한다','적을 약하게 만드는 아군과'],
+  executioner:['약해진 적을 스킬로 처형한다','마무리가 빠르다','멀쩡한 적에겐 약하다','광역 화력 아군과'],
+  bully:['약한 놈만 괴롭히고 강한 놈은 피한다','잡몹 정리가 빠르다','강한 적 앞에선 도망친다','보스 전담 아군과'],
+  sniper:['가장 먼 적부터 쏘고 붙으면 빠진다','안전하게 화력을 낸다','가까이 붙으면 약하다','전위를 막아줄 아군과'],
+  brawler:['가장 가까운 놈과 몸싸움을 한다','전선이 쉽게 안 밀린다','둘러싸이면 위험하다','힐러와 함께'],
+  tactician:['가장 위험한 적부터 제거한다','전투가 깔끔하게 풀린다','화력 자체는 평범하다','아무 조합에나'],
+  bodyguard:['주인공 곁에서 떨어지지 않는다','주인공이 안전하다','멀리 있는 적은 못 돕는다','몸 약한 주인공과'],
+  medic:['싸움보다 치료를 먼저 한다','파티가 오래 버틴다','공격 기여가 거의 없다','탱커와 함께'],
+  shieldbearer:['위협받는 아군에게 방패부터 댄다','아군이 잘 안 죽는다','공격은 약하다','화력 강한 아군과'],
+  looter:['전리품이 보이면 전투를 중단한다','수입이 쏠쏠하다','싸움 중에 사라진다','전위를 맡아줄 아군과'],
+  gambler:['강한 적에게 스킬을 전부 건다','한 방이 터지면 시원하다','빗나가면 할 게 없다','마무리 아군과'],
+  stoic:['맞아도 자리를 지키며 버틴다','전선이 안 무너진다','움직임이 느리다','힐러와 함께'],
+  hothead:['가까운 적에게 무조건 돌진한다','시작부터 화력이 세다','혼자 깊이 들어간다','힐러와 함께'],
+  cautious:['거리를 유지하며 약해진 적만 친다','잘 안 죽는다','전투가 길어진다','전위 아군과'],
+  reckless:['피와 상관없이 돌격한다','초반 화력이 무섭다','빨리 눕기 쉽다','힐러와 함께'],
+  loyalist:['주인공이 노리는 적만 함께 친다','집중 화력이 강하다','주인공이 없으면 헤맨다','주인공과 함께'],
+  mercenary_pragmatist:['이길 싸움만 골라 붙는다','위험한 짓을 안 한다','불리하면 구경만 한다','강한 아군과'],
+  zealot:['가장 강한 적에게 순교하듯 달려든다','보스에게 겁이 없다','빨리 눕기 쉽다','힐러와 함께'],
+  sadist:['약한 적을 천천히 괴롭힌다','잡몹이 확실히 준다','강한 적은 피한다','보스 전담 아군과'],
+  protector_of_weak:['가장 약한 아군 곁을 지킨다','약한 아군이 산다','공격은 평범하다','마법사·궁수와'],
+  giant_slayer:['덩치 큰 적만 골라 친다','보스전에서 강하다','작은 적은 무시한다','잡몹 처리 아군과'],
+  pack_hunter:['아군과 같은 적을 집중 공격한다','한 놈씩 확실히 지운다','혼자서는 평범하다','무리와 함께'],
+  lone_wolf:['무리에서 떨어진 적만 사냥한다','고립된 적을 잘 지운다','뭉친 적에겐 약하다','미끼 역할 아군과'],
+  ambusher:['적이 가까이 올 때까지 잠복한다','첫 한 방이 세다','기다리는 동안은 쉰다','적을 끌어오는 아군과'],
+  skirmish_kiter:['붙으면 빠지고 멀면 친다','잘 안 맞는다','화력은 평범하다','전위 아군과'],
+  anchor:['한자리를 지키며 오는 적만 친다','자리를 절대 안 뺏긴다','쫓아가지 않는다','원거리 아군과'],
+  avenger_ward:['주인공을 위협하는 적부터 제거한다','주인공이 안전하다','다른 아군은 덜 챙긴다','주인공과 함께'],
+  treasure_hunter:['전리품이 킬보다 우선이다','돈은 확실히 번다','전투 중에 딴짓을 한다','전위를 맡아줄 아군과'],
+  bloodthirsty:['피 냄새 나는 약한 적에게 돌진한다','마무리가 빠르다','깊이 들어가기 쉽다','힐러와 함께'],
+  disciplined:['지정 목표만 정확히 수행한다','시키는 대로 한다','융통성이 없다','지휘하는 주인공과'],
+  wild_card:['가장 먼 적에게 예측 불가로 돌진한다','가끔 대박이 터진다','어디로 튈지 모른다','수습해줄 아군과'],
+  sentinel:['아군 반경 안 침입자만 응징한다','후방이 안전하다','멀리 있는 적은 무시한다','궁수·마법사와'],
+  raider:['전리품과 약한 적을 번갈아 노린다','돈과 킬을 둘 다 챙긴다','집중력이 흩어진다','전위 아군과'],
+  duelist_weak:['이길 수 있는 상대와만 결투한다','안 지는 싸움만 한다','강한 적은 피한다','보스 전담 아군과'],
+  oathkeeper:['주인공 보호 맹세를 최우선으로 지킨다','주인공이 잘 안 죽는다','다른 일은 뒷전이다','몸 약한 주인공과'],
+});
+function detailFor(trait) {
+  const d = TRAIT_DETAIL[trait] || TRAIT_DETAIL.none;
+  return Object.freeze({ behavior: d[0], strength: d[1], weakness: d[2], synergy: d[3] });
+}
+
+export function hireCardFor(profile, nameKo, oneLine) {
+  const p = validProfile(profile);
+  if (!p || !p.classId) return fail('INVALID_PROFILE');
+  const name = typeof nameKo === 'string' && nameKo.length > 0 && nameKo.length <= HIRE_CARD_SPEC.nameKoMaxChars
+    ? nameKo : TRAIT_KO[p.trait];
+  const line = typeof oneLine === 'string' && oneLine.length > 0 && oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars
+    ? oneLine : (CLASS_KO[p.classId] + ' · ' + TRAIT_KO[p.trait]);
+  const tags = [...(TRAIT_TAGS[p.trait] || ['무난'])];
+  if (tags.length < 2) tags.push(CLASS_KO[p.classId]);
+  return freeze({ ok: true, hireCard: freeze({
+    nameKo: name, oneLine: line, classId: p.classId, classKo: CLASS_KO[p.classId],
+    tags: freeze(tags.slice(0, 3)), detail: detailFor(p.trait),
+  }), verified: false, applied: false });
+}
 
 // Extreme personality presets: each trait visibly changes intent choice
 // (proven in QA), not just weight nudges.
@@ -72,53 +208,121 @@ const rosterEntry = (id, nameKo, oneLine, role, tactic, trait, aggression, retre
   Object.freeze({ id, nameKo, oneLine, profile: preset('companion', role, tactic, trait, aggression, retreatHpRatio, weights) });
 const RW = (threat, lowHp, proximity, heal, protect, focus) => ({ threat, lowHp, proximity, heal, protect, focus });
 export const MERCENARY_ROSTER = Object.freeze([
-  rosterEntry('shield_shadow','그림자 방패','주인공 대신 맞는 그림자','melee','protect','shadow_guard',0.5,0.1,RW(3,0,1,0,10,10)),
-  rosterEntry('archer_kill_stealer','킬 스틸러 궁수','다 죽어가는 적만 마무리','ranger','focus','kill_stealer',0.9,0.35,RW(0,10,0,0,0,0)),
-  rosterEntry('mage_heal_obsessed','힐 집착 마법사','HP 조금만 빠져도 힐부터','mage','heal','heal_obsessed',0.2,0.4,RW(0,1,0,10,1,0)),
-  rosterEntry('berserker','광전사','피 흘릴수록 폭주','brute','balanced','berserk',1,0,RW(1,3,3,0,0,0)),
-  rosterEntry('radius_guardian','반경 수호자','아군 반경을 절대 안 떠남','melee','protect','radius_guard',0.4,0.15,RW(2,0,5,0,5,5)),
-  rosterEntry('assassin','암살자','최약체와 등 뒤만 노림','skirmisher','focus','assassin',0.8,0.3,RW(0,10,0,0,0,0)),
-  rosterEntry('coward_recruit','겁쟁이 신병','도망갔다 눈치 보고 복귀','melee','balanced','coward',0.1,0.55,RW(0,1,5,1,0,0)),
-  rosterEntry('greedy_mercenary','탐욕 용병','싸움보다 전리품 먼저','skirmisher','balanced','greedy',0.6,0.3,RW(1,2,1,0,0,0)),
-  rosterEntry('honor_duelist','명예 기사','최강자와 1대1만','melee','focus','duelist',0.85,0.05,RW(5,0,0,0,0,10)),
-  rosterEntry('vengeful','복수귀','자기를 때린 놈부터 갚음','melee','focus','vengeful',0.9,0.1,RW(10,0,1,0,0,5)),
-  rosterEntry('opportunist','기회주의자','빈틈 보이는 적만 침','skirmisher','focus','opportunist',0.7,0.35,RW(0,8,2,0,0,0)),
-  rosterEntry('executioner','처형인','약해진 적을 스킬로 처형','brute','focus','executioner',0.8,0.2,RW(0,10,0,0,0,0)),
-  rosterEntry('bully','약자 사냥꾼','약한 놈만 괴롭히고 강한 놈은 피함','brute','balanced','bully',0.6,0.4,RW(0,10,1,0,0,0)),
-  rosterEntry('sniper','저격수','가장 먼 적부터, 붙으면 후퇴','ranger','focus','sniper',0.7,0.4,RW(2,2,0,0,0,5)),
-  rosterEntry('brawler','난투꾼','가장 가까운 놈과 몸싸움','brute','balanced','brawler',0.95,0.05,RW(1,0,10,0,0,0)),
-  rosterEntry('tactician','전술가','위협도 가장 높은 적부터 제거','mage','focus','tactician',0.5,0.3,RW(10,2,0,2,2,5)),
-  rosterEntry('bodyguard','호위무사','주인공 곁에서 안 떨어짐','melee','protect','bodyguard',0.5,0.15,RW(3,0,3,0,8,8)),
-  rosterEntry('medic','전장 의무병','싸움보다 치료가 먼저','support','heal','medic',0.15,0.45,RW(0,0,0,10,3,0)),
-  rosterEntry('shieldbearer','방패병','위협받는 아군에게 방패부터','melee','protect','shieldbearer',0.4,0.2,RW(2,0,1,0,10,3)),
-  rosterEntry('looter','전리품 수집가','전리품 보이면 전투 중단','skirmisher','balanced','looter',0.5,0.35,RW(0,2,1,0,0,0)),
-  rosterEntry('gambler','도박꾼','강한 적에게 스킬 올인','mage','balanced','gambler',0.9,0.25,RW(5,0,0,0,0,5)),
-  rosterEntry('stoic','금욕 수행자','맞아도 자리 지키며 버팀','melee','protect','stoic',0.3,0.02,RW(2,0,5,2,5,0)),
-  rosterEntry('hothead','다혈질','가까운 적에게 무조건 돌진','brute','balanced','hothead',1,0.1,RW(0,0,10,0,0,0)),
-  rosterEntry('cautious','신중파','거리 유지하며 약해진 적만','ranger','balanced','cautious',0.35,0.45,RW(1,6,0,2,0,0)),
-  rosterEntry('reckless','무모한 돌격병','HP와 상관없이 돌격','brute','balanced','reckless',1,0,RW(1,1,8,0,0,0)),
-  rosterEntry('loyalist','충성파','주인공이 노리는 적만 함께 침','melee','focus','loyalist',0.7,0.15,RW(1,1,1,0,3,10)),
-  rosterEntry('pragmatist','실리 용병','이길 싸움만 골라 붙음','skirmisher','balanced','mercenary_pragmatist',0.55,0.4,RW(0,7,2,0,0,0)),
-  rosterEntry('zealot','광신도','가장 강한 적에게 순교하듯 돌진','melee','focus','zealot',1,0,RW(8,0,2,0,0,5)),
-  rosterEntry('sadist','가학자','약한 적을 천천히 괴롭힘','skirmisher','focus','sadist',0.75,0.25,RW(0,10,3,0,0,0)),
-  rosterEntry('weak_protector','약자 수호자','가장 약한 아군 곁을 지킴','melee','protect','protector_of_weak',0.5,0.15,RW(3,0,2,3,10,3)),
-  rosterEntry('giant_slayer','거인 학살자','덩치 큰 적만 골라 침','melee','focus','giant_slayer',0.85,0.1,RW(6,0,0,0,0,8)),
-  rosterEntry('pack_hunter','무리 사냥꾼','아군과 같은 적을 집중 공격','skirmisher','focus','pack_hunter',0.7,0.25,RW(2,3,2,0,0,10)),
-  rosterEntry('lone_wolf','고독한 늑대','무리에서 떨어진 적만 사냥','skirmisher','focus','lone_wolf',0.8,0.3,RW(0,4,0,0,0,0)),
-  rosterEntry('ambusher','매복자','적이 가까이 올 때까지 잠복','skirmisher','balanced','ambusher',0.65,0.3,RW(0,5,5,0,0,0)),
-  rosterEntry('kiter','카이팅 달인','붙으면 빠지고 멀면 침','ranger','balanced','skirmish_kiter',0.65,0.4,RW(1,4,0,0,0,0)),
-  rosterEntry('anchor','닻','한자리를 지키며 오는 적만 침','melee','protect','anchor',0.35,0.05,RW(2,0,8,0,6,0)),
-  rosterEntry('ward_avenger','주인공 복수자','주인공을 위협하는 적부터 제거','melee','protect','avenger_ward',0.85,0.1,RW(5,0,1,0,8,8)),
-  rosterEntry('treasure_hunter','보물 사냥꾼','전리품이 킬보다 우선','ranger','balanced','treasure_hunter',0.55,0.35,RW(0,3,1,0,0,0)),
-  rosterEntry('bloodthirsty','피에 굶주린 자','피 냄새 나는 약한 적에게 돌진','brute','balanced','bloodthirsty',0.95,0.05,RW(0,10,5,0,0,0)),
-  rosterEntry('disciplined','규율 병사','지정 목표만 정확히 수행','melee','focus','disciplined',0.6,0.2,RW(2,2,2,1,2,10)),
-  rosterEntry('wild_card','와일드카드','가장 먼 적에게 예측 불가 돌진','skirmisher','balanced','wild_card',0.9,0.2,RW(0,0,0,0,0,0)),
-  rosterEntry('sentinel','파수꾼','아군 반경 안 침입자만 응징','ranger','protect','sentinel',0.5,0.2,RW(4,0,2,0,8,5)),
-  rosterEntry('raider','약탈자','전리품과 약한 적을 번갈아 노림','skirmisher','balanced','raider',0.7,0.3,RW(0,6,2,0,0,0)),
-  rosterEntry('weak_duelist','약자 결투가','이길 수 있는 상대와만 결투','melee','focus','duelist_weak',0.6,0.35,RW(0,8,0,0,0,5)),
-  rosterEntry('oathkeeper','맹세 지킴이','주인공 보호 맹세를 최우선','melee','protect','oathkeeper',0.55,0.05,RW(3,0,2,2,10,10)),
+  rosterEntry('shield_shadow','그림자 방패','주인공 그림자처럼 붙어 다닌다','melee','protect','shadow_guard',0.5,0.1,RW(3,0,1,0,10,10)),
+  rosterEntry('archer_kill_stealer','킬 스틸러 궁수','마지막 한 대는 내 거','ranger','focus','kill_stealer',0.9,0.35,RW(0,10,0,0,0,0)),
+  rosterEntry('mage_heal_obsessed','힐 집착 마법사','피 한 방울도 못 본다','mage','heal','heal_obsessed',0.2,0.4,RW(0,1,0,10,1,0)),
+  rosterEntry('berserker','광전사','피 빠질수록 신난다','brute','balanced','berserk',1,0,RW(1,3,3,0,0,0)),
+  rosterEntry('radius_guardian','반경 수호자','내 반경에선 못 지나간다','melee','protect','radius_guard',0.4,0.15,RW(2,0,5,0,5,5)),
+  rosterEntry('assassin','암살자','약한 놈 등 뒤만 노린다','skirmisher','focus','assassin',0.8,0.3,RW(0,10,0,0,0,0)),
+  rosterEntry('coward_recruit','겁쟁이 신병','일단 도망, 그다음 생각','melee','balanced','coward',0.1,0.55,RW(0,1,5,1,0,0)),
+  rosterEntry('greedy_mercenary','탐욕 용병','싸움보다 줍는 게 빠르다','skirmisher','balanced','greedy',0.6,0.3,RW(1,2,1,0,0,0)),
+  rosterEntry('honor_duelist','명예 기사','약한 놈은 상대 안 한다','melee','focus','duelist',0.85,0.05,RW(5,0,0,0,0,10)),
+  rosterEntry('vengeful','복수귀','때린 놈은 꼭 갚는다','melee','focus','vengeful',0.9,0.1,RW(10,0,1,0,0,5)),
+  rosterEntry('opportunist','기회주의자','빈틈 보일 때만 달려든다','skirmisher','focus','opportunist',0.7,0.35,RW(0,8,2,0,0,0)),
+  rosterEntry('executioner','처형인','약해지면 바로 끝낸다','brute','focus','executioner',0.8,0.2,RW(0,10,0,0,0,0)),
+  rosterEntry('bully','약자 사냥꾼','강한 놈 앞에선 조용하다','brute','balanced','bully',0.6,0.4,RW(0,10,1,0,0,0)),
+  rosterEntry('sniper','저격수','멀리서 한 발, 붙으면 도망','ranger','focus','sniper',0.7,0.4,RW(2,2,0,0,0,5)),
+  rosterEntry('brawler','난투꾼','일단 붙고 본다','brute','balanced','brawler',0.95,0.05,RW(1,0,10,0,0,0)),
+  rosterEntry('tactician','전술가','위험한 놈부터 지운다','mage','focus','tactician',0.5,0.3,RW(10,2,0,2,2,5)),
+  rosterEntry('bodyguard','호위무사','주인공 옆이 내 자리','melee','protect','bodyguard',0.5,0.15,RW(3,0,3,0,8,8)),
+  rosterEntry('medic','전장 의무병','싸움보다 붕대가 먼저','support','heal','medic',0.15,0.45,RW(0,0,0,10,3,0)),
+  rosterEntry('shieldbearer','방패병','방패부터 들이민다','melee','protect','shieldbearer',0.4,0.2,RW(2,0,1,0,10,3)),
+  rosterEntry('looter','전리품 수집가','반짝이면 전투 중단','skirmisher','balanced','looter',0.5,0.35,RW(0,2,1,0,0,0)),
+  rosterEntry('gambler','도박꾼','한 방에 다 건다','mage','balanced','gambler',0.9,0.25,RW(5,0,0,0,0,5)),
+  rosterEntry('stoic','금욕 수행자','맞아도 그 자리','melee','protect','stoic',0.3,0.02,RW(2,0,5,2,5,0)),
+  rosterEntry('hothead','다혈질','보이면 이미 달리고 있다','brute','balanced','hothead',1,0.1,RW(0,0,10,0,0,0)),
+  rosterEntry('cautious','신중파','거리 두고 약해질 때만','ranger','balanced','cautious',0.35,0.45,RW(1,6,0,2,0,0)),
+  rosterEntry('reckless','무모한 돌격병','피가 뭐예요? 돌격','brute','balanced','reckless',1,0,RW(1,1,8,0,0,0)),
+  rosterEntry('loyalist','충성파','주인공이 치는 놈만 친다','melee','focus','loyalist',0.7,0.15,RW(1,1,1,0,3,10)),
+  rosterEntry('pragmatist','실리 용병','이길 싸움만 골라 붙는다','skirmisher','balanced','mercenary_pragmatist',0.55,0.4,RW(0,7,2,0,0,0)),
+  rosterEntry('zealot','광신도','가장 강한 놈에게 달려든다','melee','focus','zealot',1,0,RW(8,0,2,0,0,5)),
+  rosterEntry('sadist','가학자','약한 놈을 천천히 괴롭힌다','skirmisher','focus','sadist',0.75,0.25,RW(0,10,3,0,0,0)),
+  rosterEntry('weak_protector','약자 수호자','가장 약한 아군 옆에 선다','melee','protect','protector_of_weak',0.5,0.15,RW(3,0,2,3,10,3)),
+  rosterEntry('giant_slayer','거인 학살자','큰 놈만 골라 팬다','melee','focus','giant_slayer',0.85,0.1,RW(6,0,0,0,0,8)),
+  rosterEntry('pack_hunter','무리 사냥꾼','다 같이 한 놈만 팬다','skirmisher','focus','pack_hunter',0.7,0.25,RW(2,3,2,0,0,10)),
+  rosterEntry('lone_wolf','고독한 늑대','혼자 떨어진 놈만 사냥한다','skirmisher','focus','lone_wolf',0.8,0.3,RW(0,4,0,0,0,0)),
+  rosterEntry('ambusher','매복자','가까이 올 때까지 숨죽인다','skirmisher','balanced','ambusher',0.65,0.3,RW(0,5,5,0,0,0)),
+  rosterEntry('kiter','카이팅 달인','붙으면 빠지고 멀면 쏜다','ranger','balanced','skirmish_kiter',0.65,0.4,RW(1,4,0,0,0,0)),
+  rosterEntry('anchor','닻','여기서 한 발짝도 안 움직인다','melee','protect','anchor',0.35,0.05,RW(2,0,8,0,6,0)),
+  rosterEntry('ward_avenger','주인공 복수자','주인공 건드린 놈부터','melee','protect','avenger_ward',0.85,0.1,RW(5,0,1,0,8,8)),
+  rosterEntry('treasure_hunter','보물 사냥꾼','보물 보이면 눈이 뒤집힌다','ranger','balanced','treasure_hunter',0.55,0.35,RW(0,3,1,0,0,0)),
+  rosterEntry('bloodthirsty','피에 굶주린 자','피 냄새 맡으면 돌진한다','brute','balanced','bloodthirsty',0.95,0.05,RW(0,10,5,0,0,0)),
+  rosterEntry('disciplined','규율 병사','시킨 놈만 정확히 팬다','melee','focus','disciplined',0.6,0.2,RW(2,2,2,1,2,10)),
+  rosterEntry('wild_card','와일드카드','어디로 튈지 본인도 모른다','skirmisher','balanced','wild_card',0.9,0.2,RW(0,0,0,0,0,0)),
+  rosterEntry('sentinel','파수꾼','반경 안에 들어오면 응징한다','ranger','protect','sentinel',0.5,0.2,RW(4,0,2,0,8,5)),
+  rosterEntry('raider','약탈자','줍고, 치고, 또 줍는다','skirmisher','balanced','raider',0.7,0.3,RW(0,6,2,0,0,0)),
+  rosterEntry('weak_duelist','약자 결투가','이길 상대랑만 결투한다','melee','focus','duelist_weak',0.6,0.35,RW(0,8,0,0,0,5)),
+  rosterEntry('oathkeeper','맹세 지킴이','맹세는 목숨보다 무겁다','melee','protect','oathkeeper',0.55,0.05,RW(3,0,2,2,10,10)),
 ]);
 
+// Class rosters: 12 personalities per canonical class. Every entry
+// carries its hire card (name/one-line/class/tags) for the hire window.
+const classEntry = (classId, id, nameKo, oneLine, tactic, trait, aggression, retreatHpRatio, weights, role) => {
+  const profile = Object.freeze({ kind: 'companion', classId, role: role || CLASS_DEFAULT_ROLE[classId],
+    tactic, trait, aggression, retreatHpRatio, weights: Object.freeze(weights) });
+  const tags = [...(TRAIT_TAGS[trait] || ['무난'])];
+  if (tags.length < 2) tags.push(CLASS_KO[classId]);
+  return Object.freeze({ id, classId, nameKo, oneLine, profile,
+    hireCard: Object.freeze({ nameKo, oneLine, classId, classKo: CLASS_KO[classId], tags: Object.freeze(tags.slice(0, 3)), detail: detailFor(trait) }) });
+};
+export const CLASS_ROSTER = Object.freeze({
+  warrior: Object.freeze([
+    classEntry('warrior','w_shadow','그림자 방패','주인공 그림자처럼 붙어 다닌다','protect','shadow_guard',0.5,0.1,RW(3,0,1,0,10,10)),
+    classEntry('warrior','w_berserk','광전사','피 빠질수록 신난다','balanced','berserk',1,0,RW(1,3,3,0,0,0),'brute'),
+    classEntry('warrior','w_duelist','명예 기사','약한 놈은 상대 안 한다','focus','duelist',0.85,0.05,RW(5,0,0,0,0,10)),
+    classEntry('warrior','w_vengeful','복수귀','때린 놈은 꼭 갚는다','focus','vengeful',0.9,0.1,RW(10,0,1,0,0,5)),
+    classEntry('warrior','w_brawler','난투꾼','일단 붙고 본다','balanced','brawler',0.95,0.05,RW(1,0,10,0,0,0),'brute'),
+    classEntry('warrior','w_bodyguard','호위무사','주인공 옆이 내 자리','protect','bodyguard',0.5,0.15,RW(3,0,3,0,8,8)),
+    classEntry('warrior','w_shield','방패병','방패부터 들이민다','protect','shieldbearer',0.4,0.2,RW(2,0,1,0,10,3)),
+    classEntry('warrior','w_stoic','금욕 수행자','맞아도 그 자리','protect','stoic',0.3,0.02,RW(2,0,5,2,5,0)),
+    classEntry('warrior','w_hothead','다혈질','보이면 이미 달리고 있다','balanced','hothead',1,0.1,RW(0,0,10,0,0,0),'brute'),
+    classEntry('warrior','w_loyal','충성파','주인공이 치는 놈만 친다','focus','loyalist',0.7,0.15,RW(1,1,1,0,3,10)),
+    classEntry('warrior','w_giant','거인 학살자','큰 놈만 골라 팬다','focus','giant_slayer',0.85,0.1,RW(6,0,0,0,0,8)),
+    classEntry('warrior','w_oath','맹세 지킴이','맹세는 목숨보다 무겁다','protect','oathkeeper',0.55,0.05,RW(3,0,2,2,10,10)),
+  ]),
+  ranger: Object.freeze([
+    classEntry('ranger','r_killsteal','킬 스틸러','마지막 한 대는 내 거','focus','kill_stealer',0.9,0.35,RW(0,10,0,0,0,0)),
+    classEntry('ranger','r_sniper','저격수','멀리서 한 발, 붙으면 도망','focus','sniper',0.7,0.4,RW(2,2,0,0,0,5)),
+    classEntry('ranger','r_cautious','신중파','거리 두고 약해질 때만','balanced','cautious',0.35,0.45,RW(1,6,0,2,0,0)),
+    classEntry('ranger','r_kiter','카이팅 달인','붙으면 빠지고 멀면 쏜다','balanced','skirmish_kiter',0.65,0.4,RW(1,4,0,0,0,0)),
+    classEntry('ranger','r_sentinel','파수꾼','반경 안에 들어오면 응징한다','protect','sentinel',0.5,0.2,RW(4,0,2,0,8,5)),
+    classEntry('ranger','r_treasure','보물 사냥꾼','보물 보이면 눈이 뒤집힌다','balanced','treasure_hunter',0.55,0.35,RW(0,3,1,0,0,0)),
+    classEntry('ranger','r_opportunist','기회주의자','빈틈 보일 때만 달려든다','focus','opportunist',0.7,0.35,RW(0,8,2,0,0,0)),
+    classEntry('ranger','r_lone','고독한 늑대','혼자 떨어진 놈만 사냥한다','focus','lone_wolf',0.8,0.3,RW(0,4,0,0,0,0)),
+    classEntry('ranger','r_ambusher','매복자','가까이 올 때까지 숨죽인다','balanced','ambusher',0.65,0.3,RW(0,5,5,0,0,0)),
+    classEntry('ranger','r_disciplined','규율 사수','시킨 놈만 정확히 쏜다','focus','disciplined',0.6,0.2,RW(2,2,2,1,2,10)),
+    classEntry('ranger','r_pack','무리 사냥꾼','다 같이 한 놈만 쏜다','focus','pack_hunter',0.7,0.25,RW(2,3,2,0,0,10)),
+    classEntry('ranger','r_coward','겁쟁이 사수','일단 도망, 그다음 생각','balanced','coward',0.1,0.55,RW(0,1,5,1,0,0)),
+  ]),
+  mage: Object.freeze([
+    classEntry('mage','m_heal','힐 집착 마법사','피 한 방울도 못 본다','heal','heal_obsessed',0.2,0.4,RW(0,1,0,10,1,0)),
+    classEntry('mage','m_tactician','전술가','위험한 놈부터 지운다','focus','tactician',0.5,0.3,RW(10,2,0,2,2,5)),
+    classEntry('mage','m_medic','전장 의무병','싸움보다 붕대가 먼저','heal','medic',0.15,0.45,RW(0,0,0,10,3,0),'support'),
+    classEntry('mage','m_gambler','도박꾼','한 방에 다 건다','balanced','gambler',0.9,0.25,RW(5,0,0,0,0,5)),
+    classEntry('mage','m_cautious','신중 마법사','거리 두고 약해질 때만','balanced','cautious',0.35,0.45,RW(1,6,0,2,0,0)),
+    classEntry('mage','m_loyal','충성 마법사','주인공이 치는 놈만 친다','focus','loyalist',0.7,0.15,RW(1,1,1,0,3,10)),
+    classEntry('mage','m_disciplined','규율 마법사','시킨 놈만 정확히 지진다','focus','disciplined',0.6,0.2,RW(2,2,2,1,2,10)),
+    classEntry('mage','m_pragmatist','실리 마법사','이길 싸움만 골라 붙는다','balanced','mercenary_pragmatist',0.55,0.4,RW(0,7,2,0,0,0)),
+    classEntry('mage','m_zealot','광신도','가장 강한 놈에게 달려든다','focus','zealot',1,0,RW(8,0,2,0,0,5)),
+    classEntry('mage','m_executioner','처형 마법사','약해지면 바로 끝낸다','focus','executioner',0.8,0.2,RW(0,10,0,0,0,0)),
+    classEntry('mage','m_sadist','가학자','약한 놈을 천천히 괴롭힌다','focus','sadist',0.75,0.25,RW(0,10,3,0,0,0)),
+    classEntry('mage','m_greedy','탐욕 마법사','싸움보다 줍는 게 빠르다','balanced','greedy',0.6,0.3,RW(1,2,1,0,0,0)),
+  ]),
+  rogue: Object.freeze([
+    classEntry('rogue','g_assassin','암살자','약한 놈 등 뒤만 노린다','focus','assassin',0.8,0.3,RW(0,10,0,0,0,0)),
+    classEntry('rogue','g_greedy','탐욕 도적','싸움보다 줍는 게 빠르다','balanced','greedy',0.6,0.3,RW(1,2,1,0,0,0)),
+    classEntry('rogue','g_opportunist','기회주의자','빈틈 보일 때만 달려든다','focus','opportunist',0.7,0.35,RW(0,8,2,0,0,0)),
+    classEntry('rogue','g_looter','전리품 수집가','반짝이면 전투 중단','balanced','looter',0.5,0.35,RW(0,2,1,0,0,0)),
+    classEntry('rogue','g_raider','약탈자','줍고, 치고, 또 줍는다','balanced','raider',0.7,0.3,RW(0,6,2,0,0,0)),
+    classEntry('rogue','g_ambusher','매복자','가까이 올 때까지 숨죽인다','balanced','ambusher',0.65,0.3,RW(0,5,5,0,0,0)),
+    classEntry('rogue','g_lone','고독한 늑대','혼자 떨어진 놈만 사냥한다','focus','lone_wolf',0.8,0.3,RW(0,4,0,0,0,0)),
+    classEntry('rogue','g_pack','무리 사냥꾼','다 같이 한 놈만 팬다','focus','pack_hunter',0.7,0.25,RW(2,3,2,0,0,10)),
+    classEntry('rogue','g_sadist','가학자','약한 놈을 천천히 괴롭힌다','focus','sadist',0.75,0.25,RW(0,10,3,0,0,0)),
+    classEntry('rogue','g_bully','약자 사냥꾼','강한 놈 앞에선 조용하다','balanced','bully',0.6,0.4,RW(0,10,1,0,0,0)),
+    classEntry('rogue','g_blood','피에 굶주린 자','피 냄새 맡으면 돌진한다','balanced','bloodthirsty',0.95,0.05,RW(0,10,5,0,0,0)),
+    classEntry('rogue','g_wild','와일드카드','어디로 튈지 본인도 모른다','balanced','wild_card',0.9,0.2,RW(0,0,0,0,0,0)),
+  ]),
+});
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const MAX_ID = 64;
@@ -219,16 +423,29 @@ export function createSeededRng(seed) {
 // ---------- schema validators ----------
 
 const PROFILE_FIELDS = ['kind', 'role', 'tactic', 'trait', 'aggression', 'retreatHpRatio', 'weights'];
+const PROFILE_FIELDS_CLASS = ['kind', 'classId', 'role', 'tactic', 'trait', 'aggression', 'retreatHpRatio', 'weights'];
 const WEIGHT_FIELDS = ['threat', 'lowHp', 'proximity', 'heal', 'protect', 'focus'];
 function validProfile(p) {
-  const s = snap(p, PROFILE_FIELDS);
-  if (!s) return null;
+  // Legacy profiles (no classId) stay valid; classed profiles must be
+  // class/role/trait consistent. 'archer' normalizes to 'ranger'.
+  let s = snap(p, PROFILE_FIELDS_CLASS);
+  let classId = null;
+  if (s) {
+    classId = normalizeClassId(s.classId);
+    if (!classId) return null;
+    if (!CLASS_ROLES[classId].includes(s.role)) return null;
+    if (!CLASS_TRAIT_POOL[classId].includes(s.trait) && s.trait !== 'none') return null;
+  } else {
+    s = snap(p, PROFILE_FIELDS);
+    if (!s) return null;
+  }
   if (!PROFILE_KIND.includes(s.kind) || !ROLE.includes(s.role) || !TACTIC.includes(s.tactic) || !TRAIT.includes(s.trait)) return null;
   if (!isNum(s.aggression, 0, 1) || !isNum(s.retreatHpRatio, 0, 0.95)) return null;
   const w = snap(s.weights, WEIGHT_FIELDS);
   if (!w) return null;
   for (const f of WEIGHT_FIELDS) if (!isNum(w[f], 0, 10)) return null;
-  return { ...s, weights: w };
+  const { classId: _raw, ...rest } = s;
+  return classId ? { ...rest, classId, weights: w } : { ...rest, weights: w };
 }
 // Axis-combination generator: courage/greed/loyalty/cruelty/caution/honor
 // each 0..3 => 4096 combinations. Deterministic permutation (coprime
@@ -243,6 +460,16 @@ const AXIS_TRAITS = Object.freeze({
   honor: ['disciplined', 'sentinel', 'stoic', 'anchor', 'radius_guard', 'duelist'],
 });
 export function generateMercenaryProfiles(input) {
+  return generateProfiles(input, null);
+}
+export function generateClassMercenaryProfiles(input) {
+  const s = snap(input, ['seed', 'count', 'classId']);
+  if (!s) return fail('INVALID_INPUT');
+  const classId = normalizeClassId(s.classId);
+  if (!classId) return fail('INVALID_CLASS');
+  return generateProfiles({ seed: s.seed, count: s.count }, classId);
+}
+function generateProfiles(input, fixedClass) {
   const s = snap(input, ['seed', 'count']);
   if (!s || !isInt(s.seed, 0, 4294967295) || !isInt(s.count, 1, 512)) return fail('INVALID_INPUT');
   const total = 4096; // 4^6 axis combinations
@@ -263,11 +490,13 @@ export function generateMercenaryProfiles(input) {
     for (const axis of PERSONALITY_AXES) {
       if (axes[axis] > 0 && (!dominant || axes[axis] > axes[dominant])) dominant = axis;
     }
-    const trait = dominant ? AXIS_TRAITS[dominant][((axes[dominant] - 1) * 2 + ((combo >> 3) % 2)) % 6] : 'mercenary_pragmatist';
-    const roles = ['melee', 'ranger', 'mage', 'support', 'brute', 'skirmisher'];
-    const role = roles[combo % roles.length];
+    const classId = fixedClass || CLASS_ID[combo % CLASS_ID.length];
+    let trait = dominant ? AXIS_TRAITS[dominant][((axes[dominant] - 1) * 2 + ((combo >> 3) % 2)) % 6] : 'mercenary_pragmatist';
+    const pool = CLASS_TRAIT_POOL[classId];
+    if (!pool.includes(trait)) trait = pool[(combo >> 2) % pool.length];
+    const role = CLASS_DEFAULT_ROLE[classId];
     const profile = {
-      kind: 'companion', role,
+      kind: 'companion', classId, role,
       tactic: axes.loyalty >= 2 ? 'protect' : axes.cruelty >= 2 ? 'focus' : 'balanced',
       trait,
       aggression: round(Math.min(1, Math.max(0, 0.3 + axes.courage * 0.2 + axes.cruelty * 0.08 - axes.caution * 0.15))),
@@ -282,7 +511,10 @@ export function generateMercenaryProfiles(input) {
       },
     };
     if (!validProfile(profile)) return fail('GENERATED_INVALID');
-    profiles.push(freeze({ id: 'merc_' + combo, combo, axes: freeze({ ...axes }), profile: freeze(profile) }));
+    const card = hireCardFor(profile);
+    if (!card.ok) return fail('GENERATED_INVALID');
+    profiles.push(freeze({ id: 'merc_' + combo, combo, classId, axes: freeze({ ...axes }),
+      profile: freeze(profile), hireCard: card.hireCard }));
   }
   return freeze({ ok: true, count: profiles.length, profiles: freeze(profiles), verified: false, applied: false });
 }
@@ -344,7 +576,57 @@ function validCharacter(c) {
 
 // ---------- core decision (pure) ----------
 
+// Class gate: personality decides, class identity vetoes. A ranger
+// never charges into melee, a mage never tanks the front line, a rogue
+// never duels the strongest healthy enemy head-on, a warrior does not
+// abandon the line while healthy (coward trait excepted).
 function decideOne(cfg, profile, ch, tick) {
+  const intent = decideRaw(cfg, profile, ch, tick);
+  const classId = profile.classId || null;
+  if (!classId || ch.hp <= 0) return intent;
+  const living = ch.hostiles.filter((h) => h.hp > 0);
+  if (!living.length) return intent;
+  const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
+  const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
+  const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
+  const base = { characterId: ch.id, targetId: null, skillId: null, move: null };
+  const hostileTarget = living.find((h) => h.id === intent.targetId) || null;
+  if (classId === 'ranger' || classId === 'mage') {
+    const minDist = classId === 'ranger' ? 3 : 3.5;
+    if (dist(ch, nearest) < minDist && intent.action !== 'retreat' && intent.action !== 'heal') {
+      return { ...base, action: 'retreat', state: classId === 'ranger' ? 'ranger_keep_distance' : 'mage_keep_backline',
+        targetId: nearest.id, move: dir(nearest, ch), score: 1 };
+    }
+    if (intent.action === 'chase' && hostileTarget) {
+      // No melee charge: stop at range and shoot/cast instead.
+      const dmg = bestSkill(ch.skills, 'damage');
+      if (dmg && dist(ch, hostileTarget) <= dmg.range) {
+        return { ...base, action: 'skill', state: classId + '_hold_range', targetId: hostileTarget.id, skillId: dmg.id, score: 1 };
+      }
+      if (dist(ch, hostileTarget) <= 8) {
+        return { ...base, action: 'hold', state: classId + '_hold_range', targetId: hostileTarget.id, score: 0 };
+      }
+    }
+    if (classId === 'mage' && intent.action === 'protect') {
+      return { ...base, action: 'hold', state: 'mage_no_tank', targetId: intent.targetId, score: 0 };
+    }
+  }
+  if (classId === 'rogue' && hostileTarget && hostileTarget.id === strongest.id &&
+      strongest.hp / strongest.maxHp > 0.6 && ['attack', 'skill', 'chase'].includes(intent.action)) {
+    if (weakest.id !== strongest.id) {
+      return { ...base, action: dist(ch, weakest) <= 1.6 ? 'attack' : 'chase', state: 'rogue_flank_weak',
+        targetId: weakest.id, move: dist(ch, weakest) <= 1.6 ? null : dir(ch, weakest), score: 1 };
+    }
+    return { ...base, action: 'hold', state: 'rogue_stalk', targetId: strongest.id, move: dir(ch, strongest), score: 0 };
+  }
+  if (classId === 'warrior' && intent.action === 'retreat' && profile.trait !== 'coward' &&
+      ch.hp / ch.maxHp > 0.25) {
+    return { ...base, action: dist(ch, nearest) <= 1.6 ? 'attack' : 'chase', state: 'warrior_hold_line',
+      targetId: nearest.id, move: dist(ch, nearest) <= 1.6 ? null : dir(ch, nearest), score: 1 };
+  }
+  return intent;
+}
+function decideRaw(cfg, profile, ch, tick) {
   const diff = DIFFICULTY_PROFILE[cfg.difficulty];
   const hpRatio = ch.hp / ch.maxHp;
   const base = { characterId: ch.id, targetId: null, skillId: null, move: null };

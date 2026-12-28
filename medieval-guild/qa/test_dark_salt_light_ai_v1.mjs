@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   BLOCK_META, PROFILE_PRESETS, MERCENARY_ROSTER, PERSONALITY_AXES, generateMercenaryProfiles, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
+  CLASS_ID, CLASS_ROSTER, CLASS_TRAIT_POOL, HIRE_CARD_SPEC, normalizeClassId, hireCardFor, generateClassMercenaryProfiles,
 } from '../src/muse/dark_salt_light_ai_v1.js';
 
 let passed = 0;
@@ -431,5 +432,115 @@ check('perf: 128 generated mercenaries x 600 ticks within budget', () => {
   assert.ok(ms < 5000);
 });
 
+
+check('class: canonical 4 classes, archer alias, paladin rejected', () => {
+  assert.deepEqual([...CLASS_ID], ['warrior', 'ranger', 'mage', 'rogue']);
+  assert.equal(normalizeClassId('archer'), 'ranger');
+  assert.equal(normalizeClassId('paladin'), null);
+  const base = { kind: 'companion', tactic: 'balanced', trait: 'cautious', aggression: 0.4, retreatHpRatio: 0.3, weights: { ...W } };
+  const ai = readyAi();
+  assert.equal(ai.attach('a', { ...base, classId: 'archer', role: 'ranger' }).ok, true);
+  assert.equal(ai.attach('b', { ...base, classId: 'paladin', role: 'melee' }).ok, false);
+  assert.equal(ai.attach('c', { ...base, classId: 'ranger', role: 'melee' }).ok, false); // class/role mismatch
+  assert.equal(ai.attach('d', { ...base, classId: 'mage', role: 'mage', trait: 'berserk' }).ok, false); // trait not in class pool
+});
+check('class roster: 12 per class, hire cards within spec', () => {
+  for (const classId of CLASS_ID) {
+    assert.equal(CLASS_ROSTER[classId].length, 12, classId);
+    for (const e of CLASS_ROSTER[classId]) {
+      assert.equal(e.profile.classId, classId);
+      assert.ok(CLASS_TRAIT_POOL[classId].includes(e.profile.trait), e.id);
+      const ai = readyAi(); assert.equal(ai.attach('x', e.profile).ok, true, e.id);
+      const card = e.hireCard;
+      assert.ok(card.nameKo.length >= 1 && card.nameKo.length <= HIRE_CARD_SPEC.nameKoMaxChars, e.id);
+      assert.ok(card.oneLine.length >= 1 && card.oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars, e.id + ' ' + card.oneLine);
+      assert.ok(card.tags.length >= HIRE_CARD_SPEC.tagsMin && card.tags.length <= HIRE_CARD_SPEC.tagsMax, e.id);
+      assert.equal(card.classId, classId); assert.ok(card.classKo.length > 0);
+    }
+  }
+  assert.equal(HIRE_CARD_SPEC.uiImplementation, 'mockup-confirm-first');
+});
+check('hire card: funny short one-lines across all rosters, length cap', () => {
+  for (const r of MERCENARY_ROSTER) {
+    assert.ok(r.oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars, r.id + ' ' + r.oneLine);
+    assert.ok(r.nameKo.length <= HIRE_CARD_SPEC.nameKoMaxChars, r.id);
+  }
+  const berserk = CLASS_ROSTER.warrior.find((e) => e.profile.trait === 'berserk');
+  assert.equal(berserk.hireCard.oneLine, '피 빠질수록 신난다');
+  const card = hireCardFor(CLASS_ROSTER.ranger[0].profile);
+  assert.equal(card.ok, true);
+  assert.ok(card.hireCard.oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars);
+  assert.equal(hireCardFor(companionProfile).ok, false); // legacy profile has no class
+});
+check('class generator: headcount-many unique, single class, pool traits, hire cards', () => {
+  for (const classId of ['warrior', 'archer', 'mage', 'rogue']) {
+    const gen = generateClassMercenaryProfiles({ seed: 11, count: 128, classId });
+    assert.equal(gen.ok, true, classId);
+    const canon = normalizeClassId(classId);
+    assert.equal(new Set(gen.profiles.map((x) => x.combo)).size, 128);
+    for (const x of gen.profiles) {
+      assert.equal(x.classId, canon);
+      assert.equal(x.profile.classId, canon);
+      assert.ok(CLASS_TRAIT_POOL[canon].includes(x.profile.trait));
+      assert.ok(x.hireCard.tags.length >= 2 && x.hireCard.tags.length <= 3);
+      assert.ok(x.hireCard.oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars);
+    }
+  }
+  assert.equal(generateClassMercenaryProfiles({ seed: 1, count: 4, classId: 'paladin' }).ok, false);
+  assert.equal(generateClassMercenaryProfiles({ seed: 1, count: 4 }).ok, false);
+  const mixed = generateMercenaryProfiles({ seed: 5, count: 128 });
+  assert.deepEqual([...new Set(mixed.profiles.map((x) => x.classId))].sort(), [...CLASS_ID].sort());
+});
+check('class gate: ranger/mage never melee-charge, warrior holds line, rogue flanks', () => {
+  const mk = (classId, role, trait, tactic = 'balanced') => ({ kind: 'companion', classId, role, tactic, trait, aggression: 0.9, retreatHpRatio: 0.1, weights: { ...W } });
+  const close = (id) => char(id, 90, 100, 0, 0, [ent('near', 80, 100, 1, 0, 30), ent('weak', 10, 100, 6, 0, 0)],
+    [ent('hero', 90, 100, 1, 1, 0)], [skill('dmg', 'damage', 6, 90), skill('shield1', 'shield', 6, 50)], 'hero');
+  assert.equal(decide(mk('ranger', 'ranger', 'cautious'), close('r1')).action, 'retreat');
+  assert.equal(decide(mk('mage', 'mage', 'zealot', 'focus'), close('m1')).action, 'retreat');
+  const warriorRetreat = { ...mk('warrior', 'melee', 'none', 'retreat') };
+  const wIntent = decide(warriorRetreat, close('w1'));
+  assert.notEqual(wIntent.action, 'retreat');
+  const rogueDuel = decide(mk('rogue', 'skirmisher', 'duelist_weak', 'focus'),
+    char('g1', 90, 100, 0, 0, [ent('strong', 300, 300, 2, 0, 90), ent('weak', 10, 100, 4, 0, 0)], [], [skill('dmg', 'damage', 6, 90)]));
+  assert.equal(rogueDuel.targetId, 'weak');
+});
+check('same personality, different class: intents diverge', () => {
+  const mk = (classId, role) => ({ kind: 'companion', classId, role, tactic: 'focus', trait: 'coward', aggression: 0.8, retreatHpRatio: 0.1, weights: { ...W } });
+  const scene = (id) => char(id, 90, 100, 0, 0,
+    [ent('strong', 300, 300, 2, 0, 90), ent('weak', 10, 100, 5, 0, 0)],
+    [ent('hero', 90, 100, 1, 1, 0)], [skill('dmg', 'damage', 6, 90)], 'strong');
+  const sigs = new Set();
+  for (const [classId, role] of [['warrior', 'melee'], ['ranger', 'ranger'], ['mage', 'mage'], ['rogue', 'skirmisher']]) {
+    const i = decide(mk(classId, role), scene('c_' + classId));
+    sigs.add(i.action + '/' + i.state + '/' + i.targetId);
+  }
+  console.log('  coward x4 classes: ' + [...sigs].join(' | '));
+  assert.ok(sigs.size >= 3, [...sigs].join(' | '));
+});
+check('class roster distribution: 48 class mercenaries diverge', () => {
+  const all = CLASS_ID.flatMap((c) => CLASS_ROSTER[c].map((e) => e.profile));
+  const sigs = distribution(all);
+  const distinct = new Set(sigs.values());
+  console.log('  class roster intents: ' + distinct.size + ' distinct of ' + sigs.size);
+  assert.ok(distinct.size >= 12, [...distinct].join(' | '));
+});
+
+
+check('hire detail: behavior/strength/weakness/synergy, selected-only, caps', () => {
+  assert.equal(HIRE_CARD_SPEC.detailVisibility, 'selected-only');
+  const cards = [...CLASS_ID.flatMap((c) => CLASS_ROSTER[c].map((e) => e.hireCard)),
+    ...generateMercenaryProfiles({ seed: 2, count: 64 }).profiles.map((x) => x.hireCard)];
+  for (const card of cards) {
+    assert.ok(card.oneLine.length <= HIRE_CARD_SPEC.oneLineMaxChars);
+    for (const f of HIRE_CARD_SPEC.detailFields) {
+      assert.ok(typeof card.detail[f] === 'string' && card.detail[f].length > 0, f);
+      assert.ok(card.detail[f].length <= HIRE_CARD_SPEC.detailMaxChars, f + ' ' + card.detail[f]);
+    }
+  }
+  const berserk = CLASS_ROSTER.warrior.find((e) => e.profile.trait === 'berserk').hireCard;
+  assert.equal(berserk.oneLine, '피 빠질수록 신난다');
+  assert.ok(berserk.detail.behavior.includes('피'));
+  assert.ok(berserk.detail.weakness.length > 0 && berserk.detail.synergy.length > 0);
+});
 
 console.log('\n' + passed + '/' + passed + ' PASS');
