@@ -190,9 +190,15 @@ def static_checks():
         src = open(os.path.join(H.MG, f), encoding='utf-8').read()
         bad = [k for k in ['eval(', 'new Function', 'innerHTML = html.replace', 'fetch(', 'XMLHttpRequest'] if k in src]
         add('static-no-danger-%s' % os.path.basename(f), len(bad) == 0, 'danger=%s' % bad)
-    add('static-untouched-other-slots',
-        all(not os.path.exists(os.path.join(H.MG, 'src', 'act1', x)) for x in ['act1_companions.js', 'act1_class_gear_visual.js']),
-        '다른 슬롯 파일(동료·직업 외형) 미생성 확인 — 수정 0')
+    # 다른 슬롯 파일(직업 외형 3종 · 동료 2종)은 이 작업의 변경분에 없다 — origin/main 대비 diff 로 확인
+    try:
+        import subprocess
+        out = subprocess.run(['git', '-C', H.REPO, 'diff', '--name-only', 'origin/main...HEAD'], capture_output=True, text=True, timeout=20).stdout
+        forb = ['act1_class_motion.js', 'act1_hero_mixamo.js', 'act1_class_gear_visual.js', 'act1_companions.js', 'act1_companions.css']
+        touched = sorted(set(f for f in forb for line in out.splitlines() if f in line))
+    except Exception as e:
+        touched = ['ERR:' + str(e)[:60]]
+    add('static-untouched-other-slots', len(touched) == 0, '내 변경분에 다른 슬롯 파일 0 — touched=%s' % touched)
 
 
 INFO_JS = r"""() => {
