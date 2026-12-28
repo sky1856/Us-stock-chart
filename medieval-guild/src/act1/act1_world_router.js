@@ -196,7 +196,10 @@ export const ACT1_ZONES = {
       town_portal_return: { x: 0.0, y: 0.03, z: 4.2, yaw: Math.PI, label: '마을 광장 복귀 — 귀환 포탈 도착지' },
       forge: { x: 6.0, y: 0, z: -5.3, yaw: 2.34, label: '대장간 앞 빈터' },                                      // SPAWNS.forge
       /* 우물 지하 비밀 수로에서 사다리를 타고 올라온 자리 — 우물 충돌체(원) 밖 동쪽 2.2m */
-      fromWell: { x: -3.3, y: 0, z: 0.8, yaw: -Math.PI / 2, label: '광장 우물 앞 — 우물 사다리에서 올라온 자리' }
+      fromWell: { x: -3.3, y: 0, z: 0.8, yaw: -Math.PI / 2, label: '광장 우물 앞 — 우물 사다리에서 올라온 자리' },
+      /* #65 (2026-12-28) — 거점 고정 이동 포탈(동쪽 사이드 9.4,-1.0) 앞 귀환 자리 · 개인 귀환 포탈(서쪽 사이드 -9.8,0.3) 앞 자리 */
+      waypoint: { x: 7.42, y: 0.03, z: -0.68, yaw: 1.729, label: '이동 포탈 앞 — 동쪽 사이드 (고향 마을)' },
+      personal_portal: { x: -7.80, y: 0.03, z: 0.34, yaw: -1.592, label: '개인 귀환 포탈 앞 — 광장 서쪽 빈자리' }
     },
     links: [
       { id: 'to_cabin', to: 'cabin', arrive: 'fromVillage', label: '아버지의 오두막', via: 'cabin_gate', direction: 'west' },
@@ -291,6 +294,8 @@ export const ACT1_ZONES = {
       portal_return: { x: 9.4, y: 0.13221449574433985, z: 5.5, yaw: Math.PI, label: '마을 복귀 포탈 앞 — 재진입 시 포탈 복귀' },   // PORTAL.approach
       safeCampRespawn: { x: 68.6, y: 4.568823592965868, z: -1.4, yaw: 2.0707963267948966, label: '모닥불 야영지 안전지대 부활점' },  // SPAWNS.safeCampRespawn
       zone3Approach: { x: 96.0, y: 7.168583070775754, z: 1.0, yaw: Math.PI / 2, label: '3구역 망루 폐허 진입로 — 동쪽(+X)' },
+      /* #65 — 동쪽 망루 거점 이동 포탈(망루 남동 사이드 124.5, 9.0) 앞 도착 자리 */
+      waypoint: { x: 123.44, y: 9.849, z: 7.31, yaw: 0.559, label: '이동 포탈 앞 — 동쪽 망루 남동 사이드', portalX: 124.5, portalZ: 9.0 },
       boss: { x: 109.8, y: 9.448949243615223, z: 1.4, yaw: -1.4107963267948966, label: '정찰대장 결전장(보스 앵커 — 플레이어 스폰 아님)' }   // SPAWNS.boss
     },
     links: [

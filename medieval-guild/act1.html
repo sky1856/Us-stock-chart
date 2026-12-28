@@ -189,6 +189,7 @@ body.hv3-skill-open #a1CamToggle, body.hv3-skill-open #a1Quests{opacity:0;pointe
 #a1Toast{z-index:59;}
 /* 귀환 포탈 한글 명패 — 귀환 포탈 머리 위에 떠오르는 푸른 빛 이름판 */
 #a1PortalTag{position:fixed;left:0;top:0;z-index:26;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:10px;white-space:nowrap;font:600 12.5px var(--serif);letter-spacing:.01em;color:#e6f5ff;background:rgba(6,14,26,.76);border:1px solid rgba(110,200,255,.6);box-shadow:0 0 16px rgba(70,170,255,.42), inset 0 0 10px rgba(70,170,255,.16);text-shadow:0 0 8px rgba(90,190,255,.8);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:none;}
+#a1PortalTag.is-personal{color:#f1e6ff;background:rgba(20,8,32,.80);border-color:rgba(196,144,255,.66);box-shadow:0 0 16px rgba(150,90,255,.48), inset 0 0 10px rgba(150,90,255,.2);text-shadow:0 0 8px rgba(196,144,255,.85);}
 #a1SkillBookPop.a1-hidden,#a1RelicPop.a1-hidden{display:none !important;}
 .a1-sb-card{width:min(410px,calc(100vw - 48px - var(--safe-left) - var(--safe-right)));border-color:rgba(226,181,106,.82);}
 .a1-relic-card{position:relative;width:min(420px,calc(100vw - 44px - var(--safe-left) - var(--safe-right)));padding:16px 24px 18px;text-align:center;background:linear-gradient(180deg,rgba(34,18,14,.94) 0%,rgba(18,10,8,.94) 60%,rgba(11,7,6,.96) 100%);border:1px solid rgba(229,57,53,.86);box-shadow:0 0 0 1px rgba(20,8,8,.9),0 0 34px rgba(229,57,53,.42),0 18px 40px rgba(0,0,0,.62),inset 0 1px 0 rgba(255,214,150,.22);border-radius:12px;animation:a1pop .34s cubic-bezier(.2,1.4,.4,1);}
@@ -426,6 +427,51 @@ body.hv3-skill-open #a1CamToggle, body.hv3-skill-open #a1Quests{opacity:0;pointe
   .a1-nt-head{padding-bottom:6px;margin-bottom:6px;}
   .a1-nt-foot{margin-top:6px;padding-top:5px;}
 }
+/* ═══ #65 이동 포탈(웨이포인트) UI (2026-12-28) — 다크 에스프레소 + 앤틱 골드 + 푸른 룬 아치 (시안 downloads/waypoint-portal-ui-mockup.png) ═══ */
+#a1WaypointUI{position:fixed;inset:0;z-index:57;display:flex;align-items:center;justify-content:center;padding:calc(10px + var(--safe-top)) calc(12px + var(--safe-right)) calc(10px + var(--safe-bottom)) calc(12px + var(--safe-left));background:radial-gradient(120% 100% at 50% 40%,rgba(12,10,8,.46) 0%,rgba(5,4,3,.80) 100%);}
+#a1WaypointUI.a1-hidden{display:none !important;}
+.a1-wp-frame{position:relative;width:min(740px,calc(100vw - 24px - var(--safe-left) - var(--safe-right)));max-height:calc(100vh - 12px - var(--safe-top) - var(--safe-bottom));overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;border-radius:10px;padding:44px 26px 18px;color:#f2e8d2;background:linear-gradient(180deg,rgba(30,23,16,.97) 0%,rgba(18,14,10,.98) 55%,rgba(12,9,7,.99) 100%);border:1px solid rgba(206,166,92,.85);box-shadow:0 26px 70px rgba(0,0,0,.72), inset 0 0 0 1px rgba(0,0,0,.66), inset 0 0 0 4px rgba(24,18,12,.9), inset 0 0 0 5px rgba(206,166,92,.32);animation:a1pop .28s cubic-bezier(.2,1.35,.4,1);}
+.a1-wp-frame::before{content:'';position:absolute;left:14px;right:14px;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(246,220,160,.85),transparent);pointer-events:none;}
+.a1-wp-emblem{position:absolute;left:50%;top:-34px;transform:translateX(-50%);width:68px;height:68px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 50% 42%,rgba(40,80,140,.94) 0%,rgba(12,20,38,.96) 68%);border:2px solid rgba(226,190,116,.9);box-shadow:0 0 22px rgba(70,160,255,.55), inset 0 0 14px rgba(70,160,255,.4);pointer-events:none;}
+.a1-wp-emblem svg{width:44px;height:44px;filter:drop-shadow(0 0 6px rgba(110,195,255,.95));}
+.a1-wp-head{display:flex;align-items:center;justify-content:center;gap:14px;margin:0 0 10px;position:relative;}
+.a1-wp-title{margin:0;font-family:var(--serif);font-size:26px;font-weight:800;letter-spacing:.14em;color:#f0d492;text-shadow:0 2px 4px rgba(0,0,0,.8), 0 0 14px rgba(226,180,96,.28);}
+.a1-wp-orn{flex:0 0 auto;width:92px;height:2px;background:linear-gradient(90deg,transparent,rgba(226,190,116,.85));position:relative;}
+.a1-wp-orn.r{background:linear-gradient(270deg,transparent,rgba(226,190,116,.85));}
+.a1-wp-orn::after{content:'';position:absolute;top:-3px;width:8px;height:8px;transform:rotate(45deg);background:#e2be74;box-shadow:0 0 8px rgba(226,190,116,.7);}
+.a1-wp-orn.l::after{right:-2px;}
+.a1-wp-orn.r::after{left:-2px;}
+.a1-wp-x{position:absolute;right:-6px;top:-22px;width:34px;height:34px;border-radius:8px;border:1px solid rgba(206,166,92,.5);background:rgba(0,0,0,.36);color:#f0d492;font-size:14px;line-height:1;cursor:pointer;}
+.a1-wp-x:hover{border-color:#f6dca0;}
+.a1-wp-route{display:flex;align-items:center;justify-content:center;gap:0;height:30px;margin:2px 0 12px;}
+.a1-wp-node{position:relative;width:13px;height:13px;transform:rotate(45deg);border:1.5px solid rgba(150,138,116,.85);background:rgba(30,24,18,.9);flex:0 0 auto;}
+.a1-wp-node i{position:absolute;inset:2.5px;background:rgba(150,138,116,.55);}
+.a1-wp-node.is-on{border-color:#9fd8ff;box-shadow:0 0 10px rgba(90,180,255,.85);}
+.a1-wp-node.is-on i{background:linear-gradient(135deg,#e2f4ff,#4aa3ff);}
+.a1-wp-node.is-cur{box-shadow:0 0 14px rgba(110,190,255,1), 0 0 0 3px rgba(80,160,255,.22);}
+.a1-wp-link{width:64px;height:2px;background:linear-gradient(90deg,rgba(150,138,116,.55),rgba(150,138,116,.2));flex:0 0 auto;}
+.a1-wp-link.is-on{background:linear-gradient(90deg,rgba(120,190,255,.85),rgba(120,190,255,.35));box-shadow:0 0 6px rgba(90,180,255,.55);}
+.a1-wp-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px;}
+.a1-wp-row{display:flex;align-items:center;gap:13px;min-height:52px;padding:0 16px;border-radius:7px;background:linear-gradient(180deg,rgba(34,26,18,.78),rgba(18,13,9,.82));border:1px solid rgba(176,140,80,.36);box-shadow:inset 0 1px 0 rgba(246,220,160,.06), 0 2px 6px rgba(0,0,0,.35);}
+.a1-wp-row.is-current{border-color:rgba(120,186,255,.9);background:linear-gradient(180deg,rgba(26,44,72,.86),rgba(12,20,34,.88));box-shadow:0 0 18px rgba(70,160,255,.45), inset 0 0 16px rgba(80,160,255,.22);}
+.a1-wp-row.is-locked{background:linear-gradient(180deg,rgba(26,21,15,.72),rgba(14,11,8,.78));}
+.a1-wp-orb{flex:0 0 auto;width:15px;height:15px;border-radius:50%;background:radial-gradient(circle at 42% 38%,#eaf7ff 0%,#6fbaff 46%,#1f5fb8 100%);box-shadow:0 0 10px rgba(80,170,255,.95), 0 0 0 2px rgba(20,40,70,.9);}
+.a1-wp-row.is-locked .a1-wp-orb{display:none;}
+.a1-wp-lock{flex:0 0 auto;display:flex;align-items:center;justify-content:center;width:15px;height:15px;color:#93887a;}
+.a1-wp-lockico{width:16px;height:16px;display:block;}
+.a1-wp-name{flex:1 1 auto;font-family:var(--serif);font-size:18px;font-weight:700;letter-spacing:.03em;color:#f4ead2;text-shadow:0 1px 2px rgba(0,0,0,.8);}
+.a1-wp-row.is-locked .a1-wp-name{color:#a99d8a;font-weight:600;}
+.a1-wp-badge{flex:0 0 auto;padding:4px 12px;border-radius:5px;font-size:12.5px;font-weight:700;letter-spacing:.05em;color:#dfe9f5;background:rgba(10,20,36,.72);border:1px solid rgba(140,190,255,.55);}
+.a1-wp-go{flex:0 0 auto;min-width:88px;padding:8px 20px;border-radius:6px;font-family:var(--sans);font-size:14px;font-weight:800;letter-spacing:.06em;color:#241708;cursor:pointer;background:linear-gradient(180deg,#f4dc9c 0%,#d2ab5a 52%,#a8803a 100%);border:1px solid #f0d290;box-shadow:0 2px 6px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,244,208,.7);}
+.a1-wp-go:hover{filter:brightness(1.1);}
+.a1-wp-go:active{transform:translateY(1px);}
+.a1-wp-miss{flex:0 0 auto;font-size:13px;letter-spacing:.14em;color:#948a78;}
+.a1-wp-foot{display:flex;justify-content:flex-end;margin-top:14px;}
+.a1-wp-close{padding:9px 30px;border-radius:6px;font-family:var(--sans);font-size:14px;font-weight:700;letter-spacing:.08em;color:#f0d9a4;cursor:pointer;background:linear-gradient(180deg,rgba(52,38,22,.96),rgba(22,16,10,.96));border:1px solid rgba(206,166,92,.66);}
+.a1-wp-close:hover{border-color:#f6dca0;}
+@media (max-width:640px){.a1-wp-frame{padding:36px 14px 12px;}.a1-wp-title{font-size:21px;}.a1-wp-orn{width:52px;}.a1-wp-name{font-size:15.5px;}.a1-wp-row{min-height:46px;padding:0 12px;gap:10px;}.a1-wp-go{min-width:72px;padding:7px 14px;font-size:13px;}.a1-wp-emblem{width:56px;height:56px;top:-28px;}.a1-wp-emblem svg{width:36px;height:36px;}}
+@media (max-height:460px){.a1-wp-frame{padding:24px 16px 8px;}.a1-wp-emblem{width:46px;height:46px;top:-22px;}.a1-wp-emblem svg{width:30px;height:30px;}.a1-wp-head{margin-bottom:4px;}.a1-wp-title{font-size:17px;}.a1-wp-route{height:22px;margin:0 0 6px;}.a1-wp-list{gap:5px;}.a1-wp-row{min-height:36px;padding:0 12px;}.a1-wp-name{font-size:14px;}.a1-wp-go{min-width:66px;padding:5px 12px;font-size:12px;}.a1-wp-close{padding:6px 22px;font-size:12px;}.a1-wp-foot{margin-top:6px;}.a1-wp-x{top:-16px;width:28px;height:28px;}}
+#a1WaypointTag{position:fixed;left:0;top:0;z-index:26;transform:translate(-50%,-100%);pointer-events:none;padding:5px 12px;border-radius:10px;white-space:nowrap;font:600 12.5px var(--serif);letter-spacing:.01em;color:#e6f5ff;background:rgba(6,14,26,.76);border:1px solid rgba(110,200,255,.6);box-shadow:0 0 16px rgba(70,170,255,.42), inset 0 0 10px rgba(70,170,255,.16);text-shadow:0 0 8px rgba(90,190,255,.8);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);display:none;}
 /* ── 기상 컷신(2026-12-26 IMG_3634 ③) — 진행 중엔 전투 HUD·영역 배너를 숨기고, 착지·조작 시작 순간 부드럽게 페이드 인 ── */
 #hud-v3-root{transition:opacity .55s ease;}
 body.a1-wake-cine #hud-v3-root{opacity:0;pointer-events:none;transition:none;}
@@ -754,6 +800,25 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 </div>
 <div id="a1RestFade" aria-hidden="true"></div>
 
+<!-- #65 이동 포탈(웨이포인트) UI — 시안 downloads/waypoint-portal-ui-mockup.png (다크 에스프레소 + 앤틱 골드 + 푸른 룬 아치) -->
+<div id="a1WaypointUI" class="a1-hidden" role="dialog" aria-modal="true" aria-label="이동 포탈" aria-hidden="true">
+  <div class="a1-wp-frame" id="wpFrame">
+    <div class="a1-wp-emblem" aria-hidden="true">
+      <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 42V22a13 13 0 0 1 26 0v20" fill="none" stroke="#bfe8ff" stroke-width="3" stroke-linecap="round"/><path d="M16 42V23a8 8 0 0 1 16 0v19" fill="none" stroke="#6fbaff" stroke-width="1.6" stroke-linecap="round" opacity=".85"/><path d="M24 15v13M19 20l5 4 5-4M19 29l5 5 5-5" fill="none" stroke="#e6f6ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 42h32" stroke="#bfe8ff" stroke-width="2.6" stroke-linecap="round"/></svg>
+    </div>
+    <div class="a1-wp-head">
+      <span class="a1-wp-orn l" aria-hidden="true"></span>
+      <h2 class="a1-wp-title">이동 포탈</h2>
+      <span class="a1-wp-orn r" aria-hidden="true"></span>
+      <button type="button" id="wpCloseX" class="a1-wp-x" aria-label="이동 포탈 닫기">✕</button>
+    </div>
+    <div class="a1-wp-route" id="wpRoute" aria-hidden="true"></div>
+    <ul class="a1-wp-list" id="wpList" role="list"></ul>
+    <div class="a1-wp-foot"><button type="button" id="wpClose" class="a1-wp-close">닫기</button></div>
+  </div>
+</div>
+<div id="a1WaypointTag" aria-hidden="true">이동 포탈</div>
+
 <script src="./vendor/viewer-apose/three.min.js?v=1"></script>
 <script src="./vendor/viewer-apose/GLTFLoader.r147.js?v=1"></script>
 <script>
@@ -918,7 +983,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=9"></script>
-<script src="./src/act1/act1_world.js?v=9"></script>
+<script src="./src/act1/act1_world.js?v=10"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=7"></script>
 <!-- #73 — 가방 실사 아이콘 250종 단일 기준표 + 스킬 65종 카탈로그(스킬 선택창 잠긴 미리보기 전용) -->
 <script src="./src/act1/act1_bag_icons.js?v=2"></script>
@@ -927,7 +992,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=1">
 <script src="./src/act1/act1_dog_kitchen.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=23"></script>
+<script src="./src/act1/act1_combat.js?v=24"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체

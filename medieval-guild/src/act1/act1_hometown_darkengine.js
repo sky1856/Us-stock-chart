@@ -465,6 +465,54 @@ export function sampleNpcLabel(x, z) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
+   2026-12-28 #66 — 고향 마을 일반 주민 5명 (기존 Batch 16·24 인간 NPC .glb 재사용 · 새 생성 0 · AI 호출 0)
+   · 밭길 · 광장 동쪽(여신 성소 곁) · 남쪽 광장 · 동쪽 길목 · 우물 뒤편을 천천히 순회하며
+     짧은 일상 대사를 말풍선으로 한 줄씩 띄운다(100% 로컬 — 비용 0 · 지연 0).
+   · 동선은 마을 충돌체(건물·우물·모닥불·가로등·소품) + 여신 성소(반경 2.35) + 파수견 순찰길 +
+     거점 이동 포탈(9.4,-1.0) · 개인 귀환 포탈(-9.8,0.3) + 기존 NPC 3종 자리와 겹침 0 (검증 완료).
+   ═══════════════════════════════════════════════════════════════════════════ */
+export const RESIDENT_ASSETS = Object.freeze({
+  herbalist: 'assets/models/batch16/b16-npc-alchemist-sf3d.glb',
+  sister: 'assets/models/batch16/b16-npc-chapel-nun-sf3d.glb',
+  scholar: 'assets/models/batch24/b24-arden-scholar-sf3d.glb',
+  watchman: 'assets/models/batch24/b24-arden-crossbow-guard-sf3d.glb',
+  traveller: 'assets/models/batch16/b16-npc-port-captain-sf3d.glb'
+});
+export const RESIDENT_SPEECH = Object.freeze({ radius: 17.0, nearRadius: 6.5, bubbleHold: 4.6, bubbleGapMin: 6.0, bubbleGapMax: 11.0 });
+export const RESIDENTS = Object.freeze([
+  Object.freeze({
+    id: 'herbalist', assetKey: 'herbalist', name: '약초꾼 토머스', role: '약초꾼', height: 1.72, phase: 0.7,
+    speed: 0.86, waitMin: 2.2, waitMax: 5.0,
+    route: Object.freeze([Object.freeze([-10.5, 2.5]), Object.freeze([-12.0, 5.5]), Object.freeze([-13.5, 7.5]), Object.freeze([-12.5, 7.0]), Object.freeze([-10.5, 5.0])]),
+    lines: Object.freeze(['이 길을 따라가면 서쪽 밀밭이 나오지. 올해 이삭이 참 좋아.', '약초는 서두르면 뿌리가 상해. 한 숨 돌리고 캐야지.', '저녁 바람이 차졌어. 등불을 조금 일찍 켜 둬야겠군.'])
+  }),
+  Object.freeze({
+    id: 'sister', assetKey: 'sister', name: '수녀 아그네스', role: '성소지기', height: 1.66, phase: 2.1,
+    speed: 0.78, waitMin: 2.6, waitMax: 5.4,
+    route: Object.freeze([Object.freeze([7.5, 1.5]), Object.freeze([7.0, -1.5]), Object.freeze([6.0, -3.5]), Object.freeze([3.0, -3.5]), Object.freeze([6.0, -2.0]), Object.freeze([7.0, -0.5])]),
+    lines: Object.freeze(['여신님의 등불은 꺼지지 않았어요. 오늘도 광장을 지켜 봅니다.', '기도하러 오셨나요? 마음이 무거울 땐 잠시 불 앞에 앉아 보세요.', '성소의 룬이 밤마다 조금씩 더 밝아지는 것 같아요.'])
+  }),
+  Object.freeze({
+    id: 'scholar', assetKey: 'scholar', name: '마을 서기 고든', role: '마을 서기', height: 1.70, phase: 3.4,
+    speed: 0.80, waitMin: 2.8, waitMax: 5.6,
+    route: Object.freeze([Object.freeze([6.0, 9.5]), Object.freeze([9.0, 10.5]), Object.freeze([11.5, 10.5]), Object.freeze([13.0, 9.5]), Object.freeze([10.5, 9.5])]),
+    lines: Object.freeze(['게시판의 옛 기록을 정리하고 있네. 동쪽 망루 소식은 아직 없군.', '아덴성의 길은 아직 멀다네. 발걸음을 헛되지 않게 기록해 두게.', '마을의 서른 해 기록 — 우물이 생긴 것도 내 글씨라네.'])
+  }),
+  Object.freeze({
+    id: 'watchman', assetKey: 'watchman', name: '경비병 로크', role: '마을 경비', height: 1.78, phase: 4.6,
+    speed: 0.95, waitMin: 2.0, waitMax: 4.6,
+    route: Object.freeze([Object.freeze([13.0, -0.5]), Object.freeze([15.0, -0.5]), Object.freeze([17.5, 0.0]), Object.freeze([18.0, 2.0]), Object.freeze([15.5, 1.5]), Object.freeze([13.5, -0.5])]),
+    lines: Object.freeze(['동쪽 문 밖으로 들짐승이 늘었어. 밤길은 조심하시게.', '이 길목이 마을의 동쪽 목줄이라네. 내가 지키지.', '갑옷 소리가 거슬리면 미안하네. 묵직해야 든든하지.'])
+  }),
+  Object.freeze({
+    id: 'traveller', assetKey: 'traveller', name: '행상인 바르트', role: '행상인', height: 1.74, phase: 5.9,
+    speed: 0.84, waitMin: 2.4, waitMax: 5.2,
+    route: Object.freeze([Object.freeze([-3.5, -1.5]), Object.freeze([-6.5, -2.0]), Object.freeze([-8.0, -1.0]), Object.freeze([-7.0, -2.5])]),
+    lines: Object.freeze(['여행은 언제나 첫 냄새가 낯설고 마지막 냄새가 익숙하지요.', '좋은 물건은 다음 달에 다시 오겠습니다. 약속은 지키지요.', '이 마을 우물물은 먼 길을 건너온 사람이 마시면 더 달지요.'])
+  })
+]);
+
+/* ═══════════════════════════════════════════════════════════════════════════
    본편 1막(act1.html) 직결합용 공개 API — 지형 높이 · 충돌 경계 · 스폰 좌표
      import { getHeight, isBlocked, COLLISION, SPAWNS } from './src/act1/act1_hometown_darkengine.js';
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -4326,6 +4374,184 @@ function updateVillageNpcs(ctx, time) {
   }
 }
 
+/* ── #66 일반 주민 5명 — 말풍선 캔버스 · 배치 · 로컬 순회·대사 업데이트 (2026-12-28) ── */
+function wrapBubbleText(g, text, maxW) {
+  if (g.measureText(text).width <= maxW) return [text];
+  const lines = []; let cur = '';
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (g.measureText(cur + ch).width > maxW && cur.length > 1) {
+      let cut = cur.length;
+      const sp = cur.lastIndexOf(' ');
+      if (sp >= Math.floor(cur.length * 0.55)) cut = sp;
+      lines.push(cur.slice(0, cut).trim());
+      cur = cur.slice(cut).trim() + (ch === ' ' ? '' : ch);
+      if (lines.length >= 2) { cur = cur + text.slice(i + 1); break; }
+    } else cur += ch;
+  }
+  if (cur.trim()) lines.push(cur.trim());
+  return lines.slice(0, 2);
+}
+function drawResidentBubble(rec, text) {
+  if (!rec.bubbleCanvas) return;
+  const cvs = rec.bubbleCanvas, g = cvs.getContext('2d');
+  const W = cvs.width, H = cvs.height;
+  g.clearRect(0, 0, W, H);
+  const boxH = H - 44;
+  /* 말풍선 꼬리 먼저 */
+  g.beginPath(); g.moveTo(W / 2 - 24, boxH - 4); g.lineTo(W / 2, H - 8); g.lineTo(W / 2 + 24, boxH - 4); g.closePath();
+  g.fillStyle = 'rgba(14,11,8,0.88)'; g.fill();
+  g.lineWidth = 3; g.strokeStyle = 'rgba(226,196,132,0.80)'; g.stroke();
+  /* 둥근 본문 박스 */
+  g.beginPath();
+  if (g.roundRect) g.roundRect(6, 6, W - 12, boxH - 10, 26); else g.rect(6, 6, W - 12, boxH - 10);
+  g.fillStyle = 'rgba(14,11,8,0.88)'; g.fill();
+  g.lineWidth = 3; g.strokeStyle = 'rgba(226,196,132,0.85)'; g.stroke();
+  /* 이름 (앤틱 골드) */
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 27px ' + NPC_LABEL_FONT; g.fillStyle = '#f2d79a';
+  g.fillText(rec.name, W / 2, 44);
+  /* 대사 (한두 줄 · 한글 세리프) */
+  g.font = '600 31px ' + NPC_LABEL_FONT; g.fillStyle = '#f7f1e4';
+  const lines = wrapBubbleText(g, text, W - 70);
+  const baseY = lines.length > 1 ? 96 : 118;
+  for (let i = 0; i < lines.length; i++) {
+    g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 6; g.strokeText(lines[i], W / 2, baseY + i * 42);
+    g.fillText(lines[i], W / 2, baseY + i * 42);
+  }
+  if (rec.bubbleTex) rec.bubbleTex.needsUpdate = true;
+}
+
+function placeVillageResidents(ctx, keys, results) {
+  const got = {};
+  keys.forEach((k, i) => { got[k] = results[i]; });
+  RESIDENTS.forEach((def, idx) => {
+    const r0 = def.route[0];
+    const rec = {
+      id: def.id, assetKey: def.assetKey, name: def.name, role: def.role, height: def.height, phase: def.phase,
+      route: def.route, lines: def.lines, speed: def.speed, waitMin: def.waitMin, waitMax: def.waitMax,
+      wp: 0, x: r0[0], z: r0[1], yaw: 0, groundY: getTerrainHeight(r0[0], r0[1]), wait: 1.2 + idx * 0.9, moving: false, strideT: 0,
+      bubbleT: 0, bubbleNext: 1.4 + idx * 0.75, bubbleCount: 0, bubbleText: '', lineIdx: idx % def.lines.length, near: false,
+      status: 'missing', error: null, pivot: null, body: null, obj: null, bubble: null, bubbleCanvas: null, bubbleTex: null
+    };
+    const gltf = got[def.assetKey];
+    if (gltf && gltf.scene) {
+      try {
+        const pivot = new THREE.Group(); pivot.name = 'Resident:' + def.id;
+        const body = new THREE.Group(); body.name = 'ResidentBody:' + def.id;
+        const obj = gltf.scene.clone(true);
+        obj.traverse((n) => {
+          if (!n.isMesh) return;
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          const cloned = mats.map((m) => { const c = m.clone(); c.needsUpdate = true; ctx.glbMats.add(c); return c; });
+          n.material = Array.isArray(n.material) ? cloned : cloned[0];
+          n.castShadow = true; n.receiveShadow = true;
+          if (n.geometry) ctx.glbGeos.add(n.geometry);
+        });
+        obj.updateMatrixWorld(true);
+        const bb = new THREE.Box3().setFromObject(obj);
+        const size = new THREE.Vector3(); bb.getSize(size);
+        const s = size.y > 1e-6 ? def.height / size.y : 1;
+        obj.scale.multiplyScalar(s);
+        obj.updateMatrixWorld(true);
+        bb.setFromObject(obj);
+        const center = new THREE.Vector3(); bb.getCenter(center);
+        obj.position.x -= center.x; obj.position.z -= center.z; obj.position.y -= bb.min.y;   // 발바닥 지면 스냅
+        body.add(obj); pivot.add(body);
+        pivot.position.set(rec.x, rec.groundY, rec.z);
+        pivot.rotation.y = rec.yaw;
+        pivot.userData.residentId = def.id;
+        ctx.scene.add(pivot);
+        /* 말풍선 스프라이트 — 640×200 캔버스(이름 + 한두 줄 대사) · 평소 투명 비표시 */
+        let cvs = null, tex = null, sp = null;
+        if (typeof document !== 'undefined') {
+          cvs = document.createElement('canvas'); cvs.width = 640; cvs.height = 200;
+          tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
+          ctx.track(tex);
+          const mat = ctx.track(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
+          mat.name = 'residentBubble:' + def.id;
+          sp = new THREE.Sprite(mat); sp.name = 'ResidentBubble:' + def.id;
+          sp.scale.set(3.3, 1.03, 1); sp.renderOrder = 9; sp.visible = false;
+          sp.position.y = def.height + 1.0;
+          pivot.add(sp);
+        }
+        rec.pivot = pivot; rec.body = body; rec.obj = obj; rec.bubble = sp; rec.bubbleCanvas = cvs; rec.bubbleTex = tex; rec.status = 'glb';
+      } catch (e) { rec.status = 'error'; rec.error = String((e && e.message) || e); }
+    }
+    ctx.residents.push(rec);
+    ctx.residentStatus[def.assetKey] = rec.status;
+  });
+  ctx.residentDone = true;
+}
+
+/** 일반 주민 5명 — 로컬 순회(마을 길·광장 가장자리·우물 뒤편) + 말풍선 일상 대사 (매 프레임 · AI 0) */
+function updateVillageResidents(ctx, dt, time) {
+  const list = ctx.residents;
+  if (!list || !list.length) return;
+  const px = ctx.npcProbe ? ctx.npcProbe.x : (ctx.playerPos ? ctx.playerPos.x : NaN);
+  const pz = ctx.npcProbe ? ctx.npcProbe.z : (ctx.playerPos ? ctx.playerPos.z : NaN);
+  const hasP = Number.isFinite(px) && Number.isFinite(pz);
+  const SP = RESIDENT_SPEECH;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (r.status !== 'glb' || !r.pivot) continue;
+    const route = r.route, n = route.length;
+    if (r.wait > 0) { r.wait -= dt; r.moving = false; }
+    else {
+      const tgt = route[(r.wp + 1) % n];
+      const dx = tgt[0] - r.x, dz = tgt[1] - r.z, d = Math.hypot(dx, dz);
+      if (d < 0.22) {
+        r.wp = (r.wp + 1) % n;
+        r.wait = r.waitMin + (((r.wp * 53 + i * 29) % 10) / 10) * (r.waitMax - r.waitMin);
+        r.moving = false;
+      } else {
+        const step = Math.min(d, r.speed * dt);
+        r.x += dx / d * step; r.z += dz / d * step;
+        const want = Math.atan2(dx, dz) + Math.PI;   /* 메쉬 정면 = -Z (NPC 3종 규약) */
+        let dy = want - r.yaw;
+        while (dy > Math.PI) dy -= TAU;
+        while (dy < -Math.PI) dy += TAU;
+        r.yaw += dy * Math.min(1, dt * 5.5);
+        r.moving = true;
+      }
+    }
+    r.groundY = getTerrainHeight(r.x, r.z);
+    r.pivot.position.set(r.x, r.groundY, r.z);
+    r.pivot.rotation.y = r.yaw;
+    if (r.body) {
+      if (!ctx.reducedMotion && r.moving) {
+        r.strideT += dt * 7.6;
+        r.body.position.y = Math.abs(Math.sin(r.strideT)) * 0.032;
+        r.body.rotation.z = Math.sin(r.strideT) * 0.032;
+      } else { r.body.position.y = 0; r.body.rotation.z = 0; }
+    }
+    /* 말풍선 — 플레이어가 반경 안에 있을 때만, 일정 간격으로 한 줄씩 (AI 0 · 로컬 대사 목록 순환) */
+    const distP = hasP ? Math.hypot(px - r.x, pz - r.z) : 0;
+    const inRange = hasP && distP <= SP.radius;
+    if (r.bubbleT > 0) {
+      r.bubbleT -= dt;
+      const fadeIn = Math.min(1, (SP.bubbleHold - r.bubbleT) / 0.22);
+      const fadeOut = Math.min(1, r.bubbleT / 0.45);
+      const op = Math.max(0, Math.min(fadeIn, fadeOut));
+      if (r.bubble) { r.bubble.visible = inRange; r.bubble.material.opacity = op; }
+      if (r.bubbleT <= 0) { r.bubbleT = 0; if (r.bubble) r.bubble.visible = false; }
+    } else if (inRange) {
+      r.bubbleNext -= dt;
+      if (r.bubbleNext <= 0) {
+        const line = r.lines[r.lineIdx % r.lines.length]; r.lineIdx++;
+        drawResidentBubble(r, line);
+        r.bubbleText = line; r.bubbleT = SP.bubbleHold; r.bubbleCount++;
+        r.bubbleNext = SP.bubbleHold + SP.bubbleGapMin + (((i * 37 + r.lineIdx * 13) % 10) / 10) * (SP.bubbleGapMax - SP.bubbleGapMin);
+        if (r.bubble) { r.bubble.visible = true; r.bubble.material.opacity = 0; }
+      }
+    }
+    /* 가까이 다가오면 한 번은 바로 말풍선을 띄운다 */
+    const nearNow = hasP && distP <= SP.nearRadius;
+    if (nearNow && !r.near && r.bubbleT <= 0) r.bubbleNext = Math.min(r.bubbleNext, 0.3);
+    r.near = nearNow;
+  }
+}
+
 function buildGlbFallback(ctx, slot) {
   const M = ctx.M;
   const g = new THREE.Group();
@@ -4396,6 +4622,14 @@ async function loadGlbProps(ctx) {
       })));
       placeVillageNpcs(ctx, npcKeys, npcResults);
     } catch (e) { ctx.npcError = String((e && e.message) || e); }
+    /* 2026-12-28 #66 — 일반 주민 5명 .glb (Batch 16·24 재사용) — 실패해도 나머지 마을은 그대로 */
+    try {
+      const resKeys = Object.keys(RESIDENT_ASSETS);
+      const resResults = await Promise.all(resKeys.map((k) => new Promise((resolve) => {
+        try { loader.load(base + RESIDENT_ASSETS[k], (g) => resolve(g), undefined, () => resolve(null)); } catch (e) { resolve(null); }
+      })));
+      placeVillageResidents(ctx, resKeys, resResults);
+    } catch (e) { ctx.residentError = String((e && e.message) || e); }
     ctx.glbDone = true;
   } catch (e) {
     ctx.glbError = String((e && e.message) || e);
@@ -6524,6 +6758,8 @@ export function createHometown3D(opts = {}) {
     glbSlots: [], glbStatus: {}, glbMats: new Set(), glbGeos: new Set(), buildings: [], woodenSigns: {},
     /* 2026-12-26 마을 NPC 3종 .glb (PR #801) — glbSlots(11) 와 별도 목록 · 플레이어 근접 말풍선용 playerPos */
     npcs: [], npcStatus: {}, npcDone: false, playerPos: null, npcProbe: null,
+    /* 2026-12-28 #66 일반 주민 5명 — 로컬 순회 + 말풍선 대사 (AI 0) */
+    residents: [], residentStatus: {}, residentDone: false,
     signProbe: { x: NaN, z: NaN, active: false, ring: null, sample: null },
     pointScale: 600, timeUniform: { value: 0 },
     assetBase: (() => { try { return new URL('../../', import.meta.url).href; } catch (e) { return './'; } })(),
@@ -6738,7 +6974,7 @@ export function createHometown3D(opts = {}) {
   let time = 0;
   let rafId = 0;
   let last = 0;
-  function update(dtRaw) {
+  function update(dtRaw, opts) {
     if (ctx.disposed) return;
     const dt = Math.min(0.05, Math.max(0.0001, dtRaw || 0.016));
     time += dt;
@@ -6770,8 +7006,9 @@ export function createHometown3D(opts = {}) {
     if (ctx.signProbe.ring && ctx.signProbe.ring.visible) ctx.signProbe.ring.material.opacity = 0.4 + 0.16 * Math.sin(time * 2.6);
     updateDog(ctx, dt, time);
     updateVillageNpcs(ctx, time);
+    updateVillageResidents(ctx, dt, time);
     updateCamera(dt);
-    if (renderer) renderer.render(ctx.scene, camera);
+    if (renderer && !(opts && opts.noRender)) renderer.render(ctx.scene, camera);
   }
 
   function frame(now) {
@@ -6866,6 +7103,25 @@ export function createHometown3D(opts = {}) {
       buildings: ctx.buildings.length, lights: ctx.lights.length + 4
     };
   }
+  /* #66 일반 주민 5명 상태 프로브(QA·디버그) — 위치·순회 인덱스·말풍선 표시/대사/횟수 */
+  function residentsState() {
+    return (ctx.residents || []).map((r) => ({
+      id: r.id, name: r.name, role: r.role, status: r.status, glb: r.status === 'glb',
+      x: +r.x.toFixed(2), z: +r.z.toFixed(2), yaw: +r.yaw.toFixed(3), wp: r.wp, routeLen: r.route.length,
+      moving: !!r.moving, bubbleVisible: !!(r.bubble && r.bubble.visible),
+      bubbleOpacity: r.bubble ? +r.bubble.material.opacity.toFixed(2) : 0,
+      bubbleText: r.bubbleText || '', bubbleCount: r.bubbleCount,
+      bubbleT: +r.bubbleT.toFixed(2), bubbleNext: +r.bubbleNext.toFixed(2), height: r.height,
+      lines: r.lines.length
+    }));
+  }
+  /* QA·미리보기 전용 — 렌더 없이 시뮬레이션 시간(초)을 즉시 진행(헤드리스의 느린 마을 틱 보정) */
+  function simulate(seconds) {
+    const total = Math.max(0, +seconds || 0);
+    let t = 0;
+    while (t < total) { const step = Math.min(0.05, total - t); update(step, { noRender: true }); t += step; }
+    return +time.toFixed(2);
+  }
   function getStats() {
     let meshes = 0, points = 0, sprites = 0, lights = 0, instanced = 0;
     ctx.scene.traverse((o) => {
@@ -6896,6 +7152,15 @@ export function createHometown3D(opts = {}) {
         labelsVisible: (ctx.npcs || []).filter((n) => !!(n.label && n.label.visible)).length,
         breath: ctx.npcs && ctx.npcs.length ? +(ctx.npcs[0].body ? ctx.npcs[0].body.scale.y : 1).toFixed(4) : 1,
         list: (ctx.npcs || []).map((n) => ({ id: n.id, name: n.name, status: n.status, x: +n.x.toFixed(3), z: +n.z.toFixed(3), y: +n.y.toFixed(3), yaw: +n.yaw.toFixed(4), height: n.height, scale: n.scale, footOffset: n.footOffset }))
+      },
+      /* 2026-12-28 #66 일반 주민 5명 — 로컬 순회 + 말풍선 대사 */
+      residents: {
+        standard: 'village_residents@1.0.0', count: RESIDENTS.length,
+        placed: (ctx.residents || []).filter((r) => r.status === 'glb').length,
+        glb: Object.assign({}, ctx.residentStatus || {}),
+        bubblesVisible: (ctx.residents || []).filter((r) => !!(r.bubble && r.bubble.visible)).length,
+        bubbleCount: (ctx.residents || []).reduce((a, r) => a + (r.bubbleCount || 0), 0),
+        list: (ctx.residents || []).map((r) => ({ id: r.id, name: r.name, status: r.status, x: +r.x.toFixed(2), z: +r.z.toFixed(2), wp: r.wp, moving: !!r.moving, bubbleVisible: !!(r.bubble && r.bubble.visible), bubbleText: r.bubbleText || '', bubbleCount: r.bubbleCount || 0 }))
       }
     };
   }
@@ -6919,6 +7184,7 @@ export function createHometown3D(opts = {}) {
     ready, update, resize, setPreset, orbit, zoom, getState, getStats, dispose,
     setSignProbe, clearSignProbe, getSignLabel, sampleSignLabel,
     setNpcProbe, clearNpcProbe, getNpcLabel, sampleNpcLabel, villageNpcs: VILLAGE_NPCS,
+    villageResidents: RESIDENTS, residentsState, simulate,
     updateOcclusionFade, getOcclusionState,
     getPreset: () => cam.preset,
     getScene: () => ctx.scene,

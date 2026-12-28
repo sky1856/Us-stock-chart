@@ -101,6 +101,7 @@ void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(p
 /* ① 도메인 워핑 소용돌이 — 안쪽이 더 빠르게 도는 로그 나선 흐름 + 별빛 패럴랙스 */
 const VORTEX_FRAG = NOISE_GLSL + `
 uniform float uTime, uPower, uFlash;
+uniform vec3 uTint;
 uniform vec2 uHalf, uEll, uSeed;
 varying vec2 vUv;
 
@@ -168,13 +169,14 @@ void main(){
 
   float edge = 1.0 - smoothstep(0.955, 1.035, r + (n2 - 0.5) * 0.045);
   float alpha = clamp(edge, 0.0, 1.0) * clamp(uPower, 0.0, 1.0);
-  gl_FragColor = vec4(col * (0.86 + 0.24 * uPower), alpha);
+  gl_FragColor = vec4(col * (0.86 + 0.24 * uPower) * uTint, alpha);
 }
 `;
 
 /* ② 푸른 화염/번개 리본 아우라 — 위로 승천하는 난류 + 번개 실오라기 (가산 합성) */
 const AURA_FRAG = NOISE_GLSL + `
 uniform float uTime, uPower, uFlash, uGain;
+uniform vec3 uTint;
 uniform vec2 uHalf, uEll, uSeed;
 varying vec2 vUv;
 
@@ -213,13 +215,14 @@ void main(){
   vec3 cHot   = vec3(0.88, 0.97, 1.00);
   vec3 col = mix(cOuter, cMid, clamp(I * 0.85, 0.0, 1.0));
   col = mix(col, cHot, clamp((I - 0.75) * 1.3, 0.0, 1.0));
-  gl_FragColor = vec4(col * clamp(I, 0.0, 1.8) * uPower, 1.0);
+  gl_FragColor = vec4(col * clamp(I, 0.0, 1.8) * uPower * uTint, 1.0);
 }
 `;
 
 /* ③ 넓은 방사형 후광 (블룸 대체) */
 const HALO_FRAG = `
 uniform float uTime, uPower;
+uniform vec3 uTint;
 uniform vec2 uHalf;
 varying vec2 vUv;
 void main(){
@@ -230,13 +233,14 @@ void main(){
   float g2 = exp(-r * r * 0.55) * 0.35;
   float pulse = 0.88 + 0.12 * sin(uTime * 1.9);
   vec3 c = mix(vec3(0.03, 0.18, 0.62), vec3(0.22, 0.58, 1.0), g);
-  gl_FragColor = vec4(c * (g + g2) * uPower * pulse * 0.46, 1.0);
+  gl_FragColor = vec4(c * (g + g2) * uPower * pulse * 0.46 * uTint, 1.0);
 }
 `;
 
 /* ④ 지면 젖은 돌/광택 반사 데칼 — 포탈 밑 푸른 풀 + 앞쪽으로 흐르는 빛줄기 */
 const DECAL_FRAG = NOISE_GLSL + `
 uniform float uTime, uPower, uSeed;
+uniform vec3 uTint;
 uniform vec2 uHalf;
 varying vec2 vUv;
 void main(){
@@ -254,7 +258,7 @@ void main(){
   float back = exp(-pow(length(vec2(side / 1.0, (fwd + 0.45) / 0.85)) * 1.35, 2.0)) * 0.22;
   float I = pool * 0.34 * ripple + core * 0.52 + streak * 0.75 + back * 0.65;
   vec3 col = mix(vec3(0.03, 0.20, 0.72), vec3(0.36, 0.74, 1.0), clamp(I * 1.3, 0.0, 1.0));
-  gl_FragColor = vec4(col * I * uPower, 1.0);
+  gl_FragColor = vec4(col * I * uPower * uTint, 1.0);
 }
 `;
 
@@ -286,6 +290,7 @@ void main(){
 `;
 const SPARK_FRAG = `
 uniform float uPower;
+uniform vec3 uTint;
 varying float vLife;
 varying float vTint;
 void main(){
@@ -294,7 +299,7 @@ void main(){
   float m = smoothstep(0.5, 0.05, d);
   float a = smoothstep(0.0, 0.10, vLife) * (1.0 - smoothstep(0.66, 1.0, vLife));
   vec3 col = mix(vec3(0.22, 0.58, 1.0), vec3(0.90, 0.98, 1.0), smoothstep(0.2, 0.9, vTint) * (0.55 + 0.45 * (1.0 - vLife)));
-  gl_FragColor = vec4(col * m * a * clamp(uPower, 0.0, 1.0) * 1.15, 1.0);
+  gl_FragColor = vec4(col * m * a * clamp(uPower, 0.0, 1.0) * 1.15 * uTint, 1.0);
 }
 `;
 
@@ -534,6 +539,10 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
   const intensity = opts.intensity == null ? 1 : +opts.intensity;
   const scale = opts.scale == null ? 1 : +opts.scale;
   const hasDom = (typeof document !== 'undefined') && opts.labelDom !== false;
+  /* #65 — 별도 색 옵션(개인 귀환 포탈 = 보랏빛). tint 미지정이면 기존 푸른빛 그대로. */
+  const tintArr = (Array.isArray(opts.tint) && opts.tint.length === 3) ? opts.tint : [1, 1, 1];
+  const tintVec = new T.Vector3(+tintArr[0] || 1, +tintArr[1] || 1, +tintArr[2] || 1);
+  const tintColor = new T.Color(tintVec.x, tintVec.y, tintVec.z);
 
   const root = new T.Group();
   root.name = 'DiabloPortal';
@@ -551,7 +560,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
   /* ── ① 도메인 워핑 소용돌이 (정면 · 양면) ─────────────────────────── */
   const vortexMat = new T.ShaderMaterial({
     uniforms: {
-      uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 },
+      uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uTint: { value: tintVec },
       uHalf: { value: new T.Vector2(QUAD_VORTEX.w / 2, QUAD_VORTEX.h / 2) },
       uEll: { value: ell }, uSeed: { value: seedV2 }
     },
@@ -568,7 +577,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
   function makeAura(halfW, halfH, gain) {
     const mat = new T.ShaderMaterial({
       uniforms: {
-        uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uGain: { value: gain },
+        uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uGain: { value: gain }, uTint: { value: tintVec },
         uHalf: { value: new T.Vector2(halfW, halfH) },
         uEll: { value: ell }, uSeed: { value: seedV2 }
       },
@@ -587,7 +596,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
 
   /* ── ③ 후광 (넓은 방사형 글로우) ───────────────────────────────────── */
   const haloMat = new T.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uHalf: { value: new T.Vector2(QUAD_HALO.w / 2, QUAD_HALO.h / 2) } },
+    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uTint: { value: tintVec }, uHalf: { value: new T.Vector2(QUAD_HALO.w / 2, QUAD_HALO.h / 2) } },
     vertexShader: VERT_UV, fragmentShader: HALO_FRAG,
     transparent: true, depthWrite: false, depthTest: true,
     blending: T.AdditiveBlending, side: T.DoubleSide
@@ -608,8 +617,9 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
       map: runeTex, color, transparent: true, opacity: op,
       blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, toneMapped: false
     });
-    runeMat = mkRuneMat(0xb9eaff, 1.0);
-    runeMatBack = mkRuneMat(0x3f8fe0, 0.5);
+    const _rc1 = new T.Color(0xb9eaff).multiply(tintColor), _rc2 = new T.Color(0x3f8fe0).multiply(tintColor);
+    runeMat = mkRuneMat(_rc1.getHex(), 1.0);
+    runeMatBack = mkRuneMat(_rc2.getHex(), 0.5);
   }
   let runeRing = null, runeRingBack = null;
   if (runeMat) {
@@ -624,7 +634,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
   /* ── ⑤ 지면 반사 데칼 (젖은 돌/광택 푸른 풀) ────────────────────────── */
   const decalMat = new T.ShaderMaterial({
     uniforms: {
-      uTime: { value: 0 }, uPower: { value: 0 }, uSeed: { value: (seed % 733) * 0.013 },
+      uTime: { value: 0 }, uPower: { value: 0 }, uSeed: { value: (seed % 733) * 0.013 }, uTint: { value: tintVec },
       uHalf: { value: new T.Vector2(QUAD_DECAL.w / 2, QUAD_DECAL.h / 2) }
     },
     vertexShader: VERT_UV, fragmentShader: DECAL_FRAG,
@@ -657,7 +667,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
   }
   const sparkMat = new T.ShaderMaterial({
     uniforms: {
-      uTime: { value: 0 }, uPower: { value: 0 },
+      uTime: { value: 0 }, uPower: { value: 0 }, uTint: { value: tintVec },
       uScale: { value: (typeof window !== 'undefined' ? (window.innerHeight || 900) : 900) * (opts.pixelRatio || (typeof window !== 'undefined' ? (window.devicePixelRatio || 1) : 1)) * 0.036 }
     },
     vertexShader: SPARK_VERT, fragmentShader: SPARK_FRAG,
@@ -669,7 +679,7 @@ export function createDiabloPortal(THREEArg, optsArg = {}) {
 
   /* ── ⑦ 지면 푸른 반사광 PointLight (맥동) ──────────────────────────── */
   const lightBase = opts.lightIntensity == null ? PORTAL_SPEC.lightBaseIntensity : +opts.lightIntensity;
-  const light = new T.PointLight(PORTAL_SPEC.lightColor, 0, 16, 2);
+  const light = new T.PointLight(opts.lightColor != null ? opts.lightColor : PORTAL_SPEC.lightColor, 0, 16, 2);
   light.position.set(0, 1.05, 0.9);
   light.name = 'PortalLight';
   root.add(light);
