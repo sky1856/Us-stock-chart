@@ -118,7 +118,8 @@ export const ACT1_MAP_V4 = Object.freeze({
     chief_house: Object.freeze({ side: 'village-north', note: '마을 광장 북쪽 — 촌장집 실내' }),
     east_field: Object.freeze({ side: 'east', note: '마을 동쪽 문 밖 +X — 초원 → 소나무 숲 언덕 → 낡은 망루 폐허, 아르덴 성으로 이어지는 순례길' }),
     sunset_road: Object.freeze({ side: 'east', note: '낡은 망루(+3,0,0) 동쪽 너머 (+4,0,0) — 부서진 교역 마차 · 전령의 흔적 · 개울이 강줄기로 합류' }),
-    gate_hill_road: Object.freeze({ side: 'east', note: '노을 가도 동쪽 (+5,0,0→+0.5) — 완만한 돌길 언덕 · 남쪽 아래 강줄기 · 원경 아덴 내성/대성당 · 성문(경비병 통제)' }),
+    gate_hill_road: Object.freeze({ side: 'east', note: '노을 가도 동쪽 (+5,0,0→+0.5) — 완만한 돌길 언덕 · 남쪽 아래 강줄기 · 원경 아덴 내성/대성당 · 성문(경비병 통제 → 2막 act2_arden.html)' }),
+    arden_outer: Object.freeze({ side: 'east', note: '아덴 외성 대도시 (+6,0,0) — 성문 너머 2막 페이지 act2_arden.html (경비병 대화 → 구경하기/들어가기)' }),
     dungeon_wolf: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 소나무 숲 언덕 뒤편(늑대 굴 입구 62, −22)' }),
     dungeon_ore: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 망루 폐허 서북 능선(광맥 굴 입구 98, −20)' }),
     dungeon_crypt: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 망루 폐허 북동 능선(지하 묘지 입구 128, −18)' })
@@ -475,7 +476,7 @@ export const ACT1_ZONES = {
     bounds: { minX: 2.6, maxX: 163.6, minZ: -30, maxZ: 26 },
     waypoint: { id: 'gate_hill_road_waypoint', x: 148.0, z: -6.13, side: 'road-north-side', reserved: true, reservedFor: '#65 이동 포탈(웨이포인트) UI' },
     chest: { id: 'gate_hill_road_chest', x: 112.0, z: -8.317, grade: 3 },
-    gate: { id: 'arden_outer_gate', to: 'arden_outer', x: 166.6, z: 1.2, locked: true, note: '아덴 외성 성문 — 경비병 통제 · 2막 arden_outer(+6,0,0) 예약' },
+    gate: { id: 'arden_outer_gate', to: 'arden_outer', x: 166.6, z: 1.2, locked: true, page: 'act2_arden.html', url: './act2_arden.html', guard: { x: 160.8, z: 1.2, radius: 4.8 }, note: '아덴 외성 성문 — 경비병 통제 · 대화 → [아덴 외성 구경하기 →] → 2막 act2_arden.html' },
     spawns: {
       default: { x: 5.2, y: 0.037, z: 2.71, yaw: Math.PI / 2, label: '서쪽 진입로 — 동쪽(+X) 성문 언덕길을 바라봄' },
       fromSunsetRoad: { x: 5.2, y: 0.037, z: 2.71, yaw: Math.PI / 2, label: '노을 가도에서 이어지는 성문 언덕길 서쪽 입구 (+X)' },
@@ -520,6 +521,20 @@ export const ACT1_ZONES = {
 
 /** 필수 7노드(브리프 고정) */
 export const CORE_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt']);
+/* 1→2막 실제 연결(2026-12-28) — ② 성문 언덕길 성문 경비병 대화 → 2막 페이지
+ *  · 단일 기준표는 act1_arden_road_darkengine.ARDEN_GATE_LINK 와 1:1 (좌표 · 경비병 자리 · 라벨 · URL).
+ *  · 2막 페이지는 라우터 존이 아니어서 ACT1_ZONE_IDS(11개 계약)에는 넣지 않는다. */
+export const ARDEN_OUTER_LINK = Object.freeze({
+  from: 'gate_hill_road', gateId: 'arden_outer_gate', to: 'arden_outer', x: 166.6, z: 1.2,
+  guard: Object.freeze({ x: 160.8, z: 1.2, radius: 4.8 }),
+  page: 'act2_arden.html', url: './act2_arden.html', labels: Object.freeze({ locked: '아덴 외성 구경하기 →', open: '아덴 외성으로 들어가기 →' }),
+  waypointId: 'arden_outer', openAfterQuestStep: 8
+});
+/** PR #901 예약 이동 포탈 좌표 — act1_waypoint_ui.ROAD_WAYPOINT_RESERVED · act1_arden_road_darkengine.WAYPOINTS_RESERVED 와 1:1 */
+export const ROAD_WAYPOINT_RESERVED = Object.freeze({
+  sunset_road: Object.freeze({ id: 'sunset_road_waypoint', x: 36.0, z: -3.596, side: 'road-north-side' }),
+  gate_hill_road: Object.freeze({ id: 'gate_hill_road_waypoint', x: 148.0, z: -6.13, side: 'road-north-side' })
+});
 /** 전체 노드(필수 7 + 촌장집 + 우물 지하 비밀 수로 + 1→2막 연결 가도 2필드) */
 export const ACT1_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'chief_house', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt', 'well_secret', 'sunset_road', 'gate_hill_road']);
 /** 모듈·구 모듈 이름 → 라우터 존 ID 별칭 */
@@ -551,6 +566,8 @@ deepFreeze(VILLAGE_SAFE_AREA);
 deepFreeze(BGM);
 deepFreeze(ZONE_ALIASES);
 deepFreeze(FADE);
+deepFreeze(ARDEN_OUTER_LINK);
+deepFreeze(ROAD_WAYPOINT_RESERVED);
 
 /* ═══════════════════════════════════════════════════════════════════════════
    5. 순수 도우미 — 수학 · 그래프 · 조회

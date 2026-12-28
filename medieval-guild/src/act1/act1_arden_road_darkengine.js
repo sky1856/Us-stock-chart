@@ -224,6 +224,35 @@ export const FIELD_GATE = Object.freeze({
   gate_hill_road: Object.freeze({ west: Object.freeze({ x: 2.6, z: pathZGateHill(2.6) }), east: Object.freeze({ x: 166.6, z: 1.2, label: '아덴 외성 성문', to: 'arden_outer', locked: true }) })
 });
 
+/* ═══════════════════════════════════════════════════════════════════════════
+ * 1→2막 실제 연결 (2026-12-28) — ② 성문 언덕길 아덴 외성 성문 · 경비병 통제 대화
+ *   · 성문 앞 경비병에게 말을 걸면(act1_combat zoneTarget 'ardenGate') → act1_arden_gate.js 대화창
+ *   · 정찰대장 토벌 전(locked) : PR #901 잠금 대사 유지 + [아덴 외성 구경하기 →]
+ *   · 정찰대장 토벌 후(open)   : 성문 개방 대사 + [아덴 외성으로 들어가기 →]
+ *   · 두 경우 모두 2막 페이지 act2_arden.html 로 이동 (이 모듈은 2막 파일을 수정하지 않는다)
+ *   · 경비병 자리 (160.8, 1.2) — 성문 아치(166.2, 1.2 r2.3) 밖 · 경비초소 안전 캠프(157.0, 1.4 r8.0) 안
+ * ═══════════════════════════════════════════════════════════════════════════ */
+export const ARDEN_GATE_LINK = Object.freeze({
+  id: 'arden_outer_gate',
+  to: 'arden_outer',
+  page: 'act2_arden.html',
+  url: './act2_arden.html',
+  gate: Object.freeze({ x: 166.6, z: 1.2 }),
+  guard: Object.freeze({ x: 160.8, z: 1.2, radius: 4.8, role: '성문 경비', name: '아덴 외성 성문 경비병' }),
+  prompt: '성문 경비병과 대화',
+  labels: Object.freeze({ locked: '아덴 외성 구경하기 →', open: '아덴 외성으로 들어가기 →' }),
+  lines: Object.freeze({
+    locked: '아덴 외성 성문 — 경비병이 통행을 통제한다. 성문 너머로 아덴 대도시가 펼쳐진다.',
+    open: '아덴성의 인장이 찍힌 명령서를 지녔군. 성문을 열어 주겠다 — 아덴 외성 대도시로 들어가 보게.'
+  }),
+  notes: Object.freeze({
+    locked: '<span class="ng">통행 통제</span> — 2막 개방 예정. 동쪽 망루의 잿빛 깃발을 걷어 내기 전까지 성문 안으로는 들이지 않는다. 다만 성문 밖에서 <b>아덴 외성</b>을 먼저 둘러보는 것은 허락하지.',
+    open: '<span class="ok">성문 개방</span> — 정찰대장을 꺾었다. 아덴 외성 대도시로 들어가는 길이 열렸다.'
+  }),
+  waypointId: 'arden_outer',
+  waypointDef: 'act1_waypoint_ui.WAYPOINT_DEFS[arden_outer]'
+});
+
 function sp(field, x, z, yaw) {
   const zz = (z === undefined) ? pathZ(field, x) : z;
   return Object.freeze({ x, y: getTerrainHeight(field, x, zz), z: zz, yaw: (yaw === undefined ? Math.PI / 2 : yaw) });

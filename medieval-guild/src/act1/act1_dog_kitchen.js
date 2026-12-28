@@ -250,8 +250,13 @@
   function renderBadge() {
     if (!dom.badge) return;
     var d = ST.dog;
-    if (!d.adopted) { dom.badge.classList.add('dk-hidden'); return; }
+    if (!d.adopted) {
+      if (!dom.badge.classList.contains('dk-hidden')) { dom.badge.classList.add('dk-hidden'); notifyHudBadgeChange(); }
+      return;
+    }
+    var _wasHidden = dom.badge.classList.contains('dk-hidden');
     dom.badge.classList.remove('dk-hidden');
+    if (_wasHidden) { layoutBadge(); notifyHudBadgeChange(); }   /* 2026-12-28 — 배지가 처음 보일 때 HUD 가호 링도 오른쪽으로 비켜 앉게 */
     var info = levelInfo(d.level);
     var frac = clamp(d.fullness / FULL_MAX, 0, 1);
     var C = 131.95;
@@ -361,27 +366,81 @@
     }
   }
 
-  /* ── 패널 위치 (HUD 실측) ── */
+  /* ── 🐾 배지 위치 (HUD 실측 지표 기준 · 2026-12-28 PR #899 눈 검수 보정) ──
+   *  · 문제: 강아지 init 이 HUD layoutHud 보다 먼저 돌아, 부팅 직후 .hv3-bars rect(임시 폭) 기준으로 배지가 붙은 뒤
+   *          HUD 가 HP/MP 바를 최종 폭으로 펼치면서 배지가 바 끝(128/128)을 ~20px 덮었다(모바일 844×390 캡처).
+   *  · 해결: DOM rect 대신 HUD 단일 지표(getMetrics: stLeft · lvD · barW)로 바 끝을 계산 — 순서와 무관하게 항상 최종 위치.
+   *          바 끝 ↔ 배지 왼쪽 여백 BADGE_GAP 14px (데스크톱 1440×900 · 모바일 844×390 동일).
+   *          layoutHud 래핑 + ResizeObserver(.hv3-bars/.hv3-status) + resize/orientationchange 로 매번 재배치. */
+  var BADGE_SIZE = 48;
+  var BADGE_GAP = 14;   /* HP/MP 바 끝(뾰족한 팁) ↔ 🐾 배지 외곽 = 14px 깨끗한 여백 (12~16px 기준) */
+  function hudBarsRight() {
+    var m = (window.A1Hud && typeof window.A1Hud.getMetrics === 'function') ? window.A1Hud.getMetrics() : null;
+    if (m && m.barW > 0 && m.lvD > 0 && isFinite(m.stLeft) && isFinite(m.stTop)) {
+      /* HUD layout() 과 같은 식: barsLeft = stLeft + lvD − round(lvD×0.10) · barsRight = barsLeft + barW */
+      var barsLeft = m.stLeft + m.lvD - Math.round(m.lvD * 0.10);
+      return { left: Math.round(barsLeft + m.barW + BADGE_GAP), barsRight: barsLeft + m.barW, top: Math.round(m.stTop + (m.lvD - BADGE_SIZE) / 2), src: 'metrics' };
+    }
+    return null;
+  }
   function layoutBadge() {
     if (!dom.badge) return;
     var vw = window.innerWidth || 1280, vh = window.innerHeight || 720;
-    var bars = document.querySelector('.hv3-bars');
-    var br = bars ? bars.getBoundingClientRect() : null;
-    var left, top;
-    if (br && br.width > 10) {
-      left = Math.round(br.right + 14);
-      top = Math.round(br.top + (br.height - 48) / 2);
-    } else {
-      var st = document.querySelector('.hv3-status');
-      var sr = st ? st.getBoundingClientRect() : null;
-      if (sr && sr.width > 10) { left = Math.round(sr.right + 14); top = Math.round(sr.top + 6); }
-      else { left = 190; top = 12; }
+    var pos = hudBarsRight();
+    var left, top, barsRight = null;
+    if (pos) { left = pos.left; top = pos.top; barsRight = pos.barsRight; }
+    else {
+      var bars = document.querySelector('.hv3-bars');
+      var br = bars ? bars.getBoundingClientRect() : null;
+      if (br && br.width > 10) {
+        barsRight = Math.round(br.right * 10) / 10;
+        left = Math.round(br.right + BADGE_GAP);
+        top = Math.round(br.top + (br.height - BADGE_SIZE) / 2);
+      } else {
+        var st = document.querySelector('.hv3-status');
+        var sr = st ? st.getBoundingClientRect() : null;
+        if (sr && sr.width > 10) { barsRight = Math.round(sr.right); left = Math.round(sr.right + BADGE_GAP); top = Math.round(sr.top + 6); }
+        else { left = 190; top = 12; }
+      }
     }
     left = clamp(left, 8, vw - 56);
     top = clamp(top, 6, vh - 56);
     dom.badge.style.left = left + 'px';
     dom.badge.style.top = top + 'px';
+    if (barsRight !== null) dom.badge.setAttribute('data-gap', (Math.round((left - barsRight) * 10) / 10) + 'px');
+    dom.badge.setAttribute('data-pos-src', pos ? pos.src : 'rect');
     if (panelOpen) layoutDogPanel();
+  }
+  /* HUD 가 다시 배치되면(부팅 layoutHud · resize · 안전영역 변화) 🐾 배지도 바로 따라 붙는다 */
+  function notifyHudBadgeChange() {
+    try { if (window.A1 && typeof window.A1.layoutHud === 'function') window.A1.layoutHud(); } catch (e) {}
+  }
+  function hookHudLayoutOnce() {
+    var A = window.A1; if (!A || A.__dkBadgeHooked) return;
+    A.__dkBadgeHooked = true;
+    if (typeof A.layoutHud === 'function') {
+      var orig = A.layoutHud;
+      A.layoutHud = function () {
+        var r = orig.apply(this, arguments);
+        try { layoutBadge(); } catch (e) {}
+        return r;
+      };
+    }
+    /* .hv3-bars 폭·높이가 바뀌는 순간(폰트/안전영역/뷰포트) — 배지 재배치 */
+    var attachRO = function () {
+      if (typeof ResizeObserver === 'undefined' || dom.badge.__dkRO) return;
+      try {
+        var barsEl = document.querySelector('.hv3-bars'); var stEl = document.querySelector('.hv3-status');
+        if (!barsEl && !stEl) return;
+        var ro = new ResizeObserver(function () { try { layoutBadge(); } catch (e) {} });
+        if (barsEl) ro.observe(barsEl);
+        if (stEl) ro.observe(stEl);
+        dom.badge.__dkRO = ro;
+      } catch (e2) {}
+    };
+    attachRO();
+    /* 부팅 직후 HUD 레이아웃이 늦게 끝나는 경우 대비 — 짧게 여러 번 재확인(RO 미부착이면 부착 재시도) */
+    [0, 60, 180, 420, 900, 1600].forEach(function (ms) { setTimeout(function () { attachRO(); try { layoutBadge(); } catch (e) {} }, ms); });
   }
   function layoutDogPanel() {
     if (!dom.panel) return;
@@ -537,6 +596,8 @@
       }
     });
     window.addEventListener('resize', function () { layoutBadge(); if (panelOpen) layoutDogPanel(); });
+    window.addEventListener('orientationchange', function () { setTimeout(function () { layoutBadge(); if (panelOpen) layoutDogPanel(); }, 80); });
+    hookHudLayoutOnce();
   }
 
   /* ──────────────────────────────────────────────────────────────────────
@@ -1401,6 +1462,7 @@
     inited = true; qaAttached = false;
     try { buildDom(); } catch (e) { window.__A1DK_ERROR = String(e && e.message || e); }
     lastZoneKey = null; lastSlotSig = '';
+    try { hookHudLayoutOnce(); } catch (e1) {}
     try { layoutBadge(); } catch (e2) {}
     try { attachQA(); } catch (e3) {}
     return true;
