@@ -5,7 +5,22 @@ import {
   BLOCK_META,
   createSimulatedHostLedgerCas,
   restoreSimulatedHostLedgerCas,
+  simulatedSnapshotDigest,
 } from '../src/muse/host_ledger_cas_sim_v1.js';
+
+// Simulates the authority readback channel: revision + digest +
+// complete records as the real host would publish them, separate
+// from the candidate snapshot being restored.
+function authorityExpectation(snapshot) {
+  return {
+    expectedLedgerRevision: snapshot.ledgerRevision,
+    expectedSnapshotDigest: simulatedSnapshotDigest(snapshot),
+    expectedNextTokenSeq: snapshot.nextTokenSeq,
+    expectedEntries: snapshot.entries,
+    expectedItems: snapshot.items,
+    expectedTransitionProofs: snapshot.transitionProofs,
+  };
+}
 
 let passed = 0;
 function check(name, fn) {
@@ -210,7 +225,8 @@ check('serialize/restore preserves exactly-once (paid stays paid, token stays si
   assert.equal(JSON.stringify(snap.snapshot).includes(tokenA), false);
   assert.equal(JSON.stringify(snap.snapshot).includes(tokenB), false);
 
-  const restored = restoreSimulatedHostLedgerCas(JSON.parse(JSON.stringify(snap.snapshot)));
+  const snapJson = JSON.parse(JSON.stringify(snap.snapshot));
+  const restored = restoreSimulatedHostLedgerCas(snapJson, authorityExpectation(snapJson));
   assert.equal(restored.ok, true);
   assert.equal(restored.status, 'RESTORED');
   const h2 = restored.ledger;
@@ -255,7 +271,8 @@ check('forged snapshot (extra field / duplicate receipt / rewound revision) HOLD
 
 check('restoring an older snapshot into a live instance is STALE_RESTORE_HOLD', () => {
   const snap = host.simulatedSerialize().snapshot;
-  const r = host.simulatedRestoreFromSnapshot(JSON.parse(JSON.stringify(snap)));
+  const snapJson = JSON.parse(JSON.stringify(snap));
+  const r = host.simulatedRestoreFromSnapshot(snapJson, authorityExpectation(snapJson));
   assert.equal(r.ok, false);
   assert.equal(r.status, 'STALE_RESTORE_HOLD');
 });
@@ -273,45 +290,62 @@ check('item UID registers once; identical duplicate is idempotent', () => {
   assert.equal(mismatch.status, 'MISMATCH_HOLD');
 });
 
-check('stash then return with same qty + receipt/revision binding succeeds (not a revival)', () => {
-  // Host receipt binding the return.
-  assert.equal(itemHost.simulatedClaim({
-    receiptId: 'rcpt-stash-return', payloadDigest: DIGEST_A,
-    accountId: 'acct-1', encounterId: 'enc-stash', amount: 1,
-  }).status, 'CLAIMED_UNPAID');
+let consumedProof1;
+check('stash then return with host transition proof bound to the exact transition succeeds (not a revival)', () => {
   const stashed = itemHost.simulatedStashItemUid({
     itemUid: 'scroll-uid-1', accountId: 'acct-1', expectedItemRevision: 1,
   });
   assert.equal(stashed.status, 'STASHED');
+  const issued = itemHost.simulatedIssueTransitionProof({
+    op: 'RETURN_FROM_STASH', itemUid: 'scroll-uid-1', accountId: 'acct-1',
+    quantity: 3, expectedItemRevision: 2,
+  });
+  assert.equal(issued.status, 'TRANSITION_PROOF_ISSUED');
+  assert.equal(issued.proof.fromStatus, 'STASHED');
+  assert.equal(issued.proof.toStatus, 'ACTIVE');
+  consumedProof1 = issued;
   const returned = itemHost.simulatedReturnItemUidFromStash({
     itemUid: 'scroll-uid-1', accountId: 'acct-1', quantity: 3,
-    receiptId: 'rcpt-stash-return', payloadDigest: DIGEST_A, expectedItemRevision: 2,
+    proofId: issued.proof.proofId, transitionProof: issued.transitionProof,
+    expectedItemRevision: 2,
   });
   assert.equal(returned.ok, true);
   assert.equal(returned.status, 'RETURNED_FROM_STASH');
   assert.equal(returned.item.status, 'ACTIVE');
   assert.equal(returned.item.quantity, 3);
+  assert.deepEqual([...returned.item.returnHistory], [issued.proof.proofId]);
 });
 
-check('stash return with wrong quantity or unbound receipt HOLDs', () => {
+check('stash return with wrong quantity, boss receipt, or consumed proof HOLDs', () => {
   itemHost.simulatedRegisterItemUid({ itemUid: 'scroll-uid-2', accountId: 'acct-1', quantity: 2 });
   itemHost.simulatedStashItemUid({ itemUid: 'scroll-uid-2', accountId: 'acct-1', expectedItemRevision: 1 });
-  const wrongQty = itemHost.simulatedReturnItemUidFromStash({
-    itemUid: 'scroll-uid-2', accountId: 'acct-1', quantity: 5,
-    receiptId: 'rcpt-stash-return', payloadDigest: DIGEST_A, expectedItemRevision: 2,
+  // An unrelated boss-reward receipt authorizes no item transition.
+  itemHost.simulatedClaim({
+    receiptId: 'rcpt-boss-unrelated', payloadDigest: DIGEST_A,
+    accountId: 'acct-1', encounterId: 'enc-boss-unrelated', amount: 1,
+  });
+  const bossReceipt = itemHost.simulatedReturnItemUidFromStash({
+    itemUid: 'scroll-uid-2', accountId: 'acct-1', quantity: 2,
+    receiptId: 'rcpt-boss-unrelated', payloadDigest: DIGEST_A, expectedItemRevision: 2,
+  });
+  assert.equal(bossReceipt.ok, false);
+  const wrongQty = itemHost.simulatedIssueTransitionProof({
+    op: 'RETURN_FROM_STASH', itemUid: 'scroll-uid-2', accountId: 'acct-1',
+    quantity: 5, expectedItemRevision: 2,
   });
   assert.equal(wrongQty.status, 'MISMATCH_HOLD');
-  const noReceipt = itemHost.simulatedReturnItemUidFromStash({
+  const noProof = itemHost.simulatedReturnItemUidFromStash({
     itemUid: 'scroll-uid-2', accountId: 'acct-1', quantity: 2,
-    receiptId: 'rcpt-missing', payloadDigest: DIGEST_A, expectedItemRevision: 2,
+    proofId: 'proof-missing', transitionProof: 'simproof_forged', expectedItemRevision: 2,
   });
-  assert.equal(noReceipt.status, 'RECEIPT_BINDING_HOLD');
-  // The already-used return receipt cannot bind a second return either.
+  assert.equal(noProof.status, 'PROOF_BINDING_HOLD');
+  // The already-consumed return proof cannot bind a second return.
   const reused = itemHost.simulatedReturnItemUidFromStash({
     itemUid: 'scroll-uid-2', accountId: 'acct-1', quantity: 2,
-    receiptId: 'rcpt-stash-return', payloadDigest: DIGEST_A, expectedItemRevision: 2,
+    proofId: consumedProof1.proof.proofId,
+    transitionProof: consumedProof1.transitionProof, expectedItemRevision: 2,
   });
-  assert.equal(reused.status, 'RECEIPT_BINDING_HOLD');
+  assert.equal(reused.status, 'RECEIPT_CONSUMED_HOLD');
   assert.equal(itemHost.simulatedGetItemUid({ itemUid: 'scroll-uid-2' }).item.status, 'STASHED');
 });
 
@@ -344,7 +378,8 @@ check('full sale is terminal; repurchase/re-register of the UID is blocked for a
 check('terminal UID cannot come back via stash return or re-sale', () => {
   const ret = itemHost.simulatedReturnItemUidFromStash({
     itemUid: 'scroll-uid-1', accountId: 'acct-1', quantity: 3,
-    receiptId: 'rcpt-stash-return', payloadDigest: DIGEST_A, expectedItemRevision: 5,
+    proofId: consumedProof1.proof.proofId,
+    transitionProof: consumedProof1.transitionProof, expectedItemRevision: 5,
   });
   assert.equal(ret.status, 'TERMINAL_UID_REVIVAL_BLOCKED');
   const resale = itemHost.simulatedSellItemUid({
@@ -359,7 +394,8 @@ check('terminal UID cannot come back via stash return or re-sale', () => {
 
 check('terminal UID state survives serialize/restore (still blocked after reconnect)', () => {
   const snap = itemHost.simulatedSerialize().snapshot;
-  const restored = restoreSimulatedHostLedgerCas(JSON.parse(JSON.stringify(snap)));
+  const snapJson = JSON.parse(JSON.stringify(snap));
+  const restored = restoreSimulatedHostLedgerCas(snapJson, authorityExpectation(snapJson));
   assert.equal(restored.ok, true);
   const r = restored.ledger.simulatedRegisterItemUid({
     itemUid: 'scroll-uid-1', accountId: 'acct-1', quantity: 3,
@@ -374,6 +410,224 @@ check('invalid numeric shapes HOLD (NaN, Infinity, unsafe, zero, fractional)', (
     const r = host.simulatedClaim({ ...claimA, receiptId: 'rcpt-num', amount });
     assert.equal(r.status, 'HOLD', 'amount=' + String(amount));
   }
+});
+
+// ---- DOT 8151561668 counterexample regressions (#925) ----
+
+check('925a: receiptId swap r1->r2 cannot claim/token/pay twice (canonical receipt)', () => {
+  const h = createSimulatedHostLedgerCas();
+  const base = { payloadDigest: DIGEST_A, accountId: 'acct-1', encounterId: 'enc-boss', amount: 500 };
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r1' }).status, 'CLAIMED_UNPAID');
+  const issued = h.simulatedIssueClaimToken({
+    receiptId: 'r1', payloadDigest: DIGEST_A, accountId: 'acct-1',
+    encounterId: 'enc-boss', expectedEntryRevision: 1,
+  });
+  assert.equal(h.simulatedPayCas({ ...base, receiptId: 'r1', claimToken: issued.claimToken, expectedEntryRevision: 1 }).status, 'PAID');
+  const before = h.simulatedReadLedgerRevision().ledgerRevision;
+  // Identical scope, new receiptId: converges on the canonical entry.
+  const alias = h.simulatedClaim({ ...base, receiptId: 'r2' });
+  assert.equal(alias.status, 'ALREADY_PAID');
+  assert.equal(alias.canonicalReceiptId, 'r1');
+  assert.equal(alias.entry.receiptId, 'r1');
+  // No second token, no second pay, readback names the canonical receipt.
+  assert.equal(h.simulatedIssueClaimToken({
+    receiptId: 'r2', payloadDigest: DIGEST_A, accountId: 'acct-1',
+    encounterId: 'enc-boss', expectedEntryRevision: 1,
+  }).status, 'CANONICAL_RECEIPT_HOLD');
+  assert.equal(h.simulatedPayCas({
+    ...base, receiptId: 'r2', claimToken: issued.claimToken, expectedEntryRevision: 1,
+  }).status, 'CANONICAL_RECEIPT_HOLD');
+  assert.equal(h.simulatedClassifyReadbackAfterAckLoss({ ...base, receiptId: 'r2' }).status, 'CANONICAL_RECEIPT_HOLD');
+  assert.equal(h.simulatedGetEntry({ receiptId: 'r2' }).status, 'NOT_FOUND');
+  assert.equal(h.simulatedReadLedgerRevision().ledgerRevision, before);
+  // Differing amount/digest under the same canonical key holds too.
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r3', amount: 501 }).status, 'CANONICAL_RECEIPT_HOLD');
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r3', payloadDigest: DIGEST_B }).status, 'CANONICAL_RECEIPT_HOLD');
+  // A distinct rewardKind in the same encounter is a distinct reward;
+  // the same kind for a different account is that account's reward.
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r4', rewardKind: 'bonus' }).status, 'CLAIMED_UNPAID');
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r5', accountId: 'acct-2' }).status, 'CLAIMED_UNPAID');
+  // But the bonus kind is canonical too once claimed.
+  assert.equal(h.simulatedClaim({ ...base, receiptId: 'r6', rewardKind: 'bonus' }).status, 'ALREADY_CLAIMED_UNPAID');
+});
+
+check('925b/c: stash return x3 needs a fresh bound proof each time; history and consumed receipts are permanent', () => {
+  const h = createSimulatedHostLedgerCas();
+  h.simulatedRegisterItemUid({
+    itemUid: 'uid-x', itemId: 'scroll-fire', accountId: 'acct-1', characterId: 'char-1', quantity: 3,
+  });
+  // Unrelated unpaid boss receipts A/B authorize nothing.
+  for (const rid of ['bossA', 'bossB']) {
+    h.simulatedClaim({
+      receiptId: rid, payloadDigest: DIGEST_A, accountId: 'acct-1',
+      encounterId: 'enc-' + rid, amount: 1,
+    });
+  }
+  let rev = 1;
+  const proofs = [];
+  for (let cycle = 0; cycle < 3; cycle += 1) {
+    h.simulatedStashItemUid({
+      itemUid: 'uid-x', itemId: 'scroll-fire', accountId: 'acct-1',
+      characterId: 'char-1', expectedItemRevision: rev,
+    });
+    rev += 1;
+    const bossAttempt = h.simulatedReturnItemUidFromStash({
+      itemUid: 'uid-x', itemId: 'scroll-fire', accountId: 'acct-1', characterId: 'char-1',
+      quantity: 3, receiptId: cycle % 2 ? 'bossB' : 'bossA',
+      payloadDigest: DIGEST_A, expectedItemRevision: rev,
+    });
+    assert.equal(bossAttempt.ok, false, 'boss receipt must not return the item');
+    assert.equal(h.simulatedGetItemUid({ itemUid: 'uid-x' }).item.status, 'STASHED');
+    // Proof issuance binds owner/character/item/quantity/revision.
+    assert.equal(h.simulatedIssueTransitionProof({
+      op: 'RETURN_FROM_STASH', itemUid: 'uid-x', itemId: 'scroll-fire',
+      accountId: 'acct-1', characterId: 'char-2', quantity: 3, expectedItemRevision: rev,
+    }).status, 'MISMATCH_HOLD');
+    const issued = h.simulatedIssueTransitionProof({
+      op: 'RETURN_FROM_STASH', itemUid: 'uid-x', itemId: 'scroll-fire',
+      accountId: 'acct-1', characterId: 'char-1', quantity: 3, expectedItemRevision: rev,
+    });
+    assert.equal(issued.status, 'TRANSITION_PROOF_ISSUED');
+    // Only one unconsumed proof per item.
+    assert.equal(h.simulatedIssueTransitionProof({
+      op: 'RETURN_FROM_STASH', itemUid: 'uid-x', itemId: 'scroll-fire',
+      accountId: 'acct-1', characterId: 'char-1', quantity: 3, expectedItemRevision: rev,
+    }).status, 'PROOF_ALREADY_ISSUED_HOLD');
+    // A previous cycle's consumed proof stays consumed forever.
+    if (proofs.length) {
+      assert.equal(h.simulatedReturnItemUidFromStash({
+        itemUid: 'uid-x', itemId: 'scroll-fire', accountId: 'acct-1', characterId: 'char-1',
+        quantity: 3, proofId: proofs[0].proof.proofId,
+        transitionProof: proofs[0].transitionProof, expectedItemRevision: rev,
+      }).status, 'RECEIPT_CONSUMED_HOLD');
+    }
+    const returned = h.simulatedReturnItemUidFromStash({
+      itemUid: 'uid-x', itemId: 'scroll-fire', accountId: 'acct-1', characterId: 'char-1',
+      quantity: 3, proofId: issued.proof.proofId,
+      transitionProof: issued.transitionProof, expectedItemRevision: rev,
+    });
+    assert.equal(returned.status, 'RETURNED_FROM_STASH');
+    rev += 1;
+    proofs.push(issued);
+    // History grows append-only; earlier receipts are never overwritten.
+    assert.equal(returned.item.returnHistory.length, cycle + 1);
+    assert.equal(returned.item.returnHistory[0], proofs[0].proof.proofId);
+  }
+  const consumed = h.simulatedListConsumedReturnReceipts();
+  assert.equal(consumed.consumedReturnReceipts.length, 3);
+  assert.deepEqual(
+    consumed.consumedReturnReceipts.map((p) => p.proofId),
+    proofs.map((p) => p.proof.proofId),
+  );
+  for (const p of consumed.consumedReturnReceipts) {
+    assert.equal(p.op, 'RETURN_FROM_STASH');
+    assert.equal(p.itemId, 'scroll-fire');
+    assert.equal(p.characterId, 'char-1');
+    assert.equal(p.quantity, 3);
+    assert.equal(p.consumed, true);
+  }
+  // A proof token is not a claim token and vice versa.
+  const claim = h.simulatedClaim({
+    receiptId: 'rcpt-after', payloadDigest: DIGEST_B, accountId: 'acct-1',
+    encounterId: 'enc-after', amount: 10,
+  });
+  assert.equal(claim.status, 'CLAIMED_UNPAID');
+  assert.equal(h.simulatedPayCas({
+    receiptId: 'rcpt-after', payloadDigest: DIGEST_B, accountId: 'acct-1',
+    encounterId: 'enc-after', amount: 10,
+    claimToken: proofs[2].transitionProof, expectedEntryRevision: 1,
+  }).status, 'TOKEN_REUSED_HOLD');
+});
+
+check('925d: fresh restore without authority expectation is only an unverified candidate', () => {
+  // Self-consistent forged PAID snapshot (flags/revision/digest shaped).
+  const forged = {
+    kind: 'host-ledger-cas-sim-snapshot', version: 2, simulated: true,
+    verified: false, applied: false, ledgerRevision: 3, nextTokenSeq: 2,
+    entries: [{
+      receiptId: 'forged-1', payloadDigest: DIGEST_A, accountId: 'acct-1',
+      encounterId: 'enc-1', rewardKind: 'default', amount: 500, status: 'PAID',
+      entryRevision: 2, tokenIssued: true, tokenConsumed: true,
+      tokenDigest: '0123456789abcdef',
+    }],
+    items: [], transitionProofs: [],
+  };
+  const candidate = restoreSimulatedHostLedgerCas(forged);
+  assert.equal(candidate.ok, false);
+  assert.equal(candidate.status, 'RESTORE_UNVERIFIED_CANDIDATE');
+  assert.equal(candidate.ledger, undefined);
+  assert.equal(candidate.verified, false);
+  assert.equal(candidate.applied, false);
+  // Empty records with an inflated revision do not even parse.
+  const empty = { ...forged, ledgerRevision: 999999, nextTokenSeq: 1, entries: [] };
+  assert.equal(restoreSimulatedHostLedgerCas(empty).status, 'HOLD');
+  assert.equal(restoreSimulatedHostLedgerCas(empty, authorityExpectation(empty)).status, 'HOLD');
+  // A legit snapshot also needs the expectation; a wrong one holds.
+  const snap = host.simulatedSerialize().snapshot;
+  const snapJson = JSON.parse(JSON.stringify(snap));
+  assert.equal(restoreSimulatedHostLedgerCas(snapJson).status, 'RESTORE_UNVERIFIED_CANDIDATE');
+  const wrong = authorityExpectation(snapJson);
+  wrong.expectedLedgerRevision += 1;
+  assert.equal(restoreSimulatedHostLedgerCas(snapJson, wrong).status, 'RESTORE_AUTHORITY_MISMATCH_HOLD');
+  const tampered = JSON.parse(JSON.stringify(snapJson));
+  tampered.entries[0].amount += 1; // self-consistent, but not the authority record
+  assert.equal(
+    restoreSimulatedHostLedgerCas(tampered, authorityExpectation(snapJson)).status,
+    'RESTORE_AUTHORITY_MISMATCH_HOLD',
+  );
+  const incomplete = authorityExpectation(snapJson);
+  delete incomplete.expectedEntries;
+  assert.equal(restoreSimulatedHostLedgerCas(snapJson, incomplete).status, 'HOLD');
+  // Hostile getter in the expectation fails closed, never throws.
+  const evil = authorityExpectation(snapJson);
+  Object.defineProperty(evil, 'expectedSnapshotDigest', {
+    enumerable: true, get() { throw new Error('boom'); },
+  });
+  assert.equal(restoreSimulatedHostLedgerCas(snapJson, evil).status, 'HOLD');
+  // Matching authority expectation restores, still simulated/unverified.
+  const restored = restoreSimulatedHostLedgerCas(snapJson, authorityExpectation(snapJson));
+  assert.equal(restored.status, 'RESTORED');
+  assert.equal(restored.verified, false);
+  assert.equal(restored.applied, false);
+});
+
+check('925d sibling: snapshot with two receiptIds for one canonical key HOLDs', () => {
+  const entry = (receiptId) => ({
+    receiptId, payloadDigest: DIGEST_A, accountId: 'acct-1', encounterId: 'enc-1',
+    rewardKind: 'default', amount: 500, status: 'CLAIMED_UNPAID', entryRevision: 1,
+    tokenIssued: false, tokenConsumed: false, tokenDigest: null,
+  });
+  const snap = {
+    kind: 'host-ledger-cas-sim-snapshot', version: 2, simulated: true,
+    verified: false, applied: false, ledgerRevision: 2, nextTokenSeq: 1,
+    entries: [entry('r1'), entry('r2')], items: [], transitionProofs: [],
+  };
+  assert.equal(restoreSimulatedHostLedgerCas(snap).status, 'HOLD');
+  assert.equal(simulatedSnapshotDigest(snap), null);
+});
+
+check('925 sibling: pending proof survives authority-checked restore exactly once; erased history HOLDs', () => {
+  const h = createSimulatedHostLedgerCas();
+  h.simulatedRegisterItemUid({ itemUid: 'u1', itemId: 'sword', accountId: 'a1', characterId: 'c1', quantity: 1 });
+  h.simulatedStashItemUid({ itemUid: 'u1', itemId: 'sword', accountId: 'a1', characterId: 'c1', expectedItemRevision: 1 });
+  const issued = h.simulatedIssueTransitionProof({
+    op: 'RETURN_FROM_STASH', itemUid: 'u1', itemId: 'sword',
+    accountId: 'a1', characterId: 'c1', quantity: 1, expectedItemRevision: 2,
+  });
+  const snap = JSON.parse(JSON.stringify(h.simulatedSerialize().snapshot));
+  const restored = restoreSimulatedHostLedgerCas(snap, authorityExpectation(snap));
+  assert.equal(restored.status, 'RESTORED');
+  const ret = restored.ledger.simulatedReturnItemUidFromStash({
+    itemUid: 'u1', itemId: 'sword', accountId: 'a1', characterId: 'c1', quantity: 1,
+    proofId: issued.proof.proofId, transitionProof: issued.transitionProof,
+    expectedItemRevision: 2,
+  });
+  assert.equal(ret.status, 'RETURNED_FROM_STASH');
+  // Erasing the consumed receipt from history breaks the snapshot.
+  const erased = JSON.parse(JSON.stringify(restored.ledger.simulatedSerialize().snapshot));
+  erased.items[0].returnHistory = [];
+  erased.items[0].returnReceiptId = null;
+  assert.equal(restoreSimulatedHostLedgerCas(erased, authorityExpectation(erased)).status, 'HOLD');
 });
 
 console.log('\nPASS ' + passed + '/' + passed + ' host_ledger_cas_sim_v1 (simulated, verified=false, applied=false)');
