@@ -767,7 +767,8 @@ function cellHtml(side, v) {
     : '<span class="glyph" aria-hidden="true">' + esc((v.name || '?').charAt(0)) + '</span>';
   const qty = v.qty > 1 ? '<span class="qty">×' + esc(v.qty) + '</span>' : '';
   const label = v.name + (v.rarityKo ? ' · ' + v.rarityKo : '') + (v.qty > 1 ? ' ×' + v.qty : '');
-  return '<button type="button" class="st-cell has r-' + esc(v.rarity || 'common') + (selected ? ' sel' : '') + (focused ? ' focus' : '') + '"' +
+  /* #85 — 전 화면 공통 등급별 유리광 타일(act1_item_tile.css .a1-itile) */
+  return '<button type="button" class="st-cell a1-itile has r-' + esc(v.rarity || 'common') + (selected ? ' sel' : '') + (focused ? ' focus' : '') + '"' +
     ' data-st-cell="1" data-side="' + side + '" data-key="' + esc(v.key) + '" data-has="1" data-uid="' + esc(v.uid || '') + '"' +
     ' aria-pressed="' + (selected ? 'true' : 'false') + '" aria-label="' + esc(label) + '">' +
     pic + qty + '<span class="chk" aria-hidden="true">✓</span></button>';
@@ -848,7 +849,7 @@ function renderFooter() {
     : '<span class="glyph" aria-hidden="true">' + esc(item ? (item.name || '?').charAt(0) : '◇') + '</span>';
   foot.innerHTML =
     '<div class="st-focus' + (item ? (' r-' + esc(rarity)) : ' is-empty') + '">' +
-      '<span class="ficon' + (item ? '' : ' is-empty') + '">' + iconHtml + '</span>' +
+      '<span class="ficon' + (item ? (' a1-itile r-' + esc(rarity)) : ' is-empty') + '">' + iconHtml + '</span>' +
       '<span class="fmeta">' +
         '<span class="fname">' + esc(title) + (badge ? ' <em class="st-badge">' + esc(badge) + '</em>' : '') + '</span>' +
         '<span class="fdetail">' + esc(detail) + '</span>' +

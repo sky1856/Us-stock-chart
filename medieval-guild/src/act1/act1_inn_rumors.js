@@ -8,7 +8,9 @@
  *      AI 호출 0 · 오프라인 로컬 표 · 외부 URL 0.
  *   ② 떠돌이 상인 — 고향 마을 광장 남서쪽 가로등 곁(-6.6, 4.4)에 상인 NPC 3D 실배치.
  *      · Batch 17 기존 NPC .glb 재사용(b17-npc-plague-doctor-sf3d.glb) — 2D 누끼 0건 · 새 .glb 생성 0.
- *      · 1막 기준 소모품(HP·MP 물약) · 강화 재료(녹슨 철조각 · 거친 가죽) · 일반~고급 장비(매일 순환)
+ *      · 1막 기준 소모품(생명력 물약 · 마나 물약) · 강화 재료(녹슨 철조각 · 거친 가죽) · 일반~고급 장비(매일 순환)
+ *      · #85 (2026-12-29) — 세로 목록 → 공통 등급별 유리광 격자 카드(act1_item_tile.css .a1-itile)
+ *        + 하단 선택 바(선택 장비 착용 대비 비교 '공격력 +36 · 현재 +6 (+30 ↑)') · 100% 한글
  *        · 가끔 희귀 장비(하루 1점 한정) 4~6종 판매.
  *      · 현재 골드(S.gold) 연동 · 잔액 부족 가드 · 중복 구매 가드(이미 보유 장비 · 연타 방지 · 희귀 품절).
  *      · 기존 HUD 톤(다크 에스프레소 + 앤틱 골드) UI 패널 · 상점 구매는 실제 S.gold / S.potions / S.mats /
@@ -196,8 +198,8 @@ function computeOffers(dayOverride) {
   var un = gearMeta(unId);
   var unPrice = 108 + ((seed >>> 3) % 5) * 6;         /* 108 ~ 132 G */
   var offers = [
-    { key: 'potion_hp', type: 'potion', potion: 'hp', name: 'HP 물약', sub: 'HP +40 · 1개', price: 22, iconSvg: 'potion_hp' },
-    { key: 'potion_mp', type: 'potion', potion: 'mp', name: 'MP 물약', sub: 'MP +30 · 1개', price: 18, iconSvg: 'potion_mp' },
+    { key: 'potion_hp', type: 'potion', potion: 'hp', name: '생명력 물약', sub: '생명력 +40 · 1개', price: 22, iconSvg: 'potion_hp' },
+    { key: 'potion_mp', type: 'potion', potion: 'mp', name: '마나 물약', sub: '마력 +30 · 1개', price: 18, iconSvg: 'potion_mp' },
     { key: 'mat_iron', type: 'mats', mats: { rustIron: 3 }, name: '녹슨 철조각 묶음', sub: '녹슨 철조각 ×3 · 강화 재료', price: 30, iconSvg: 'rust_iron' },
     { key: 'mat_leather', type: 'mats', mats: { roughLeather: 2 }, name: '거친 가죽 묶음', sub: '거친 가죽 ×2 · 강화 재료', price: 28, iconSvg: 'leather' },
     { key: 'gear_uncommon', type: 'gear', gearId: unId, name: un.name, sub: '고급 ' + (un.sig || '') + ' · 오늘의 물건', price: unPrice, icon: un.icon, rarity: un.rarity },
@@ -216,7 +218,7 @@ function injectCss() {
   var st = doc.createElement('style'); st.id = 'a1irCss';
   st.textContent = [
     '#a1InnRumors,#a1MerchPanel{position:fixed;inset:0;z-index:57;display:flex;align-items:center;justify-content:center;padding:calc(10px + env(safe-area-inset-top,0px)) calc(12px + env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) calc(12px + env(safe-area-inset-left,0px));background:radial-gradient(120% 100% at 50% 38%,rgba(13,11,9,.32) 0%,rgba(6,5,4,.7) 100%);}',
-    '@media (min-width:1000px){#a1MerchPanel{justify-content:flex-end;padding-right:44px;}.a1mr-card{width:min(560px,100%);}}',
+    '@media (min-width:1000px){#a1MerchPanel{justify-content:flex-end;padding-right:44px;}.a1mr-card{width:min(760px,100%);}}',
     '#a1InnRumors.a1-hidden,#a1MerchPanel.a1-hidden{display:none !important;}',
     '.a1ir-card{position:relative;width:min(540px,100%);max-height:100%;overflow:auto;-webkit-overflow-scrolling:touch;border-radius:14px;padding:15px 17px 12px;color:#f4ecd8;background:linear-gradient(180deg,rgba(34,25,16,.98) 0%,rgba(18,14,10,.98) 58%,rgba(11,9,7,.99) 100%);border:1px solid rgba(226,181,106,.8);box-shadow:0 20px 52px rgba(0,0,0,.7),inset 0 1px 0 rgba(246,220,160,.18),inset 0 0 0 1px rgba(0,0,0,.62);animation:a1pop .26s cubic-bezier(.2,1.4,.4,1);}',
     '.a1ir-card::before{content:\'\';position:absolute;left:16px;right:16px;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(246,220,160,.8),transparent);pointer-events:none;}',
@@ -243,28 +245,46 @@ function injectCss() {
     '.a1ir-btn:disabled{opacity:.42;cursor:default;filter:saturate(.55);}',
     '.a1ir-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid rgba(226,181,106,.18);font-size:10.5px;color:#a5977f;letter-spacing:.03em;}',
     '.a1ir-foot b{color:#f6dca0;font-weight:700;}',
-    /* 떠돌이 상인 상점 목록 */
+    /* ── #85 떠돌이 상인 상점 v2 — 공통 등급별 유리광 격자 카드 + 하단 선택 바 ── */
     '.a1mr-goldrow{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;margin-bottom:8px;border-radius:9px;background:rgba(0,0,0,.32);border:1px solid rgba(226,181,106,.24);font-size:11px;color:#cfc8b8;}',
     '.a1mr-goldrow b{color:#f6dca0;font-weight:700;}',
-    '.a1mr-list{display:grid;gap:6px;}',
-    '.a1mr-row{display:grid;grid-template-columns:42px 1fr auto;gap:9px;align-items:center;padding:7px 8px;border-radius:10px;background:rgba(0,0,0,.28);border:1px solid rgba(226,181,106,.22);}',
-    '.a1mr-row.is-rare{border-color:rgba(110,160,255,.55);background:rgba(30,44,72,.3);}',
-    '.a1mr-row.is-uncommon{border-color:rgba(110,190,130,.45);}',
-    '.a1mr-ico{width:42px;height:42px;border-radius:9px;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 36% 28%,rgba(96,72,38,.9),rgba(20,14,9,.94) 74%);border:1px solid rgba(226,181,106,.5);overflow:hidden;}',
-    '.a1mr-ico img{width:38px;height:38px;object-fit:contain;}',
-    '.a1mr-ico svg{width:34px;height:34px;max-width:100%;max-height:100%;display:block;}',
-    '.a1mr-ico .hd-ico{--hd-size:34px;}',
-    '.a1mr-nm{font-family:var(--serif,"Noto Serif KR",serif);font-size:12.5px;font-weight:700;color:#f6dca0;letter-spacing:.02em;display:flex;align-items:center;gap:6px;flex-wrap:wrap;}',
-    '.a1mr-rar{font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:9px;font-weight:700;border-radius:5px;padding:2px 6px;letter-spacing:.02em;background:rgba(0,0,0,.36);border:1px solid rgba(226,181,106,.3);color:#cfc8b8;}',
-    '.a1mr-rar.r-uncommon{color:#9ad08e;border-color:rgba(110,190,130,.55);}',
-    '.a1mr-rar.r-rare{color:#9dc2ff;border-color:rgba(110,160,255,.6);}',
-    '.a1mr-sub{font-size:10.5px;line-height:1.5;color:#cfc8b8;margin-top:2px;word-break:keep-all;}',
-    '.a1mr-sub .ng{color:#e8a79c;font-weight:700;}',
-    '.a1mr-buy{flex:none;min-height:40px;min-width:92px;max-width:120px;padding:6px 10px;border-radius:9px;font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:11.5px;font-weight:700;line-height:1.25;color:#f4ecd8;cursor:pointer;background:linear-gradient(180deg,rgba(54,39,24,.94),rgba(24,17,11,.95));border:1px solid rgba(226,181,106,.62);}',
-    '.a1mr-buy:hover:not(:disabled){border-color:#f6dca0;}',
-    '.a1mr-buy.primary{color:#17120b;background:linear-gradient(180deg,#f6dca0,#c9a44c);border-color:#f6dca0;font-weight:800;}',
-    '.a1mr-buy:disabled{opacity:.45;cursor:default;filter:saturate(.55);}',
-    '.a1mr-buy small{display:block;font-size:9.5px;font-weight:600;opacity:.9;margin-top:1px;}',
+    '.a1mr-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;}',
+    '.a1mr-tile{appearance:none;-webkit-appearance:none;cursor:pointer;font:inherit;color:inherit;text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;padding:10px 8px 9px;border:0;border-radius:11px;overflow:hidden;transition:transform .14s ease,filter .14s ease;}',
+    '.a1mr-tile:hover{transform:translateY(-2px);filter:brightness(1.08);}',
+    '.a1mr-tile:focus-visible{outline:2px solid #ffecb8;outline-offset:2px;}',
+    '.a1mr-tile-art{position:relative;flex:none;width:58px;height:58px;display:flex;align-items:center;justify-content:center;border-radius:50%;}',
+    '.a1mr-tile-art::before{content:\'\';position:absolute;inset:2px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(var(--rt),.42) 0%,rgba(var(--rt),.14) 48%,rgba(var(--rt),0) 72%);box-shadow:inset 0 0 0 1px rgba(var(--rt),.45);}',
+    '.a1mr-tile-art img{position:relative;z-index:1;width:48px;height:48px;object-fit:contain;filter:drop-shadow(0 3px 4px rgba(0,0,0,.8)) drop-shadow(0 0 8px rgba(var(--rt),.4));}',
+    '.a1mr-tile-art svg{position:relative;z-index:1;width:44px;height:44px;max-width:100%;max-height:100%;display:block;}',
+    '.a1mr-tile-art .hd-ico{--hd-size:44px;}',
+    '.a1mr-tile-name{font-family:var(--serif,"Noto Serif KR",serif);font-size:12.5px;font-weight:700;color:#f6ecd4;letter-spacing:.02em;line-height:1.25;word-break:keep-all;}',
+    '.a1mr-tile-rar{font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:9px;font-weight:800;padding:0 8px;border-radius:999px;color:var(--rhi);border:1px solid rgba(var(--rt),.7);background:rgba(var(--rt),.2);letter-spacing:.04em;}',
+    '.a1mr-tile-price{display:inline-flex;align-items:center;gap:4px;font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:12px;font-weight:800;color:#ffe6a8;font-variant-numeric:tabular-nums;}',
+    '.a1mr-coin{width:11px;height:11px;border-radius:50%;display:inline-block;flex:none;background:radial-gradient(circle at 35% 30%,#ffe9a8 0%,#d9a43c 55%,#8a5f1c 100%);box-shadow:inset 0 0 0 1px rgba(90,60,15,.7);}',
+    '.a1mr-tile-state{font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:9.5px;font-weight:700;color:#a5977f;letter-spacing:.02em;}',
+    '.a1mr-tile.is-owned .a1mr-tile-state{color:#a8e08a;}',
+    '.a1mr-tile.is-soldout .a1mr-tile-state{color:#ffb27a;}',
+    '.a1mr-tile.is-poor .a1mr-tile-price{color:#ff9c7a;}',
+    '.a1mr-bar{display:flex;align-items:center;gap:10px;min-height:58px;margin-top:8px;padding:6px 10px;border-radius:10px;background:linear-gradient(180deg,rgba(38,29,18,.86),rgba(13,10,8,.92));border:1px solid rgba(226,181,106,.36);box-shadow:inset 0 1px 0 rgba(255,225,160,.06);}',
+    '.a1mr-baricon{flex:none;width:44px;height:44px;border-radius:9px;display:flex;align-items:center;justify-content:center;overflow:hidden;}',
+    '.a1mr-baricon img{width:36px;height:36px;object-fit:contain;}',
+    '.a1mr-baricon svg{width:34px;height:34px;max-width:100%;max-height:100%;display:block;}',
+    '.a1mr-baricon .hd-ico{--hd-size:34px;}',
+    '.a1mr-barmeta{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;}',
+    '.a1mr-barname{display:flex;align-items:center;gap:7px;font-family:var(--serif,"Noto Serif KR",serif);font-size:14px;font-weight:700;color:#f6ecd4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
+    '.a1mr-barrar{font-style:normal;flex:none;font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:9px;font-weight:800;padding:1px 7px;border-radius:999px;color:var(--rhi);border:1px solid rgba(var(--rt),.7);background:rgba(var(--rt),.2);}',
+    '.a1mr-barsub{font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:10.5px;color:#b7a98d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;}',
+    '.a1mr-barsub .ng{color:#ffb27a;font-weight:700;}',
+    '.a1mr-cmp{font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:10.5px;color:#ffe6a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.3;}',
+    '.a1mr-cmp .cur{color:#a5977f;}',
+    '.a1mr-cmp b{color:#a8e08a;font-weight:800;}',
+    '.a1mr-cmp.is-down b{color:#ff9c8a;}',
+    '.a1mr-cmp.is-eq b{color:#d7c9a8;}',
+    '.a1mr-barprice{flex:none;display:inline-flex;align-items:center;gap:5px;font-family:var(--sans,"Noto Sans KR",sans-serif);font-size:14px;font-weight:800;color:#ffe6a8;white-space:nowrap;font-variant-numeric:tabular-nums;}',
+    '.a1mr-barprice.is-poor{color:#ff9c7a;}',
+    '.a1mr-buy{flex:none;min-height:44px;min-width:108px;padding:8px 16px;border-radius:9px;font-family:var(--serif,"Noto Serif KR",serif);font-size:13.5px;font-weight:800;letter-spacing:.04em;color:#17120b;cursor:pointer;background:linear-gradient(180deg,#f6dca0,#c9a44c);border:1px solid #f6dca0;box-shadow:0 2px 0 #5d4318,0 0 14px rgba(240,190,90,.24);}',
+    '.a1mr-buy:hover:not(:disabled){background:linear-gradient(180deg,#ffe9b8,#d8b25a);}',
+    '.a1mr-buy:disabled{opacity:.45;cursor:default;filter:saturate(.55);color:#c9bda6;background:linear-gradient(180deg,rgba(54,39,24,.94),rgba(24,17,11,.95));border-color:rgba(226,181,106,.4);box-shadow:none;}',
     /* 떠돌이 상인 행동 메달 · 프롬프트 */
     '#a1MerchAct{position:fixed;left:0;top:0;z-index:41;display:none;align-items:center;justify-content:center;border-radius:50%;border:2px solid rgba(248,224,166,.96);background:radial-gradient(circle at 40% 26%,rgba(126,96,52,.92) 0%,rgba(62,44,24,.94) 46%,rgba(20,14,9,.98) 100%);box-shadow:0 0 0 1px rgba(8,6,4,.96),0 0 18px 4px rgba(242,196,110,.55),0 4px 12px rgba(0,0,0,.62),inset 0 0 18px rgba(255,206,120,.30);color:#ffe9b4;cursor:pointer;padding:0;animation:hv3ActPulse 1.6s ease-in-out infinite;touch-action:manipulation;}',
     '#a1MerchAct.is-on{display:flex;}',
@@ -273,7 +293,7 @@ function injectCss() {
     '#a1MerchPrompt{position:fixed;left:50%;bottom:calc(56px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:42;padding:4px 12px;font-size:11.5px;text-align:center;display:none;align-items:center;gap:5px;white-space:nowrap;pointer-events:none;}',
     '#a1MerchPrompt.is-on{display:flex;}',
     '#a1MerchPrompt b{color:#f6dca0;}',
-    '@media (max-width:640px),(max-height:430px){.a1ir-card{padding:10px 12px 9px;}.a1ir-name{font-size:14px;}.a1ir-line{font-size:11.5px;line-height:1.55;margin-bottom:6px;min-height:60px;}.a1ir-note{font-size:10px;padding:6px 8px;margin-bottom:7px;}.a1ir-btn{min-height:38px;padding:7px 10px;font-size:11.5px;}.a1mr-row{grid-template-columns:34px 1fr auto;gap:6px;padding:5px 6px;}.a1mr-ico{width:34px;height:34px;}.a1mr-ico img{width:30px;height:30px;}.a1mr-nm{font-size:11px;}.a1mr-sub{font-size:9.5px;}.a1mr-buy{min-height:34px;min-width:76px;padding:5px 7px;font-size:10.5px;}.a1ir-foot{margin-top:6px;padding-top:5px;font-size:9.5px;}}'
+    '@media (max-width:640px),(max-height:430px){.a1ir-card{padding:10px 12px 9px;}.a1ir-name{font-size:14px;}.a1ir-line{font-size:11.5px;line-height:1.55;margin-bottom:6px;min-height:60px;}.a1ir-note{font-size:10px;padding:6px 8px;margin-bottom:7px;}.a1ir-btn{min-height:38px;padding:7px 10px;font-size:11.5px;}.a1mr-card{width:min(820px,100%);}.a1mr-card .a1ir-line{display:none;}.a1mr-card .a1ir-head{padding-bottom:6px;margin-bottom:6px;}.a1mr-card .a1ir-foot{margin-top:5px;padding-top:4px;}.a1mr-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;}.a1mr-tile{padding:6px 4px 5px;gap:2px;border-radius:8px;}.a1mr-tile-art{width:40px;height:40px;}.a1mr-tile-art img{width:34px;height:34px;}.a1mr-tile-art svg{width:32px;height:32px;}.a1mr-tile-art .hd-ico{--hd-size:30px;}.a1mr-tile-name{font-size:10px;}.a1mr-tile-rar{font-size:7.5px;padding:0 5px;}.a1mr-tile-price{font-size:10px;gap:3px;}.a1mr-coin{width:9px;height:9px;}.a1mr-tile-state{font-size:8px;}.a1mr-bar{min-height:40px;margin-top:5px;padding:4px 7px;gap:7px;border-radius:8px;}.a1mr-baricon{width:30px;height:30px;border-radius:6px;}.a1mr-baricon img{width:25px;height:25px;}.a1mr-baricon .hd-ico{--hd-size:24px;}.a1mr-barname{font-size:11px;gap:5px;}.a1mr-barsub,.a1mr-cmp{font-size:8.5px;}.a1mr-barprice{font-size:11px;}.a1mr-buy{min-height:34px;min-width:84px;padding:5px 10px;font-size:11px;}.a1ir-foot{margin-top:6px;padding-top:5px;font-size:9.5px;}}',
   ].join('\n');
   (doc.head || doc.documentElement).appendChild(st);
 }
@@ -597,6 +617,13 @@ var SHOP_PANEL_ID = 'a1MerchPanel';
 var _buyLock = 0;
 var SHOP_LAST = { buys: 0, fails: 0, lastAction: null, lastAt: 0, blockedOwned: 0, blockedGold: 0, blockedSoldOut: 0, throttled: 0 };
 
+/* #85 — 전 화면 공통 등급별 유리광 타일(act1_item_tile.css) 헬퍼 */
+function shopTileClass(rarity, extra) {
+  var H = win.Act1ItemTile;
+  if (H && typeof H.tileClass === 'function') return H.tileClass(rarity, extra);
+  return 'a1-itile r-' + (rarity || 'common') + (extra ? ' ' + extra : '');
+}
+
 function ensureShopPanel() {
   if (!doc || SHOP_UI.built) return;
   if (!doc.getElementById(SHOP_PANEL_ID)) {
@@ -612,19 +639,21 @@ function ensureShopPanel() {
         '</div>' +
         '<p class="a1ir-line" id="a1mrLine">' + esc(MERCHANT.line) + '</p>' +
         '<div class="a1mr-goldrow"><span id="a1mrGold">보유 0 G</span><span id="a1mrDay">오늘의 행상</span></div>' +
-        '<div class="a1mr-list" id="a1mrList"></div>' +
+        '<div class="a1mr-grid" id="a1mrList" role="listbox" aria-label="오르반의 오늘 물건"></div>' +
+        '<div class="a1mr-bar" id="a1mrBar"></div>' +
         '<div class="a1ir-foot"><span id="a1mrNote">물약 · 재료는 몇 번이고, 장비는 하나만 — 이미 지닌 장비는 다시 팔지 않는다.</span><span>E · Esc 로 닫기</span></div>' +
       '</div>';
     (doc.body || doc.documentElement).appendChild(d);
-    d.addEventListener('click', function (e) { if (e.target === d) closeShop(); });
-    var x = doc.getElementById('a1mrClose'); if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); closeShop(); });
-    var list = doc.getElementById('a1mrList');
-    if (list) list.addEventListener('click', function (e) {
+    d.addEventListener('click', function (e) {
+      if (e.target === d) { closeShop(); return; }
+      var pick = e.target && e.target.closest ? e.target.closest('[data-offer]') : null;
+      if (pick) { e.stopPropagation(); selectOffer(pick.getAttribute('data-offer')); return; }
       var b = e.target && e.target.closest ? e.target.closest('[data-buy]') : null;
       if (!b || b.disabled) return;
       e.stopPropagation();
       buyOffer(b.getAttribute('data-buy'));
     });
+    var x = doc.getElementById('a1mrClose'); if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); closeShop(); });
   }
   SHOP_UI.built = true;
 }
@@ -654,49 +683,138 @@ function shopRowState(o, S, dk, owned) {
   return { can: false, why: '' };
 }
 
-function renderShop() {
-  if (!doc) return;
-  var listEl = doc.getElementById('a1mrList'); if (!listEl) return;
-  var A = a1(); var S = (A && A.S) ? A.S : { gold: 0, potions: {}, mats: {} };
+/* ── 상점 v2 카드/하단 바 표시 도우미 ── */
+var SHOP_SEL = null;
+var _shopSig = '';
+function offerRarity(o) { return (o.type === 'gear' && o.rarity) ? o.rarity : 'common'; }
+function offerIconHtml(o) {
+  if (o && o.icon) return '<img src="' + esc(o.icon) + '" alt="" aria-hidden="true" draggable="false" onerror="this.style.display=\'none\'">';
+  if (o && o.iconSvg) return iconSvgOf(o.iconSvg) || '';
+  return '';
+}
+function offerSubText(o, S) {
+  var sub = o.sub || '';
+  if (o.type === 'potion') {
+    var cnt = ((S.potions || {})[o.potion] | 0);
+    sub += ' · 보유 ' + cnt;
+  } else if (o.type === 'mats') {
+    var parts = [];
+    Object.keys(o.mats).forEach(function (k) { parts.push('보유 ' + ((S.mats || {})[k] | 0)); });
+    sub += ' · ' + parts.join(' · ');
+  }
+  return sub;
+}
+function offerStateText(o, st, owned) {
+  if (o.type === 'gear') {
+    if (o.soldOut) return '오늘은 없음';
+    if (o.limitedDay && STATE.shop.soldRareDay === o.limitedDay) return '오늘 품절';
+    if (o.gearId && owned[o.gearId]) return '보유 중';
+    return '미보유';
+  }
+  return '상시 판매';
+}
+/* 장비 선택 시 하단 비교 한 줄 — '공격력 +24 · 현재 +12 (+12 ↑)' */
+function gearCompareLine(o) {
+  if (!o || o.type !== 'gear' || !o.gearId) return null;
+  var cat = catalogMap()[o.gearId] || null;
+  if (!cat || !cat.stats) return null;
+  var H = win.Act1ItemTile;
+  var A = a1(); var S = A && A.S;
+  var cur = (S && S.equipped && cat.slot) ? S.equipped[cat.slot] : null;
+  var p = (H && typeof H.primaryStat === 'function') ? H.primaryStat(cat.stats, cat.slot) : (cat.stats.atk ? 'atk' : (cat.stats.def ? 'def' : null));
+  if (!p) return null;
+  var names = { atk: '공격력', def: '방어력', hp: '생명력', mp: '마력', crit: '치명타', speed: '이동속도' };
+  var label = (H && H.STAT_KO && H.STAT_KO[p]) || names[p] || p;
+  var nextV = cat.stats[p] || 0;
+  var curV = (cur && cur.stats && cur.stats[p]) || 0;
+  var diff = nextV - curV;
+  var fmt = function (v) { return p === 'crit' ? Math.round(v * 100) + '%' : String(v); };
+  var text = label + ' +' + fmt(nextV) + ' · ' + (cur ? ('현재 +' + fmt(curV)) : '현재 없음');
+  var delta = (diff > 0 ? '+' : '') + fmt(diff) + (diff > 0 ? ' ↑' : (diff < 0 ? ' ↓' : ' ='));
+  return { text: text, delta: delta, cls: diff > 0 ? 'is-up' : (diff < 0 ? 'is-down' : 'is-eq'), curName: cur ? cur.name : null };
+}
+function shopViewNow() {
+  var A = a1();
+  var S = (A && A.S) ? A.S : { gold: 0, potions: {}, mats: {} };
   var offers = computeOffers();
   var owned = ownedGearIds();
-  var html = '';
-  for (var i = 0; i < offers.offers.length; i++) {
-    var o = offers.offers[i];
+  var rows = offers.offers.map(function (o) {
     var st = shopRowState(o, S, offers.day, owned);
-    var rk = o.rarity || 'common';
-    var cls = 'a1mr-row' + (o.type === 'gear' && o.rarity === 'rare' ? ' is-rare' : (o.type === 'gear' && o.rarity === 'uncommon' ? ' is-uncommon' : ''));
-    var ico = '';
-    if (o.icon) ico = '<img src="' + esc(o.icon) + '" alt="" aria-hidden="true" draggable="false">';
-    else if (o.iconSvg) { var sv = iconSvgOf(o.iconSvg); ico = sv || ''; }
-    if (o.type === 'potion') {
-      var cnt = (S.potions && (S.potions[o.potion] | 0)) || 0;
-      o.sub += ' · 보유 ' + cnt;
-    } else if (o.type === 'mats') {
-      var parts = [];
-      Object.keys(o.mats).forEach(function (k) { parts.push('보유 ' + (((S.mats || {})[k] | 0))); });
-      o.sub += ' · ' + parts.join(' · ');
-    }
-    var rarLabel = (o.type === 'gear') ? '<span class="a1mr-rar r-' + esc(rk) + '">' + esc(rarityName(rk)) + '</span>' : '';
-    var subHtml = esc(o.sub) + (st.can ? '' : ' · <span class="ng">' + esc(st.why) + '</span>');
-    var btn = st.can
-      ? '<button type="button" class="a1mr-buy primary" data-buy="' + esc(o.key) + '">구매<small>' + o.price + ' G</small></button>'
-      : '<button type="button" class="a1mr-buy" data-buy="' + esc(o.key) + '" disabled>' + (o.price ? o.price + ' G' : '품절') + '<small>' + esc(st.why || '구매 불가') + '</small></button>';
-    html += '<div class="' + cls + '" data-offer="' + esc(o.key) + '" data-state="' + (st.can ? 'ready' : 'blocked') + '">' +
-      '<span class="a1mr-ico">' + ico + '</span>' +
-      '<div><div class="a1mr-nm">' + esc(o.name) + rarLabel + '</div><div class="a1mr-sub">' + subHtml + '</div></div>' +
-      btn + '</div>';
+    return { o: o, st: st, rk: offerRarity(o), stateText: offerStateText(o, st, owned) };
+  });
+  return { A: A, S: S, offers: offers, rows: rows };
+}
+function renderShopBar(v) {
+  var barEl = doc && doc.getElementById('a1mrBar'); if (!barEl) return;
+  var sel = null;
+  for (var i = 0; i < v.rows.length; i++) if (v.rows[i].o.key === SHOP_SEL) { sel = v.rows[i]; break; }
+  if (!sel) { barEl.innerHTML = ''; return; }
+  var o = sel.o, st = sel.st, rk = sel.rk, S = v.S;
+  var sub = esc(offerSubText(o, S)) + (st.can ? '' : ' · <span class="ng">' + esc(st.why || '구매 불가') + '</span>');
+  var cmp = gearCompareLine(o);
+  var cmpHtml = cmp
+    ? '<span class="a1mr-cmp ' + cmp.cls + '" title="' + esc(cmp.curName ? ('현재 착용: ' + cmp.curName) : '현재 빈 슬롯') + '">' + esc(cmp.text) + ' <b>' + esc('(' + cmp.delta + ')') + '</b></span>'
+    : '';
+  barEl.innerHTML =
+    '<span class="a1mr-baricon ' + shopTileClass(rk) + '">' + offerIconHtml(o) + '</span>' +
+    '<span class="a1mr-barmeta">' +
+      '<span class="a1mr-barname">' + esc(o.name) + ' <em class="a1mr-barrar">' + esc(rarityName(rk)) + '</em></span>' +
+      '<span class="a1mr-barsub">' + sub + '</span>' + cmpHtml +
+    '</span>' +
+    (o.price ? '<span class="a1mr-barprice' + (st.can ? '' : ' is-poor') + '"><i class="a1mr-coin" aria-hidden="true"></i>' + o.price + ' G</span>' : '') +
+    '<button type="button" class="a1mr-buy" data-buy="' + esc(o.key) + '"' + (st.can ? '' : ' disabled') + ' aria-label="' + esc(o.name + ' 구매하기' + (o.price ? ' · ' + o.price + ' 골드' : '')) + '">구매하기</button>';
+}
+
+function renderShop(force) {
+  if (!doc) return;
+  var listEl = doc.getElementById('a1mrList'); if (!listEl) return;
+  var v = shopViewNow();
+  var S = v.S, offers = v.offers;
+  if (!SHOP_SEL || !offers.offers.some(function (o) { return o.key === SHOP_SEL; })) {
+    var first = offers.offers[0] || null;
+    SHOP_SEL = first ? first.key : null;
   }
+  var sig = offers.day + '|' + (S.gold || 0) + '|' + SHOP_SEL + '|' + (STATE.shop.soldRareDay || '') + '|' +
+    JSON.stringify(S.potions || {}) + '|' + JSON.stringify(S.mats || {}) + '|' +
+    JSON.stringify(v.rows.map(function (r) { return [r.st.can, r.st.why, r.stateText]; })) + '|' + !!(v.A && v.A.bagOpen);
+  if (!force && sig === _shopSig) return;
+  _shopSig = sig;
+  var html = '';
+  v.rows.forEach(function (r) {
+    var o = r.o, st = r.st, rk = r.rk;
+    var extra = (o.key === SHOP_SEL ? 'sel' : '') +
+      (st.can ? '' : ' is-poor') +
+      (r.stateText === '보유 중' ? ' is-owned' : '') +
+      ((r.stateText === '오늘은 없음' || r.stateText === '오늘 품절') ? ' is-soldout' : '');
+    var aria = o.name + ' — ' + rarityName(rk) + (o.price ? ' · ' + o.price + ' 골드' : '') + ' · ' + r.stateText + (st.can ? '' : (' · ' + st.why));
+    html += '<button type="button" role="option" aria-selected="' + (o.key === SHOP_SEL ? 'true' : 'false') + '" class="a1mr-tile ' + shopTileClass(rk, extra.trim()) + '" data-offer="' + esc(o.key) + '" data-state="' + (st.can ? 'ready' : 'blocked') + '" data-rarity="' + esc(rk) + '" aria-label="' + esc(aria) + '">' +
+      '<span class="a1mr-tile-art">' + offerIconHtml(o) + '</span>' +
+      '<b class="a1mr-tile-name">' + esc(o.name) + '</b>' +
+      '<span class="a1mr-tile-rar">' + esc(rarityName(rk)) + '</span>' +
+      (o.price ? '<span class="a1mr-tile-price"><i class="a1mr-coin" aria-hidden="true"></i>' + o.price + ' G</span>' : '<span class="a1mr-tile-price">—</span>') +
+      '<span class="a1mr-tile-state">' + esc(r.stateText) + '</span>' +
+    '</button>';
+  });
   listEl.innerHTML = html;
+  renderShopBar(v);
   var g = doc.getElementById('a1mrGold'); if (g) g.innerHTML = '보유 <b>' + (S.gold || 0) + ' G</b>';
   var dEl = doc.getElementById('a1mrDay'); if (dEl) dEl.textContent = '오늘의 행상 · ' + offers.day.slice(4, 6) + '월 ' + offers.day.slice(6, 8) + '일' + (offers.rareInStock ? ' · 희귀 물건 있음' : '');
+}
+
+function selectOffer(key) {
+  if (!SHOP_UI.open || !key) return SHOP_SEL;
+  SHOP_SEL = key;
+  sfx('ui');
+  renderShop(true);
+  return SHOP_SEL;
 }
 
 function openShop() {
   ensureShopPanel();
   var d = doc && doc.getElementById(SHOP_PANEL_ID); if (!d) return false;
   SHOP_UI.open = true;
-  renderShop();
+  _shopSig = '';
+  renderShop(true);
   d.classList.remove('a1-hidden');
   if (M3D.promptOn) setPrompt(false);
   sfx('ui');
@@ -705,6 +823,7 @@ function openShop() {
 function closeShop() {
   if (!SHOP_UI.open) return false;
   SHOP_UI.open = false;
+  _shopSig = '';
   var d = doc && doc.getElementById(SHOP_PANEL_ID); if (d) d.classList.add('a1-hidden');
   sfx('ui');
   return true;
@@ -726,7 +845,7 @@ function buyOffer(key) {
     else if (st.why === '골드 부족') SHOP_LAST.blockedGold++;
     else SHOP_LAST.blockedSoldOut++;
     toast('떠돌이 상인 — ' + o.name + ' : ' + st.why);
-    sfx('ui'); renderShop();
+    sfx('ui'); renderShop(true);
     return { ok: false, reason: st.why, key: key };
   }
   var now = Date.now();
@@ -764,7 +883,8 @@ function buyOffer(key) {
   sfx('gold');
   toast('떠돌이 상인 — ' + detail + ' · ' + o.price + ' G (보유 ' + S.gold + ' G)');
   try { if (A.updateHud) A.updateHud(); } catch (e3) {}
-  if (SHOP_UI.open) renderShop();
+  SHOP_SEL = key;
+  if (SHOP_UI.open) renderShop(true);
   try { if (A.saveNow) A.saveNow(); } catch (e4) {}
   return { ok: true, key: key, price: o.price, gold: S.gold, detail: detail };
 }
@@ -967,7 +1087,7 @@ function shopState() {
   var S = (a1() && a1().S) ? a1().S : { gold: 0, potions: {}, mats: {} };
   var owned = ownedGearIds();
   return {
-    open: SHOP_UI.open, gold: S.gold || 0, day: offers.day, rareInStock: offers.rareInStock,
+    open: SHOP_UI.open, gold: S.gold || 0, day: offers.day, rareInStock: offers.rareInStock, selected: SHOP_SEL,
     forceRare: _forceRare, soldRareDay: STATE.shop.soldRareDay, bought: STATE.shop.bought || 0,
     offers: offers.offers.map(function (o) { var st = shopRowState(o, S, offers.day, owned); return { key: o.key, type: o.type, name: o.name, sub: o.sub, price: o.price, gearId: o.gearId || null, rarity: o.rarity || null, soldOut: !!o.soldOut, can: st.can, why: st.why }; })
   };
@@ -993,7 +1113,7 @@ const API = {
   MODULE_ID, MODULE_VERSION, STORAGE_KEY, MERCHANT, RUMORS, UNCOMMON_POOL, RARE_POOL,
   info: info, rumorState: rumorState, rumorRotation: rumorRotation,
   openRumors: openRumors, closeRumors: closeRumors, nextRumor: nextRumor,
-  openShop: openShop, closeShop: closeShop, shopState: shopState, offers: function () { return computeOffers(); },
+  openShop: openShop, closeShop: closeShop, shopState: shopState, offers: function () { return computeOffers(); }, selectOffer: selectOffer,
   buyOffer: buyOffer, setForceRare: setForceRare,
   state: function () { return JSON.parse(JSON.stringify(STATE)); },
   _m3d: M3D,

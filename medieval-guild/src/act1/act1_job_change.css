@@ -63,15 +63,9 @@
 }
 #a1JobWin .jc-sheet > *, #a1StashWin .st-sheet > *{position:relative; z-index:1;}
 
-/* ── 8단계 등급 팔레트 (가방 · 캐릭터 창과 동일 단일 기준) ── */
-#a1JobWin .r-common, #a1StashWin .r-common{--rc:#6B6B6B; --rt:150,150,160; --rglow:rgba(150,150,160,.26); --rhi:#dcdee3;}
-#a1JobWin .r-uncommon, #a1StashWin .r-uncommon{--rc:#C29B61; --rt:194,155,97; --rglow:rgba(194,155,97,.40); --rhi:#f0d3a4;}
-#a1JobWin .r-rare, #a1StashWin .r-rare{--rc:#3B82F6; --rt:59,130,246; --rglow:rgba(59,130,246,.46); --rhi:#a9ccff;}
-#a1JobWin .r-epic, #a1StashWin .r-epic{--rc:#A855F7; --rt:168,85,247; --rglow:rgba(168,85,247,.48); --rhi:#dcb8ff;}
-#a1JobWin .r-legendary, #a1StashWin .r-legendary{--rc:#F5C542; --rt:245,197,66; --rglow:rgba(245,197,66,.55); --rhi:#ffe598;}
-#a1JobWin .r-set, #a1StashWin .r-set{--rc:#34D399; --rt:52,211,153; --rglow:rgba(52,211,153,.46); --rhi:#b6f5dd;}
-#a1JobWin .r-unique, #a1StashWin .r-unique{--rc:#F97316; --rt:249,115,22; --rglow:rgba(249,115,22,.48); --rhi:#ffd0a8;}
-#a1JobWin .r-mythic, #a1StashWin .r-mythic{--rc:#EF4444; --rt:239,68,68; --rglow:rgba(239,68,68,.52); --rhi:#ffc0c0;}
+/* ── 8단계 등급 팔레트 (#85 단일 모듈) ──
+ *   등급 색·유리광은 src/act1/act1_item_tile.css 가 전 화면 단일 기준이다.
+ *   (예전 이 파일의 자체 팔레트는 제거 — 가방·공유 창고·오르반 상점·스킬책 상점·캐릭터 창이 같은 값을 쓴다.) */
 
 /* ── 헤더 ── */
 #a1JobWin .jc-head, #a1StashWin .st-head{
@@ -420,4 +414,126 @@
 @media (prefers-reduced-motion: reduce){
   #a1JobWin .jc-frame, #a1StashWin .st-frame{animation:none;}
   #a1JobWin .jc-v2-card, #a1StashWin .st-cell{transition:none;}
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #85 스킬책 상점 v2 — 갈래별 색상 폴더 탭 + 4열 격자 카드 + 하단 단일 구매 바
+     · 타일 유리광·등급 색은 act1_item_tile.css(.a1-itile · r-*)가 단일 기준
+     · 선택 표시는 공통 얇은 흰금색 헤어라인(--a1-sel-ring) — 등급 유리광보다 화려해지지 않는다
+   ═══════════════════════════════════════════════════════════════════════════ */
+#a1JobWin .jc-shopv2{display:flex; flex-direction:column; min-height:100%;}
+
+/* ── 갈래 색상 폴더 탭 (전사=방패기사 골드 · 광전사 크림슨 · 창기사 스틸블루 · 변경권 퍼플) ── */
+#a1JobWin .jc-folders{display:flex; gap:6px; padding:2px 2px 0; flex-wrap:wrap;}
+#a1JobWin .jc-folder{
+  --fc:#E0A84A; --fcrt:224,168,74; --fhi:#ffe9b4; --fdk:#2a1c0a;
+  position:relative; cursor:pointer; font:inherit; font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:13px; font-weight:800; letter-spacing:.07em;
+  padding:7px 16px 6px; border-radius:8px 8px 0 0; display:inline-flex; align-items:center; gap:6px;
+  color:var(--fhi); border:1px solid rgba(var(--fcrt),.52);
+  background:linear-gradient(180deg, rgba(var(--fcrt),.24), rgba(16,12,9,.92));
+  box-shadow:inset 0 1px 0 rgba(255,240,200,.10);
+  transition:filter .12s, transform .12s, box-shadow .12s;
+}
+#a1JobWin .jc-folder .n{font-style:normal; font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:9.5px; font-weight:700; opacity:.72;}
+#a1JobWin .jc-folder:hover{filter:brightness(1.16);}
+#a1JobWin .jc-folder.on{
+  color:var(--fdk); border-color:var(--fc); transform:translateY(1px);
+  background:
+    linear-gradient(180deg, rgba(255,255,255,.42) 0%, rgba(255,255,255,0) 46%),
+    linear-gradient(180deg, var(--fc) 0%, var(--fc) 58%, rgba(0,0,0,.24) 100%);
+  box-shadow:0 0 14px rgba(var(--fcrt),.42), inset 0 1px 0 rgba(255,255,255,.6);
+}
+#a1JobWin .jc-folder.fc-gold{--fc:#E0A84A; --fcrt:224,168,74; --fhi:#ffe9b4; --fdk:#2a1c0a;}
+#a1JobWin .jc-folder.fc-crimson{--fc:#D1493F; --fcrt:209,73,63; --fhi:#ffd6cf; --fdk:#2c0c0a;}
+#a1JobWin .jc-folder.fc-steel{--fc:#5B8FC9; --fcrt:91,143,201; --fhi:#d8e9ff; --fdk:#0c1c2e;}
+#a1JobWin .jc-folder.fc-purple{--fc:#A070E8; --fcrt:160,112,232; --fhi:#ecdfff; --fdk:#1f1038;}
+#a1JobWin .jc-folder.fc-forest{--fc:#3FA56A; --fcrt:63,165,106; --fhi:#c8f3d8; --fdk:#0a2614;}
+#a1JobWin .jc-folder.fc-teal{--fc:#2FB8B0; --fcrt:47,184,176; --fhi:#c4f5f1; --fdk:#062624;}
+#a1JobWin .jc-folder.fc-indigo{--fc:#6C7BE8; --fcrt:108,123,232; --fhi:#d9deff; --fdk:#11163a;}
+#a1JobWin .jc-folder.fc-ember{--fc:#D96A3A; --fcrt:217,106,58; --fhi:#ffd9c4; --fdk:#2e1106;}
+#a1JobWin .jc-folder.fc-night{--fc:#6E7A9A; --fcrt:110,122,154; --fhi:#d7def0; --fdk:#0e131f;}
+#a1JobWin .jc-folder.fc-blood{--fc:#B33A4E; --fcrt:179,58,78; --fhi:#ffcdd5; --fdk:#29080f;}
+#a1JobWin .jc-folder.fc-jade{--fc:#3FB9A0; --fcrt:63,185,160; --fhi:#c6f3ea; --fdk:#07251f;}
+
+/* ── 4열 격자 카드 ── */
+#a1JobWin .jc-shelf{
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; align-items:stretch;
+  padding:12px 4px 8px; border-top:1px solid rgba(201,163,90,.26);
+}
+#a1JobWin .jc-book{
+  appearance:none; -webkit-appearance:none; cursor:pointer; font:inherit; color:inherit; text-align:center;
+  display:flex; flex-direction:column; align-items:center; justify-content:center; gap:9px;
+  min-width:0; min-height:330px; padding:20px 12px 18px; border:0; border-radius:12px; overflow:hidden;
+  transition:transform .14s ease, filter .14s ease;
+}
+#a1JobWin .jc-book:hover{transform:translateY(-2px); filter:brightness(1.08);}
+#a1JobWin .jc-book:focus-visible{outline:2px solid #ffecb8; outline-offset:2px;}
+#a1JobWin .jc-book-art{position:relative; flex:none; width:132px; height:132px; display:flex; align-items:center; justify-content:center; border-radius:50%;}
+#a1JobWin .jc-book-art::before{
+  content:''; position:absolute; inset:2px; border-radius:50%; pointer-events:none;
+  background:radial-gradient(circle, rgba(var(--rt), .44) 0%, rgba(var(--rt), .16) 46%, rgba(var(--rt), 0) 72%);
+  box-shadow:inset 0 0 0 1px rgba(var(--rt), .45), 0 0 18px rgba(var(--rt), .26);
+}
+#a1JobWin .jc-book-art::after{content:''; position:absolute; inset:-5px; border-radius:50%; border:1px dashed rgba(var(--rt), .38); pointer-events:none;}
+#a1JobWin .jc-book-art img{position:relative; z-index:1; width:108px; height:108px; object-fit:contain;
+  filter:drop-shadow(0 4px 6px rgba(0,0,0,.75)) drop-shadow(0 0 10px rgba(var(--rt), .45));}
+#a1JobWin .jc-book-name{font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:19px; font-weight:800; letter-spacing:.04em; color:#f7ecd4; line-height:1.2; text-shadow:0 1px 0 #24180b, 0 2px 6px rgba(0,0,0,.7);}
+#a1JobWin .jc-book-rar{
+  font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:11px; font-weight:800; letter-spacing:.06em; padding:2px 12px; border-radius:999px;
+  color:var(--rhi); border:1px solid rgba(var(--rt), .7); background:rgba(var(--rt), .20);
+}
+#a1JobWin .jc-book-price{display:inline-flex; align-items:center; gap:6px; font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:15px; font-weight:800; color:#ffe6a8; letter-spacing:.02em; font-variant-numeric:tabular-nums;}
+#a1JobWin .jc-book.is-poor .jc-book-price{color:#ff9c7a;}
+#a1JobWin .jc-book-state{font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:11.5px; letter-spacing:.02em; color:#ffb27a; font-weight:700;}
+#a1JobWin .jc-book-state.is-owned{color:#a8e08a;}
+#a1JobWin .jc-coin{width:15px; height:15px; border-radius:50%; display:inline-block; flex:none;
+  background:radial-gradient(circle at 35% 30%, #ffe9a8 0%, #d9a43c 55%, #8a5f1c 100%);
+  box-shadow:inset 0 0 0 1px rgba(90,60,15,.7), 0 0 5px rgba(240,190,90,.35);}
+
+/* ── 하단 단일 구매 바 ── */
+#a1JobWin .jc-confirm.is-buybar{padding:0; border:0; background:none; box-shadow:none; display:block; margin-top:6px;}
+#a1JobWin .jc-buybar{
+  display:flex; align-items:center; gap:12px; min-height:60px; padding:7px 12px; border-radius:10px;
+  background:linear-gradient(180deg, rgba(40,30,18,.92), rgba(16,12,9,.95));
+  border:1px solid rgba(201,163,90,.40); box-shadow:inset 0 1px 0 rgba(255,225,160,.08);
+}
+#a1JobWin .jc-buyicon{flex:none; width:46px; height:46px; border-radius:10px; display:flex; align-items:center; justify-content:center; overflow:hidden;}
+#a1JobWin .jc-buyicon img{width:36px; height:36px; object-fit:contain; filter:drop-shadow(0 2px 3px rgba(0,0,0,.8));}
+#a1JobWin .jc-buymeta{flex:1; min-width:0; display:flex; flex-direction:column; gap:2px;}
+#a1JobWin .jc-buyname{display:flex; align-items:center; gap:8px; font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:15px; font-weight:800; color:#f6ecd4; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#a1JobWin .jc-buystate{font-style:normal; flex:none; font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:10px; font-weight:800; padding:1px 8px; border-radius:999px; letter-spacing:.02em;}
+#a1JobWin .jc-buystate.is-new{color:#3a1408; background:#ffae8a;}
+#a1JobWin .jc-buystate.is-owned{color:#10310c; background:#a8e08a;}
+#a1JobWin .jc-buyeff{font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:11px; color:#b8a27a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#a1JobWin .jc-buyprice{flex:none; display:inline-flex; align-items:center; gap:6px; font-family:var(--sans,"Noto Sans KR",sans-serif); font-size:15px; font-weight:800; color:#ffe6a8; white-space:nowrap; font-variant-numeric:tabular-nums;}
+#a1JobWin .jc-buyprice.is-poor{color:#ff9c7a;}
+#a1JobWin .jc-buygo{flex:none; min-width:132px; padding:10px 22px; font-size:14px;}
+
+/* ── 작은 가로 화면 (844×390) — 폴더·격자·구매 바 콤팩트 ── */
+@media (max-height:470px), (max-width:900px){
+  #a1JobWin .jc-folders{gap:4px; padding:1px 1px 0;}
+  #a1JobWin .jc-folder{padding:4px 10px 4px; font-size:11px; letter-spacing:.05em; gap:4px; border-radius:6px 6px 0 0;}
+  #a1JobWin .jc-folder .n{font-size:8px;}
+  #a1JobWin .jc-shelf{gap:7px; padding:7px 2px 4px;}
+  #a1JobWin .jc-book{padding:8px 6px 6px; gap:3px; border-radius:9px; min-height:0; justify-content:flex-start;}
+  #a1JobWin .jc-book-art{width:64px; height:64px;}
+  #a1JobWin .jc-book-art::after{display:none;}
+  #a1JobWin .jc-book-art img{width:52px; height:52px;}
+  #a1JobWin .jc-book-name{font-size:12px;}
+  #a1JobWin .jc-book-rar{font-size:8.5px; padding:0 7px;}
+  #a1JobWin .jc-book-price{font-size:11px; gap:4px;}
+  #a1JobWin .jc-coin{width:10px; height:10px;}
+  #a1JobWin .jc-book-state{font-size:8.5px;}
+  #a1JobWin .jc-confirm.is-buybar{margin-top:4px;}
+  #a1JobWin .jc-buybar{min-height:44px; padding:4px 8px; gap:8px; border-radius:8px;}
+  #a1JobWin .jc-buyicon{width:34px; height:34px; border-radius:7px;}
+  #a1JobWin .jc-buyicon img{width:27px; height:27px;}
+  #a1JobWin .jc-buyname{font-size:12px; gap:6px;}
+  #a1JobWin .jc-buystate{font-size:8px; padding:0 6px;}
+  #a1JobWin .jc-buyeff{font-size:9.5px;}
+  #a1JobWin .jc-buyprice{font-size:12px; gap:4px;}
+  #a1JobWin .jc-buygo{min-width:96px; padding:6px 12px; font-size:12px;}
+}
+@media (prefers-reduced-motion: reduce){
+  #a1JobWin .jc-book, #a1JobWin .jc-folder{transition:none;}
 }
