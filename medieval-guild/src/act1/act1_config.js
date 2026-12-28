@@ -141,6 +141,10 @@
   ACT1.MATERIALS = {
     rustIron: { id: 'rustIron', name: '녹슨 철조각', icon: 'iron', color: '#9a8f84', act: 1, desc: '들판의 잡동사니와 버려진 쇠붙이에서 주워 모은 오래된 철조각.' },
     roughLeather: { id: 'roughLeather', name: '거친 가죽', icon: 'leather', color: '#a8764a', act: 1, desc: '들개의 털가죽을 말려 다듬은 거친 가죽. 두르면 자루가 미끄러지지 않는다.' },
+    /* #60 심플 요리 재료 — 들짐승·슬라임·고블린에게서 드랍 (구운 고기 · 허브 수프 · 야채 빵 · 든든한 스튜) */
+    rawMeat: { id: 'rawMeat', name: '생고기', icon: 'meat', color: '#b8473c', act: 1, desc: '들짐승에게서 얻은 생고기. 모닥불에서 구우면 든든한 구운 고기가 된다.' },
+    herb: { id: 'herb', name: '야생 허브', icon: 'herb', color: '#7fae5a', act: 1, desc: '들길에서 캐낸 향긋한 야생 허브. 수프나 스튜의 향을 살린다.' },
+    mushroom: { id: 'mushroom', name: '들버섯', icon: 'mushroom', color: '#8a5230', act: 1, desc: '숲 그늘에서 딴 들버섯. 구워도 빵에 넣어도 좋다.' },
     steelIngot: { id: 'steelIngot', name: '강철 주괴', icon: '▰', color: '#b7c0c9', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 단단한 강철 덩이.' },
     blueCrystal: { id: 'blueCrystal', name: '푸른 마석', icon: '◆', color: '#6fa8ff', act: 2, desc: '2~3막 폐광산·늪지에서 얻는 푸른 마력 결정.' },
     starlightOre: { id: 'starlightOre', name: '성광 광석', icon: '✦', color: '#ffe08a', act: 4, desc: '4막 적 간부가 지니고 있는 별빛이 밴 광석.' },
