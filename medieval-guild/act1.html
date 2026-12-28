@@ -444,6 +444,8 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 #a1OrderPop p{white-space:pre-line;}
 </style>
 <link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=7">
+<!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
+<link rel="stylesheet" href="./src/act1/act1_char_window.css?v=4">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -911,7 +913,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=9"></script>
 <script src="./src/act1/act1_world.js?v=9"></script>
-<script src="./src/act1/act1_hero_mixamo.js?v=6"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=7"></script>
 <!-- #73 — 가방 실사 아이콘 238종 단일 기준표 + 스킬 65종 카탈로그(스킬 선택창 잠긴 미리보기 전용) -->
 <script src="./src/act1/act1_bag_icons.js?v=1"></script>
 <script src="./src/act1/act1_skill_catalog.js?v=1"></script>
@@ -919,7 +921,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=1">
 <script src="./src/act1/act1_dog_kitchen.js?v=1"></script>
-<script src="./src/act1/act1_combat.js?v=21"></script>
+<script src="./src/act1/act1_combat.js?v=22"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -936,11 +938,21 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   var BOX_ID = 'bagHero';
   var FOV = 26;
   var P = {
-    version: '1.0.0', state: 'idle', error: null, running: false, frames: 0,
+    version: '1.1.0', state: 'idle', error: null, running: false, frames: 0,
     yaw: 0.34, autoRotate: true, dragging: false, lastDragAt: 0,
-    w: 0, h: 0, camDist: 0, equipSig: '', equipAt: 0, readyAt: 0, sleepCount: 0,
+    w: 0, h: 0, camDist: 0, equipSig: '', equipAt: 0, readyAt: 0, rigReadyAt: 0, headReady: false, sleepCount: 0,
     rig: null, renderer: null, scene: null, camera: null, canvas: null, hint: null, msg: null, rafId: 0, lastT: 0
   };
+  /* 2026-12-28 (#74 눈 검수) — 분리형 머리(head GLB)는 리그보다 늦게 도착한다. 머리가 붙기 전에는 로딩 문구를 유지하고,
+   *  머리(머리카락 포함)가 붙어 화면에 보일 때(또는 8초 안전 한도) 'is-live' 로 페이드 인한다 — 머리 없는 주인공 방지. */
+  var HEAD_WAIT_MS = 8000;
+  function rigHeadInfo() { try { if (P.rig && P.rig.headInfo) return P.rig.headInfo(); } catch (e) { /* noop */ } return null; }
+  function headOn() {
+    var h = rigHeadInfo();
+    if (h) return !!(h.attached && h.visible && h.visibleMeshes > 0);
+    try { var g = (P.rig && P.rig.gripInfo) ? P.rig.gripInfo() : null; return !!(g && g.head); } catch (e2) { return false; }
+  }
+  function isLive() { if (P.state !== 'ready') return false; if (P.headReady) return true; return !!(P.rigReadyAt && (Date.now() - P.rigReadyAt > HEAD_WAIT_MS)); }
   window.Act1BagHeroPreview = P;
   if (!THREE || !THREE.WebGLRenderer) { P.state = 'error'; P.error = 'three-r147-missing'; return; }
 
@@ -1032,7 +1044,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
     P.hint = document.createElement('div'); P.hint.className = 'a1-hero3d-hint'; P.hint.textContent = '↔ 드래그 회전';
     P.msg = document.createElement('div'); P.msg.className = 'a1-hero3d-msg'; P.msg.textContent = '3D 주인공 불러오는 중…';
     box.appendChild(P.hint); box.appendChild(P.msg);
-    box.classList.toggle('is-live', P.state === 'ready');
+    box.classList.toggle('is-live', isLive());
   }
 
   /* ── 리그(두 번째 Act1HeroMixamo 인스턴스) ── */
@@ -1055,8 +1067,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
             if (r.setStandIdle) r.setStandIdle(true);   /* 평화 구역 직립 대기 — 허리 굽힌 전투 자세 대신 */
             syncEquip(true);
             r.update(0.016);
-            P.readyAt = Date.now(); P.state = 'ready';
-            var box = el(BOX_ID); if (box) box.classList.add('is-live');
+            P.readyAt = Date.now(); P.rigReadyAt = Date.now(); P.headReady = headOn(); P.state = 'ready';
+            var box = el(BOX_ID); if (box) box.classList.toggle('is-live', isLive());
           } catch (e) { P.error = String((e && e.message) || e); P.state = 'error'; }
         }
       });
@@ -1102,6 +1114,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
       if (P.state === 'error' && box) box.classList.add('is-err');
       return;
     }
+    if (!P.headReady && headOn()) P.headReady = true;
+    var live = isLive();
+    if (box.classList.contains('is-live') !== live) box.classList.toggle('is-live', live);
     syncEquip(false);
     var reduced = prefersReduced();
     if (!P.dragging && P.autoRotate && !reduced && (performance.now() - P.lastDragAt > 2400)) P.yaw += dt * 0.42;
@@ -1129,6 +1144,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   function openPreview() {
     if (!ensureScene()) return false;
     var box = el(BOX_ID); if (!box) return false;
+    if (P.rig && P.rig.ready) { P.rigReadyAt = P.rigReadyAt || Date.now(); P.headReady = headOn(); }
     attachCanvas();
     P.w = box.clientWidth; P.h = box.clientHeight;
     if (P.w > 0 && P.h > 0) { P.renderer.setSize(P.w, P.h, false); fitCamera(); }
@@ -1157,7 +1173,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
       state: P.state, error: P.error, running: P.running, frames: P.frames, yaw: Math.round(P.yaw * 1000) / 1000, autoRotate: P.autoRotate, dragging: P.dragging,
       size: [P.w, P.h], camDist: Math.round(P.camDist * 100) / 100, equipSig: P.equipSig, sleepCount: P.sleepCount,
       canvasInBag: !!(box && P.canvas && box.contains(P.canvas)), canvasSize: (P.canvas && P.canvas.width) ? [P.canvas.width, P.canvas.height] : null,
-      rig: st
+      headReady: !!P.headReady, head: rigHeadInfo(), rig: st
     };
   };
 
@@ -1173,10 +1189,12 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   hook();
 })();
 </script>
+<!-- #74 캐릭터 창 v3 — 우상단 2번째 투구 메달리온(hud-helm.png) → 3D 360° 회전 · 11칸 · 칭호 선택 · 스탯 [-][+] 미리보기 → [확정]/[취소] -->
+<script src="./src/act1/act1_char_window.js?v=4"></script>
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 <!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
-<script type="module" src="./src/act1/act1_wired_bridge.js?v=3"></script>
+<script type="module" src="./src/act1/act1_wired_bridge.js?v=4"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
 import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=10';
@@ -1192,7 +1210,7 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=10';
     onPotion: function (k) { call('usePotion', k); },
     onInteract: function () { call('interactNow'); },
     onBag: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.openBag) a.openBag(); } },
-    onRank: function () { call('toggleMenu', 'rank'); },
+    onRank: function () { var a = window.A1; if (window.Act1CharWindow) { if (a && a.closeMenu) a.closeMenu(); window.Act1CharWindow.toggle(); } else { call('toggleMenu', 'rank'); } },
     onQuest: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(); } },
     onSkills: function () { var a = window.A1; if (a) { if (a.closeMenu) a.closeMenu(); if (a.toggleQuests) a.toggleQuests(false); } },   /* 우상단 3번째 책 메달리온 = 스킬 선택창(HUD 내장) · 퀘스트는 퀘스트 배너에서 */
     onMenu: function () { call('toggleMenu', 'menu'); },

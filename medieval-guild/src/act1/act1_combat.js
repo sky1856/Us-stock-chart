@@ -33,6 +33,8 @@
   function wired() { return (typeof window !== 'undefined' && window.Act1Wired) ? window.Act1Wired : null; }
   /** #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 모듈 — act1_dog_kitchen.js 가 window.Act1DogKitchen 로 노출 */
   function dogKit() { return (typeof window !== 'undefined' && window.Act1DogKitchen) ? window.Act1DogKitchen : null; }
+  /* 2026-12-28 #74 — 단일 전투 공식(act1_combat_formula.js) · Act1Wired 브리지 경유 */
+  function combatFormula() { var W = wired(); return (W && W.combatFormula) ? W.combatFormula : null; }
   var CLASS_WEAPON_TYPE = { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' };
   /* ══════════ 2026-12-27 확정 — 무기 분류 · 공격 사거리/각도 · 보조 슬롯 잠금 단일 기준표 ══════════
    *  · 단검/쌍검 2.2m·85° / 한손검 2.7m·115° / 양손(대검·도끼·망치·창) 3.4m·135° / 활·석궁·완드·지팡이 11~14m
@@ -145,7 +147,7 @@
   /* ------------------------------------------------------------ 상태 */
   var S = {
     classId: 'warrior', gender: 'm', heroName: CFG.DEFAULT_HERO.name, level: 1, exp: 0, gold: 0,
-    hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, def: 0, crit: 0.05, speed: 4.5,
+    hp: 0, mp: 0, maxHp: 0, maxMp: 0, atk: 0, def: 0, crit: 0.08, critDmg: 1.5, dodge: 0, mainStatMult: 1, sheet: null, speed: 4.5,
     mats: { rustIron: 0, roughLeather: 0 },
     potions: { hp: 2, mp: 1 },
     heirloom: null,           // null | { stage: 1..5 }
@@ -1340,14 +1342,38 @@
   function attackSpeedInfo() {
     var W = wired();
     var wType = (weaponRuleNow() || {}).spd || CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword';
+    /* #74 민첩 +1 → 공격 속도 +1% (기본 5 초과 분배분) — 단일 전투 공식 */
+    var st = (W && W.stats) ? W.stats.getState() : null;
+    var sDex = st ? Math.max(0, st.stats.dex - 5) : 0;
     if (W && W.computeAttackSpeed) {
       try {
-        var r = W.computeAttackSpeed({ weaponType: wType, gloveGrade: gloveGradeNow() });
+        var r = W.computeAttackSpeed({ weaponType: wType, gloveGrade: gloveGradeNow(), atkSpeedBonus: sDex * 0.01 });
         if (r && r.ok) return r;
       } catch (e) { /* 폴백 */ }
     }
     var c = CFG.CLASSES[S.classId];
     return { ok: true, effectiveCd: c.attack.cd, percent: 100, weaponNameKo: '무기', baseCd: c.attack.cd, attacksPerSecond: 1 / c.attack.cd };
+  }
+  /* 2026-12-28 #74 — 캐릭터 창 v3 · 가방 스탯 비교 공용: 단일 전투 공식 입력값(computeCharacterSheet input) */
+  function gloveBonusPctNow() {
+    var W = wired(); var wType = (weaponRuleNow() || {}).spd || CLASS_WEAPON_TYPE[S.classId] || 'one_hand_sword';
+    var glv = 0;
+    if (W && W.computeAttackSpeed) { try { var ar0 = W.computeAttackSpeed({ weaponType: wType, gloveGrade: gloveGradeNow() }); if (ar0 && ar0.ok) glv = Math.round(ar0.gloveBonus * 10000) / 100; } catch (e) { /* noop */ } }
+    return glv;
+  }
+  function charSheetInput(b, statsObj) {
+    var c = CFG.CLASSES[S.classId], g = c.growth;
+    return {
+      classId: S.classId, level: S.level,
+      stats: statsObj || { str: 5, dex: 5, int: 5, vit: 5 },
+      classBase: c.base, growth: g,
+      equip: {
+        atk: b.atk, def: b.def, hp: b.hp, mp: b.mp,
+        critPct: Math.round(b.crit * 10000) / 100,
+        weaponAtk: (S.equipped.weapon && S.equipped.weapon.stats && S.equipped.weapon.stats.atk) || 0,
+        gloveBonusPct: gloveBonusPctNow(), atkSpeedBonusPct: 0
+      }
+    };
   }
   function recalcStats() {
     var c = CFG.CLASSES[S.classId];
@@ -1355,18 +1381,34 @@
     var W = wired();
     var st = null;
     if (W && W.stats) { try { st = W.stats.getState(); } catch (e) { st = null; } }
-    /* 레벨업 자유 스탯(#1) — 기본 5 기준 초과분만 반영(초기값 = 기존 밸런스 그대로 · 기존 QA 통과) */
-    var sStr = st ? st.stats.str - 5 : 0, sDex = st ? st.stats.dex - 5 : 0, sInt = st ? st.stats.int - 5 : 0, sVit = st ? st.stats.vit - 5 : 0;
-    var caster = (S.classId === 'mage');
-    S.def = Math.round((c.base.def + b.def + sVit * 1.0) * 10) / 10;
-    S.maxHp = Math.round(c.base.hp + g.hp * lv + b.hp + sVit * 10);
-    S.maxMp = Math.round(c.base.mp + g.mp * lv + b.mp + sInt * 6);
-    S.atk = Math.round((c.base.atk + g.atk * lv + b.atk + sStr * 2.0 + (caster ? sInt * 2.0 : 0)) * 10) / 10;
-    S.crit = Math.round((c.base.crit + b.crit + sDex * 0.0025) * 10000) / 10000;
-    /* #54 《등불의 가호》 — 공/방 +10% (15분) */
+    /* 2026-12-28 #74 — 단일 전투 공식(act1_combat_formula.js computeCharacterSheet) 하나로 전부 계산한다.
+     *  · 공격력 = 직업 기본 + 레벨 성장 + 장비 합 + 스탯 매핑(힘 +2 · 궁수/도적 민첩 +2 · 마법사 지능 +2)
+     *  · 방어력 = 직업 기본 + 장비 합 + 체력 분배×1 · 생명력 = 기본 + 성장 + 장비 + 체력 분배×12
+     *  · 마나 = 기본 + 성장 + 장비 + 지능 분배×8
+     *  · 치명타 8% / 150% (1:2 황금비) · 회피 +0.4%/민첩 · 공속 +1%/민첩 (상한 60% / 35% / 180%) */
+    var CF = combatFormula();
+    var sheet = null;
+    if (CF && CF.computeCharacterSheet) {
+      try { sheet = CF.computeCharacterSheet(charSheetInput(b, st ? st.stats : null)); } catch (e) { sheet = null; }
+    }
+    if (sheet) {
+      S.atk = sheet.attackPower; S.def = sheet.defense; S.maxHp = sheet.maxHp; S.maxMp = sheet.maxMp;
+      S.crit = sheet.critChanceFraction; S.critDmg = sheet.critDamageMult; S.dodge = sheet.dodgeFraction;
+      S.mainStatMult = sheet.mainStatMult; S.sheet = sheet;
+    } else {
+      /* 폴백 — 공식 모듈을 못 불러온 경우의 구 계산 (정상 경로에서는 도달하지 않는다) */
+      var sStr = st ? st.stats.str - 5 : 0, sDex = st ? st.stats.dex - 5 : 0, sInt = st ? st.stats.int - 5 : 0, sVit = st ? st.stats.vit - 5 : 0;
+      var caster = (S.classId === 'mage');
+      S.def = Math.round((c.base.def + b.def + sVit * 1.0) * 10) / 10;
+      S.maxHp = Math.round(c.base.hp + g.hp * lv + b.hp + sVit * 12);
+      S.maxMp = Math.round(c.base.mp + g.mp * lv + b.mp + sInt * 8);
+      S.atk = Math.round((c.base.atk + g.atk * lv + b.atk + sStr * 2.0 + (caster ? sInt * 2.0 : 0)) * 10) / 10;
+      S.crit = Math.min(0.6, Math.round((0.08 + b.crit + sDex * 0.005) * 10000) / 10000);
+      S.critDmg = 1.5; S.dodge = st ? st.derived.dodgeChancePct / 100 : 0; S.mainStatMult = 1; S.sheet = null;
+    }
+    /* #54 《등불의 가호》 — 공/방 +10% (15분) 보정은 단일 전투 공식 시트 값 위에 곱한다 */
     var gbm = goddessBuffActive() ? (CFG.GODDESS_BUFF || { atkMul: 1, defMul: 1 }) : null;
     if (gbm) { S.atk = Math.round(S.atk * gbm.atkMul * 10) / 10; S.def = Math.round(S.def * gbm.defMul * 10) / 10; }
-    S.dodge = st ? st.derived.dodgeChancePct : 0;
     /* #60 요리 버프 — 이동 속도 버프는 moveSpeedInfo 전에 S.walkBuffPct 로 선반영 */
     var dks = dogKit(); if (dks && dks.preStats) { try { dks.preStats(S); } catch (e) {} }
     var ms = moveSpeedInfo();
@@ -3311,6 +3353,7 @@
     attachWeapon();
     syncHeroEquipment();
     if (A1.bagOpen) renderBag();
+    if (A1.charWinRefresh) { try { A1.charWinRefresh(); } catch (e) { /* noop */ } }
     A1.updateHud();
   }
   /** S.equipped → 3D(3D 리그 + 절차 폴백 더미) 외형 단일 동기화 */
@@ -3435,12 +3478,20 @@
     return st;
   }
 
-  /* ------------------------------------------------------ 플레이어 피격 */
-  function hurtPlayer(dmg, fromX, fromZ) {
+  /* ------------------------------------------------------ 플레이어 피격 — #74 단일 전투 공식(방어력 경감 원신식)
+   *  피해 = 공격자 공격력 × (1 − 방어/(방어+100+공격자Lv×10)) , 상한 75% , 최소 1 */
+  function hurtPlayer(dmg, fromX, fromZ, attackerLevel) {
     if (player.iframeT > 0 || S.dead) return;
     player.combatT = 1.5;
     var c = CFG.CLASSES[S.classId];
-    var real = Math.max(1, Math.round(dmg - (S.def || c.base.def) * 0.8));
+    var defNow = (S.def != null ? S.def : c.base.def);
+    var real = 1;
+    var CFh = combatFormula();
+    if (CFh && CFh.applyDefense) {
+      try { real = CFh.applyDefense(dmg, defNow, attackerLevel || 1).damage; } catch (e) { real = Math.max(1, Math.round(dmg - defNow * 0.8)); }
+    } else {
+      real = Math.max(1, Math.round(dmg - defNow * 0.8));
+    }
     S.hp -= real;
     player.hitT = 0.18;
     dmgNumber(player.x, player.group.position.y + 1.7, player.z, '-' + real, 'player');
@@ -3554,8 +3605,23 @@
     /* 2026-12-27 — 복귀 중 무적(리쉬·안전지대 해제 → 제자리 복귀 중에는 맞지 않고 도착 시 HP 100% 리셋) */
     if (mob.state === 'return') return;
     var kind = opts.kind || 'light';
+    /* 2026-12-28 #74 — 단일 전투 공식: 치명타 8%/150%(1:2 황금비) · 방어력 경감 def/(def+100+공격자Lv×10) 상한 75%
+     *   (기본공+무기공 = S.atk) × 스킬계수(호출자가 dmg 에 반영) × 주스탯 배율 × (1+합산[+]%) × 등급/속성/취약[x] × 치명타
+     *   → 방어력 경감 → 최소 1 */
     var isCrit = opts.forceCrit ? true : (Math.random() < S.crit);
-    var real = Math.max(1, Math.round(dmg * (isCrit ? HF.critMul : 1) - mob.cfg.def * 0.5));
+    var CF = combatFormula();
+    var real;
+    if (CF && CF.computeFinalDamage) {
+      var res = CF.computeFinalDamage({
+        baseAtk: dmg, skillCoef: 1, mainStatMult: S.mainStatMult || 1, bonusPctSum: 0,
+        gradeMult: opts.gradeMult || 1, elementMult: opts.elementMult || 1, weaknessMult: opts.weaknessMult || 1,
+        crit: isCrit, critDamagePct: (S.critDmg || HF.critMul) * 100,
+        defense: (mob.cfg && mob.cfg.def) || 0, attackerLevel: S.level || 1
+      });
+      real = res.damage;
+    } else {
+      real = Math.max(1, Math.round(dmg * (isCrit ? (S.critDmg || HF.critMul) : 1) - mob.cfg.def * 0.5));
+    }
     mob.hp -= real;
     mob.hitT = 0.16;
     mob.aggroT = 6;
@@ -4799,6 +4865,11 @@
     window.addEventListener('keydown', function (e) {
       /* ① 침대 기상 클로즈업 — 아무 키나 누르면 바로 스킵 */
       if (WAKE.active) { skipWake('key'); e.preventDefault(); return; }
+      /* #74 캐릭터 창 v3 가 열려 있으면 Esc 닫기만 — 이동·공격 입력 잠금 */
+      if (A1.charWinOpen) {
+        if (e.code === 'Escape') { if (A1.closeCharWin) A1.closeCharWin(); e.preventDefault(); }
+        return;
+      }
       if (LETTER_POP.open) {
         if (e.code === 'Enter' || e.code === 'Escape' || e.code === 'Space') { closeLetterPopup(true); e.preventDefault(); }
         return;
@@ -5335,7 +5406,7 @@
           clearMobTelegraph(mo);
           if (!S.dead && mo.stunT <= 0 && dist(gp.x, gp.z, player.x, player.z) < mo.cfg.attackRange * 1.35) {
             if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
-            else hurtPlayer(mo.cfg.atk, gp.x, gp.z);
+            else hurtPlayer(mo.cfg.atk, gp.x, gp.z, mo.cfg.lv || 1);
           }
         }
       }
@@ -5478,7 +5549,7 @@
             /* 실제 타격 */
             if (dist(gp.x, gp.z, player.x, player.z) < cfg.attackRange * 1.35) {
               if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
-              else hurtPlayer(cfg.atk, gp.x, gp.z);
+              else hurtPlayer(cfg.atk, gp.x, gp.z, cfg.lv || 1);
             }
           }
         }
@@ -6928,6 +6999,7 @@
   A1.toggleMenu = function (kind) {
     if (kind !== 'menu' && kind !== 'skills' && kind !== 'rank' && kind !== 'settings') return A1.closeMenu();
     if (MENU_POP.open === kind) return A1.closeMenu();
+    if (A1.charWinOpen && A1.closeCharWin) { try { A1.closeCharWin(); } catch (e) { /* noop */ } }
     if (A1.questOpen) toggleQuests(false);
     MENU_POP.open = kind;
     renderMenuPop(kind);
@@ -7352,13 +7424,15 @@
   }
   function bagPageCount(n) { return Math.max(1, Math.ceil(n / GRID_CELLS)); }
 
-  /* ── 캐릭터 종합 스탯 (특정 슬롯만 바꿔 끼운 가상값 포함) ── */
+  /* ── 캐릭터 종합 스탯 (특정 슬롯만 바꿔 끼운 가상값 포함) — 2026-12-28 #74 단일 전투 공식 사용 ── */
   function statTotals(overrideSlot, overrideItem) {
     var c = CFG.CLASSES[S.classId], g = c.growth, lv = S.level - 1;
     var b = { atk: 0, def: 0, hp: 0, mp: 0, crit: 0, speed: 0 };
+    var weaponAtkOverride = null;
     for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) {
       var k = EQUIP_SLOT_IDS[i];
       var it = (overrideSlot && k === overrideSlot) ? overrideItem : S.equipped[k];
+      if (overrideSlot === 'weapon') weaponAtkOverride = (it && it.stats && it.stats.atk) || 0;
       if (!it || !it.stats) continue;
       if (it.stats.atk) b.atk += it.stats.atk;
       if (it.stats.def) b.def += it.stats.def;
@@ -7367,11 +7441,27 @@
       if (it.stats.crit) b.crit += it.stats.crit;
       if (it.stats.speed) b.speed += it.stats.speed;
     }
+    var W = wired(); var st = (W && W.stats) ? W.stats.getState() : null;
+    var CF = combatFormula();
+    var sheet = null;
+    if (CF && CF.computeCharacterSheet) {
+      try {
+        var inp = charSheetInput(b, st ? st.stats : null);
+        if (overrideSlot === 'weapon' && weaponAtkOverride != null) inp.equip.weaponAtk = weaponAtkOverride;
+        sheet = CF.computeCharacterSheet(inp);
+      } catch (e) { sheet = null; }
+    }
+    if (sheet) {
+      return {
+        atk: sheet.attackPower, def: sheet.defense, hp: sheet.maxHp, mp: sheet.maxMp,
+        crit: sheet.critChancePct / 100,
+        speed: moveSpeedInfo((overrideSlot === 'boots') ? (overrideItem || null) : S.equipped.boots).speed
+      };
+    }
     return {
       atk: c.base.atk + g.atk * lv + b.atk, def: c.base.def + b.def,
       hp: Math.round(c.base.hp + g.hp * lv + b.hp), mp: Math.round(c.base.mp + g.mp * lv + b.mp),
-      crit: c.base.crit + b.crit,
-      /* #2 이동 속도 — 가방 스탯 비교도 player.speed 와 같은 단일 공식(기본 3.40 m/s · 실내 2.04 m/s · 신발 +4~20%)을 쓴다 */
+      crit: 0.08 + b.crit,
       speed: moveSpeedInfo((overrideSlot === 'boots') ? (overrideItem || null) : S.equipped.boots).speed
     };
   }
@@ -7725,8 +7815,114 @@
   A1.allocateStat = allocateStat;
   A1.statsState = function () {
     var W = wired();
-    return { stats: (W && W.stats) ? W.stats.getState() : null, moveSpeed: S.moveSpeed || null, atkSpeed: S.atkSpeed || null, playerSpeed: S.speed, atkCdBase: S.atkCdBase, def: S.def, maxHp: S.maxHp, atk: S.atk };
+    return { stats: (W && W.stats) ? W.stats.getState() : null, moveSpeed: S.moveSpeed || null, atkSpeed: S.atkSpeed || null, playerSpeed: S.speed, atkCdBase: S.atkCdBase, def: S.def, maxHp: S.maxHp, maxMp: S.maxMp, atk: S.atk, crit: S.crit, critDmg: S.critDmg, dodge: S.dodge, mainStatMult: S.mainStatMult, sheet: S.sheet || null };
   };
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-28 #74 — 캐릭터 창 v3 (act1_char_window.js) 데이터 단일 출구
+   *  · 화면(act1_char_window.js)은 공식을 다시 쓰지 않는다 — 여기서 주는 값과
+   *    단일 전투 공식(act1_combat_formula.js) 결과만 그린다. · 11칸 = 좌 5 + 우 5 + 발밑 등불
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var CW_SLOTS = [
+    { id: 'helm', side: 'L', label: '투구' },
+    { id: 'armor', side: 'L', label: '갑옷' },
+    { id: 'gloves', side: 'L', label: '장갑' },
+    { id: 'belt', side: 'L', label: '허리띠' },
+    { id: 'boots', side: 'L', label: '장화' },
+    { id: 'weapon', side: 'R', label: '무기' },
+    { id: 'offhand', side: 'R', label: '보조/방패' },
+    { id: 'amulet', side: 'R', label: '목걸이' },
+    { id: 'ring1', side: 'R', label: '반지 1' },
+    { id: 'ring2', side: 'R', label: '반지 2' }
+  ];
+  function cwSlotInfo(d) {
+    var it = S.equipped[d.id] || null;
+    /* 양손 무기(대검·도끼·망치·장창·롱보우·대지팡이) 장착 중에는 보조/방패 슬롯 잠금 — 1막 확정 규칙(#74 체크리스트) */
+    if (d.id === 'offhand' && !it) {
+      var ruleW = null; try { ruleW = weaponRuleNow(); } catch (e0) { ruleW = null; }
+      if (ruleW && ruleW.twoHanded) return { id: d.id, side: d.side, label: d.label, filled: false, locked: true, lockReason: '양손 무기 — 보조 슬롯 잠금', emptyHtml: emptySlotIconHtml(d.id) };
+    }
+    if (!it) return { id: d.id, side: d.side, label: d.label, filled: false, emptyHtml: emptySlotIconHtml(d.id) };
+    var rk = rarityKey(it.rarity);
+    return { id: d.id, side: d.side, label: d.label, filled: true, name: it.name, rarity: rk, rarityName: RARITY[rk].name, iconHtml: iconHtmlFor(it) };
+  }
+  function cwRelicInfo() {
+    if (!S.relic) return { filled: false, label: '등불', emptyHtml: icoSvg('lantern') };
+    return {
+      filled: true, label: '등불', name: RELIC_DEF.name, stageName: RELIC_DEF.stageName, rarity: 'mythic', rarityName: '신화',
+      iconHtml: '<img class="gico" src="' + RELIC_DEF.icon + '" alt="" draggable="false">'
+    };
+  }
+  A1.charWindowContext = function () {
+    var W = wired();
+    var st = null; try { st = (W && W.stats) ? W.stats.getState() : null; } catch (e) { st = null; }
+    var b = equipBonus();
+    var input = charSheetInput(b, st ? st.stats : null);
+    return { input: input, stats: input.stats, unspent: st ? st.unspentPoints : 0, statCap: st ? (st.statCap || 99) : 99, level: S.level, classId: S.classId };
+  };
+  A1.charWindowData = function () {
+    var c = CFG.CLASSES[S.classId];
+    var CF = combatFormula();
+    var ctx = A1.charWindowContext();
+    var sheet = null; try { sheet = (CF && CF.computeCharacterSheet) ? CF.computeCharacterSheet(ctx.input) : null; } catch (e) { sheet = null; }
+    var B = hdBridge(); var snap = null; try { snap = (B && B.rankSnapshot) ? B.rankSnapshot() : null; } catch (e2) { snap = null; }
+    var slots = {}; CW_SLOTS.forEach(function (d) { slots[d.id] = cwSlotInfo(d); });
+    var rec = (CF && CF.CLASS_RECOMMENDED_STATS) ? (CF.CLASS_RECOMMENDED_STATS[S.classId] || ['str', 'vit']) : ['str', 'vit'];
+    var recKo = rec.map(function (k) { return (CF && CF.STAT_MAPPING && CF.STAT_MAPPING[k]) ? CF.STAT_MAPPING[k].nameKo : k; });
+    var eqTitle = null;
+    if (snap && snap.titles) { for (var ti = 0; ti < snap.titles.length; ti++) if (snap.titles[ti].equipped) eqTitle = snap.titles[ti]; }
+    var descs = {};
+    ['str', 'dex', 'int', 'vit'].forEach(function (k) { descs[k] = (CF && CF.describeStat) ? CF.describeStat(k) : ''; });
+    return {
+      name: S.heroName, classId: S.classId, className: c.name, epithet: c.epithet || '', level: S.level, gender: S.gender,
+      slots: slots, slotOrderL: ['helm', 'armor', 'gloves', 'belt', 'boots'], slotOrderR: ['weapon', 'offhand', 'amulet', 'ring1', 'ring2'],
+      relic: cwRelicInfo(),
+      rank: snap ? { rankId: snap.rankId, rankLevel: snap.rankLevel, rankNameKo: snap.rankNameKo, tierKo: snap.tierKo, requirementKo: snap.requirementKo || '', next: snap.next || null } : { rankId: 'youth', rankLevel: 1, rankNameKo: '고향의 청년', tierKo: '평민', requirementKo: '' },
+      titles: snap ? snap.titles : [], unlockedTitles: snap ? snap.unlockedTitles.length : 0, equippedTitleId: snap ? snap.equippedTitleId : null,
+      equippedTitleName: eqTitle ? eqTitle.nameKo : '없음',
+      stats: ctx.stats, unspent: ctx.unspent, statCap: ctx.statCap,
+      recommendation: { keys: rec, label: '추천 (' + c.name + '): ' + recKo.join(' · ') },
+      sheet: sheet,
+      sheetText: (sheet && CF && CF.formatSheetSummary) ? CF.formatSheetSummary(sheet) : '',
+      statDescriptions: descs,
+      statIcons: { str: CF && CF.STAT_MAPPING ? CF.STAT_MAPPING.str.nameKo : '힘', dex: '민첩', int: '지능', vit: '체력' }
+    };
+  };
+  /* 미리보기 — 현재 스탯 + pending(분배 예정 +/-)으로 단일 전투 공식만 다시 계산 */
+  A1.charWindowPreview = function (pendingMap) {
+    var CF = combatFormula(); if (!CF || !CF.computeCharacterSheet) return null;
+    var ctx = A1.charWindowContext();
+    var stats = { str: ctx.stats.str, dex: ctx.stats.dex, int: ctx.stats.int, vit: ctx.stats.vit };
+    if (pendingMap) {
+      for (var k in pendingMap) {
+        if (Object.prototype.hasOwnProperty.call(pendingMap, k) && stats[k] != null) stats[k] += Number(pendingMap[k]) || 0;
+      }
+    }
+    var inp = {}; for (var kk in ctx.input) if (Object.prototype.hasOwnProperty.call(ctx.input, kk)) inp[kk] = ctx.input[kk];
+    inp.stats = stats;
+    return CF.computeCharacterSheet(inp);
+  };
+  /* 확정 — pending 묶음을 원자적으로 분배(W.stats.allocateStats)하고 전투 공식으로 재계산 */
+  A1.charWindowApply = function (pendingMap) {
+    var W = wired(); if (!W || !W.stats) return { ok: false, reason: 'no_stats_module' };
+    var beforeMax = S.maxHp, beforeMp = S.maxMp;
+    var r = W.stats.allocateStats(pendingMap);
+    if (r && r.ok) {
+      recalcStats();
+      var gh = S.maxHp - beforeMax; if (gh > 0) S.hp = Math.min(S.maxHp, S.hp + gh);
+      var gm = S.maxMp - beforeMp; if (gm > 0) S.mp = Math.min(S.maxMp, S.mp + gm);
+      syncHeroEquipment();
+      if (A1.bagOpen) renderBag();
+      if (A1.saveNow) { try { A1.saveNow(); } catch (e) { /* noop */ } }
+      A1.updateHud();
+    }
+    return r;
+  };
+  A1.combatFormulaInfo = function () {
+    var CF = combatFormula();
+    return { available: !!CF, validate: (CF && CF.validateCombatFormula) ? CF.validateCombatFormula() : null, sheet: S.sheet || null, crit: S.crit, critDmg: S.critDmg, dodge: S.dodge, mainStatMult: S.mainStatMult };
+  };
+  A1.recalcStats = function () { recalcStats(); return S.sheet || null; };
 
   function renderBag() {
     renderBagHeader();
@@ -7886,6 +8082,7 @@
   };
 
   A1.openBag = function () {
+    if (A1.charWinOpen && A1.closeCharWin) { try { A1.closeCharWin(); } catch (e0) { /* noop */ } }
     A1.bagOpen = true;
     if (!PREVIEW.active) { bagSelKey = null; bagFilter.page = 0; }
     if (A1.closeMenu) A1.closeMenu();
@@ -9645,6 +9842,7 @@
     var interiorScene = (A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene;
     LOOP_LOCK = null;
     if (A1.bagOpen) { LOOP_LOCK = 'bag'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    if (A1.charWinOpen) { LOOP_LOCK = 'charwin'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (A1.letterOpen) { LOOP_LOCK = 'letter'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (SKILLBOOK_POP.open || RELIC_POP.open) { LOOP_LOCK = 'skillbook/relic'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (FLASH.active) { LOOP_LOCK = 'flash'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }

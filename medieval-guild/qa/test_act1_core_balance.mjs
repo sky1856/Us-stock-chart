@@ -5,7 +5,7 @@
 // 검증 경계:
 //  A. #1 player_stats_speed.js — 레벨업 +3점 · allocateStat/allocateStats/resetStats · 경계/원자성 · 파생 전투 스탯
 //  B. #2 이동 속도 정본 — 야외 3.40 / 실내 2.04(×0.60) / 135%(4.59·2.754) / 신발 8등급 / 벌꿀 빵 +10% / 군마 175%(5.95)·질주 210%(7.14)·신발 50% 반영 · mount_system.js 1:1 전수 대조
-//  C. #3 공격 속도 정본 — 무기 8종 기본 쿨타임 · 장갑 8등급 · 165% 상한 · 최소 0.24s · effectiveCd 공식
+//  C. #3 공격 속도 정본 — 무기 8종 기본 쿨타임 · 장갑 8등급 · 180% 상한(#74 단일 전투 공식) · 최소 0.24s · effectiveCd 공식
 //  D. #4 save_and_respawn.js — 안전 localStorage 래퍼(거부·용량·미지원 폴백) · save_envelope_v1 체크섬 · 자동 저장 · 손상 복구/초기화 · 이어하기
 //  E. #5 가벼운 사망·부활 — 모닥불/오두막 체크포인트 · HP/MP 풀 회복 · 장비/유품/골드 손실 0
 //  F. #9 enemy_ai_balance.js — 선공/비선공 · 동시 추적 상한(필드 2·보스 3·던전 3~4) · 리쉬 12~14m 복귀+회복 · 스태거 0.4~0.7s · 개별 인식 · 안전지대/사망
@@ -61,15 +61,15 @@ section('A. #1 레벨업 자유 스탯 분배 — 힘·민첩·지능·체력, �
   const s = PSS.createPlayerStats();
   const st0 = s.getState();
   check('Lv 1 시작 — 기본 스탯 5/5/5/5 · 미분배 0점', st0.level === 1 && st0.stats.str === 5 && st0.stats.dex === 5 && st0.stats.int === 5 && st0.stats.vit === 5 && st0.unspentPoints === 0 && st0.spentPoints === 0);
-  check('파생 스탯 기준값 — HP 150 · MP 90 · 물공 22 · 마공 22 · 방어 9 · 치명 6.25% · 회피 0.75%',
-    st0.derived.maxHp === 150 && st0.derived.maxMp === 90 && st0.derived.physicalAttack === 22 && st0.derived.magicAttack === 22 && st0.derived.defense === 9 && st0.derived.critChancePct === 6.25 && st0.derived.dodgeChancePct === 0.75, st0.derived);
+  check('파생 스탯 기준값 — HP 100 · MP 60 · 물공 12 · 마공 12 · 방어 4 · 치명 8% · 치명피해 150% · 회피 0% · 공속 100% (#74 단일 전투 공식)',
+    st0.derived.maxHp === 100 && st0.derived.maxMp === 60 && st0.derived.physicalAttack === 12 && st0.derived.magicAttack === 12 && st0.derived.defense === 4 && st0.derived.critChancePct === 8 && st0.derived.critDamagePct === 150 && st0.derived.dodgeChancePct === 0 && st0.derived.attackSpeedPct === 100, st0.derived);
   check('Lv 1 — 분배할 점수 없음(allocateStat 실패)', s.allocateStat('str', 1).ok === false && s.allocateStat('str', 1).reason === 'not_enough_points' && s.getStats().str === 5);
 
   const lv2 = s.levelUp();
   check('levelUp() — 레벨 +1 · +3점 · 미분배 3', lv2.ok === true && lv2.levelsGained === 1 && lv2.gainedPoints === 3 && s.level === 2 && s.getUnspentPoints() === 3 && s.unspentPoints === 3, lv2);
 
   const a1 = s.allocateStat('str', 1);
-  check('allocateStat("str", 1) — 힘 6 · 미분배 2 · 물공 +2', a1.ok === true && a1.statValue === 6 && a1.unspentPoints === 2 && s.getStats().str === 6 && s.getDerivedStats().physicalAttack === 24, a1);
+  check('allocateStat("str", 1) — 힘 6 · 미분배 2 · 물공 +2 (12 → 14)', a1.ok === true && a1.statValue === 6 && a1.unspentPoints === 2 && s.getStats().str === 6 && s.getDerivedStats().physicalAttack === 14, a1);
   const a2 = s.allocateStat('str');
   check('allocateStat("str") 기본값 = 1점', a2.ok === true && a2.amount === 1 && s.getStats().str === 7 && s.getUnspentPoints() === 1);
 
@@ -95,9 +95,9 @@ section('A. #1 레벨업 자유 스탯 분배 — 힘·민첩·지능·체력, �
   check('allocateStats({int:2, vit:4}) — 지능 7 · 체력 9 · 미분배 0',
     mapOk.ok === true && s.getStats().int === 7 && s.getStats().vit === 9 && s.getUnspentPoints() === 0 && mapOk.unspentPoints === 0, mapOk);
   const d = s.getDerivedStats();
-  // Lv 4: maxHp = 100 + 9*10 + 3*5 = 205 · maxMp = 60 + 7*6 + 3*2 = 108 · 방어 4+9=13 · 마공 12+14=26
-  check('파생 전투 스탯 — Lv 4 체력 9 → HP 205 · 지능 7 → MP 108 · 마공 26 · 방어 13',
-    d.maxHp === 205 && d.maxMp === 108 && d.magicAttack === 26 && d.defense === 13, d);
+  // Lv 4 · 분배: int 7(분배 2) · vit 9(분배 4) → maxHp = 100 + 4*12 + 3*5 = 163 · maxMp = 60 + 2*8 + 3*2 = 82 · 방어 4+4=8 · 마공 12+4=16
+  check('파생 전투 스탯 — Lv 4 체력 분배 4 → HP 163 · 지능 분배 2 → MP 82 · 마공 16 · 방어 8',
+    d.maxHp === 163 && d.maxMp === 82 && d.magicAttack === 16 && d.defense === 8, d);
 
   const rs = s.resetStats();
   check('resetStats() — 전액 환급 9점 · 스탯 기본값 복귀 · 레벨 유지',
@@ -124,7 +124,7 @@ section('A. #1 레벨업 자유 스탯 분배 — 힘·민첩·지능·체력, �
   const dexer = PSS.createPlayerStats({ level: 50, allocated: { dex: 147 } });
   check('스탯 상한 99 — 레벨 50 이라도 단일 스탯은 기본 5 + 94까지만 반영(나머지 53점 미분배 유지)', dexer.getStats().dex === 99 && dexer.getUnspentPoints() === 53 && dexer.validate().ok === true, dexer.getState().stats);
   const dd = PSS.computeDerivedStats({ str: 5, dex: 400, int: 5, vit: 5 }, 50);
-  check('파생 상한 — 치명타 50% · 회피 35% 상한', dd.critChancePct === 50 && dd.dodgeChancePct === 35, dd);
+  check('파생 상한 — 치명타 60% · 회피 35% · 공속 180% 상한 (#74)', dd.critChancePct === 60 && dd.dodgeChancePct === 35 && dd.attackSpeedPct === 180 && dd.critDamagePct === 254, dd);
 
   let hookHits = 0;
   const hooked = PSS.createPlayerStats({ onLevelUp() { hookHits += 1; }, onStatAllocate() { throw new Error('hook'); } });
@@ -236,9 +236,9 @@ section('B. #2 이동 속도 밸런스 — 확정 공식 · mount_system.js 1:1 
 /* ═══════════════════════════════════════════════════════════════════════════
    C. #3 공격 속도 밸런스 (확정 공식)
    ═══════════════════════════════════════════════════════════════════════════ */
-section('C. #3 공격 속도 밸런스 — 무기 8종 · 장갑 8등급 · 165% 상한 · 최소 0.24s');
+section('C. #3 공격 속도 밸런스 — 무기 8종 · 장갑 8등급 · 180% 상한 · 최소 0.24s');
 {
-  check('상수 — 공속 상한 165% · 최소 쿨타임 0.24s', PSS.ATK_SPEED_CAP_MULT === 1.65 && PSS.MIN_EFFECTIVE_CD === 0.24);
+  check('상수 — 공속 상한 180% · 최소 쿨타임 0.24s', PSS.ATK_SPEED_CAP_MULT === 1.80 && PSS.MIN_EFFECTIVE_CD === 0.24);
 
   const weaponExpect = [['dagger', '단검', 0.42], ['twin_dagger', '쌍검', 0.42], ['one_hand_sword', '한손검', 0.58], ['bow', '활', 0.65], ['wand', '완드', 0.68], ['staff', '지팡이', 0.68], ['greatsword', '양손 대검', 0.95], ['warhammer', '워해머', 0.95]];
   let wOk = true; const wBad = [];
@@ -269,12 +269,12 @@ section('C. #3 공격 속도 밸런스 — 무기 8종 · 장갑 8등급 · 165%
   check('지팡이 + 유니크 장갑(+18%) — 0.68 / 1.18 = 0.576초', staffMyth.effectiveCd === 0.576 && staffMyth.percent === 118, staffMyth);
 
   const overCap = PSS.computeAttackSpeed({ weaponType: 'dagger', gloveGrade: 'mythic', atkSpeedBonus: 0.8 });
-  check('공속 상한 165% — 총 보너스 100%여도 1.65배로 고정 · dagger 0.42/1.65 = 0.255초 · capped', overCap.atkSpeedMult === 1.65 && overCap.percent === 165 && overCap.capped === true && overCap.effectiveCd === 0.255, overCap);
+  check('공속 상한 180% — 총 보너스 102%여도 1.8배로 고정 · dagger 0.42/1.8 = 0.233 → 최소 쿨타임 0.24초 · capped', overCap.atkSpeedMult === 1.8 && overCap.percent === 180 && overCap.capped === true && overCap.effectiveCd === 0.24, overCap);
   const gsCap = PSS.computeAttackSpeed({ weaponType: 'greatsword', gloveGrade: 'mythic', atkSpeedBonus: 0.7 });
-  check('양손 대검 + 초과 보너스 — 0.95 / 1.65 = 0.576초(상한 적용)', gsCap.effectiveCd === 0.576 && gsCap.capped === true, gsCap);
+  check('양손 대검 + 초과 보너스 — 0.95 / 1.8 = 0.528초(상한 적용)', gsCap.effectiveCd === 0.528 && gsCap.capped === true, gsCap);
 
-  check('최소 쿨타임 0.24초 — effectiveCooldown(0.30, 1.65) = 0.24 (0.1818 → 하한)', PSS.effectiveCooldown(0.30, 1.65) === 0.24 && PSS.effectiveCooldown(0.24, 1.65) === 0.24);
-  check('effectiveCooldown 공식 — max(0.24, baseCd / min(1.65, mult))', near(PSS.effectiveCooldown(0.42, 1.22), 0.42 / 1.22, 1e-12) && near(PSS.effectiveCooldown(0.95, 9), 0.95 / 1.65, 1e-12) && PSS.effectiveCooldown(NaN, 1) === null && PSS.effectiveCooldown(-1, 1) === null);
+  check('최소 쿨타임 0.24초 — effectiveCooldown(0.30, 1.8) = 0.24 (0.1667 → 하한)', PSS.effectiveCooldown(0.30, 1.8) === 0.24 && PSS.effectiveCooldown(0.24, 1.8) === 0.24);
+  check('effectiveCooldown 공식 — max(0.24, baseCd / min(1.8, mult))', near(PSS.effectiveCooldown(0.42, 1.22), 0.42 / 1.22, 1e-12) && near(PSS.effectiveCooldown(0.95, 9), 0.95 / 1.8, 1e-12) && PSS.effectiveCooldown(NaN, 1) === null && PSS.effectiveCooldown(-1, 1) === null);
 
   const bareDagger = PSS.computeAttackSpeed({ weaponType: 'dagger' });
   check('무기만(장갑 없음) — 0.42초 · 초당 2.381회', bareDagger.effectiveCd === 0.42 && bareDagger.attacksPerSecond === 2.381 && bareDagger.percent === 100 && bareDagger.gloveBonus === 0, bareDagger);

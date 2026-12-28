@@ -13,7 +13,7 @@
 //   ③ 공격 속도 밸런스 정본 — 2026-12-26 20:40 확정
 //      · 무기별 기본 쿨타임: 단검/쌍검 0.42s · 한손검 0.58s · 활 0.65s · 완드/지팡이 0.68s · 양손 대검/워해머 0.95s
 //      · 장갑 8등급: 일반 +0% · 고급 +4% · 희귀 +8% · 영웅 +12% · 세트 +14% · 전설 +16% · 유니크 +18% · 신화 +22%
-//      · 최종 공속 상한 165% · effectiveCd = Math.max(0.24, baseCd / Math.min(1.65, atkSpeedMult))
+//      · 최종 공속 상한 180% · effectiveCd = Math.max(0.24, baseCd / Math.min(1.80, atkSpeedMult))
 // ─────────────────────────────────────────────────────────────────────────────
 // · 공개 API (본편 가방/캐릭터 창에서 이대로 호출):
 //     import { createPlayerStats, computeMoveSpeed, computeAttackSpeed, formatMoveSpeed, formatAttackSpeed } from './src/act1/player_stats_speed.js';
@@ -71,34 +71,45 @@ export const POINTS_PER_LEVEL = 3;           // 박지훈 님 확정: 레벨당 
 export const STAT_KEYS = deepFreeze(['str', 'dex', 'int', 'vit']);
 export const DEFAULT_STAT_CAP = 99;          // 단일 스탯 최대(기본 5 + 분배 94)
 
+/* 2026-12-28 #74 — 단일 전투 공식 정본(notes/darksalt-world-blueprint.md) 으로 매핑 통일 (act1_combat_formula.js 와 1:1)
+ *   힘 +1 → 근접·물리 공격력 +2 · 민첩 +1 → 치명타 +0.5% · 공속 +1% · 회피 +0.4% (궁수·도적 공격력 +2)
+ *   체력 +1 → 생명력 +12 · 방어력 +1 · 지능 +1 → 마나 +8 · 마법 스킬 증폭 +1% (마법사 공격력 +2) */
 export const STAT_INFO = deepFreeze({
-  str: { key: 'str', nameKo: '힘', shortKo: '힘', descKo: '물리 공격력 +2.0 / 1점' },
-  dex: { key: 'dex', nameKo: '민첩', shortKo: '민', descKo: '치명타 +0.25% · 회피 +0.15% / 1점' },
-  int: { key: 'int', nameKo: '지능', shortKo: '지', descKo: '마법 공격력 +2.0 · 최대 MP +6 / 1점' },
-  vit: { key: 'vit', nameKo: '체력', shortKo: '체', descKo: '최대 HP +10 · 방어력 +1.0 / 1점' }
+  str: { key: 'str', nameKo: '힘', shortKo: '힘', descKo: '근접·물리 공격력 +2 / 1점' },
+  dex: { key: 'dex', nameKo: '민첩', shortKo: '민', descKo: '치명타 +0.5% · 공속 +1% · 회피 +0.4% / 1점' },
+  int: { key: 'int', nameKo: '지능', shortKo: '지', descKo: '마나 +8 · 마법 스킬 증폭 +1% / 1점' },
+  vit: { key: 'vit', nameKo: '체력', shortKo: '체', descKo: '생명력 +12 · 방어력 +1 / 1점' }
 });
 export const STAT_KEY_ORDER = STAT_KEYS;
 
 export const BASE_STATS = deepFreeze({ str: 5, dex: 5, int: 5, vit: 5 });
 
-/** 파생 전투 스탯 단일 기준표 — 모든 수치는 이 표에서만 나온다(화면마다 공식 재계산 금지). */
+/** 파생 전투 스탯 단일 기준표 — 2026-12-28 #74 단일 전투 공식(act1_combat_formula.js)과 1:1 동일.
+ *  기본 스탯 5(BASE_STATS)를 넘는 분배분에만 +1 매핑을 적용한다 → Lv.1 기본은 치명타 8% / 150% · 회피 0% · 공속 100%. */
 export const DERIVED_RULES = deepFreeze({
-  maxHpBase: 100, maxHpPerVit: 10, maxHpPerLevel: 5,
-  maxMpBase: 60, maxMpPerInt: 6, maxMpPerLevel: 2,
+  maxHpBase: 100, maxHpPerVit: 12, maxHpPerLevel: 5,
+  maxMpBase: 60, maxMpPerInt: 8, maxMpPerLevel: 2,
   physicalAttackBase: 12, physicalAttackPerStr: 2.0,
   magicAttackBase: 12, magicAttackPerInt: 2.0,
   defenseBase: 4, defensePerVit: 1.0,
-  critBasePct: 5, critPerDexPct: 0.25, critCapPct: 50,
-  dodgeBasePct: 0, dodgePerDexPct: 0.15, dodgeCapPct: 35
+  critBasePct: 8, critPerDexPct: 0.5, critCapPct: 60,
+  critDamageBasePct: 150, critDamageGrowthRatio: 2,
+  dodgeBasePct: 0, dodgePerDexPct: 0.4, dodgeCapPct: 35,
+  attackSpeedPerDexPct: 1, attackSpeedCapPct: 180
 });
 
 /** 스탯 4종 + 레벨 → 파생 전투 스탯(순수 함수). */
 export function computeDerivedStats(stats, level = 1) {
   const s = stats && typeof stats === 'object' ? stats : {};
-  const str = Math.max(0, finiteOr(Number(s.str), 0));
-  const dex = Math.max(0, finiteOr(Number(s.dex), 0));
-  const int = Math.max(0, finiteOr(Number(s.int), 0));
-  const vit = Math.max(0, finiteOr(Number(s.vit), 0));
+  const strT = Math.max(0, finiteOr(Number(s.str), 0));
+  const dexT = Math.max(0, finiteOr(Number(s.dex), 0));
+  const intT = Math.max(0, finiteOr(Number(s.int), 0));
+  const vitT = Math.max(0, finiteOr(Number(s.vit), 0));
+  /* 기본 5 초과 분배분에만 +1 매핑 (act1_combat_formula.js 와 동일) */
+  const str = Math.max(0, strT - BASE_STATS.str);
+  const dex = Math.max(0, dexT - BASE_STATS.dex);
+  const int = Math.max(0, intT - BASE_STATS.int);
+  const vit = Math.max(0, vitT - BASE_STATS.vit);
   const lv = Math.max(1, Math.floor(finiteOr(Number(level), 1)));
   const R = DERIVED_RULES;
 
@@ -108,9 +119,11 @@ export function computeDerivedStats(stats, level = 1) {
   const magicAttack = round1(R.magicAttackBase + int * R.magicAttackPerInt);
   const defense = round1(R.defenseBase + vit * R.defensePerVit);
   const critChancePct = Math.min(R.critCapPct, round2(R.critBasePct + dex * R.critPerDexPct));
+  const critDamagePct = round2(R.critDamageBasePct + (critChancePct - R.critBasePct) * R.critDamageGrowthRatio);
   const dodgeChancePct = Math.min(R.dodgeCapPct, round2(R.dodgeBasePct + dex * R.dodgePerDexPct));
+  const attackSpeedPct = Math.min(R.attackSpeedCapPct, round2(100 + dex * R.attackSpeedPerDexPct));
 
-  return { maxHp, maxMp, physicalAttack, magicAttack, defense, critChancePct, dodgeChancePct };
+  return { maxHp, maxMp, physicalAttack, magicAttack, defense, critChancePct, critDamagePct, dodgeChancePct, attackSpeedPct };
 }
 
 function normalizeBase(optBase) {
@@ -437,7 +450,7 @@ export function formatMoveSpeed(input = {}) {
 /* ═══════════════════════════════════════════════════════════════════════════
    ③ 공격 속도 밸런스 정본 (2026-12-26 20:40 확정)
    ═══════════════════════════════════════════════════════════════════════════ */
-export const ATK_SPEED_CAP_MULT = 1.65;     // 최종 공속 상한 165%
+export const ATK_SPEED_CAP_MULT = 1.80;     // 최종 공속 상한 180% (2026-12-28 #74 단일 전투 공식 정본 — 민첩 +1 → 공속 +1%, 상한 180%)
 export const MIN_EFFECTIVE_CD = 0.24;       // 히트스톱 30ms 와 충돌 방지 최소 쿨타임(초)
 
 export const ATTACK_SPEED_BALANCE = deepFreeze({ capMult: ATK_SPEED_CAP_MULT, minEffectiveCd: MIN_EFFECTIVE_CD });
@@ -540,8 +553,8 @@ export function computeAttackSpeed(input = {}) {
     gloveKey = resolveGloveGrade(o.gloveGrade);
     gloveBonus = gloveKey ? GLOVE_GRADES[gloveKey].bonus : 0;
   }
-  const extra = clamp(finiteOr(Number(o.atkSpeedBonus), 0), 0, 1);
-  const totalBonus = clamp(gloveBonus + extra, 0, 1);
+  const extra = Math.max(0, finiteOr(Number(o.atkSpeedBonus), 0));
+  const totalBonus = Math.max(0, gloveBonus + extra);
 
   const multRaw = 1 + totalBonus;
   const mult = Math.min(ATK_SPEED_CAP_MULT, multRaw);
