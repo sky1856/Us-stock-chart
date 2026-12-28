@@ -60,7 +60,7 @@ import {
 } from '../gemini/batch12_v1/skill_shop_drop_ledger_v1.mjs';
 
 export const MODULE_ID = 'act1_job_change';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '2.0.0';
 export const STORAGE_KEY = 'darksalt_act1.job_change_v1';
 export const MIN_PROMOTION_LEVEL = 5;
 export const ACCOUNT_ID = 'acct_local_main';
@@ -179,6 +179,45 @@ export function bookIconUrl(itemId) {
   if (itemId === CHANGE_SCROLL_ITEM_ID) return iconPath(SCROLL_ICON);
   /* 기본 스킬책 선택권(일반·고급) · 미등록 id — 스킬 미지정 범용 스킬책 아이콘 */
   return iconPath(GENERIC_BOOK_ICON);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   전직 창 v2 — 카드 일러스트(PR #911 · 3D 2:3) · 한 단어 역할 · 한 줄 특징 · 대표 스킬 2개
+     · 카드 id 와 파일명이 다른 두 갈래(marksman → sharpshooter · blademaster → blade_dancer)는 여기서 단일 매핑.
+     · 카드 위엔 「이름 + 한 단어 역할」만 — 누르면 아래 설명 줄이 동적으로 바뀐다.
+   ═══════════════════════════════════════════════════════════════════════════ */
+const PROMO_ART = Object.freeze({
+  shield_knight: 'shield_knight', berserker: 'berserker', lancer: 'lancer',
+  ranger: 'ranger', marksman: 'sharpshooter',
+  sage: 'sage', archmage: 'archmage',
+  assassin: 'assassin', blood_claw: 'blood_claw', blademaster: 'blade_dancer',
+});
+const BRANCH_PRESENT = Object.freeze({
+  shield_knight: Object.freeze({ role: '방어', trait: '방패로 막고 도발해 아군을 지키는 방벽', skills: Object.freeze(['sk_shield_knight_shield_bash', 'sk_shield_knight_citadel_judgment']) }),
+  berserker: Object.freeze({ role: '광역', trait: '양손 대검으로 적을 휩쓰는 파괴자', skills: Object.freeze(['sk_berserker_heavy_cleave', 'sk_berserker_crimson_execution']) }),
+  lancer: Object.freeze({ role: '돌진', trait: '긴 창으로 직선을 꿰뚫고 돌진하는 선봉', skills: Object.freeze(['sk_lancer_quick_thrust', 'sk_lancer_dragon_spiral']) }),
+  ranger: Object.freeze({ role: '연사', trait: '빠른 연사와 도약으로 거리를 조절하는 사냥꾼', skills: Object.freeze(['sk_ranger_snap_shot', 'sk_ranger_forest_tempest']) }),
+  marksman: Object.freeze({ role: '저격', trait: '차징 관통 사격으로 멀리서 적을 노리는 명사수', skills: Object.freeze(['sk_marksman_aimed_shot', 'sk_marksman_rail_snipe']) }),
+  sage: Object.freeze({ role: '지원', trait: '보호막과 룬으로 아군을 돕는 마법 학자', skills: Object.freeze(['sk_sage_arcane_dart', 'sk_sage_grand_sigil']) }),
+  archmage: Object.freeze({ role: '폭격', trait: '혜성과 소용돌이로 전장을 폭격하는 대마법사', skills: Object.freeze(['sk_archmage_star_bolt', 'sk_archmage_ember_comet']) }),
+  assassin: Object.freeze({ role: '암습', trait: '은신과 배후 치명타로 급소를 노리는 암살자', skills: Object.freeze(['sk_assassin_quick_stab', 'sk_assassin_night_reaper']) }),
+  blood_claw: Object.freeze({ role: '출혈', trait: '쌍클로로 파고들어 출혈을 쏟아내는 야수', skills: Object.freeze(['sk_blood_claw_rend_claw', 'sk_blood_claw_blood_eclipse']) }),
+  blademaster: Object.freeze({ role: '회전', trait: '양날 검을 회전시켜 전방을 베어내는 검무사', skills: Object.freeze(['sk_blademaster_twin_arc', 'sk_blademaster_eclipse_waltz']) }),
+});
+export function promotionArtUrl(branchId) {
+  const f = PROMO_ART[branchId];
+  return f ? ('./assets/promotions/' + f + '.png') : null;
+}
+export function branchPresent(branchId) {
+  const p = BRANCH_PRESENT[branchId];
+  if (!p) return { role: '', trait: '', skills: [] };
+  return { role: p.role, trait: p.trait, skills: p.skills.slice() };
+}
+/* 스킬 한 줄 효과 — #73 스킬 선택창(Act1SkillCatalog) 역할/효과 문구 단일 기준 */
+export function skillEffectText(skillId) {
+  const d = DISPLAY[skillId];
+  if (!d) return '';
+  return d.effect || d.role || '';
 }
 
 /* 갈래 메타 — 정본(PROMOTION_BRANCHES) + 노트 표시용 무기 라벨(act1_skill_catalog.js 갈래 label) */
@@ -903,10 +942,14 @@ function refreshHeader() {
     '<span>골드 <b>' + (S ? (S.gold | 0) : 0) + ' G</b></span><span>전직 변경권 <b>' + countScrolls() + '장</b></span>';
 }
 
+function myBranches() {
+  const moduleClass = HOST_CLASS_TO_MODULE_CLASS[STATE.classId];
+  return Object.keys(PROMOTION_BRANCHES).map(function (k) { return PROMOTION_BRANCHES[k]; }).filter(function (b) { return b.baseClass === moduleClass; });
+}
 function tabDefs() {
   const bookCount = STATE.books.length;
   return [
-    { key: 'job', label: '전직 갈래', n: '10' },
+    { key: 'job', label: '전직 갈래', n: String(myBranches().length) },
     { key: 'shop', label: '스킬책 상점', n: '4' },
     { key: 'books', label: '보유 스킬책', n: String(bookCount) },
   ];
@@ -929,38 +972,38 @@ function branchSkillChips(branchId) {
   }).join('');
 }
 
+/* 전직 갈래 탭 v2 — 내 직업 계열 카드 2~3장만 크게. 카드 위엔 이름 + 한 단어 역할만. */
 function renderJobTab() {
   const curModule = HOST_CLASS_TO_MODULE_CLASS[STATE.classId];
   const curBranch = (STATE.job && STATE.job.branchId) || null;
   const tier = (STATE.job && STATE.job.promotionTier) || 0;
-  let html = '';
-  for (let ci = 0; ci < HOST_BASE_CLASSES.length; ci++) {
-    const hostClass = HOST_BASE_CLASSES[ci];
-    const moduleClass = HOST_CLASS_TO_MODULE_CLASS[hostClass];
-    const branches = Object.keys(PROMOTION_BRANCHES).map(function (k) { return PROMOTION_BRANCHES[k]; }).filter(function (b) { return b.baseClass === moduleClass; });
-    const mine = hostClass === STATE.classId;
-    html += '<section class="jc-classrow' + (mine ? '' : ' is-other') + '" aria-label="' + esc(CLASS_KO[hostClass]) + ' 갈래">';
-    html += '<div class="jc-classhead"><b>' + esc(CLASS_KO[hostClass]) + '</b><i>' + branches.length + '갈래' + (mine ? ' · 지금 여정' : ' · 타 직업') + '</i>' + (mine ? '<span class="me">내 직업</span>' : '') + '<span class="line"></span></div>';
-    html += '<div class="jc-cards">';
-    for (let bi = 0; bi < branches.length; bi++) {
-      const b = branches[bi];
-      const v = BRANCH_VIEW[b.id];
-      const isCur = curBranch === b.id && tier >= 1;
-      const isSel = UI.selBranch === b.id;
-      const lockedOther = !mine;
-      html += '<button type="button" class="jc-card' + (isCur ? ' cur' : '') + (isSel ? ' sel' : '') + (lockedOther ? ' is-locked' : '') + '" data-jc-branch="' + esc(b.id) + '" aria-pressed="' + (isSel ? 'true' : 'false') + '" aria-label="' + esc(v.nameKo + ' 갈래' + (isCur ? ' · 현재 갈래' : '')) + '">' +
-        '<span class="jc-cardtop"><b>' + esc(v.nameKo) + '</b><em>' + esc(v.weaponLabel) + '</em>' +
-          (isCur ? '<span class="tag cur">현재 갈래</span>' : (isSel ? '<span class="tag pick">선택</span>' : (lockedOther ? '<span class="tag lock">타 직업</span>' : '<span class="tag lock">' + (tier === 0 ? '선택 가능' : '변경 가능') + '</span>'))) + '</span>' +
-        '<div class="jc-weapon">' + esc(weaponLineKo(v.weaponLine)) + '</div>' +
-        '<div class="jc-sks">' + branchSkillChips(b.id) + '</div>' +
-        '<div class="jc-final">최종 전직 · <b>' + esc(v.finalNameKo) + '</b></div>' +
-      '</button>';
-    }
-    html += '</div></section>';
-  }
+  const branches = myBranches();
   if (!UI.selBranch || !PROMOTION_BRANCHES[UI.selBranch] || PROMOTION_BRANCHES[UI.selBranch].baseClass !== curModule) {
-    UI.selBranch = curBranch || (Object.keys(PROMOTION_BRANCHES).filter(function (k) { return PROMOTION_BRANCHES[k].baseClass === curModule; })[0] || null);
+    UI.selBranch = curBranch || (branches[0] && branches[0].id) || null;
   }
+  let html = '<div class="jc-v2" data-jc-class="' + esc(STATE.classId) + '">';
+  html += '<div class="jc-v2-title">' +
+    '<span class="orn left" aria-hidden="true"></span>' +
+    '<h2 class="jc-v2-h">' + esc(CLASS_KO[STATE.classId]) + ' 전직</h2>' +
+    '<span class="orn right" aria-hidden="true"></span>' +
+    '<div class="jc-v2-sub">' + (tier === 0 ? '내 직업 계열 ' + branches.length + '갈래 — 마음에 드는 갈래를 고르십시오' : '전직 변경권으로 같은 직업의 다른 갈래로 — 이전 갈래 스킬은 초기화') + '</div>' +
+  '</div>';
+  html += '<div class="jc-v2-cards" role="radiogroup" aria-label="' + esc(CLASS_KO[STATE.classId]) + ' 전직 갈래 ' + branches.length + '종">';
+  for (let bi = 0; bi < branches.length; bi++) {
+    const b = branches[bi];
+    const v = BRANCH_VIEW[b.id];
+    const P = BRANCH_PRESENT[b.id] || { role: '', trait: '', skills: [] };
+    const isCur = curBranch === b.id && tier >= 1;
+    const isSel = UI.selBranch === b.id;
+    const skillTxt = P.skills.map(function (sid) { return displayName(sid); }).join(' · ');
+    html += '<button type="button" class="jc-v2-card' + (isSel ? ' sel' : '') + (isCur ? ' cur' : '') + '" role="radio" aria-checked="' + (isSel ? 'true' : 'false') + '" data-jc-branch="' + esc(b.id) + '" data-jc-role="' + esc(P.role) + '" aria-label="' + esc(v.nameKo + ' — ' + P.role + '. ' + P.trait + '. 대표 스킬 ' + skillTxt + '. 최종 전직 ' + v.finalNameKo + (isCur ? ' · 현재 갈래' : '')) + '">' +
+      '<span class="jc-v2-art"><img src="' + esc(promotionArtUrl(b.id)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
+      '<span class="jc-v2-sheen" aria-hidden="true"></span>' +
+      (isCur ? '<span class="jc-v2-cur">현재 갈래</span>' : '') +
+      '<span class="jc-v2-plate"><b class="jc-v2-name">' + esc(v.nameKo) + '</b><em class="jc-v2-role">' + esc(P.role) + '</em></span>' +
+    '</button>';
+  }
+  html += '</div></div>';
   return html;
 }
 
@@ -987,22 +1030,35 @@ function renderConfirm() {
   let btn = '';
   if (UI.tab === 'job') {
     if (!selV) { info = '<b>갈래를 고르십시오.</b>'; }
-    else if (!selMine) { info = '<b>' + esc(selV.nameKo) + '</b> — 타 직업의 갈래다.<span class="req no">' + esc(CLASS_KO[selV.hostClassId]) + ' 직업만 전직할 수 있다.</span>'; btn = '<button type="button" class="jc-btn" disabled>이 갈래로 전직</button>'; }
-    else if (tier === 0) {
-      const reqs = [];
-      reqs.push('<span class="' + (req.levelOk ? 'req ok' : 'req no') + '">· 레벨 ' + req.level + ' / ' + MIN_PROMOTION_LEVEL + (req.levelOk ? ' 충족' : ' — 아직 부족') + '</span>');
-      reqs.push('<span class="' + ((req.atNpc && req.nearNpc) ? 'req ok' : 'req no') + '">· ' + esc(HOST_NPC.name) + '의 전직 상담' + ((req.atNpc && req.nearNpc) ? ' 접수됨' : ' — 마을 광장 동쪽 상점에서 [전직 상담]') + '</span>');
-      const can = req.canPromote;
-      info = '<b>' + esc(selV.nameKo) + '</b> (' + esc(selV.weaponLabel) + ') → 최종 전직 <b>' + esc(selV.finalNameKo) + '</b>' + reqs.join('');
-      btn = '<button type="button" class="jc-btn" data-jc-act="promote" data-jc-arg="' + esc(sel) + '"' + (can ? '' : ' disabled') + '>이 갈래로 1차 전직</button>';
-    } else {
-      const isCur = curBranch === sel;
-      const reqs = [];
-      reqs.push('<span class="' + (req.scrolls > 0 ? 'req ok' : 'req no') + '">· 전직 변경권 ' + req.scrolls + '장' + (req.scrolls > 0 ? '' : ' — 스킬책 상점 1,500 G') + '</span>');
-      reqs.push('<span class="' + ((req.atNpc && req.nearNpc) ? 'req ok' : 'req no') + '">· ' + esc(HOST_NPC.name) + '의 전직 상담' + ((req.atNpc && req.nearNpc) ? ' 접수됨' : ' 필요') + '</span>');
-      info = isCur ? ('<b>' + esc(selV.nameKo) + '</b> — 지금 갈래다.<span class="req">갈래를 바꾸려면 다른 갈래를 고르십시오. (이전 갈래 스킬 초기화 · 공통 오라는 유지)</span>')
-        : ('<b>' + esc(branchNameKo(curBranch)) + '</b> → <b>' + esc(selV.nameKo) + '</b> 갈래 변경' + reqs.join('<span class="req">변경 시 이전 갈래 스킬은 초기화되고 전직 변경권 1장을 쓴다.</span>'));
-      btn = '<button type="button" class="jc-btn" data-jc-act="change" data-jc-arg="' + esc(sel) + '"' + ((!isCur && req.canChange) ? '' : ' disabled') + '>변경권으로 갈래 변경</button>';
+    else if (!selMine) { info = '<b>' + esc(selV.nameKo) + '</b> — 타 직업의 갈래다.<span class="req no">' + esc(CLASS_KO[selV.hostClassId]) + ' 직업만 전직할 수 있다.</span>'; btn = '<button type="button" class="jc-btn" disabled>전직하기</button>'; }
+    else {
+      const P = BRANCH_PRESENT[sel] || { role: '', trait: '', skills: [] };
+      const skillTxt = P.skills.map(function (sid) { return displayName(sid); }).join(' · ');
+      const desc = '<div class="jc-v2-desc" id="a1JcDesc" data-jc-desc="' + esc(sel) + '">' +
+        '<span class="jc-v2-d-wpn">' + esc(selV.weaponLabel || weaponLineKo(selV.weaponLine)) + '</span>' +
+        '<span class="jc-v2-d-sep" aria-hidden="true">◆</span>' +
+        '<span class="jc-v2-d-trait">' + esc(P.trait) + '</span>' +
+        '<span class="jc-v2-d-sep" aria-hidden="true">◆</span>' +
+        '<span class="jc-v2-d-sk">대표 스킬 <b>' + esc(skillTxt) + '</b></span>' +
+        '<span class="jc-v2-d-sep" aria-hidden="true">◆</span>' +
+        '<span class="jc-v2-d-final">최종 전직 <b>' + esc(selV.finalNameKo) + '</b></span>' +
+      '</div>';
+      if (tier === 0) {
+        const reqs = [];
+        reqs.push('<span class="' + (req.levelOk ? 'req ok' : 'req no') + '">· 레벨 ' + req.level + ' / ' + MIN_PROMOTION_LEVEL + (req.levelOk ? ' 충족' : ' — 아직 부족') + '</span>');
+        reqs.push('<span class="' + ((req.atNpc && req.nearNpc) ? 'req ok' : 'req no') + '">· ' + esc(HOST_NPC.name) + '의 전직 상담' + ((req.atNpc && req.nearNpc) ? ' 접수됨' : ' — 마을 광장 동쪽 상점에서 [전직 상담]') + '</span>');
+        const can = req.canPromote;
+        info = desc + '<div class="jc-v2-reqs">' + reqs.join('') + '</div>';
+        btn = '<button type="button" class="jc-btn jc-v2-go" data-jc-act="promote" data-jc-arg="' + esc(sel) + '"' + (can ? '' : ' disabled') + '>전직하기</button>';
+      } else {
+        const isCur = curBranch === sel;
+        const reqs = [];
+        reqs.push('<span class="' + (req.scrolls > 0 ? 'req ok' : 'req no') + '">· 전직 변경권 ' + req.scrolls + '장' + (req.scrolls > 0 ? '' : ' — 스킬책 상점 1,500 G') + '</span>');
+        reqs.push('<span class="' + ((req.atNpc && req.nearNpc) ? 'req ok' : 'req no') + '">· ' + esc(HOST_NPC.name) + '의 전직 상담' + ((req.atNpc && req.nearNpc) ? ' 접수됨' : ' 필요') + '</span>');
+        info = desc + (isCur ? '<div class="jc-v2-reqs"><span class="req">지금 갈래다 — 바꾸려면 다른 갈래를 고르십시오. (이전 갈래 스킬 초기화 · 공통 오라 유지)</span></div>'
+          : ('<div class="jc-v2-reqs">' + reqs.join('') + '<span class="req">변경 시 이전 갈래 스킬은 초기화되고 전직 변경권 1장을 쓴다.</span></div>'));
+        btn = '<button type="button" class="jc-btn jc-v2-go" data-jc-act="change" data-jc-arg="' + esc(sel) + '"' + ((!isCur && req.canChange) ? '' : ' disabled') + '>' + (isCur ? '현재 갈래' : '갈래 변경하기') + '</button>';
+      }
     }
   } else if (UI.tab === 'shop') {
     info = '<b>스킬책 상점 · ' + esc(HOST_NPC.name) + '</b><span class="req">상점은 일반·고급 스킬책과 전직 변경권만 판다. 희귀~전설 스킬책·공통 오라 책은 필드·던전·보스 드랍 전용.</span>';
@@ -1165,7 +1221,7 @@ export function uiState() {
   const body = $('a1JcBody');
   return {
     open: UI.open, tab: UI.tab, selBranch: UI.selBranch, msg: UI.msg, opens: UI.opens, lastAction: UI.lastAction,
-    atNpc: AT_NPC, cards: body ? body.querySelectorAll('.jc-card').length : 0,
+    atNpc: AT_NPC, cards: body ? body.querySelectorAll('.jc-v2-card, .jc-card').length : 0,
     texts: body ? body.innerText : '', confirm: ($('a1JcConfirm') || {}).innerText || '', note: ($('a1JcNote') || {}).innerText || '',
     visible: !!(($('a1JobWin') || {}).classList && !$('a1JobWin').classList.contains('a1-hidden')),
   };
@@ -1309,6 +1365,7 @@ export const API = {
   requirement, open: openJob, close: closeJob, setTab, selectBranch, uiState, npcDistanceNow,
   promote, changeBranch, buySkillBook, buyChangeScroll, learnBook, rollDrop, syncDrops: function () { syncClass(); tickDrops(); return API.info(); },
   countScrolls, setAtNpc, displayName, skillIconUrl, bookIconName, bookIconUrl, branchNameKo, weaponLineKo,
+  promotionArtUrl, branchPresent, skillEffectText,
   /* QA 전용 — 실제 규칙 경로(구매/드랍/학습/전직)를 그대로 호출한다 */
   qaGrantBook: function (skillId) {
     syncClass();
