@@ -1,36 +1,64 @@
 /* ══════════════════════════════════════════════════════════════════════════════
  * act1_job_change.css — 《다크 솔트: 꺼져가는 등불의 순례》 1막
- *   Batch 12 (PR #868) 통합 — ① 전직 · 열 갈래 창  ② 마을 스킬책 상점
- *   ③ 스킬 선택창(#73) '열 갈래 65종' 탭 보강   ④ 계정 공유 창고 창
- *   · 다크 에스프레소 + 앤틱 골드 (기존 #73 스킬 선택창 · #74 캐릭터 창과 같은 세트)
- *   · 100% 한글 · 노치 safe-area 준수 · 가로 844×390 대응
+ *   v2 (2026-12-28) —
+ *     ① 전직 창 v2: 내 직업 계열 카드 2~3장만 크게(3D 2:3 일러스트 · 이름 + 한 단어 역할),
+ *        선택 카드 금빛 발광 + 카드 바로 아래 한 줄 설명(무기 · 특징 · 대표 스킬 2 · 최종 전직),
+ *        하단 단일 금장 [전직하기] 버튼 · 스킬책 상점/보유 스킬책 탭은 기존 그대로
+ *     ② 공유 창고 v2: 좌 내 가방 ↔ 우 공유 창고 6×4 격자 · [창고 1][창고 2] 48칸 ·
+ *        색상 폴더 탭(전체 골드 · 장비 은청 · 스킬책 사파이어 · 재료 앰버) ·
+ *        [선택] 그룹 다중 선택 → [N개 한 번에 맡기기/꺼내기] · 하단 선택 바(능력치·효과 1줄)
+ *   · 다크 에스프레소 + 앤틱 골드 · 반투명 다크 글래스 · 100% 한글 · 가로 844×390 대응
  * ══════════════════════════════════════════════════════════════════════════════ */
 
-/* ── 공통 모달 셸 (전직 창 · 공유 창고 창) ── */
+/* ── 공통 모달 셸 ── */
 #a1JobWin, #a1StashWin{
   position:fixed; inset:0; z-index:59; display:flex; align-items:center; justify-content:center;
   padding:calc(8px + var(--safe-top, env(safe-area-inset-top,0px))) calc(10px + var(--safe-right, env(safe-area-inset-right,0px))) calc(8px + var(--safe-bottom, env(safe-area-inset-bottom,0px))) calc(10px + var(--safe-left, env(safe-area-inset-left,0px)));
+}
+#a1JobWin{
   background:radial-gradient(72% 62% at 50% 42%, rgba(12,10,8,.84) 0%, rgba(4,3,2,.95) 100%);
   -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);
+}
+#a1StashWin{
+  /* 실제 게임 3D 배경이 은은히 비치도록 가벼운 딤 + 얇은 글래스 */
+  background:radial-gradient(74% 66% at 50% 46%, rgba(10,8,6,.42) 0%, rgba(4,3,2,.74) 100%);
+  -webkit-backdrop-filter:blur(1.5px); backdrop-filter:blur(1.5px);
 }
 #a1JobWin.a1-hidden, #a1StashWin.a1-hidden{display:none !important;}
 #a1JobWin *, #a1StashWin *{box-sizing:border-box;}
 
-#a1JobWin .jc-frame, #a1StashWin .st-frame{
-  width:min(1080px, 100%); height:min(800px, 100%); max-height:100%; padding:2px; border-radius:12px;
+#a1JobWin .jc-frame{
+  width:min(1120px, 100%); height:min(820px, 100%); max-height:100%; padding:2px; border-radius:12px;
   background:linear-gradient(160deg,#f6dc9a 0%,#8a6a30 7%,#3b2c14 22%,#745626 48%,#2c2110 74%,#8a6a30 92%,#eccb80 100%);
   filter:drop-shadow(0 20px 48px rgba(0,0,0,.82)) drop-shadow(0 0 26px rgba(240,162,60,.14));
   animation:a1JcPop .24s cubic-bezier(.2,1.4,.4,1);
 }
+#a1StashWin .st-frame{
+  width:min(1140px, 100%); height:min(800px, 100%); max-height:100%; padding:1px; border-radius:12px;
+  background:linear-gradient(155deg,#eccd8a 0%,#7a5c2a 12%,#2b2111 38%,#63481f 68%,#7a5c2a 86%,#eccd8a 100%);
+  filter:drop-shadow(0 18px 44px rgba(0,0,0,.78)) drop-shadow(0 0 22px rgba(240,180,90,.12));
+  animation:a1JcPop .24s cubic-bezier(.2,1.4,.4,1);
+}
 @keyframes a1JcPop{from{transform:scale(.96) translateY(8px); opacity:0;} to{transform:none; opacity:1;}}
-#a1JobWin .jc-sheet, #a1StashWin .st-sheet{
+#a1JobWin .jc-sheet{
   position:relative; display:flex; flex-direction:column; min-height:0; height:100%;
-  border-radius:10px; padding:8px 12px 9px; overflow:hidden;
+  border-radius:10px; padding:8px 14px 9px; overflow:hidden;
   background:
-    radial-gradient(620px 480px at 24% 42%, rgba(104,72,36,.36), transparent 64%),
-    radial-gradient(520px 380px at 82% 12%, rgba(86,62,30,.20), transparent 62%),
+    radial-gradient(620px 480px at 24% 42%, rgba(104,72,36,.30), transparent 64%),
+    radial-gradient(520px 380px at 82% 12%, rgba(86,62,30,.18), transparent 62%),
     linear-gradient(180deg, #1d1711 0%, #130f0c 46%, #0a0806 100%);
   box-shadow:inset 0 0 110px rgba(0,0,0,.82), inset 0 0 0 1px rgba(201,163,90,.18);
+  color:#efe2c6;
+}
+#a1StashWin .st-sheet{
+  position:relative; display:flex; flex-direction:column; min-height:0; height:100%;
+  border-radius:11px; padding:8px 14px 10px; overflow:hidden;
+  background:
+    radial-gradient(620px 420px at 22% 34%, rgba(105,78,42,.20), transparent 66%),
+    radial-gradient(520px 380px at 84% 10%, rgba(84,64,34,.16), transparent 62%),
+    linear-gradient(180deg, rgba(26,20,14,.82) 0%, rgba(14,11,8,.87) 52%, rgba(8,6,5,.91) 100%);
+  -webkit-backdrop-filter:blur(7px) saturate(1.08); backdrop-filter:blur(7px) saturate(1.08);
+  box-shadow:inset 0 0 96px rgba(0,0,0,.58), inset 0 0 0 1px rgba(201,163,90,.16);
   color:#efe2c6;
 }
 #a1JobWin .jc-sheet > *, #a1StashWin .st-sheet > *{position:relative; z-index:1;}
@@ -41,20 +69,31 @@
 #a1JobWin .r-rare, #a1StashWin .r-rare{--rc:#3B82F6; --rt:59,130,246; --rglow:rgba(59,130,246,.46); --rhi:#a9ccff;}
 #a1JobWin .r-epic, #a1StashWin .r-epic{--rc:#A855F7; --rt:168,85,247; --rglow:rgba(168,85,247,.48); --rhi:#dcb8ff;}
 #a1JobWin .r-legendary, #a1StashWin .r-legendary{--rc:#F5C542; --rt:245,197,66; --rglow:rgba(245,197,66,.55); --rhi:#ffe598;}
+#a1JobWin .r-set, #a1StashWin .r-set{--rc:#34D399; --rt:52,211,153; --rglow:rgba(52,211,153,.46); --rhi:#b6f5dd;}
+#a1JobWin .r-unique, #a1StashWin .r-unique{--rc:#F97316; --rt:249,115,22; --rglow:rgba(249,115,22,.48); --rhi:#ffd0a8;}
+#a1JobWin .r-mythic, #a1StashWin .r-mythic{--rc:#EF4444; --rt:239,68,68; --rglow:rgba(239,68,68,.52); --rhi:#ffc0c0;}
 
 /* ── 헤더 ── */
 #a1JobWin .jc-head, #a1StashWin .st-head{
-  position:relative; flex:none; min-height:46px; display:flex; align-items:center; gap:14px; padding:2px 2px 4px;
+  position:relative; flex:none; min-height:46px; display:flex; align-items:center; gap:12px; padding:2px 2px 5px;
 }
 #a1JobWin .jc-head::after, #a1StashWin .st-head::after{
-  content:''; position:absolute; left:6%; right:6%; bottom:0; height:1px;
+  content:''; position:absolute; left:5%; right:5%; bottom:0; height:1px;
   background:linear-gradient(90deg, transparent, rgba(201,163,90,.62) 18%, rgba(240,207,134,.8) 50%, rgba(201,163,90,.62) 82%, transparent);
 }
 #a1JobWin .jc-brand, #a1StashWin .st-brand{display:flex; flex-direction:column; line-height:1.12; min-width:0;}
 #a1JobWin .jc-brand em, #a1StashWin .st-brand em{font-style:normal; font-size:9.5px; letter-spacing:.34em; color:#b98a45; text-transform:uppercase;}
 #a1JobWin .jc-brand b, #a1StashWin .st-brand b{font-size:19px; letter-spacing:.06em; color:#f6dfa6; text-shadow:0 1px 0 #3a2a12, 0 0 14px rgba(240,180,90,.28); font-family:"Noto Serif KR","Nanum Myeongjo",serif;}
+#a1StashWin .st-brand b{font-size:24px; letter-spacing:.09em;}
 #a1JobWin .jc-cur, #a1StashWin .st-cur{flex:1; min-width:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; color:#cbb58f;}
+#a1StashWin .st-cur{justify-content:flex-end; gap:16px;}
 #a1JobWin .jc-cur b, #a1StashWin .st-cur b{color:#f0cf86; font-weight:700;}
+#a1StashWin .st-acct{font-size:12px; color:#b8a27a;}
+#a1StashWin .st-gold{display:inline-flex; align-items:center; gap:6px; font-size:13px; font-weight:700; color:#f0cf86; letter-spacing:.02em; white-space:nowrap;}
+#a1StashWin .st-gold b{font-size:15px;}
+#a1StashWin .st-coin{width:15px; height:15px; border-radius:50%; display:inline-block;
+  background:radial-gradient(circle at 35% 30%, #ffe9a8 0%, #d9a43c 55%, #8a5f1c 100%);
+  box-shadow:inset 0 0 0 1px rgba(90,60,15,.7), 0 0 6px rgba(240,190,90,.4);}
 #a1JobWin .jc-x, #a1StashWin .st-x{
   width:34px; height:34px; flex:none; border-radius:50%; cursor:pointer;
   border:1px solid rgba(201,163,90,.55); color:#f0cf86; font-size:15px; line-height:1;
@@ -62,78 +101,99 @@
 }
 #a1JobWin .jc-x:hover, #a1StashWin .st-x:hover{background:radial-gradient(circle at 32% 28%, rgba(255,225,160,.34), rgba(44,32,18,.94) 66%);}
 
-/* ── 탭 ── */
-#a1JobWin .jc-tabs, #a1StashWin .st-tabs{flex:none; display:flex; gap:6px; padding:7px 2px 6px; flex-wrap:wrap;}
-#a1JobWin .jc-tab, #a1StashWin .st-tab{
-  cursor:pointer; border-radius:8px 8px 0 0; padding:6px 13px; font-size:12.5px; font-weight:700; letter-spacing:.03em;
+/* ── 탭 (전직 창) ── */
+#a1JobWin .jc-tabs{flex:none; display:flex; gap:6px; padding:7px 2px 6px; flex-wrap:wrap;}
+#a1JobWin .jc-tab{
+  cursor:pointer; border-radius:8px 8px 0 0; padding:6px 13px; font:inherit; font-size:12.5px; font-weight:700; letter-spacing:.03em;
   color:#bfa87f; background:linear-gradient(180deg, rgba(46,34,20,.7), rgba(22,17,12,.7));
   border:1px solid rgba(201,163,90,.28); border-bottom-color:transparent;
 }
-#a1JobWin .jc-tab.on, #a1StashWin .st-tab.on{color:#1b130a; background:linear-gradient(180deg,#f4d48d,#c99544); border-color:#e8c57c; box-shadow:0 0 12px rgba(240,190,90,.28);}
+#a1JobWin .jc-tab.on{color:#1b130a; background:linear-gradient(180deg,#f4d48d,#c99544); border-color:#e8c57c; box-shadow:0 0 12px rgba(240,190,90,.28);}
 #a1JobWin .jc-tab.is-off{opacity:.55;}
-#a1JobWin .jc-tab .n, #a1StashWin .st-tab .n{font-weight:800; margin-left:4px;}
+#a1JobWin .jc-tab .n{font-weight:800; margin-left:4px;}
 
 /* ── 본문 공통 ── */
-#a1JobWin .jc-body, #a1StashWin .st-body{flex:1; min-height:0; overflow:auto; padding:2px 2px 4px; scrollbar-width:thin; scrollbar-color:#6b5127 transparent;}
-#a1JobWin .jc-body::-webkit-scrollbar, #a1StashWin .st-body::-webkit-scrollbar{width:8px; height:8px;}
-#a1JobWin .jc-body::-webkit-scrollbar-thumb, #a1StashWin .st-body::-webkit-scrollbar-thumb{background:#6b5127; border-radius:8px;}
+#a1JobWin .jc-body, #a1StashWin .st-body{flex:1; min-height:0;}
+#a1JobWin .jc-body{overflow:auto; padding:2px 2px 4px; scrollbar-width:thin; scrollbar-color:#6b5127 transparent;}
+#a1JobWin .jc-body::-webkit-scrollbar{width:8px; height:8px;}
+#a1JobWin .jc-body::-webkit-scrollbar-thumb{background:#6b5127; border-radius:8px;}
 
 #a1JobWin .jc-note{
-  flex:none; margin-top:6px; padding:5px 10px; border-radius:8px; font-size:11px; line-height:1.45; color:#b8a27a;
+  flex:none; margin-top:5px; padding:5px 10px; border-radius:8px; font-size:11px; line-height:1.45; color:#b8a27a;
   background:rgba(10,8,6,.55); border:1px solid rgba(201,163,90,.22);
 }
 #a1JobWin .jc-note b{color:#f0cf86;}
 #a1JobWin .jc-note .warn{color:#ffb27a;}
 #a1JobWin .jc-note .ok{color:#a8e08a;}
 
-/* ══ 전직 탭 — 4직업 × 열 갈래 카드 ══ */
-#a1JobWin .jc-classrow{margin:2px 0 6px;}
-#a1JobWin .jc-classhead{display:flex; align-items:center; gap:8px; margin:5px 2px 4px; font-size:12px; color:#cbb58f;}
-#a1JobWin .jc-classhead b{color:#f0cf86; font-size:13px; letter-spacing:.04em;}
-#a1JobWin .jc-classhead i{font-style:normal; color:#8d7a58; font-size:10.5px;}
-#a1JobWin .jc-classhead .me{font-size:10px; padding:1px 7px; border-radius:99px; color:#1b130a; background:linear-gradient(180deg,#f4d48d,#c99544); font-weight:800;}
-#a1JobWin .jc-classhead .line{flex:1; height:1px; background:linear-gradient(90deg, rgba(201,163,90,.5), transparent);}
-#a1JobWin .jc-classrow.is-other .jc-cards{opacity:.74;}
-
-#a1JobWin .jc-cards{display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:7px;}
-#a1JobWin .jc-card{
-  position:relative; text-align:left; cursor:pointer; border-radius:10px; padding:8px 9px 7px; min-height:112px;
-  color:#e9dcc2; background:linear-gradient(180deg, rgba(44,33,20,.86), rgba(18,14,10,.9));
-  border:1px solid rgba(201,163,90,.3); transition:border-color .12s, box-shadow .12s, transform .12s;
+/* ══ 전직 갈래 탭 v2 — 내 직업 계열 카드 2~3장만 크게 ══ */
+#a1JobWin .jc-v2{display:flex; flex-direction:column; align-items:center; height:100%; min-height:0; padding:2px 0 0;}
+#a1JobWin .jc-v2-title{position:relative; flex:none; text-align:center; width:100%; max-width:820px; padding:0 0 8px;}
+#a1JobWin .jc-v2-h{
+  margin:0; display:inline-block; font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:30px; font-weight:800;
+  letter-spacing:.16em; padding-left:.16em; color:#f6dfa6; text-shadow:0 2px 0 #2c1e0d, 0 0 22px rgba(240,180,90,.35);
 }
-#a1JobWin .jc-card:hover{border-color:rgba(240,207,134,.7);}
-#a1JobWin .jc-card.sel{border-color:#f4d48d; box-shadow:0 0 0 1px rgba(244,212,141,.6), 0 0 18px rgba(240,180,90,.3); transform:translateY(-1px);}
-#a1JobWin .jc-card.cur{border-color:#a8e08a; box-shadow:0 0 0 1px rgba(168,224,138,.45);}
-#a1JobWin .jc-card.is-locked{opacity:.62;}
-#a1JobWin .jc-card.is-locked:hover{opacity:.86;}
-#a1JobWin .jc-cardtop{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap;}
-#a1JobWin .jc-cardtop b{font-size:14.5px; color:#f6dfa6; letter-spacing:.02em;}
-#a1JobWin .jc-cardtop em{font-style:normal; font-size:10.5px; color:#9d8a67;}
-#a1JobWin .jc-cardtop .tag{margin-left:auto; font-size:9.5px; padding:1px 6px; border-radius:99px; font-weight:800; letter-spacing:.02em;}
-#a1JobWin .jc-cardtop .tag.cur{color:#10310c; background:#a8e08a;}
-#a1JobWin .jc-cardtop .tag.pick{color:#1b130a; background:linear-gradient(180deg,#f4d48d,#c99544);}
-#a1JobWin .jc-cardtop .tag.lock{color:#c7b089; background:rgba(90,72,40,.55); border:1px solid rgba(201,163,90,.3);}
-#a1JobWin .jc-weapon{margin:3px 0 5px; font-size:10.5px; color:#c9a45e; letter-spacing:.01em;}
-#a1JobWin .jc-sks{display:grid; grid-template-columns:1fr 1fr; gap:3px 6px;}
-#a1JobWin .jc-sk{display:flex; align-items:center; gap:4px; min-width:0; font-size:10.5px; color:#d9c9ab; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-#a1JobWin .jc-sk i{flex:none; width:6px; height:6px; border-radius:50%; background:var(--rc,#6B6B6B); box-shadow:0 0 6px var(--rglow,rgba(150,150,160,.26));}
-#a1JobWin .jc-sk.is-learned{color:#bfe0a6;}
-#a1JobWin .jc-sk em{font-style:normal; color:#8fa87c; font-size:9.5px;}
-#a1JobWin .jc-card .jc-final{margin-top:5px; font-size:10px; color:#9d8a67;}
-#a1JobWin .jc-card .jc-final b{color:#d7b877; font-weight:600;}
+#a1JobWin .jc-v2-title .orn{position:absolute; top:19px; width:calc(50% - 112px); height:12px;}
+#a1JobWin .jc-v2-title .orn.left{left:0;}
+#a1JobWin .jc-v2-title .orn.right{right:0;}
+#a1JobWin .jc-v2-title .orn::before{content:''; position:absolute; left:0; right:12px; top:50%; height:1px; background:linear-gradient(90deg, transparent, rgba(201,163,90,.78));}
+#a1JobWin .jc-v2-title .orn.right::before{left:12px; right:0; background:linear-gradient(270deg, transparent, rgba(201,163,90,.78));}
+#a1JobWin .jc-v2-title .orn::after{content:'◆'; position:absolute; top:50%; transform:translateY(-50%); font-size:8px; color:#d7b877; line-height:1;}
+#a1JobWin .jc-v2-title .orn.left::after{right:0;}
+#a1JobWin .jc-v2-title .orn.right::after{left:0;}
+#a1JobWin .jc-v2-sub{margin-top:4px; font-size:11px; color:#9d8a67; letter-spacing:.04em;}
 
-/* 선택 갈래 상세 + 확정 바 */
+#a1JobWin .jc-v2-cards{flex:1; min-height:0; width:100%; display:flex; align-items:center; justify-content:center; gap:20px; padding:2px 4px 6px;}
+#a1JobWin .jc-v2-card{
+  position:relative; flex:none; height:min(100%, 396px); aspect-ratio:2 / 3; max-width:28%; border-radius:12px; padding:0;
+  cursor:pointer; overflow:hidden; font:inherit; color:inherit; background:#0b0907;
+  border:2px solid rgba(128,101,56,.72);
+  box-shadow:0 12px 26px rgba(0,0,0,.62), inset 0 0 0 1px rgba(240,207,134,.12);
+  transition:transform .16s, box-shadow .16s, border-color .16s;
+}
+#a1JobWin .jc-v2-art{position:absolute; inset:0; display:block;}
+#a1JobWin .jc-v2-art img{width:100%; height:100%; object-fit:cover; object-position:50% 18%; display:block; pointer-events:none;
+  filter:saturate(.94) contrast(1.03) brightness(.9); transition:filter .2s, transform .25s;}
+#a1JobWin .jc-v2-sheen{position:absolute; inset:0; display:block; pointer-events:none;
+  background:linear-gradient(180deg, rgba(0,0,0,.16) 0%, transparent 22%, transparent 52%, rgba(4,3,2,.7) 80%, rgba(4,3,2,.94) 100%), radial-gradient(80% 60% at 50% 30%, transparent 55%, rgba(0,0,0,.42) 100%);}
+#a1JobWin .jc-v2-plate{position:absolute; left:0; right:0; bottom:0; display:flex; flex-direction:column; align-items:center; gap:3px; padding:10px 8px 12px; text-align:center;}
+#a1JobWin .jc-v2-name{font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:20px; font-weight:800; letter-spacing:.08em; color:#f6dfa6; line-height:1.15; text-shadow:0 1px 0 #24180b, 0 2px 8px rgba(0,0,0,.85);}
+#a1JobWin .jc-v2-role{font-style:normal; font-size:11.5px; letter-spacing:.24em; padding-left:.24em; color:#d7b877; text-shadow:0 1px 3px #000;}
+#a1JobWin .jc-v2-card::after{content:''; position:absolute; inset:0; border-radius:10px; pointer-events:none; opacity:0; box-shadow:inset 0 0 0 1px #fff2c0, inset 0 0 26px rgba(255,215,120,.35); transition:opacity .16s;}
+#a1JobWin .jc-v2-card:hover{border-color:rgba(240,207,134,.92); transform:translateY(-3px);}
+#a1JobWin .jc-v2-card:hover .jc-v2-art img{filter:saturate(1) contrast(1.04) brightness(1);}
+#a1JobWin .jc-v2-card.sel{border-color:#f8dc98; transform:translateY(-4px);
+  box-shadow:0 0 0 1px #f8dc98, 0 0 20px rgba(245,197,66,.6), 0 0 52px rgba(240,170,60,.36), 0 14px 28px rgba(0,0,0,.66);}
+#a1JobWin .jc-v2-card.sel::after{opacity:1;}
+#a1JobWin .jc-v2-card.sel .jc-v2-art img{filter:saturate(1.02) contrast(1.05) brightness(1.06);}
+#a1JobWin .jc-v2-card.sel::before{content:'◆'; position:absolute; top:-3px; left:50%; transform:translateX(-50%); z-index:3; font-size:12px; color:#fff1bd; text-shadow:0 0 10px #ffd76e, 0 0 3px #fff;}
+#a1JobWin .jc-v2-card.cur{border-color:rgba(168,224,138,.85);}
+#a1JobWin .jc-v2-card.cur.sel{border-color:#f8dc98;}
+#a1JobWin .jc-v2-cur{position:absolute; top:8px; right:8px; z-index:2; font-size:10px; font-weight:800; letter-spacing:.02em; color:#10310c; padding:2px 7px; border-radius:999px; background:linear-gradient(180deg,#c8f0a8,#86c96a); box-shadow:0 2px 6px rgba(0,0,0,.5);}
+
+/* 선택 갈래 한 줄 설명 + 확정 바 */
 #a1JobWin .jc-confirm{
-  flex:none; margin-top:6px; padding:7px 10px; border-radius:9px; display:flex; align-items:center; gap:10px; flex-wrap:wrap;
-  background:linear-gradient(180deg, rgba(40,30,18,.88), rgba(16,12,9,.92)); border:1px solid rgba(201,163,90,.34);
+  flex:none; margin-top:4px; padding:8px 12px; border-radius:10px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  background:linear-gradient(180deg, rgba(40,30,18,.9), rgba(16,12,9,.94)); border:1px solid rgba(201,163,90,.36);
+  box-shadow:inset 0 1px 0 rgba(255,225,160,.07);
 }
-#a1JobWin .jc-confirm .selinfo{flex:1; min-width:180px; font-size:11.5px; line-height:1.4; color:#cbb58f;}
+#a1JobWin .jc-confirm .selinfo{flex:1; min-width:180px; font-size:11.5px; line-height:1.45; color:#cbb58f;}
 #a1JobWin .jc-confirm .selinfo b{color:#f6dfa6;}
 #a1JobWin .jc-confirm .selinfo .req{display:block; font-size:10.5px; color:#a8956f;}
 #a1JobWin .jc-confirm .selinfo .req.ok{color:#a8e08a;}
 #a1JobWin .jc-confirm .selinfo .req.no{color:#ffb27a;}
+#a1JobWin .jc-v2-desc{display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:12.5px; color:#e5d2ab;}
+#a1JobWin .jc-v2-d-wpn{color:#1b130a; font-weight:800; font-size:11px; padding:2px 8px; border-radius:999px; white-space:nowrap; background:linear-gradient(180deg,#e9cd8d,#b98b45);}
+#a1JobWin .jc-v2-d-sep{color:#8a6a30; font-size:8px; line-height:1;}
+#a1JobWin .jc-v2-d-trait{color:#f0e0c2;}
+#a1JobWin .jc-v2-d-sk b{color:#f6dfa6; font-weight:700;}
+#a1JobWin .jc-v2-d-final b{color:#f0cf86; font-weight:700;}
+#a1JobWin .jc-v2-reqs{margin-top:4px; display:flex; flex-wrap:wrap; gap:2px 12px;}
+#a1JobWin .jc-v2-reqs .req{display:inline-block; font-size:10.5px; color:#a8956f;}
+#a1JobWin .jc-v2-reqs .req.ok{color:#a8e08a;}
+#a1JobWin .jc-v2-reqs .req.no{color:#ffb27a;}
 #a1JobWin .jc-btn{
-  cursor:pointer; border-radius:8px; padding:8px 16px; font-size:13px; font-weight:800; letter-spacing:.03em;
+  cursor:pointer; border-radius:8px; padding:8px 16px; font:inherit; font-size:13px; font-weight:800; letter-spacing:.03em;
   color:#1b130a; background:linear-gradient(180deg,#f6d892,#c99544); border:1px solid #f0d08a;
   box-shadow:0 2px 0 #5d4318, 0 0 16px rgba(240,190,90,.26);
 }
@@ -141,6 +201,7 @@
 #a1JobWin .jc-btn:disabled{cursor:not-allowed; color:#8d7a5c; background:linear-gradient(180deg,#4a3a22,#2c2214); border-color:#5a4726; box-shadow:none; filter:none;}
 #a1JobWin .jc-btn.ghost{color:#f0cf86; background:linear-gradient(180deg, rgba(52,39,22,.9), rgba(24,18,12,.92)); border:1px solid rgba(201,163,90,.5); box-shadow:none;}
 #a1JobWin .jc-btn.sm{padding:5px 11px; font-size:11.5px; border-radius:7px;}
+#a1JobWin .jc-btn.jc-v2-go{min-width:142px; padding:11px 24px; font-size:14px;}
 
 /* ══ 스킬책 상점 탭 ══ */
 #a1JobWin .jc-sec{margin:2px 0 8px;}
@@ -171,28 +232,117 @@
 #a1JobWin .jc-badge.no{color:#3a1408; background:#ffae8a;}
 #a1JobWin .jc-badge.mid{color:#1b130a; background:linear-gradient(180deg,#f4d48d,#c99544);}
 
-/* ── 토스트(공용 #a1Toast 재사용 · 문구만) ── */
+/* ═══════════════════════════════════════════════════════════════════════════
+   공유 창고 v2 — 좌 내 가방 ↔ 우 공유 창고 · 6×4 격자 · 48칸(2페이지)
+   ═══════════════════════════════════════════════════════════════════════════ */
+#a1StashWin .st-body{display:flex; overflow:hidden;}
+#a1StashWin .st-cols{flex:1; min-height:0; width:100%; display:grid; grid-template-columns:minmax(0,1fr) 17px minmax(0,1fr); align-items:stretch;}
+#a1StashWin .st-col{min-width:0; min-height:0; display:flex; flex-direction:column;}
+#a1StashWin .st-div{position:relative; display:flex; align-items:center; justify-content:center;}
+#a1StashWin .st-div::before{content:''; position:absolute; top:8px; bottom:8px; left:50%; width:1px;
+  background:linear-gradient(180deg, transparent, rgba(201,163,90,.4) 12%, rgba(201,163,90,.4) 88%, transparent);}
+#a1StashWin .st-div i{position:relative; font-style:normal; font-size:9px; line-height:1; padding:4px 0; color:#c9a45e; text-shadow:0 0 6px rgba(240,190,90,.45);}
 
-/* ══ 계정 공유 창고 창 ══ */
-#a1StashWin .st-cols{display:grid; grid-template-columns:1fr 1fr; gap:10px; min-height:0;}
-#a1StashWin .st-col{min-width:0; display:flex; flex-direction:column; border-radius:10px; border:1px solid rgba(201,163,90,.28); background:linear-gradient(180deg, rgba(34,26,17,.78), rgba(14,11,8,.86)); overflow:hidden;}
-#a1StashWin .st-colh{flex:none; display:flex; align-items:baseline; gap:8px; padding:7px 10px; border-bottom:1px solid rgba(201,163,90,.24); background:rgba(12,9,7,.5);}
-#a1StashWin .st-colh b{font-size:13px; color:#f0cf86; letter-spacing:.03em;}
-#a1StashWin .st-colh span{font-size:10.5px; color:#9d8a67;}
-#a1StashWin .st-colh .chip{margin-left:auto; font-size:11px; color:#d7b877;}
-#a1StashWin .st-list{flex:1; min-height:0; overflow:auto; padding:6px 7px 8px; display:flex; flex-direction:column; gap:5px;}
-#a1StashWin .st-item{display:flex; align-items:center; gap:8px; padding:5px 7px; border-radius:8px; background:rgba(22,17,12,.72); border:1px solid rgba(201,163,90,.2);}
-#a1StashWin .st-item .pic{flex:none; width:32px; height:32px; border-radius:8px; display:flex; align-items:center; justify-content:center; background:radial-gradient(circle at 50% 42%, rgba(var(--rt,150,150,160),.26), rgba(10,8,6,.86) 70%); border:1px solid var(--rc,#6B6B6B); overflow:hidden;}
-#a1StashWin .st-item .pic img{width:27px; height:27px; object-fit:contain;}
-#a1StashWin .st-item .pic .glyph{font-size:15px; color:#f0cf86;}
-#a1StashWin .st-item .tx{flex:1; min-width:0; line-height:1.3;}
-#a1StashWin .st-item .tx b{font-size:12.5px; color:#f2e4c6; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-#a1StashWin .st-item .tx small{font-size:10px; color:#a8956f;}
-#a1StashWin .st-item .tx small .r{color:var(--rhi,#dcdee3); font-weight:700;}
-#a1StashWin .st-item .qty{flex:none; font-size:11px; color:#d7b877; min-width:28px; text-align:right;}
-#a1StashWin .st-empty{padding:20px 8px; text-align:center; font-size:11.5px; color:#8d7a58; line-height:1.5;}
-#a1StashWin .st-note{flex:none; margin-top:6px; padding:5px 10px; border-radius:8px; font-size:11px; line-height:1.45; color:#b8a27a; background:rgba(10,8,6,.55); border:1px solid rgba(201,163,90,.22);}
-#a1StashWin .st-note b{color:#f0cf86;}
+#a1StashWin .st-baghead, #a1StashWin .st-stashhead{flex:none; display:flex; align-items:baseline; justify-content:center; gap:8px; padding:4px 2px 8px;}
+#a1StashWin .st-baghead b, #a1StashWin .st-stashhead b{font-family:"Noto Serif KR","Nanum Myeongjo",serif; font-size:16px; letter-spacing:.09em; color:#f0cf86; text-shadow:0 1px 0 #2c1e0d, 0 0 12px rgba(240,180,90,.22);}
+#a1StashWin .st-chip{font-size:10.5px; color:#9d8a67;}
+#a1StashWin .st-slots{font-size:11.5px; color:#d7b877; letter-spacing:.04em; font-weight:700;}
+
+/* 격자 (6×4 = 24칸, 정사각 슬롯) */
+#a1StashWin .st-gridwrap{flex:none; width:100%; padding:0 2px; display:flex; justify-content:center;}
+#a1StashWin .st-grid{display:grid; grid-template-columns:repeat(6, minmax(0, 1fr)); gap:6px; width:100%; max-width:480px;}
+#a1StashWin .st-cell{
+  position:relative; aspect-ratio:1 / 1; padding:0; border-radius:6px; cursor:default; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; font:inherit; color:inherit;
+  border:1px solid rgba(201,163,90,.22);
+  background:radial-gradient(circle at 50% 38%, rgba(58,46,30,.4), rgba(10,8,6,.64) 72%);
+  box-shadow:inset 0 1px 0 rgba(255,220,150,.05), inset 0 0 10px rgba(0,0,0,.55);
+  transition:border-color .12s, box-shadow .12s;
+}
+#a1StashWin .st-cell.has{
+  cursor:pointer; border-color:var(--rc, rgba(201,163,90,.45));
+  background:radial-gradient(circle at 50% 40%, rgba(var(--rt,150,150,160),.26), rgba(10,8,6,.82) 76%);
+  box-shadow:inset 0 0 0 1px rgba(0,0,0,.5), 0 1px 4px rgba(0,0,0,.5);
+}
+#a1StashWin .st-cell.has:hover{border-color:rgba(240,207,134,.92);}
+#a1StashWin .st-cell img{width:80%; height:80%; object-fit:contain; pointer-events:none; filter:drop-shadow(0 2px 3px rgba(0,0,0,.75)); transition:transform .14s, filter .14s;}
+#a1StashWin .st-cell .glyph{font-size:16px; color:var(--rhi,#f0cf86); font-family:"Noto Serif KR",serif;}
+#a1StashWin .st-cell .qty{position:absolute; right:3px; bottom:2px; font-size:10px; font-weight:800; color:#ffe2a6; text-shadow:0 1px 2px #000, 0 0 4px #000; pointer-events:none; line-height:1;}
+#a1StashWin .st-cell .chk{position:absolute; top:2px; right:2px; width:15px; height:15px; border-radius:50%; display:none; align-items:center; justify-content:center;
+  border:1px solid rgba(201,163,90,.55); background:rgba(10,8,6,.72); font-size:10px; font-weight:900; line-height:1; color:#1b130a; pointer-events:none;}
+#a1StashWin .st-cell.focus{border-color:#f4d48d; box-shadow:0 0 0 1px rgba(244,212,141,.85), 0 0 14px rgba(245,197,66,.45), inset 0 0 12px rgba(255,215,120,.22);}
+#a1StashWin .st-cell.sel{border-color:#ffd977; box-shadow:0 0 0 1px #ffd977, 0 0 14px rgba(245,197,66,.65), inset 0 0 14px rgba(255,215,120,.32);}
+#a1StashWin .st-cell.sel .chk{display:flex; background:linear-gradient(180deg,#fbe3a2,#e0ad4c); border-color:#ffe9b0; box-shadow:0 0 8px rgba(245,197,66,.7);}
+#a1StashWin .st-cell.sel img{transform:scale(.86); filter:drop-shadow(0 0 6px rgba(255,215,120,.55)) drop-shadow(0 2px 3px rgba(0,0,0,.7));}
+#a1StashWin .st-bagfoot{flex:1; min-height:0; display:flex; align-items:flex-end; justify-content:center; padding:5px 4px 2px; font-size:10px; line-height:1.4; color:#9d8a67; text-align:center;}
+
+/* 우측 공유 창고 — 색상 폴더 탭 + 페이지 탭 + 본체 패널 */
+#a1StashWin .st-ftabs{flex:none; display:flex; align-items:flex-end; gap:4px; padding:0 8px; margin-bottom:-1px; position:relative; z-index:2;}
+#a1StashWin .st-ftab{
+  position:relative; cursor:pointer; font:inherit; font-size:12.5px; font-weight:800; letter-spacing:.05em;
+  border-radius:8px 8px 0 0; padding:7px 16px 6px; border:1px solid rgba(201,163,90,.38);
+  color:#cbb58f; background:linear-gradient(180deg, rgba(64,48,26,.86), rgba(24,18,12,.92));
+  box-shadow:inset 0 1px 0 rgba(255,230,170,.12), 0 -2px 6px rgba(0,0,0,.22);
+  transition:filter .12s, transform .12s, box-shadow .12s;
+}
+#a1StashWin .st-ftab:hover{filter:brightness(1.14);}
+#a1StashWin .st-ftab.on{border-bottom-color:transparent; transform:translateY(1px); padding-bottom:7px; box-shadow:inset 0 1px 0 rgba(255,244,210,.4), 0 -2px 12px rgba(0,0,0,.35);}
+#a1StashWin .st-ftab.f-all{color:#e0c184; border-color:rgba(201,163,90,.45); background:linear-gradient(180deg, rgba(82,62,30,.9), rgba(30,22,12,.94));}
+#a1StashWin .st-ftab.f-all.on{color:#1b130a; border-color:#f4d48d; background:linear-gradient(180deg,#f8dc98 0%,#c99544 72%,#a9792f 100%); text-shadow:0 1px 0 rgba(255,240,200,.5);}
+#a1StashWin .st-ftab.f-gear{color:#c7d6e4; border-color:rgba(158,180,200,.46); background:linear-gradient(180deg, rgba(78,96,112,.88), rgba(24,32,40,.94));}
+#a1StashWin .st-ftab.f-gear.on{color:#0e161d; border-color:#cddceb; background:linear-gradient(180deg,#dbe6f0 0%,#7d97ab 72%,#566f84 100%); text-shadow:0 1px 0 rgba(240,248,255,.5);}
+#a1StashWin .st-ftab.f-book{color:#b9d0f5; border-color:rgba(107,154,224,.5); background:linear-gradient(180deg, rgba(40,72,132,.9), rgba(12,22,46,.96));}
+#a1StashWin .st-ftab.f-book.on{color:#f4f8ff; border-color:#8fb9f7; background:linear-gradient(180deg,#7fb0f5 0%,#3562b8 72%,#24458a 100%); text-shadow:0 1px 2px rgba(10,24,60,.6);}
+#a1StashWin .st-ftab.f-material{color:#e0b47e; border-color:rgba(209,154,85,.5); background:linear-gradient(180deg, rgba(114,74,32,.92), rgba(38,22,9,.96));}
+#a1StashWin .st-ftab.f-material.on{color:#1e1207; border-color:#f0bd78; background:linear-gradient(180deg,#f2bd72 0%,#b0702a 72%,#8a5219 100%); text-shadow:0 1px 0 rgba(255,232,190,.45);}
+
+#a1StashWin .st-panel{
+  flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden; padding:6px 8px 8px;
+  border:1px solid rgba(201,163,90,.34); border-radius:0 10px 10px 10px;
+  background:linear-gradient(180deg, rgba(26,20,13,.56), rgba(10,8,6,.62));
+  box-shadow:inset 0 1px 0 rgba(255,225,160,.07);
+}
+#a1StashWin .st-pagerow{flex:none; display:flex; align-items:center; justify-content:space-between; gap:8px; padding:0 2px 6px;}
+#a1StashWin .st-pages{display:flex; align-items:center; gap:1px;}
+#a1StashWin .st-page{cursor:pointer; border:0; background:transparent; font:inherit; font-size:12.5px; font-weight:700; letter-spacing:.03em; color:#9d8a67; padding:3px 8px; border-radius:6px;}
+#a1StashWin .st-page i{font-style:normal; font-size:9.5px; margin-left:4px; color:#7f6f52; font-weight:700;}
+#a1StashWin .st-page:hover{color:#e8d2a4;}
+#a1StashWin .st-page.on{color:#f6dfa6; text-shadow:0 0 10px rgba(240,190,90,.35);}
+#a1StashWin .st-page.on i{color:#d7b877;}
+#a1StashWin .st-dot{color:#7a6743; font-size:12px; line-height:1;}
+#a1StashWin .st-pagetools{display:flex; align-items:center; gap:5px;}
+#a1StashWin .st-mini{cursor:pointer; font:inherit; font-size:11px; font-weight:700; letter-spacing:.02em; color:#d7b877; padding:4px 10px; border-radius:7px;
+  border:1px solid rgba(201,163,90,.36); background:linear-gradient(180deg, rgba(52,39,22,.86), rgba(22,16,11,.92));}
+#a1StashWin .st-mini:hover{filter:brightness(1.15);}
+#a1StashWin .st-mini.on{color:#1b130a; border-color:#f0d08a; background:linear-gradient(180deg,#f4d48d,#c99544); box-shadow:0 0 10px rgba(240,190,90,.3);}
+#a1StashWin .st-mini.is-hidden{display:none;}
+
+/* 하단 선택 바 — 아이콘 + 이름 + 등급 배지 + 능력치/효과 1줄 + 금장 버튼 */
+#a1StashWin .st-foot{
+  flex:none; margin-top:7px; padding:6px 10px; border-radius:10px; display:flex; align-items:center; gap:12px; min-height:58px;
+  border:1px solid rgba(201,163,90,.32); background:linear-gradient(180deg, rgba(38,29,18,.8), rgba(13,10,8,.9));
+  box-shadow:inset 0 1px 0 rgba(255,225,160,.06);
+}
+#a1StashWin .st-focus{flex:1; min-width:0; display:flex; align-items:center; gap:10px;}
+#a1StashWin .st-focus .ficon{flex:none; width:46px; height:46px; border-radius:9px; display:flex; align-items:center; justify-content:center; overflow:hidden;
+  border:1px solid var(--rc, rgba(201,163,90,.4)); background:radial-gradient(circle at 50% 40%, rgba(var(--rt,150,150,160),.26), rgba(10,8,6,.86) 72%);
+  box-shadow:0 0 10px rgba(var(--rt,150,150,160),.18);}
+#a1StashWin .st-focus .ficon.is-empty{border-style:dashed; border-color:rgba(201,163,90,.3); background:rgba(10,8,6,.55); box-shadow:none;}
+#a1StashWin .st-focus .ficon img{width:38px; height:38px; object-fit:contain;}
+#a1StashWin .st-focus .ficon .glyph{font-size:18px; color:var(--rhi,#f0cf86); font-family:"Noto Serif KR",serif;}
+#a1StashWin .st-focus.is-empty .ficon .glyph{color:#7f6f52;}
+#a1StashWin .st-focus .fmeta{min-width:0; display:flex; flex-direction:column; gap:3px;}
+#a1StashWin .st-focus .fname{display:flex; align-items:center; gap:8px; min-width:0; font-size:15px; font-weight:700; color:#f2e4c6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+#a1StashWin .st-focus .fdetail{font-size:11.5px; color:#b8a27a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; line-height:1.3;}
+#a1StashWin .st-badge{flex:none; font-style:normal; font-size:10px; font-weight:800; letter-spacing:.02em; padding:1px 8px; border-radius:999px;
+  color:var(--rhi,#dcdee3); border:1px solid var(--rc,#6B6B6B); background:rgba(var(--rt,150,150,160),.18);}
+#a1StashWin .st-actbtn{
+  flex:none; min-width:156px; cursor:pointer; font:inherit; font-size:13.5px; font-weight:800; letter-spacing:.03em; color:#1b130a;
+  padding:10px 20px; border-radius:8px; border:1px solid #f0d08a; background:linear-gradient(180deg,#f8dc98 0%,#c99544 100%);
+  box-shadow:0 2px 0 #5d4318, 0 0 16px rgba(240,190,90,.28);
+}
+#a1StashWin .st-actbtn:hover{filter:brightness(1.06);}
+#a1StashWin .st-actbtn:disabled{cursor:not-allowed; color:#8d7a5c; background:linear-gradient(180deg,#4a3a22,#2c2214); border-color:#5a4726; box-shadow:none; filter:none;}
 
 /* ── 우상단 메뉴 팝오버에 주입하는 버튼 강조 ── */
 #a1MenuPop .a1-jc-menubtn{background:linear-gradient(180deg, rgba(74,54,26,.9), rgba(30,22,13,.92)) !important; border-color:rgba(240,207,134,.55) !important; color:#f6dfa6 !important; font-weight:700;}
@@ -202,23 +352,72 @@
 #hv3SkillPanel .hv3-sw__card.r-common .hv3-sw__cardtag{color:#c9c9d0;}
 #hv3SkillPanel .hv3-sw__card.is-ta .hv3-sw__cardtag{color:#ffae8a;}
 
-/* ── 모바일 844×390 (가로 소형) ── */
-@media (max-height:460px), (max-width:900px){
-  #a1JobWin .jc-brand b, #a1StashWin .st-brand b{font-size:16px;}
-  #a1JobWin .jc-head, #a1StashWin .st-head{min-height:38px;}
-  #a1JobWin .jc-cards{gap:5px;}
-  #a1JobWin .jc-card{min-height:96px; padding:6px 7px 5px;}
-  #a1JobWin .jc-cardtop b{font-size:13px;}
-  #a1JobWin .jc-sks{grid-template-columns:1fr 1fr; gap:2px 4px;}
-  #a1JobWin .jc-sk{font-size:9.8px;}
+/* ── 작은 가로 화면 (844×390) — 전직 창·공유 창고 콤팩트 ── */
+@media (max-height:470px), (max-width:900px){
+  #a1JobWin .jc-sheet{padding:5px 9px 6px;}
+  #a1StashWin .st-sheet{padding:5px 9px 6px;}
+  #a1JobWin .jc-brand b, #a1StashWin .st-brand b{font-size:17px;}
+  #a1StashWin .st-brand b{font-size:19px;}
+  #a1JobWin .jc-head, #a1StashWin .st-head{min-height:32px; padding:0 2px 3px; gap:8px;}
+  #a1JobWin .jc-brand em, #a1StashWin .st-brand em{display:none;}
+  #a1JobWin .jc-x, #a1StashWin .st-x{width:28px; height:28px; font-size:13px;}
+  #a1JobWin .jc-tabs{padding:4px 2px 4px; gap:4px;}
+  #a1JobWin .jc-tab{padding:4px 9px; font-size:11px;}
+  #a1JobWin .jc-v2-title{padding-bottom:4px;}
+  #a1JobWin .jc-v2-h{font-size:20px; letter-spacing:.12em;}
+  #a1JobWin .jc-v2-title .orn{display:none;}
+  #a1JobWin .jc-v2-sub{font-size:9.5px; margin-top:2px;}
+  #a1JobWin .jc-v2-cards{gap:9px; padding:1px 2px 3px;}
+  #a1JobWin .jc-v2-card{height:min(100%, 260px); max-width:31%; border-radius:9px; border-width:1.5px;}
+  #a1JobWin .jc-v2-name{font-size:14px;}
+  #a1JobWin .jc-v2-role{font-size:9.5px; letter-spacing:.16em;}
+  #a1JobWin .jc-v2-plate{padding:5px 4px 6px; gap:1px;}
+  #a1JobWin .jc-v2-cur{top:4px; right:4px; font-size:8.5px; padding:1px 5px;}
+  #a1JobWin .jc-confirm{padding:5px 8px; gap:8px; margin-top:3px;}
+  #a1JobWin .jc-v2-desc{font-size:11px; gap:2px 6px;}
+  #a1JobWin .jc-v2-d-wpn{font-size:9.5px; padding:1px 6px;}
+  #a1JobWin .jc-v2-d-sep{display:none;}
+  #a1JobWin .jc-v2-reqs{margin-top:2px; gap:1px 8px;}
+  #a1JobWin .jc-v2-reqs .req{font-size:9.5px;}
   #a1JobWin .jc-btn{padding:6px 12px; font-size:12px;}
-  #a1StashWin .st-cols{gap:6px;}
+  #a1JobWin .jc-btn.jc-v2-go{min-width:104px; padding:7px 14px; font-size:12.5px;}
+  #a1JobWin .jc-note{font-size:9.5px; padding:3px 8px; margin-top:3px; line-height:1.35;}
+
+  #a1StashWin .st-cur{gap:10px; font-size:10.5px;}
+  #a1StashWin .st-acct{font-size:10.5px;}
+  #a1StashWin .st-gold{font-size:12px;}
+  #a1StashWin .st-gold b{font-size:13px;}
+  #a1StashWin .st-baghead, #a1StashWin .st-stashhead{padding:1px 2px 4px; gap:6px;}
+  #a1StashWin .st-baghead b, #a1StashWin .st-stashhead b{font-size:12.5px;}
+  #a1StashWin .st-chip, #a1StashWin .st-slots{font-size:9.5px;}
+  #a1StashWin .st-div{width:12px;}
+  #a1StashWin .st-cols{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);}
+  #a1StashWin .st-grid{gap:4px; max-width:318px;}
+  #a1StashWin .st-cell{border-radius:5px;}
+  #a1StashWin .st-cell .chk{width:12px; height:12px; font-size:8px; top:1px; right:1px;}
+  #a1StashWin .st-cell .qty{font-size:8.5px; right:2px; bottom:1px;}
+  #a1StashWin .st-bagfoot{font-size:8.5px; padding:3px 2px 0;}
+  #a1StashWin .st-ftabs{gap:3px; padding:0 5px;}
+  #a1StashWin .st-ftab{font-size:10.5px; padding:4px 10px 4px; border-radius:6px 6px 0 0;}
+  #a1StashWin .st-ftab.on{padding-bottom:5px;}
+  #a1StashWin .st-panel{padding:4px 6px 5px;}
+  #a1StashWin .st-pagerow{padding:0 2px 3px; gap:4px;}
+  #a1StashWin .st-page{font-size:10.5px; padding:2px 5px;}
+  #a1StashWin .st-page i{font-size:8.5px; margin-left:2px;}
+  #a1StashWin .st-mini{font-size:9.5px; padding:2px 7px; border-radius:5px;}
+  #a1StashWin .st-foot{min-height:42px; padding:4px 8px; margin-top:5px; gap:8px; border-radius:8px;}
+  #a1StashWin .st-focus .ficon{width:34px; height:34px; border-radius:7px;}
+  #a1StashWin .st-focus .ficon img{width:28px; height:28px;}
+  #a1StashWin .st-focus .fname{font-size:12px; gap:6px;}
+  #a1StashWin .st-focus .fdetail{font-size:9.5px;}
+  #a1StashWin .st-badge{font-size:8.5px; padding:0 6px;}
+  #a1StashWin .st-actbtn{min-width:112px; padding:6px 12px; font-size:11.5px;}
 }
 @media (max-width:720px){
-  #a1JobWin .jc-cards{grid-template-columns:repeat(2, minmax(0, 1fr));}
-  #a1StashWin .st-cols{grid-template-columns:1fr 1fr;}
+  #a1JobWin .jc-v2-card{max-width:31%;}
+  #a1StashWin .st-cols{grid-template-columns:minmax(0,1fr) 10px minmax(0,1fr);}
 }
 @media (prefers-reduced-motion: reduce){
   #a1JobWin .jc-frame, #a1StashWin .st-frame{animation:none;}
-  #a1JobWin .jc-card{transition:none;}
+  #a1JobWin .jc-v2-card, #a1StashWin .st-cell{transition:none;}
 }

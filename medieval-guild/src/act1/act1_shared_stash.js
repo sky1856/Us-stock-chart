@@ -1,23 +1,26 @@
 /* ============================================================================
  * 《꺼져가는 등불의 순례》 1막 — act1_shared_stash.js  (Batch 12 / PR #868 통합)
  *
- *   계정 공용 창고 — 계정(`acct_local_main`)의 4캐릭터(전사·궁수·마법사·도적)가 함께 쓰는 24칸 보관함.
+ *   계정 공용 창고 — 계정(`acct_local_main`)의 4캐릭터(전사·궁수·마법사·도적)가 함께 쓰는 48칸 보관함(6×4 × 2페이지).
  *   저장 키: `darksalt_shared_stash_v1` (localStorage · ?mode=new 초기화)
+ *   · 2026-12-28 v2 — 24칸 → 48칸 확장(창고 1 · 창고 2) · 기존 24칸 세이브는 자동 확장(보관 물건 보존).
+ *   · 정본 원장 maxSlots 도 48로 생성하고, 기존 24칸 스냅샷은 같은 계정 원장(48칸)으로 재입고해 승계한다.
  *
  *   · 스킬책 · 공통 오라 책 · 전직 변경권  → PR #868 `shared_stash_ledger_v1.mjs` 정본 원장
  *       createSharedStashState · depositToSharedStash · withdrawFromSharedStash
  *       serializeSharedStash · restoreSharedStash (stateDigest 권위 대조 + revision CAS)
  *       1 UID = 1권(책) · 변경권은 1장씩 스택 · 계정/캐릭터 결속 · 중복 UID/txId 방어
- *   · 장비(가방의 미착용 장비) · 재료(S.mats) → 호스트 보관(host items) — 같은 24칸을 나눠 쓰고,
- *       총 칸 수(canon + host)를 24칸으로 제한한다. (정본 원장의 입고 허용표는 스킬책·변경권 68종 전용)
+ *   · 장비(가방의 미착용 장비) · 재료(S.mats) → 호스트 보관(host items) — 같은 48칸을 나눠 쓰고,
+ *       총 칸 수(canon + host)를 48칸으로 제한한다. (정본 원장의 입고 허용표는 스킬책·변경권 68종 전용)
  *   · 전직 변경권을 창고에 맡기고 되찾는 전이는 PR #868 전직 원장의 외부 전이 영수증
  *       (kind: stash_deposit / stash_withdraw, 원장 revision 연속)으로 그대로 기록돼
  *       `changePromotionWithScroll` 계보 검증을 통과한다.
  *
  *   · QA/디버그: window.Act1SharedStash
- *       info · state · slots · items · ledger
+ *       info · state · slots · slotsInfo · items · ledger
  *       open · close · uiState · depositBook · withdrawCanonical
  *       depositGear · withdrawGear · depositMaterial · withdrawMaterial
+ *       depositBatch · withdrawBatch · setFilter · setPage · setSelectMode
  * ========================================================================== */
 import {
   createSharedStashState,
@@ -34,9 +37,13 @@ import { SKILL_ITEM_BY_ITEM_ID, SKILL_CATALOG, SKILL_BOOK_CHOICE_CATALOG } from 
  * 모듈 URL(?v=) 이중 로드로 인한 인스턴스 분리(상태 불일치)를 막기 위해 직접 import 하지 않는다. */
 
 export const MODULE_ID = 'act1_shared_stash';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '2.0.0';
 export const STORAGE_KEY = 'darksalt_shared_stash_v1';
-export const MAX_SLOTS = DEFAULT_MAX_SLOTS;   /* 24칸 (정본 DEFAULT_MAX_SLOTS) */
+export const MAX_SLOTS = 48;                 /* 6×4 × 2페이지 = 48칸 (정본 HARD_MAX_SLOTS 60 이내) */
+export const SLOTS_PER_PAGE = 24;            /* 창고 1 · 창고 2 — 페이지당 6×4 */
+export const PAGE_COUNT = 2;
+export const GRID_COLS = 6;
+export const GRID_ROWS = 4;
 export const ACCOUNT_ID = 'acct_local_main';
 export const CHARACTER_IDS = Object.freeze(['char_warrior', 'char_ranger', 'char_mage', 'char_rogue']);
 export const CHANGE_SCROLL_ITEM_ID = 'promotion_change_scroll';
@@ -74,6 +81,10 @@ function toast(text) {
   } catch (e) {}
 }
 function sfx(kind) { try { if (win.Act1Audio && typeof win.Act1Audio.sfx === 'function') win.Act1Audio.sfx(kind); } catch (e) {} }
+/* 일괄 이동 중에는 개별 토스트·효과음을 숨기고 한 번만 요약한다 */
+let QUIET = false;
+function say(text) { if (!QUIET) toast(text); }
+function ping(kind) { if (!QUIET) sfx(kind); }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    저장 스냅샷 (darksalt_shared_stash_v1)
@@ -115,6 +126,30 @@ function sanitizeHostItem(it) {
     snapshot: it.snapshot && typeof it.snapshot === 'object' ? it.snapshot : null,
   };
 }
+/* 24칸 세이브 → 48칸 승계 — 정본 원장은 maxSlots 가 digest 에 묶여 있어 직접 고칠 수 없으므로,
+ * 같은 계정·같은 아이템 UID 로 48칸 원장을 새로 만들고 기존 보관 물건을 순서대로 재입고한다.
+ * (기존 보관 물건·순서 100% 보존, 원장 개정은 재입고 횟수만큼 진행) */
+function upgradeCanonSlots(state) {
+  if (!state || (state.maxSlots | 0) >= MAX_SLOTS) return state;
+  const created = createSharedStashState({ accountId: ACCOUNT_ID, characterIds: CHARACTER_IDS.slice(), maxSlots: MAX_SLOTS });
+  if (!created || !created.ok || !created.state) return state;
+  let next = created.state;
+  const items = Array.isArray(state.items) ? state.items.slice() : [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    const who = CHARACTER_IDS.indexOf(it.depositedBy) >= 0 ? it.depositedBy : CHARACTER_IDS[0];
+    let res = null;
+    try {
+      res = depositToSharedStash(next, {
+        accountId: ACCOUNT_ID, characterId: who, txId: 'mig48_' + (i + 1).toString(36), expectedRevision: next.revision,
+        item: { itemUid: it.itemUid, itemId: it.itemId, qty: it.qty },
+      });
+    } catch (e) { res = null; }
+    if (res && res.ok && res.state) next = res.state;
+    else return state;   /* 승계 실패 시 원본 유지 — 물건을 잃지 않는다 */
+  }
+  return next;
+}
 function loadStash() {
   if (SNAP && CANON) return SNAP;
   if (bootModeNew()) { SNAP = freshSnap(); persistStash(); try { if (win.localStorage) win.localStorage.removeItem(STORAGE_KEY); } catch (e) {} return SNAP; }
@@ -127,15 +162,18 @@ function loadStash() {
       expectedStateDigest: raw.canon.digest,
     });
     if (restored && restored.ok && restored.state) {
-      CANON = restored.state;
+      const before = restored.state;
+      const upgraded = upgradeCanonSlots(before);
+      CANON = upgraded;
       SNAP = {
         v: 1, accountId: ACCOUNT_ID, maxSlots: MAX_SLOTS,
         canon: { revision: CANON.revision, digest: CANON.stateDigest, json: serializeSharedStash(CANON).json },
-        host: { seq: Math.max(0, (raw.host && raw.host.seq) | 0), items: (raw.host && Array.isArray(raw.host.items) ? raw.host.items.map(sanitizeHostItem).filter(Boolean) : []).slice(0, HARD_MAX_SLOTS) },
+        host: { seq: Math.max(0, (raw.host && raw.host.seq) | 0), items: (raw.host && Array.isArray(raw.host.items) ? raw.host.items.map(sanitizeHostItem).filter(Boolean) : []).slice(0, MAX_SLOTS) },
         txSeq: Math.max(0, raw.txSeq | 0), receiptSeq: Math.max(0, raw.receiptSeq | 0),
         stats: Object.assign({ deposits: 0, withdrawals: 0, last: null }, raw.stats || {}),
         updatedAt: raw.updatedAt || 0,
       };
+      if (upgraded !== before) persistStash();   /* 24칸 → 48칸 승계를 즉시 저장 */
       return SNAP;
     }
   }
@@ -159,7 +197,11 @@ function nextHostUid(kind) { SNAP.host.seq = (SNAP.host.seq | 0) + 1; return 'st
 
 function charIdNow() { return J().characterIdNow(); }
 function totalSlots() { loadStash(); return CANON.items.length + SNAP.host.items.length; }
-export function slotsInfo() { loadStash(); return { used: totalSlots(), max: MAX_SLOTS, canon: CANON.items.length, host: SNAP.host.items.length, free: Math.max(0, MAX_SLOTS - totalSlots()) }; }
+export function slotsInfo() {
+  loadStash();
+  const used = totalSlots();
+  return { used: used, max: MAX_SLOTS, canon: CANON.items.length, host: SNAP.host.items.length, free: Math.max(0, MAX_SLOTS - used), pageSize: SLOTS_PER_PAGE, pages: PAGE_COUNT, cols: GRID_COLS, rows: GRID_ROWS };
+}
 
 /* ═══════════════════════════════════════════════════════════════════════════
    정본 원장 입출고 — 스킬책 · 공통 오라 책 · 전직 변경권
@@ -176,7 +218,7 @@ function scrollReceipt(kind, uid, before, after, prevRev) {
 export function depositBook(uid) {
   loadStash();
   const job = J().getState();
-  if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 24칸이 가득 찼다' };
+  if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
   const bidx = job.books.findIndex(function (b) { return b.uid === uid; });
   const sc = job.scrolls[uid];
   let itemId = null; let isScroll = false;
@@ -193,7 +235,7 @@ export function depositBook(uid) {
     });
   } catch (e) { return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
   if (!res || !res.ok) {
-    const m = res && res.error === 'STASH_FULL' ? '공유 창고 24칸이 가득 찼다' : ('맡기지 못했다 (' + (res && res.error) + ')');
+    const m = res && res.error === 'STASH_FULL' ? '공유 창고 48칸이 가득 찼다' : ('맡기지 못했다 (' + (res && res.error) + ')');
     return { ok: false, error: res ? res.error : 'FAILED', detail: res ? res.detail : null, message: m };
   }
   applyCanon(res.state);
@@ -209,8 +251,8 @@ export function depositBook(uid) {
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit', uid: uid, itemId: itemId, at: Date.now(), txId: txId };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에 맡김 — ' + itemLabel(itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에 맡김 — ' + itemLabel(itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: uid, itemId: itemId, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
 }
 
@@ -245,8 +287,8 @@ export function withdrawCanonical(itemUid) {
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw', uid: gotUid, itemId: res.itemId, at: Date.now(), txId: txId };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: gotUid, itemId: res.itemId, skillId: res.skillId || null, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
 }
 
@@ -262,7 +304,7 @@ function itemLabel(itemId) {
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   호스트 보관 — 장비(가방 미착용) · 재료(S.mats)  [같은 24칸 제한]
+   호스트 보관 — 장비(가방 미착용) · 재료(S.mats)  [같은 48칸 제한]
    ═══════════════════════════════════════════════════════════════════════════ */
 function gearIconUrl(it) {
   try {
@@ -283,7 +325,7 @@ export function depositGear(backpackIndex) {
   const idx = backpackIndex | 0;
   const it = S.backpack[idx];
   if (!it) return { ok: false, error: 'ITEM_NOT_FOUND', message: '가방에 없는 장비다' };
-  if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 24칸이 가득 찼다' };
+  if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
   const uid = nextHostUid('gear');
   SNAP.host.items.push({
     uid: uid, kind: 'gear', key: String(it.id || ''), name: String(it.name || '장비'),
@@ -293,8 +335,8 @@ export function depositGear(backpackIndex) {
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_gear', uid: uid, itemId: it.id || null, at: Date.now() };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에 맡김 — ' + (it.name || '장비') + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에 맡김 — ' + (it.name || '장비') + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
   return { ok: true, uid: uid, name: it.name || '장비', gearId: it.id || null };
 }
@@ -312,8 +354,8 @@ export function withdrawGear(uid) {
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_gear', uid: uid, itemId: h.key, at: Date.now() };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에서 꺼냄 — ' + h.name + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에서 꺼냄 — ' + h.name + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
   return { ok: true, uid: uid, name: h.name, gearId: h.key };
 }
@@ -333,7 +375,7 @@ export function depositMaterial(key, qty) {
     moved = Math.min(n, 99 - stack.qty);
     stack.qty += moved;
   } else {
-    if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 24칸이 가득 찼다' };
+    if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
     moved = n;
     SNAP.host.items.push({ uid: nextHostUid('mat'), kind: 'material', key: key, name: MAT_LABEL[key], qty: moved, depositedBy: charIdNow(), snapshot: null });
   }
@@ -342,8 +384,8 @@ export function depositMaterial(key, qty) {
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_material', key: key, qty: moved, at: Date.now() };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
   return { ok: true, key: key, qty: moved, name: MAT_LABEL[key] };
 }
@@ -362,43 +404,68 @@ export function withdrawMaterial(uid, qty) {
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_material', key: h.key, qty: n, at: Date.now() };
   persistStash();
-  sfx('ui');
-  toast('공유 창고에서 꺼냄 — ' + h.name + ' ×' + n + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  ping('ui');
+  say('공유 창고에서 꺼냄 — ' + h.name + ' ×' + n + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
   return { ok: true, uid: uid, key: h.key, qty: n, name: h.name };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   목록 조회 (UI · QA 공용)
+   목록 조회 (UI · QA 공용) — 각 항목에 하단 선택 바용 한 줄 detail(능력치·효과) 포함
    ═══════════════════════════════════════════════════════════════════════════ */
+function gearStatLine(snap) {
+  const s = snap && snap.stats;
+  if (s && typeof s === 'object') {
+    const out = [];
+    if (s.atk) out.push('공격 +' + s.atk);
+    if (s.def) out.push('방어 +' + s.def);
+    if (s.hp) out.push('최대 HP +' + s.hp);
+    if (s.mp) out.push('최대 MP +' + s.mp);
+    if (s.crit) out.push('치명타 +' + Math.round(s.crit * 100) + '%');
+    if (s.speed) out.push('이동속도 +' + s.speed);
+    if (out.length) return out.join(' · ');
+  }
+  if (snap && snap.sig) return String(snap.sig);
+  return '능력치 없음';
+}
+function bookDetailText(sk) {
+  if (!sk) return '';
+  let eff = '';
+  try { eff = (J().skillEffectText && J().skillEffectText(sk.id)) || ''; } catch (e) {}
+  const where = sk.category === 'shared_aura' ? '공통 보조 오라' : J().branchNameKo(sk.branchId);
+  return where + (eff ? ' · ' + eff : '');
+}
 function canonItemView(it) {
   const skillItem = SKILL_ITEM_BY_ITEM_ID[it.itemId] || null;
-  let name = it.itemId; let rarity = 'rare'; let sub = ''; let icon = null; let skillId = it.skillId || null;
+  let name = it.itemId; let rarity = 'rare'; let sub = ''; let icon = null; let skillId = it.skillId || null; let detail = '';
   if (skillItem) {
     const sk = SKILL_CATALOG[skillItem.skillId];
     name = '「' + (J().displayName(skillItem.skillId) || sk.nameKo) + '」 ' + (skillItem.kind === 'aura_book' ? '오라 스킬책' : '스킬책');
     rarity = sk.rarity;
     sub = sk.category === 'shared_aura' ? '공통 보조 오라 · 전 직업 공용' : (CLASS_KO[sk.hostClassId] + ' · ' + J().branchNameKo(sk.branchId));
+    detail = bookDetailText(sk);
     icon = J().bookIconUrl(it.itemId);
     skillId = skillItem.skillId;
   } else if (SKILL_BOOK_CHOICE_CATALOG[it.itemId]) {
     const ch = SKILL_BOOK_CHOICE_CATALOG[it.itemId];
     name = '기본 스킬책 선택권 (' + RARITY_KO[ch.rarity] + ')'; rarity = ch.rarity; sub = '스킬 미지정 선택권';
+    detail = '스킬 미지정 선택권 · 2막에서 개방';
     icon = J().bookIconUrl(it.itemId);
   } else if (it.itemId === CHANGE_SCROLL_ITEM_ID) {
     name = '전직 변경권'; rarity = 'rare'; sub = '같은 직업 안에서 갈래 변경'; icon = J().bookIconUrl(CHANGE_SCROLL_ITEM_ID);
+    detail = '같은 직업 안에서 갈래 변경';
   }
-  return { uid: it.itemUid, kind: 'canon', itemId: it.itemId, name: name, rarity: rarity, rarityKo: RARITY_KO[rarity] || rarity, sub: sub, qty: it.qty, depositedBy: it.depositedBy, icon: icon, skillId: skillId };
+  return { key: 'c:' + it.itemUid, uid: it.itemUid, kind: 'canon', itemId: it.itemId, name: name, rarity: rarity, rarityKo: RARITY_KO[rarity] || rarity, sub: sub, detail: detail, qty: it.qty, depositedBy: it.depositedBy, icon: icon, skillId: skillId };
 }
 function hostItemView(h) {
   if (h.kind === 'gear') {
     const snap = h.snapshot || {};
     const rk = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'set', 'unique', 'mythic'].indexOf(snap.rarity) >= 0 ? snap.rarity : (snap.rarity || 'common');
     const rarityKo = ({ common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설', set: '세트', unique: '유니크', mythic: '신화' })[rk] || rk;
-    return { uid: h.uid, kind: 'host', hostKind: 'gear', itemId: h.key, name: h.name, rarity: rk, rarityKo: rarityKo, sub: '장비 · ' + (CLASS_KO[String(h.depositedBy || '').replace('char_', '')] || '여정') + ' 보관', qty: 1, depositedBy: h.depositedBy, icon: gearIconUrl(snap) };
+    return { key: 'h:' + h.uid, uid: h.uid, kind: 'host', hostKind: 'gear', itemId: h.key, name: h.name, rarity: rk, rarityKo: rarityKo, sub: '장비 · ' + (CLASS_KO[String(h.depositedBy || '').replace('char_', '')] || '여정') + ' 보관', detail: gearStatLine(snap), qty: 1, depositedBy: h.depositedBy, icon: gearIconUrl(snap) };
   }
   const mi = MAT_ICON[h.key];
-  return { uid: h.uid, kind: 'host', hostKind: 'material', itemId: h.key, name: h.name || MAT_LABEL[h.key] || h.key, rarity: 'common', rarityKo: '재료', sub: '재료', qty: h.qty, depositedBy: h.depositedBy, icon: mi ? iconPath(mi) : null };
+  return { key: 'h:' + h.uid, uid: h.uid, kind: 'host', hostKind: 'material', itemId: h.key, name: h.name || MAT_LABEL[h.key] || h.key, rarity: 'common', rarityKo: '재료', sub: '재료', detail: '보관 ×' + h.qty + ' · 강화/복구/요리 재료', qty: h.qty, depositedBy: h.depositedBy, icon: mi ? iconPath(mi) : null };
 }
 
 export function listStash(filter) {
@@ -424,14 +491,14 @@ export function listCarried(filter) {
   if (S && Array.isArray(S.backpack)) {
     S.backpack.forEach(function (it, i) {
       if (f !== 'all' && f !== 'gear') return;
-      out.push({ source: 'gear', idx: i, uid: null, name: it.name || (it.id || '장비'), sub: '장비 · 가방', qty: 1, rarity: it.rarity || 'common', icon: gearIconUrl(it) });
+      out.push({ key: 'g:' + i, source: 'gear', idx: i, uid: null, name: it.name || (it.id || '장비'), sub: '장비 · 가방', detail: gearStatLine(it), qty: 1, rarity: it.rarity || 'common', rarityKo: ({ common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설', set: '세트', unique: '유니크', mythic: '신화' })[it.rarity] || (it.rarity || '일반'), icon: gearIconUrl(it) });
     });
   }
   if (S && S.mats) {
     MAT_ORDER.forEach(function (k) {
       if (f !== 'all' && f !== 'material') return;
       const n = S.mats[k] | 0; if (n <= 0) return;
-      out.push({ source: 'material', idx: null, uid: null, key: k, name: MAT_LABEL[k], sub: '재료', qty: n, rarity: 'common', icon: MAT_ICON[k] ? iconPath(MAT_ICON[k]) : null });
+      out.push({ key: 'm:' + k, source: 'material', idx: null, uid: null, matKey: k, name: MAT_LABEL[k], sub: '재료', detail: '보유 ×' + n + ' · 강화/복구/요리 재료', qty: n, rarity: 'common', rarityKo: '재료', icon: MAT_ICON[k] ? iconPath(MAT_ICON[k]) : null });
     });
   }
   if (f === 'all' || f === 'book' || f === 'scroll') {
@@ -440,22 +507,96 @@ export function listCarried(filter) {
       if (!si) return;
       const sk = SKILL_CATALOG[si.skillId];
       if (f === 'scroll') return;
-      out.push({ source: 'book', idx: null, uid: b.uid, name: '「' + (J().displayName(si.skillId) || sk.nameKo) + '」 ' + (si.kind === 'aura_book' ? '오라 스킬책' : '스킬책'), sub: (sk.category === 'shared_aura' ? '공통 보조 오라' : (CLASS_KO[sk.hostClassId] + ' · ' + J().branchNameKo(sk.branchId))) + ' · ' + RARITY_KO[sk.rarity], qty: 1, rarity: sk.rarity, icon: J().bookIconUrl(b.itemId), skillId: si.skillId });
+      out.push({ key: 'b:' + b.uid, source: 'book', idx: null, uid: b.uid, name: '「' + (J().displayName(si.skillId) || sk.nameKo) + '」 ' + (si.kind === 'aura_book' ? '오라 스킬책' : '스킬책'), sub: (sk.category === 'shared_aura' ? '공통 보조 오라' : (CLASS_KO[sk.hostClassId] + ' · ' + J().branchNameKo(sk.branchId))) + ' · ' + RARITY_KO[sk.rarity], detail: bookDetailText(sk), qty: 1, rarity: sk.rarity, rarityKo: RARITY_KO[sk.rarity], icon: J().bookIconUrl(b.itemId), skillId: si.skillId });
     });
     Object.keys(job.scrolls).forEach(function (uid) {
       const sc = job.scrolls[uid];
       if (!(sc && sc.qty === 1 && !sc.consumed)) return;
-      out.push({ source: 'scroll', idx: null, uid: uid, name: '전직 변경권', sub: '희귀 · 같은 직업 안에서 갈래 변경', qty: 1, rarity: 'rare', icon: J().bookIconUrl(CHANGE_SCROLL_ITEM_ID) });
+      out.push({ key: 's:' + uid, source: 'scroll', idx: null, uid: uid, name: '전직 변경권', sub: '희귀 · 같은 직업 안에서 갈래 변경', detail: '같은 직업 안에서 갈래 변경', qty: 1, rarity: 'rare', rarityKo: '희귀', icon: J().bookIconUrl(CHANGE_SCROLL_ITEM_ID) });
     });
   }
   return out;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   UI — 공유 창고 창 (#a1StashWin)
+   그룹 일괄 이동 — 선택한 칸들을 한 번에 맡기기 / 꺼내기
    ═══════════════════════════════════════════════════════════════════════════ */
-const UI = { open: false, filter: 'all', lastAction: null, opens: 0, msg: '' };
+function gearKeyIndex(k) {
+  if (typeof k !== 'string' || k.indexOf('g:') !== 0) return -1;
+  const n = parseInt(k.slice(2), 10);
+  return Number.isFinite(n) ? n : -1;
+}
+export function depositBatch(keys) {
+  loadStash();
+  const list = Array.isArray(keys) ? keys.slice() : [];
+  if (!list.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
+  /* 장비는 가방 인덱스가 밀리지 않게 뒤에서부터 맡긴다 */
+  const ordered = list.slice().sort(function (a, b) { return gearKeyIndex(b) - gearKeyIndex(a); });
+  let moved = 0; let lastErr = null;
+  QUIET = true;
+  try {
+    for (let i = 0; i < ordered.length; i++) {
+      const k = ordered[i]; let r = null;
+      if (k.indexOf('g:') === 0) r = depositGear(gearKeyIndex(k));
+      else if (k.indexOf('m:') === 0) r = depositMaterial(k.slice(2), 99);
+      else if (k.indexOf('b:') === 0 || k.indexOf('s:') === 0) r = depositBook(k.slice(2));
+      else r = { ok: false, error: 'UNKNOWN_KEY', message: '알 수 없는 물건이다' };
+      if (r && r.ok) moved += 1; else { lastErr = r; if (r && r.error === 'STASH_FULL') break; }
+    }
+  } finally { QUIET = false; }
+  const failed = list.length - moved;
+  let msg = '';
+  if (moved > 0) { sfx('ui'); toast('공유 창고에 ' + moved + '개 맡김 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 자리 부족으로 남음') : '')); }
+  if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 맡기지 못했다';
+  return { ok: moved > 0, moved: moved, failed: failed, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
+}
+export function withdrawBatch(uids) {
+  loadStash();
+  const list = Array.isArray(uids) ? uids.filter(function (x) { return typeof x === 'string'; }) : [];
+  if (!list.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
+  let moved = 0; let lastErr = null;
+  QUIET = true;
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const uid = list[i]; let r = null;
+      if (CANON.items.some(function (it) { return it.itemUid === uid; })) r = withdrawCanonical(uid);
+      else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'gear'; })) r = withdrawGear(uid);
+      else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'material'; })) r = withdrawMaterial(uid, null);
+      else r = { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
+      if (r && r.ok) moved += 1; else lastErr = r;
+    }
+  } finally { QUIET = false; }
+  const failed = list.length - moved;
+  let msg = '';
+  if (moved > 0) { sfx('ui'); toast('공유 창고에서 ' + moved + '개 꺼냄 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 꺼내지 못함') : '')); }
+  if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 꺼내지 못했다';
+  return { ok: moved > 0, moved: moved, failed: failed, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   UI — 공유 창고 창 v2 (#a1StashWin)
+     · 좌 내 가방 ↔ 우 공유 창고 나란히 (6×4 정사각 격자 · 반투명 다크 글래스)
+     · 우측 상단 색상 폴더 탭: 전체(골드) · 장비(은청) · 스킬책(사파이어) · 재료(앰버)
+     · [창고 1] [창고 2] 2페이지 × 24칸 = 48칸
+     · [선택] 그룹 다중 선택 → [전체 선택] → 하단 [N개 한 번에 맡기기 / 꺼내기]
+     · 단일 선택 시 하단 바: 아이콘 + 이름 + 등급 배지 + 핵심 능력치·효과 1줄 + [맡기기/꺼내기]
+   ═══════════════════════════════════════════════════════════════════════════ */
+const UI = {
+  open: false, filter: 'all', page: 0,
+  selectMode: false, selCarry: {}, selStash: {}, selSide: null, lastSide: 'stash', lastPick: null,
+  focus: null, lastAction: null, opens: 0, msg: '',
+};
+const LAST = { carry: [], carryAll: [], stashAll: [], stashPage: [] };
+const FILTERS = Object.freeze([
+  { key: 'all', label: '전체' },
+  { key: 'gear', label: '장비' },
+  { key: 'book', label: '스킬책' },
+  { key: 'material', label: '재료' },
+]);
 function $(id) { return doc ? doc.getElementById(id) : null; }
+function selCount(map) { return Object.keys(map || {}).length; }
+function clearSelection() { UI.selCarry = {}; UI.selStash = {}; UI.selSide = null; UI.lastPick = null; }
+function clearFocus() { UI.focus = null; }
 
 function ensureStashDom() {
   if (!doc || $('a1StashWin')) return;
@@ -469,105 +610,311 @@ function ensureStashDom() {
         '<div class="st-cur" id="a1StCur"></div>' +
         '<button type="button" class="st-x" id="a1StClose" aria-label="공유 창고 닫기">✕</button>' +
       '</header>' +
-      '<nav class="st-tabs" id="a1StTabs" role="tablist"></nav>' +
       '<div class="st-body"><div class="st-cols">' +
-        '<section class="st-col" aria-label="내 소지품"><div class="st-colh"><b>내 소지품</b><span>가방 · 재료 · 스킬책</span><span class="chip" id="a1StCarryChip"></span></div><div class="st-list" id="a1StCarry"></div></section>' +
-        '<section class="st-col" aria-label="공유 창고"><div class="st-colh"><b>공유 창고</b><span>계정 공용 · 4캐릭터</span><span class="chip" id="a1StSlotsChip"></span></div><div class="st-list" id="a1StItems"></div></section>' +
+        '<section class="st-col st-col-bag" aria-label="내 가방">' +
+          '<div class="st-baghead"><b>내 가방</b><span class="st-chip" id="a1StCarryChip"></span></div>' +
+          '<div class="st-gridwrap"><div class="st-grid" id="a1StCarry" role="grid" aria-label="내 가방 6×4 격자"></div></div>' +
+          '<div class="st-bagfoot" id="a1StCarryMore"></div>' +
+        '</section>' +
+        '<div class="st-div" aria-hidden="true"><i>◆</i></div>' +
+        '<section class="st-col st-col-stash" aria-label="공유 창고">' +
+          '<div class="st-stashhead"><b>공유 창고</b><span class="st-slots" id="a1StSlotsChip"></span></div>' +
+          '<nav class="st-ftabs" id="a1StTabs" role="tablist" aria-label="보관 종류"></nav>' +
+          '<div class="st-panel">' +
+            '<div class="st-pagerow">' +
+              '<div class="st-pages" id="a1StPages" role="tablist" aria-label="창고 페이지"></div>' +
+              '<div class="st-pagetools">' +
+                '<button type="button" class="st-mini" id="a1StSelAll" aria-label="보이는 물건 전체 선택">전체 선택</button>' +
+                '<button type="button" class="st-mini" id="a1StSelMode" aria-pressed="false" aria-label="그룹 선택 모드">≡ 선택</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="st-gridwrap"><div class="st-grid" id="a1StItems" role="grid" aria-label="공유 창고 6×4 격자"></div></div>' +
+          '</div>' +
+        '</section>' +
       '</div></div>' +
-      '<div class="st-note" id="a1StNote"></div>' +
+      '<footer class="st-foot" id="a1StFoot"></footer>' +
     '</div></div>';
   doc.body.appendChild(div);
-  div.addEventListener('click', function (ev) {
-    const t = ev.target;
-    if (t === div) { close(); return; }
-    const tab = t.closest ? t.closest('[data-st-tab]') : null;
-    if (tab) { UI.filter = tab.getAttribute('data-st-tab'); render(); return; }
-    const act = t.closest ? t.closest('[data-st-act]') : null;
-    if (act) { doAction(act.getAttribute('data-st-act'), act.getAttribute('data-st-arg') || '', act.getAttribute('data-st-arg2') || ''); return; }
-  });
+  div.addEventListener('click', onRootClick);
   const x = $('a1StClose'); if (x) x.addEventListener('click', function () { close(); });
   doc.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && UI.open) close(); });
 }
-function tabsDef() {
-  return [{ key: 'all', label: '전체' }, { key: 'gear', label: '장비' }, { key: 'book', label: '스킬책' }, { key: 'material', label: '재료' }];
+
+function onRootClick(ev) {
+  const t = ev.target; if (!t || !t.closest) return;
+  if (t.id === 'a1StashWin') { close(); return; }
+  const ft = t.closest('[data-st-tab]'); if (ft) { setFilter(ft.getAttribute('data-st-tab')); return; }
+  const pg = t.closest('[data-st-page]'); if (pg) { setPage(parseInt(pg.getAttribute('data-st-page'), 10) || 0); return; }
+  const cell = t.closest('[data-st-cell]'); if (cell) { onCellClick(cell); return; }
+  if (t.closest('#a1StSelMode')) { setSelectMode(!UI.selectMode); return; }
+  if (t.closest('#a1StSelAll')) { onSelectAll(); return; }
+  if (t.closest('[data-st-act]')) { onFootAction(); return; }
 }
-function renderStashTabs() {
-  const tabs = $('a1StTabs'); if (!tabs) return;
-  tabs.innerHTML = tabsDef().map(function (t) {
-    return '<button type="button" role="tab" class="st-tab' + (UI.filter === t.key ? ' on' : '') + '" data-st-tab="' + t.key + '" aria-selected="' + (UI.filter === t.key ? 'true' : 'false') + '">' + esc(t.label) + '</button>';
-  }).join('');
+
+export function setFilter(f) {
+  if (['all', 'gear', 'book', 'material'].indexOf(f) < 0) return UI.filter;
+  UI.filter = f; UI.page = 0;
+  clearSelection(); clearFocus();
+  if (UI.open) { ping('ui'); render(); }
+  return UI.filter;
 }
-function itemRowHtml(v, action, arg, arg2, btnLabel, disabled, titleKo) {
-  const pic = v.icon
-    ? '<img src="' + esc(v.icon) + '" alt="" aria-hidden="true" draggable="false" onerror="this.style.display=\'none\'">'
-    : '<span class="glyph" aria-hidden="true">' + esc((v.name || '?').charAt(0)) + '</span>';
-  return '<div class="st-item r-' + esc(v.rarity || 'common') + '" data-st-uid="' + esc(v.uid || '') + '">' +
-    '<span class="pic">' + pic + '</span>' +
-    '<span class="tx"><b>' + esc(v.name) + '</b><small><span class="r">' + esc(v.rarityKo || '') + '</span>' + (v.sub ? ' · ' + esc(v.sub) : '') + '</small></span>' +
-    '<span class="qty">' + (v.qty > 1 ? ('×' + v.qty) : '') + '</span>' +
-    '<button type="button" class="jc-btn sm" data-st-act="' + action + '" data-st-arg="' + esc(arg) + '"' + (arg2 ? ' data-st-arg2="' + esc(arg2) + '"' : '') + (disabled ? ' disabled' : '') + ' aria-label="' + esc(titleKo || (btnLabel + ' ' + v.name)) + '">' + esc(btnLabel) + '</button>' +
-  '</div>';
+export function setPage(p) {
+  UI.page = Math.max(0, Math.min(PAGE_COUNT - 1, p | 0));
+  clearFocus();
+  if (UI.open) { ping('ui'); render(); }
+  return UI.page;
 }
-function render() {
-  ensureStashDom();
-  loadStash();
-  const cur = $('a1StCur');
-  const sl = slotsInfo();
-  const A = a1(); const S = A && A.S;
-  if (cur) cur.innerHTML = '<span>계정 <b>공용</b> · ' + esc(CLASS_KO[J().getState().classId]) + ' 캐릭터</span><span>보관 칸 <b>' + sl.used + ' / ' + sl.max + '</b></span><span>골드 <b>' + (S ? (S.gold | 0) : 0) + ' G</b></span>';
-  renderStashTabs();
-  const carry = listCarried(UI.filter);
-  const stored = listStash(UI.filter);
-  const carryEl = $('a1StCarry'); const itemsEl = $('a1StItems');
-  if ($('a1StSlotsChip')) $('a1StSlotsChip').textContent = sl.used + ' / ' + sl.max + '칸';
-  if ($('a1StCarryChip')) $('a1StCarryChip').textContent = carry.length + '종';
-  if (carryEl) {
-    carryEl.innerHTML = carry.length ? carry.map(function (v) {
-      if (v.source === 'gear') return itemRowHtml(v, 'deposit-gear', String(v.idx), '', '맡기기', sl.free <= 0, '공유 창고에 맡기기 — ' + v.name);
-      if (v.source === 'material') return itemRowHtml(v, 'deposit-mat', v.key, String(v.qty), '맡기기', sl.free <= 0, '공유 창고에 맡기기 — ' + v.name);
-      return itemRowHtml(v, 'deposit-item', v.uid, '', '맡기기', sl.free <= 0, '공유 창고에 맡기기 — ' + v.name);
-    }).join('') : '<div class="st-empty">이 갈래(필터)에 맡길 수 있는 물건이 없다.</div>';
+export function setSelectMode(on) {
+  UI.selectMode = !!on;
+  clearSelection(); clearFocus();
+  if (UI.open) { ping('ui'); render(); }
+  return UI.selectMode;
+}
+
+function onCellClick(el) {
+  const side = el.getAttribute('data-side');
+  UI.lastSide = side;
+  const has = el.getAttribute('data-has') === '1';
+  if (!has) {
+    if (!UI.selectMode) { clearFocus(); render(); }
+    return;
   }
-  if (itemsEl) {
-    itemsEl.innerHTML = stored.length ? stored.map(function (v) {
-      if (v.kind === 'canon') return itemRowHtml(v, 'withdraw-canon', v.uid, '', '꺼내기', false, '공유 창고에서 꺼내기 — ' + v.name);
-      if (v.hostKind === 'gear') return itemRowHtml(v, 'withdraw-gear', v.uid, '', '꺼내기', false, '공유 창고에서 꺼내기 — ' + v.name);
-      return itemRowHtml(v, 'withdraw-mat', v.uid, '', '꺼내기', false, '공유 창고에서 꺼내기 — ' + v.name);
-    }).join('') : '<div class="st-empty">공유 창고가 비어 있다.<br>왼쪽 소지품에서 [맡기기]를 누르면 계정 공용으로 보관된다.</div>';
+  const key = el.getAttribute('data-key');
+  if (UI.selectMode) {
+    if (UI.selSide && UI.selSide !== side) { UI.selCarry = {}; UI.selStash = {}; }
+    UI.selSide = side;
+    const map = side === 'carry' ? UI.selCarry : UI.selStash;
+    if (map[key]) delete map[key]; else map[key] = true;
+    if (selCount(map) === 0) UI.selSide = null;
+    UI.lastPick = { side: side, key: key };
+  } else {
+    if (UI.focus && UI.focus.side === side && UI.focus.key === key) clearFocus();
+    else UI.focus = { side: side, key: key };
   }
-  const note = $('a1StNote');
-  if (note) {
-    let msg = UI.msg ? (esc(UI.msg) + ' · ') : '';
-    msg += '<b>계정 공용 ' + sl.max + '칸</b> — 전사·궁수·마법사·도적 4캐릭터가 함께 쓴다. 스킬책·공통 오라 책·전직 변경권은 정본 원장(1권 = 고유 번호 1개 · 원장 개정 ' + CANON.revision + ')으로, 장비·재료는 같은 칸을 나눠 보관한다.';
-    note.innerHTML = msg;
-  }
+  ping('ui'); render();
 }
-function doAction(act, arg, arg2) {
+
+function onSelectAll() {
+  const side = UI.selSide || UI.lastSide || 'stash';
+  if (side === 'carry') {
+    UI.selCarry = {};
+    (LAST.carry || []).forEach(function (v) { if (v && v.key) UI.selCarry[v.key] = true; });
+    if (selCount(UI.selCarry) === 0) UI.selSide = null;
+    else { UI.selSide = 'carry'; UI.selStash = {}; UI.lastPick = { side: 'carry', key: Object.keys(UI.selCarry)[0] }; }
+  } else {
+    UI.selStash = {};
+    (LAST.stashPage || []).forEach(function (v) { if (v && v.key) UI.selStash[v.key] = true; });
+    if (selCount(UI.selStash) === 0) UI.selSide = null;
+    else { UI.selSide = 'stash'; UI.selCarry = {}; UI.lastPick = { side: 'stash', key: Object.keys(UI.selStash)[0] }; }
+  }
+  ping('ui'); render();
+}
+
+function focusView() {
+  if (!UI.focus) return null;
+  const pool = UI.focus.side === 'carry' ? LAST.carryAll : LAST.stashAll;
+  return pool.filter(function (v) { return v.key === UI.focus.key; })[0] || null;
+}
+
+function onFootAction() {
   let r = null;
-  if (act === 'deposit-gear') r = depositGear(Number(arg));
-  else if (act === 'deposit-mat') r = depositMaterial(arg, Number(arg2) || 1);
-  else if (act === 'deposit-item') r = depositBook(arg);
-  else if (act === 'withdraw-canon') r = withdrawCanonical(arg);
-  else if (act === 'withdraw-gear') r = withdrawGear(arg);
-  else if (act === 'withdraw-mat') r = withdrawMaterial(arg, null);
-  UI.lastAction = r ? { act: act, arg: arg, ok: !!r.ok, error: r.error || null, message: r.message || null, at: Date.now() } : null;
-  if (r && !r.ok) { UI.msg = r.message || '처리하지 못했다'; if (r.message) toast(r.message); sfx('ui'); }
-  else UI.msg = '';
+  if (UI.selectMode) {
+    const side = UI.selSide;
+    if (!side) return;
+    if (side === 'carry') {
+      const keys = Object.keys(UI.selCarry); if (!keys.length) return;
+      r = depositBatch(keys);
+      UI.lastAction = r ? { act: 'deposit-batch', n: keys.length, ok: !!r.ok, moved: r.moved || 0, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+    } else {
+      const keys = Object.keys(UI.selStash); if (!keys.length) return;
+      const uids = (LAST.stashAll || []).filter(function (v) { return keys.indexOf(v.key) >= 0 && v.uid; }).map(function (v) { return v.uid; });
+      r = withdrawBatch(uids);
+      UI.lastAction = r ? { act: 'withdraw-batch', n: uids.length, ok: !!r.ok, moved: r.moved || 0, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+    }
+  } else {
+    if (!UI.focus) return;
+    const side = UI.focus.side; const key = UI.focus.key;
+    const pool = side === 'carry' ? LAST.carryAll : LAST.stashAll;
+    const v = pool.filter(function (x) { return x.key === key; })[0];
+    if (!v) { clearFocus(); render(); return; }
+    if (side === 'carry') {
+      if (v.source === 'gear') r = depositGear(v.idx);
+      else if (v.source === 'material') r = depositMaterial(v.matKey || v.key, v.qty);
+      else r = depositBook(v.uid);
+      UI.lastAction = r ? { act: 'deposit-' + v.source, key: key, ok: !!r.ok, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+    } else {
+      if (v.kind === 'canon') r = withdrawCanonical(v.uid);
+      else if (v.hostKind === 'gear') r = withdrawGear(v.uid);
+      else r = withdrawMaterial(v.uid, null);
+      UI.lastAction = r ? { act: 'withdraw-' + (v.hostKind || 'canon'), key: key, ok: !!r.ok, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+    }
+  }
+  if (r && !r.ok) { UI.msg = r.message || '처리하지 못했다'; if (r.message) toast(r.message); ping('ui'); }
+  else UI.msg = (r && r.message) || '';
+  clearSelection(); clearFocus();
   render();
   try { const A = a1(); if (r && r.ok && A && A.saveNow) A.saveNow(); } catch (e) {}
 }
 
+function cellHtml(side, v) {
+  if (!v) {
+    return '<button type="button" class="st-cell" data-st-cell="1" data-side="' + side + '" data-has="0" tabindex="-1" aria-label="빈 칸"></button>';
+  }
+  const selected = side === 'carry' ? !!UI.selCarry[v.key] : !!UI.selStash[v.key];
+  const focused = !UI.selectMode && UI.focus && UI.focus.side === side && UI.focus.key === v.key;
+  const pic = v.icon
+    ? '<img src="' + esc(v.icon) + '" alt="" aria-hidden="true" draggable="false" onerror="this.style.display=\'none\'">'
+    : '<span class="glyph" aria-hidden="true">' + esc((v.name || '?').charAt(0)) + '</span>';
+  const qty = v.qty > 1 ? '<span class="qty">×' + esc(v.qty) + '</span>' : '';
+  const label = v.name + (v.rarityKo ? ' · ' + v.rarityKo : '') + (v.qty > 1 ? ' ×' + v.qty : '');
+  return '<button type="button" class="st-cell has r-' + esc(v.rarity || 'common') + (selected ? ' sel' : '') + (focused ? ' focus' : '') + '"' +
+    ' data-st-cell="1" data-side="' + side + '" data-key="' + esc(v.key) + '" data-has="1" data-uid="' + esc(v.uid || '') + '"' +
+    ' aria-pressed="' + (selected ? 'true' : 'false') + '" aria-label="' + esc(label) + '">' +
+    pic + qty + '<span class="chk" aria-hidden="true">✓</span></button>';
+}
+
+function renderFolderTabs() {
+  const tabs = $('a1StTabs'); if (!tabs) return;
+  tabs.innerHTML = FILTERS.map(function (t) {
+    return '<button type="button" role="tab" class="st-ftab f-' + t.key + (UI.filter === t.key ? ' on' : '') + '" data-st-tab="' + t.key + '" aria-selected="' + (UI.filter === t.key ? 'true' : 'false') + '">' + esc(t.label) + '</button>';
+  }).join('');
+}
+
+function renderPages() {
+  const pagesEl = $('a1StPages');
+  const counts = [0, 1].map(function (p) { return LAST.stashAll.slice(p * SLOTS_PER_PAGE, p * SLOTS_PER_PAGE + SLOTS_PER_PAGE).length; });
+  if (pagesEl) {
+    pagesEl.innerHTML = [0, 1].map(function (p) {
+      return '<button type="button" role="tab" class="st-page' + (UI.page === p ? ' on' : '') + '" data-st-page="' + p + '" aria-selected="' + (UI.page === p ? 'true' : 'false') + '" aria-label="창고 ' + (p + 1) + ' — ' + counts[p] + '칸 사용">창고 ' + (p + 1) + '</button>';
+    }).join('<span class="st-dot" aria-hidden="true">·</span>');
+  }
+  const selModeBtn = $('a1StSelMode');
+  if (selModeBtn) {
+    selModeBtn.classList.toggle('on', UI.selectMode);
+    selModeBtn.setAttribute('aria-pressed', UI.selectMode ? 'true' : 'false');
+  }
+  const selAllBtn = $('a1StSelAll');
+  if (selAllBtn) {
+    selAllBtn.classList.toggle('is-hidden', !UI.selectMode);
+    const side = UI.selSide || UI.lastSide || 'stash';
+    selAllBtn.setAttribute('aria-label', side === 'carry' ? '내 가방 물건 전체 선택' : ('공유 창고 ' + (UI.page + 1) + '페이지 물건 전체 선택'));
+  }
+}
+
+function renderFooter() {
+  const foot = $('a1StFoot'); if (!foot) return;
+  const sl = slotsInfo();
+  let item = null; let title = ''; let detail = ''; let badge = ''; let rarity = 'common';
+  let btnText = '물건을 선택하십시오'; let btnDis = true;
+  if (UI.selectMode) {
+    const side = UI.selSide;
+    const count = side === 'carry' ? selCount(UI.selCarry) : (side === 'stash' ? selCount(UI.selStash) : 0);
+    if (count === 0) {
+      title = '그룹 선택'; detail = '칸을 눌러 물건을 고르십시오 — 한쪽 물건을 여러 개 고르면 한 번에 옮긴다';
+      btnText = '선택한 물건 없음'; btnDis = true;
+    } else {
+      const pool = side === 'carry' ? LAST.carryAll : LAST.stashAll;
+      const map = side === 'carry' ? UI.selCarry : UI.selStash;
+      const pickKey = (UI.lastPick && UI.lastPick.side === side && map[UI.lastPick.key]) ? UI.lastPick.key : Object.keys(map)[0];
+      item = pool.filter(function (v) { return v.key === pickKey; })[0] || null;
+      if (item) { badge = item.rarityKo || ''; rarity = item.rarity || 'common'; }
+      if (count === 1 && item) {
+        title = item.name; detail = item.detail || '';
+      } else {
+        title = count + '개 선택됨';
+        detail = item ? ((side === 'carry' ? '가방' : '창고') + ' 물건 ' + count + '개 — 마지막 선택: ' + item.name) : '';
+      }
+      if (side === 'carry') {
+        btnText = count + '개 한 번에 맡기기'; btnDis = sl.free <= 0;
+        if (sl.free <= 0) detail = '공유 창고 48칸이 가득 찼다';
+      } else {
+        btnText = count + '개 한 번에 꺼내기'; btnDis = false;
+      }
+    }
+  } else {
+    const v = focusView();
+    if (v) {
+      item = v; title = v.name; badge = v.rarityKo || ''; rarity = v.rarity || 'common'; detail = v.detail || '';
+      if (v.source) {
+        btnText = '맡기기'; btnDis = sl.free <= 0;
+        if (sl.free <= 0) detail = '공유 창고 48칸이 가득 찼다';
+      } else { btnText = '꺼내기'; btnDis = false; }
+    } else {
+      title = '물건을 선택하십시오'; detail = '칸을 누르면 이름 · 등급 · 능력치가 여기에 표시된다'; btnText = '맡기기 / 꺼내기'; btnDis = true;
+    }
+  }
+  const iconHtml = item && item.icon
+    ? '<img src="' + esc(item.icon) + '" alt="" aria-hidden="true" draggable="false" onerror="this.style.display=\'none\'">'
+    : '<span class="glyph" aria-hidden="true">' + esc(item ? (item.name || '?').charAt(0) : '◇') + '</span>';
+  foot.innerHTML =
+    '<div class="st-focus' + (item ? (' r-' + esc(rarity)) : ' is-empty') + '">' +
+      '<span class="ficon' + (item ? '' : ' is-empty') + '">' + iconHtml + '</span>' +
+      '<span class="fmeta">' +
+        '<span class="fname">' + esc(title) + (badge ? ' <em class="st-badge">' + esc(badge) + '</em>' : '') + '</span>' +
+        '<span class="fdetail">' + esc(detail) + '</span>' +
+      '</span>' +
+    '</div>' +
+    '<button type="button" class="st-actbtn" data-st-act="foot"' + (btnDis ? ' disabled' : '') + ' aria-label="' + esc(btnText) + '">' + esc(btnText) + '</button>';
+}
+
+function render() {
+  ensureStashDom();
+  loadStash();
+  const sl = slotsInfo();
+  const A = a1(); const S = A && A.S;
+  const cur = $('a1StCur');
+  if (cur) {
+    cur.innerHTML = '<span class="st-acct">계정 <b>공용</b> · ' + esc(CLASS_KO[J().getState().classId]) + '</span>' +
+      '<span class="st-gold"><i class="st-coin" aria-hidden="true"></i><b>' + (S ? (S.gold | 0) : 0) + '</b> G</span>';
+  }
+  renderFolderTabs();
+  const carryAll = listCarried(UI.filter);
+  const carry = carryAll.slice(0, SLOTS_PER_PAGE);
+  const stashAll = listStash(UI.filter);
+  if (UI.page < 0 || UI.page >= PAGE_COUNT) UI.page = 0;
+  const stashPage = stashAll.slice(UI.page * SLOTS_PER_PAGE, UI.page * SLOTS_PER_PAGE + SLOTS_PER_PAGE);
+  LAST.carryAll = carryAll; LAST.carry = carry; LAST.stashAll = stashAll; LAST.stashPage = stashPage;
+  /* 필터·페이지가 바뀌어 안 보이는 물건의 선택/포커스는 정리 */
+  Object.keys(UI.selCarry).forEach(function (k) { if (!carryAll.some(function (v) { return v.key === k; })) delete UI.selCarry[k]; });
+  Object.keys(UI.selStash).forEach(function (k) { if (!stashAll.some(function (v) { return v.key === k; })) delete UI.selStash[k]; });
+  if (UI.selSide === 'carry' && selCount(UI.selCarry) === 0) UI.selSide = null;
+  if (UI.selSide === 'stash' && selCount(UI.selStash) === 0) UI.selSide = null;
+  if (UI.focus && !focusView()) clearFocus();
+  const chip = $('a1StCarryChip');
+  if (chip) chip.textContent = carryAll.length + '종' + (carryAll.length > SLOTS_PER_PAGE ? (' · 앞 ' + SLOTS_PER_PAGE + '종') : '');
+  if ($('a1StSlotsChip')) $('a1StSlotsChip').textContent = sl.used + ' / ' + sl.max;
+  const more = $('a1StCarryMore');
+  if (more) more.textContent = carryAll.length > SLOTS_PER_PAGE ? ('가방에 ' + carryAll.length + '종 — 앞 ' + SLOTS_PER_PAGE + '종만 표시. 종류 탭으로 좁혀 보십시오.') : '';
+  const carryEl = $('a1StCarry');
+  if (carryEl) {
+    let h = '';
+    for (let i = 0; i < SLOTS_PER_PAGE; i++) h += cellHtml('carry', carry[i] || null);
+    carryEl.innerHTML = h;
+  }
+  const itemsEl = $('a1StItems');
+  if (itemsEl) {
+    let h = '';
+    for (let i = 0; i < SLOTS_PER_PAGE; i++) h += cellHtml('stash', stashPage[i] || null);
+    itemsEl.innerHTML = h;
+  }
+  renderPages();
+  renderFooter();
+}
+
 export function openStash(opts) {
   ensureStashDom();
-  if (opts && opts.filter) UI.filter = opts.filter;
+  loadStash();
+  if (opts && opts.filter && ['all', 'gear', 'book', 'material'].indexOf(opts.filter) >= 0) UI.filter = opts.filter;
+  if (opts && Number.isFinite(opts.page)) UI.page = Math.max(0, Math.min(PAGE_COUNT - 1, opts.page | 0));
   UI.open = true; UI.opens += 1; UI.msg = '';
+  UI.selectMode = false; clearSelection(); clearFocus();
   const el = $('a1StashWin'); if (el) { el.classList.remove('a1-hidden'); el.setAttribute('aria-hidden', 'false'); }
-  sfx('ui');
+  ping('ui');
   render();
   return true;
 }
 export function close() {
-  UI.open = false; UI.msg = '';
+  UI.open = false; UI.msg = ''; UI.selectMode = false; clearSelection(); clearFocus();
   const el = $('a1StashWin'); if (el) { el.classList.add('a1-hidden'); el.setAttribute('aria-hidden', 'true'); }
   /* 가방이 열려 있었다면 내용(보유 칸·무게)을 최신으로 다시 그린다 */
   try { const A = a1(); if (A && A.bagOpen && A.openBag) A.openBag(); } catch (e) {}
@@ -575,12 +922,22 @@ export function close() {
 }
 export function uiState() {
   const el = $('a1StashWin');
+  const carryHas = doc ? doc.querySelectorAll('#a1StCarry .st-cell.has') : [];
+  const stashHas = doc ? doc.querySelectorAll('#a1StItems .st-cell.has') : [];
   return {
-    open: UI.open, filter: UI.filter, opens: UI.opens, msg: UI.msg, lastAction: UI.lastAction,
+    open: UI.open, filter: UI.filter, page: UI.page, selectMode: UI.selectMode,
+    selCarry: Object.keys(UI.selCarry), selStash: Object.keys(UI.selStash), selSide: UI.selSide,
+    selCount: UI.selSide === 'carry' ? selCount(UI.selCarry) : (UI.selSide === 'stash' ? selCount(UI.selStash) : 0),
+    focus: UI.focus ? Object.assign({}, UI.focus) : null,
+    opens: UI.opens, msg: UI.msg, lastAction: UI.lastAction,
     visible: !!(el && !el.classList.contains('a1-hidden')),
     slots: slotsInfo(), ledger: { revision: CANON ? CANON.revision : null, digest: CANON ? CANON.stateDigest : null },
-    carryRows: ($('a1StCarry') || {}).children ? $('a1StCarry').children.length : 0,
-    stashRows: ($('a1StItems') || {}).children ? $('a1StItems').children.length : 0,
+    carryRows: carryHas.length, stashRows: stashHas.length,
+    carryTotal: LAST.carryAll.length, stashTotal: LAST.stashAll.length,
+    carryCells: doc ? doc.querySelectorAll('#a1StCarry .st-cell').length : 0,
+    stashCells: doc ? doc.querySelectorAll('#a1StItems .st-cell').length : 0,
+    selectedCellCount: doc ? doc.querySelectorAll('#a1StashWin .st-cell.sel').length : 0,
+    footText: ($('a1StFoot') || {}).innerText ? $('a1StFoot').innerText.replace(/\s+/g, ' ').trim() : '',
     texts: el ? el.innerText : '',
   };
 }
@@ -589,7 +946,7 @@ export function uiState() {
    공개 API
    ═══════════════════════════════════════════════════════════════════════════ */
 export const API = {
-  MODULE_ID, MODULE_VERSION, STORAGE_KEY, MAX_SLOTS, ACCOUNT_ID, CHARACTER_IDS, MAT_LABEL,
+  MODULE_ID, MODULE_VERSION, STORAGE_KEY, MAX_SLOTS, SLOTS_PER_PAGE, PAGE_COUNT, GRID_COLS, GRID_ROWS, ACCOUNT_ID, CHARACTER_IDS, MAT_LABEL,
   info: function () {
     loadStash();
     return {
@@ -598,12 +955,13 @@ export const API = {
       slots: slotsInfo(), ledger: { revision: CANON.revision, digest: CANON.stateDigest, items: CANON.items.length, consumedTxIds: CANON.consumedTxIds.length, moduleId: CANON.moduleId, version: CANON.version },
       hostItems: SNAP.host.items.length, stats: clone(SNAP.stats),
       saved: !!(win.localStorage && win.localStorage.getItem(STORAGE_KEY)),
-      ui: { open: UI.open, opens: UI.opens },
+      ui: { open: UI.open, opens: UI.opens, filter: UI.filter, page: UI.page, selectMode: UI.selectMode },
     };
   },
   state: function () { loadStash(); return { canon: clone(CANON), host: clone(SNAP.host), txSeq: SNAP.txSeq, receiptSeq: SNAP.receiptSeq }; },
   slots: slotsInfo, slotsInfo: slotsInfo, listStash, listCarried, ledger: function () { loadStash(); return clone(CANON); },
-  depositBook, withdrawCanonical, depositGear, withdrawGear, depositMaterial, withdrawMaterial,
+  depositBook, withdrawCanonical, depositGear, withdrawGear, depositMaterial, withdrawMaterial, depositBatch, withdrawBatch,
+  setFilter, setPage, setSelectMode,
   open: openStash, close, uiState,
   reload: function () { SNAP = null; CANON = null; loadStash(); return API.info(); },
   qaResetAll: function () { CANON = null; SNAP = freshSnap(); persistStash(); return API.info(); },
