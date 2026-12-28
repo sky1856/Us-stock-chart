@@ -126,14 +126,23 @@ export function createDarkSaltEngine(manifest,host){
   if(guard.busy)throw Error('integration busy');guard.busy=true;running=true;
   try{
    const inv=inventory(await host.inventory(),m.build),rows=makePlan(inv),done=new Set(inv.installed.keys());
+   function invalidateSnapshot(){
+    quarantine();
+    for(const previous of rows){
+     if(previous.status==='applied-isolated'||previous.status==='already-applied'){
+      previous.status='hold';
+      previous.reason='inventory-unconfirmed';
+     }
+    }
+   }
    for(const row of rows){
     if(row.status!=='candidate')continue;
     const r=m.rows.get(row.id);
     if(fatal||guard.quarantined||r.dependsOn.some(d=>!done.has(d))){row.status='hold';row.reason=(fatal||guard.quarantined)?'rollback-failed':'dependency-failed';continue;}
     // Revalidate before begin: no transaction exists yet, so do not call rollback.
     try{const before=inventory(await host.inventory(),m.build);if(!samePolicy(before,inv)||!exactInstalled(before.installed,done))throw Error('inventory or policy drift');}
-    catch(e){quarantine();row.status='hold';row.reason='inventory-drift';row.failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':preflight',stage:'preflight',reason:textError(e),rollbackOk:false});rememberFailure(r.id,row.failure);continue;}
-    let tx=null,stage='begin',rollbackOk=false;
+    catch(e){invalidateSnapshot();row.status='hold';row.reason='inventory-drift';row.failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':preflight',stage:'preflight',reason:textError(e),rollbackOk:false});rememberFailure(r.id,row.failure);continue;}
+    let tx=null,stage='begin';
     try{
      tx=await host.begin(Object.freeze({build:m.build,id:r.id,version:r.version,scope:'isolated'}));
      if(!tx||!['stage','verify','commit','rollback'].every(k=>typeof tx[k]==='function'))throw Error('transaction contract');
@@ -153,11 +162,25 @@ export function createDarkSaltEngine(manifest,host){
      const reason=textError(e);
      // begin contract: if begin throws before returning a transaction, host may
      // have mutated state; fail closed rather than assume rollback succeeded.
-     try{rollbackOk=!!tx&&typeof tx.rollback==='function'&&await tx.rollback()===true;
-      if(rollbackOk){const after=inventory(await host.inventory(),m.build);rollbackOk=samePolicy(after,inv)&&exactInstalled(after.installed,done);}
-     }catch{rollbackOk=false;}
-     if(!rollbackOk)quarantine();
-     const failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':'+stage,stage,reason,rollbackOk});
+     let rollbackAck=null,rollbackError=null,inventoryRestored=false;
+     try{
+      const rollback=tx?.rollback;
+      if(typeof rollback!=='function')rollbackError='rollback unavailable';
+      else{
+       rollbackAck=false;
+       rollbackAck=await Reflect.apply(rollback,tx,[])===true;
+       if(!rollbackAck)rollbackError='rollback not acknowledged';
+       else{
+        const after=inventory(await host.inventory(),m.build);
+        inventoryRestored=samePolicy(after,inv)&&exactInstalled(after.installed,done);
+        if(!inventoryRestored)rollbackError='inventory or policy drift';
+       }
+      }
+     }catch(error){rollbackError=textError(error)||'empty exception';}
+     const rollbackOk=rollbackAck===true&&inventoryRestored;
+     if(!rollbackOk)invalidateSnapshot();
+     const failure=Object.freeze({key:m.build+':'+r.id+':'+r.version+':'+stage,stage,reason,
+      rollbackOk,rollbackAck,rollbackError,inventoryRestored});
      rememberFailure(r.id,failure);row.status=rollbackOk?'failed-rolled-back':'failed-quarantined';row.reason=stage;row.failure=failure;
     }
    }
