@@ -492,6 +492,49 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 /* ═══ #50 촌장집 첫 만남 — 따뜻한 촛불/등불 빛 번짐 ═══ */
 #a1ChiefGlow{position:fixed;inset:0;z-index:24;pointer-events:none;opacity:0;transition:opacity .35s ease;background:radial-gradient(46% 58% at 50% 46%, rgba(255,208,132,.46) 0%, rgba(255,168,86,.24) 40%, rgba(140,80,34,.08) 68%, rgba(0,0,0,0) 86%);mix-blend-mode:screen;}
 #a1ChiefGlow.is-on{opacity:.78;}
+/* ═══ #80 촌장 3D 클로즈업 대사창 — 반투명 다크 에스프레소 글래스 + 얇은 앤틱 골드 베벨 + `촌장` 명패 + 우상단 건너뛰기 + 우하단 다이아 다음 마크 (좌측 초상화 메달은 생략 — 3D 촌장 본인이 화면에 크게 보인다) ═══ */
+#a1ChiefDlg{position:fixed;inset:0;z-index:57;display:flex;align-items:flex-end;justify-content:center;pointer-events:none;padding:0 calc(18px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(18px + var(--safe-left));}
+#a1ChiefDlg.a1-hidden{display:none !important;}
+#a1ChiefDlg::before{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg, rgba(8,6,4,0) 48%, rgba(8,6,4,.46) 78%, rgba(6,4,3,.74) 100%);}
+#a1ChiefDlg .a1-cdlg-wrap{position:relative;width:min(880px, 88vw);margin-bottom:2px;pointer-events:auto;animation:a1CdlgIn .42s cubic-bezier(.2,.7,.2,1) both;}
+.a1-cdlg-box{position:relative;padding:24px 62px 22px 34px;border:1px solid rgba(206,170,100,.88);border-radius:5px;background:linear-gradient(180deg, rgba(30,23,16,.78) 0%, rgba(16,12,9,.86) 100%);box-shadow:inset 0 0 0 1px rgba(58,40,20,.95), inset 0 1px 0 rgba(255,228,170,.16), 0 10px 34px rgba(0,0,0,.6), 0 0 26px rgba(255,188,104,.10);-webkit-backdrop-filter:blur(7px) saturate(1.15);backdrop-filter:blur(7px) saturate(1.15);}
+.a1-cdlg-box::before{content:"";position:absolute;inset:5px;border:1px solid rgba(206,170,100,.36);border-radius:2px;pointer-events:none;}
+.a1-cdlg-box::after{content:"";position:absolute;left:12px;right:12px;top:0;height:1px;background:linear-gradient(90deg, rgba(255,226,168,0), rgba(255,226,168,.55) 18%, rgba(255,226,168,.55) 82%, rgba(255,226,168,0));pointer-events:none;}
+.a1-cdlg-stud{position:absolute;width:7px;height:7px;background:linear-gradient(135deg,#f6dfa8,#b98b44 55%,#6d4a1f);border:1px solid rgba(40,26,12,.9);transform:rotate(45deg);box-shadow:0 0 6px rgba(255,206,130,.45);z-index:3;}
+.a1-cdlg-stud.tl{left:-4px;top:-4px;}.a1-cdlg-stud.tr{right:-4px;top:-4px;}.a1-cdlg-stud.bl{left:-4px;bottom:-4px;}.a1-cdlg-stud.br{right:-4px;bottom:-4px;}
+.a1-cdlg-nameplate{position:absolute;left:22px;top:-18px;z-index:2;display:inline-flex;align-items:center;gap:10px;padding:6px 34px 6px 18px;font-family:var(--serif);font-size:19px;font-weight:800;letter-spacing:.14em;line-height:1.2;color:#f4dca6;text-shadow:0 1px 2px rgba(0,0,0,.85);background:linear-gradient(180deg,#4c3721 0%,#2c1f12 52%,#1a120a 100%);border:1px solid rgba(214,178,106,.95);border-radius:4px;box-shadow:0 3px 10px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,230,176,.25);}
+.a1-cdlg-nameplate::after{content:"";position:absolute;right:-6px;top:50%;width:9px;height:9px;margin-top:-5px;transform:rotate(45deg);background:linear-gradient(135deg,#f3d99c,#a87c3a);border:1px solid rgba(46,30,14,.95);box-shadow:0 0 6px rgba(255,206,130,.4);}
+.a1-cdlg-text{margin:0;font-family:var(--serif);font-size:clamp(15px,1.55vw,21px);font-weight:600;line-height:1.72;letter-spacing:.005em;color:#f2e6cf;text-shadow:0 1px 2px rgba(0,0,0,.75);min-height:3.44em;}
+.a1-cdlg-next{position:absolute;right:22px;bottom:18px;width:30px;height:30px;display:flex;align-items:center;justify-content:center;border:0;padding:0;background:transparent;cursor:pointer;pointer-events:auto;}
+.a1-cdlg-next i{display:block;width:11px;height:11px;transform:rotate(45deg) scale(.82);background:linear-gradient(135deg,#fff0c4 0%,#e2b761 45%,#9a6e2e 100%);border:1px solid rgba(40,26,12,.9);box-shadow:0 0 10px rgba(255,206,120,.85), 0 0 22px rgba(255,180,90,.45);filter:brightness(.55);}
+#a1ChiefDlg.is-ready .a1-cdlg-next i{filter:brightness(1.08);transform:rotate(45deg) scale(1);animation:a1CdlgDia 1.15s ease-in-out infinite;}
+.a1-cdlg-skip{position:absolute;top:calc(10px + var(--safe-top));right:calc(14px + var(--safe-right));display:inline-flex;align-items:center;gap:7px;pointer-events:auto;padding:7px 14px 7px 16px;border-radius:999px;border:1px solid rgba(206,170,100,.62);background:rgba(15,12,9,.72);color:#eedcb4;font-family:var(--sans);font-size:13px;font-weight:600;letter-spacing:.06em;cursor:pointer;-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px);box-shadow:0 2px 10px rgba(0,0,0,.45);}
+.a1-cdlg-skip:hover,.a1-cdlg-skip:active{border-color:#f3d99c;color:#fff4d8;}
+.a1-cdlg-skip svg{width:12px;height:12px;fill:#eedcb4;}
+@keyframes a1CdlgIn{0%{opacity:0;transform:translateY(18px);}100%{opacity:1;transform:none;}}
+@keyframes a1CdlgDia{0%,100%{transform:rotate(45deg) scale(1);}50%{transform:rotate(45deg) scale(.78);}}
+@media (max-height:520px){
+  #a1ChiefDlg{padding-bottom:calc(8px + var(--safe-bottom));}
+  #a1ChiefDlg .a1-cdlg-wrap{width:min(760px, 86vw);}
+  .a1-cdlg-box{padding:14px 46px 12px 22px;}
+  .a1-cdlg-text{font-size:15px;line-height:1.55;min-height:3.1em;}
+  .a1-cdlg-nameplate{left:16px;top:-14px;font-size:15px;padding:4px 28px 4px 14px;letter-spacing:.12em;}
+  .a1-cdlg-next{right:14px;bottom:10px;width:24px;height:24px;}
+  .a1-cdlg-next i{width:9px;height:9px;}
+  .a1-cdlg-skip{font-size:12px;padding:5px 12px 5px 14px;top:calc(8px + var(--safe-top));right:calc(10px + var(--safe-right));}
+  .a1-cdlg-stud{width:6px;height:6px;}
+}
+@media (max-width:640px){
+  .a1-cdlg-box{padding:14px 42px 12px 20px;}
+  .a1-cdlg-text{font-size:14px;line-height:1.55;min-height:3.1em;}
+  .a1-cdlg-nameplate{font-size:15px;padding:4px 28px 4px 14px;}
+}
+body.a1-chief-cine #hud-v3-root{opacity:0;pointer-events:none;transition:none;}
+body.a1-chief-cine #hud-v3-root .hv3 button{pointer-events:none !important;}
+body.a1-chief-cine #a1Prompt, body.a1-chief-cine #a1Upgrade{opacity:0;}
+body.a1-chief-cine #a1Zone{opacity:0 !important;transition:none;}
+body.a1-chief-cine #a1Toast{opacity:0;}
+body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
 /* ═══ #56 《아덴성 인장이 찍힌 명령서》 단서 팝업 ═══ */
 #a1OrderPop{position:fixed;inset:0;z-index:56;display:flex;align-items:center;justify-content:center;background:rgba(5,4,3,.34);}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
@@ -659,6 +702,18 @@ body.a1-wake-cine #a1Toast{opacity:0;}
   <div class="door-sil"><svg viewBox="0 0 120 260" focusable="false" aria-hidden="true"><circle cx="60" cy="34" r="24"/><path d="M30 72c10-10 22-14 30-14s20 4 30 14l10 40-16 8-4 62h-8l-4 68h-16l-4-68h-8l-4-62-16-8z"/></svg></div>
 </div>
 <div id="a1ChiefGlow" aria-hidden="true"></div>
+<!-- #80 촌장 3D 클로즈업 대사창 — 초상화 메달 없음 · 명패 「촌장」 · 우상단 건너뛰기 · 우하단 다이아 다음 마크 -->
+<div id="a1ChiefDlg" class="a1-hidden" role="dialog" aria-modal="true" aria-label="촌장 대화">
+  <button type="button" id="a1ChiefDlgSkip" class="a1-cdlg-skip" aria-label="대화 건너뛰기">건너뛰기 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h6v14H5zM13 5l7 7-7 7z"/></svg></button>
+  <div class="a1-cdlg-wrap" id="a1ChiefDlgBox">
+    <span class="a1-cdlg-stud tl" aria-hidden="true"></span><span class="a1-cdlg-stud tr" aria-hidden="true"></span><span class="a1-cdlg-stud bl" aria-hidden="true"></span><span class="a1-cdlg-stud br" aria-hidden="true"></span>
+    <div class="a1-cdlg-nameplate" id="a1ChiefDlgName">촌장</div>
+    <div class="a1-cdlg-box">
+      <p class="a1-cdlg-text" id="a1ChiefDlgText"></p>
+      <button type="button" class="a1-cdlg-next" id="a1ChiefDlgNext" aria-label="다음 대사"><i></i></button>
+    </div>
+  </div>
+</div>
 
 <!-- #56 정찰대장 확정 단서 — 《아덴성 인장이 찍힌 명령서》 -->
 <div id="a1OrderPop" class="a1-hidden" role="dialog" aria-modal="true" aria-label="아덴성 인장이 찍힌 명령서">
@@ -987,7 +1042,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=9"></script>
-<script src="./src/act1/act1_world.js?v=11"></script>
+<script src="./src/act1/act1_world.js?v=12"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=11"></script>
 <!-- #16 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 동적 로더 · 의미 이름 번역 · 보폭 동기화 -->
 <script src="./src/act1/act1_class_motion.js?v=2"></script>
@@ -996,7 +1051,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #73 — 가방 실사 아이콘 250종 단일 기준표 + 스킬 65종 카탈로그(스킬 선택창 잠긴 미리보기 전용) -->
 <script src="./src/act1/act1_bag_icons.js?v=2"></script>
 <script src="./src/act1/act1_skill_catalog.js?v=1"></script>
-<script src="./src/act1/act1_audio.js?v=4"></script>
+<script src="./src/act1/act1_audio.js?v=5"></script>
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=2">
 <script src="./src/act1/act1_dog_kitchen.js?v=4"></script>

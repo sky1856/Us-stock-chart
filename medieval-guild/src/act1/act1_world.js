@@ -70,6 +70,11 @@
     plaque: null, doorGlow: null, doorPulse: 0, doorOpen: 0, meetOn: 0, camOverride: null
   };
   WORLD.chief3d = CHIEF3D;
+  /* #75 출구 시그니파이어 — 문 앞에 글자·버튼 없이 은은한 반투명 따뜻한 빛만 띄워 "여기로 나갈 수 있구나"를 보여준다 */
+  var DOOR_GLOW = { built: false, items: [] };
+  WORLD.doorGlowInfo = function () {
+    return { built: DOOR_GLOW.built, items: DOOR_GLOW.items.map(function (it) { return { id: it.id, opacity: it.mat ? Math.round((it.mat.opacity || 0) * 1000) / 1000 : null, base: it.base, x: it.x, z: it.z }; }) };
+  };
   function chiefLive() {
     return !!(CHIEF3D.ready && CHIEF3D.house && CHIEF3D.renderer && !CHIEF3D.error);
   }
@@ -648,6 +653,7 @@
         if (VILLAGE.town !== town) return;
         syncVillagePropSlots(town);
         addChiefHouseExterior(town);
+        addDoorSignifiers(town);
         VILLAGE.ready = true;
         VILLAGE.loading = false;
         /* 2026-12-26 — 모듈 로드 직후 몬스터 스폰 재검증(지붕·안전지대·문 통로 밖으로 이주) */
@@ -774,6 +780,8 @@
     setCabinLayerVisible(false);
     setChiefLayerVisible(chiefLive());
     if (chiefLive()) CHIEF3D.forceRender = true;
+    /* #80 촌장집 입장 이팩트 — 햇살·촛불·후광·먼지가 잠시 환하게 번진다 */
+    if (CHIEF3D.house && CHIEF3D.house.setEntryFlare) CHIEF3D.house.setEntryFlare(1);
   };
   WORLD.exitChiefHouse = function (playerGroup) {
     WORLD.mode = 'outdoor';
@@ -999,6 +1007,8 @@
       }
     }
     updateLightPillar(t, dt);
+    /* #75 문 시그니파이어 숨쉬기 */
+    for (i = 0; i < DOOR_GLOW.items.length; i++) { var dgi = DOOR_GLOW.items[i]; if (dgi.mat) dgi.mat.opacity = dgi.base + dgi.amp * Math.sin(t * dgi.sp + dgi.ph); }
     /* 실내 — 다크엔진 3D 오두막 실내(PR #757)를 r169 렌더러로 그린다(뒤 레이어 #a1Cabin3D).
      * 헤드리스 QA(SwiftShader)는 부담을 줄여 4프레임에 1번만 그린다(실기기·일반 브라우저는 매 프레임). */
     if (WORLD.mode === 'indoor' && cabinLive()) {
@@ -1114,7 +1124,10 @@
     /* 나무 문 열림 — 모듈 문은 배치 고정이라, 문 열림 시 문틈을 따뜨한 역광 포털로 채워 연린 문을 보여 준다 */
     var dTarget = INDOOR.doorOpen ? 1 : 0;
     C.doorGlowT += (dTarget - C.doorGlowT) * Math.min(1, dt * 4.2);
-    if (C.doorGlowMat) C.doorGlowMat.opacity = C.doorGlowT * 0.92;
+    /* #75 문 자동 출입 — 문짝 스윙 없이 문에 은은한 반투명 빛만 상시(숨쉬는 빛) */
+    var dgT = WORLD._rafTime || 0;
+    if (C.doorGlowMat) C.doorGlowMat.opacity = 0.30 + 0.08 * Math.sin(dgT * 2.0) + C.doorGlowT * 0.55;
+    if (C.doorHaloMat) C.doorHaloMat.opacity = 0.20 + 0.06 * Math.sin(dgT * 1.7 + 0.8) + C.doorGlowT * 0.35;
     /* #50 문짝 스윙(다크엔진 문짝 피벗) + 빛줄기 틈 */
     if (C.cabin && C.cabin.setDoorOpen) C.cabin.setDoorOpen(dTarget);
     var cDo = (C.cabin && C.cabin.getDoorOpen) ? C.cabin.getDoorOpen() : 0;
@@ -1165,10 +1178,16 @@
         renderer3.domElement.className = 'cabin3d-canvas';
         renderer3.domElement.setAttribute('aria-hidden', 'true');
         container.appendChild(renderer3.domElement);
-        portalMat = new T3.MeshBasicMaterial({ map: makeDoorPortalTexture(T3), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        portalMat = new T3.MeshBasicMaterial({ map: makeDoorPortalTexture(T3), color: 0xffe9c4, transparent: true, opacity: 0.30, depthWrite: false, toneMapped: false, side: T3.DoubleSide, blending: T3.AdditiveBlending });
         var portal = new T3.Mesh(new T3.PlaneGeometry(0.97, 2.02), portalMat);
         portal.position.set(3.204, 1.04, 1.45); portal.rotation.y = -Math.PI / 2; portal.renderOrder = 4; portal.name = 'OpenDoorPortal';
         scene3.add(portal);
+        /* #75 문 자동 출입 — 문 앞 은은한 반투명 빛(후광 스프라이트) */
+        var haloMat = new T3.SpriteMaterial({ map: makeChiefGlowTexture(T3), color: 0xffd79a, transparent: true, opacity: 0.22, blending: T3.AdditiveBlending, depthWrite: false });
+        var halo = new T3.Sprite(haloMat);
+        halo.position.set(3.10, 1.15, 1.45); halo.scale.set(1.45, 2.05, 1); halo.renderOrder = 5; halo.name = 'CabinDoorHalo';
+        scene3.add(halo);
+        CABIN3D.doorHaloMat = haloMat;
       } catch (e) {
         CABIN3D.error = 'init: ' + String((e && e.message) || e); CABIN3D.loading = false;
         try { if (cabin) cabin.dispose(); } catch (e2) {}
@@ -1200,6 +1219,8 @@
       quality: CABIN3D.quality, renderScale: CABIN3D.renderScale, stats: CABIN3D.stats,
       chestOpen: Math.round(CABIN3D.chestOpen * 1000) / 1000, chestTarget: CABIN3D.chestTarget,
       doorGlow: Math.round(CABIN3D.doorGlowT * 1000) / 1000,
+      doorGlowOpacity: CABIN3D.doorGlowMat ? Math.round((CABIN3D.doorGlowMat.opacity || 0) * 1000) / 1000 : null,
+      doorHaloOpacity: CABIN3D.doorHaloMat ? Math.round((CABIN3D.doorHaloMat.opacity || 0) * 1000) / 1000 : null,
       bounds: CABIN3D.bounds, colliders: CABIN3D.colliderCount, anchors: CABIN3D.anchors,
       active: !!INDOOR.cabinActive, frames: CABIN3D.frames || 0, layerVisible: !!(CABIN3D.container && !CABIN3D.container.classList.contains('a1-hidden'))
     };
@@ -1302,14 +1323,14 @@
     var meetK = C.meetOn ? 1 : 0;
     if (C.meetOnT == null) C.meetOnT = 0;
     C.meetOnT += ((meetK ? 1 : 0) - C.meetOnT) * Math.min(1, dt * 4.5);
-    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.30 + 0.08 * Math.sin(t * 1.7) + C.meetOnT * 0.34;
-    if (C.chiefLight) C.chiefLight.intensity = 0.72 + 0.10 * Math.sin(t * 2.1) + C.meetOnT * 0.95;
+    if (C.chiefGlow) C.chiefGlow.material.opacity = 0.16 + 0.05 * Math.sin(t * 1.7) + C.meetOnT * 0.08;
+    if (C.chiefLight) C.chiefLight.intensity = 0.52 + 0.08 * Math.sin(t * 2.1) + C.meetOnT * 0.28;
     /* #50 문짝 스윙 — 진입/이탈 순간 0.9초 열렸다가 닫힌다 + 문틈 빛줄기 */
     if (C.doorPulse > 0) C.doorPulse = Math.max(0, C.doorPulse - dt);
     var cDoorT = C.doorPulse > 0 ? 1 : 0;
     if (C.house && C.house.setDoorOpen) C.house.setDoorOpen(cDoorT);
     C.doorOpenTarget = cDoorT;
-    if (C.portalMat) { var cdo = (C.house && C.house.getDoorOpen) ? C.house.getDoorOpen() : 0; C.portalMat.opacity = 0.12 + 0.84 * cdo; C.doorOpen = cdo; }
+    if (C.portalMat) { var cdo = (C.house && C.house.getDoorOpen) ? C.house.getDoorOpen() : 0; C.portalMat.opacity = 0.24 + 0.08 * Math.sin(t * 2.1) + 0.6 * cdo; C.doorOpen = cdo; }
     cam.updateMatrixWorld(true);
     var c3 = C.camera;
     c3.position.set(cam.position.x, cam.position.y, cam.position.z);
@@ -1333,7 +1354,7 @@
     var reduced = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
     var scaleParam = parseFloat(new URLSearchParams(location.search).get('v3dscale'));
     CHIEF3D.renderScale = Number.isFinite(scaleParam) && scaleParam > 0 ? Math.min(1, scaleParam) : (navigator.webdriver ? 0.5 : 1);
-    Promise.all([import('./act1_chief_house_darkengine.js?v=2'), import('three')]).then(function (mods) {
+    Promise.all([import('./act1_chief_house_darkengine.js?v=3'), import('three')]).then(function (mods) {
       var M = mods[0], T3 = mods[1];
       if (!M || typeof M.createDarkEngineChiefHouse !== 'function' || !T3 || !T3.WebGLRenderer) {
         CHIEF3D.error = 'module-invalid'; CHIEF3D.loading = false; return;
@@ -1350,13 +1371,13 @@
         renderer3 = new T3.WebGLRenderer({ antialias: CHIEF3D.quality !== 'low', alpha: false, powerPreference: 'high-performance' });
         renderer3.outputColorSpace = T3.SRGBColorSpace;
         renderer3.toneMapping = T3.ACESFilmicToneMapping;
-        renderer3.toneMappingExposure = 1.14;
+        renderer3.toneMappingExposure = 1.05;
         renderer3.shadowMap.enabled = CHIEF3D.quality !== 'low' && !navigator.webdriver;
         renderer3.shadowMap.type = T3.PCFSoftShadowMap;
         renderer3.domElement.className = 'chief3d-canvas';
         renderer3.domElement.setAttribute('aria-hidden', 'true');
         container.appendChild(renderer3.domElement);
-        portalMat = new T3.MeshBasicMaterial({ map: makeChiefPortalTexture(T3), color: 0xffffff, transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        portalMat = new T3.MeshBasicMaterial({ map: makeChiefPortalTexture(T3), color: 0xffffff, transparent: true, opacity: 0.24, depthWrite: false, toneMapped: false, side: T3.DoubleSide, blending: T3.AdditiveBlending });
         var portal = new T3.Mesh(new T3.PlaneGeometry(0.95, 2.0), portalMat);
         portal.position.set(3.80, 1.05, 1.515); portal.rotation.y = -Math.PI / 2; portal.renderOrder = 4; portal.name = 'ChiefDoorPortal';
         scene3.add(portal);
@@ -1388,6 +1409,21 @@
     if (CHIEF3D.house) CHIEF3D.house.setLetterHighlight(v);
     if (v > CHIEF3D.letterHi) CHIEF3D.letterHi = v;
     return v;
+  };
+  WORLD.setChiefEntryFlare = function (p) {
+    var v = clamp(Number(p) || 0, 0, 1);
+    if (CHIEF3D.house && CHIEF3D.house.setEntryFlare) CHIEF3D.house.setEntryFlare(v);
+    if (CHIEF3D.forceRender !== undefined) CHIEF3D.forceRender = true;
+    return v;
+  };
+  /** #80 분위기 실측(QA) — 햇살 기둥·먼지·후광·플레어·포털 밝기 */
+  WORLD.chiefAtmo = function () {
+    var h = CHIEF3D.house;
+    if (!h || !h.atmoInfo) return null;
+    var info = h.atmoInfo();
+    info.portalOpacity = CHIEF3D.portalMat ? Math.round((CHIEF3D.portalMat.opacity || 0) * 1000) / 1000 : null;
+    info.letterHi = Math.round(CHIEF3D.letterHi * 100) / 100;
+    return info;
   };
   WORLD.chiefInfo = function () {
     var c = CHIEF3D;
@@ -1429,11 +1465,12 @@
         c2.fillStyle = g; c2.fillRect(0, 0, 128, 64);
         c2.fillStyle = 'rgba(46,26,10,0.85)'; c2.fillRect(0, 0, 128, 5); c2.fillRect(0, 59, 128, 5);
         var tex = new T3.CanvasTexture(cv); tex.colorSpace = T3.SRGBColorSpace;
-        var mat = new T3.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.55, depthWrite: false, toneMapped: false, side: T3.DoubleSide });
+        var mat = new T3.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false, side: T3.DoubleSide, blending: T3.AdditiveBlending });
         var portal = new T3.Mesh(new T3.PlaneGeometry(0.88, 1.95), mat);
         portal.position.set(C.door.x + dirx * 0.08, gy + 1.02, C.door.z + dirz * 0.08);
         portal.rotation.y = b.ry; portal.renderOrder = 5; portal.name = 'ChiefHouseDoorGlow';
         scene.add(portal);
+        DOOR_GLOW.items.push({ id: 'chiefDoor', mat: mat, base: 0.34, amp: 0.08, sp: 1.9, ph: 0.3, x: C.door.x, z: C.door.z });
         var sc = document.createElement('canvas'); sc.width = 512; sc.height = 192;
         var s2 = sc.getContext('2d');
         s2.fillStyle = 'rgba(34,22,12,0.94)'; s2.fillRect(0, 0, 512, 192);
@@ -1448,6 +1485,48 @@
         var light = new T3.PointLight(0xffc070, 8, 7.5, 2); light.position.set(C.door.x + dirx * 0.7, gy + 2.2, C.door.z + dirz * 0.7); scene.add(light);
         CHIEF3D.plaque = spr; CHIEF3D.doorGlow = portal;
       } catch (e) { /* noop */ }
+    }).catch(function () {});
+  }
+
+  /* ============================================== #75 마을 외관 출구 시그니파이어 — 오두막·여관 문에 은은한 반투명 따뜻한 빛
+   *  · 문 앞에 글자·버튼 없이 빛만 띄워 "여기로 들어갈 수 있구나"를 직관적으로 보여준다(촌장집은 위 포털과 숨쉬게). */
+  function makeDoorHaloTexture(T3) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var c2 = cv.getContext('2d');
+    var g = c2.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255,232,186,0.62)'); g.addColorStop(0.45, 'rgba(255,190,110,0.28)'); g.addColorStop(1, 'rgba(255,170,80,0)');
+    c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
+    var t = new T3.CanvasTexture(cv); t.colorSpace = T3.SRGBColorSpace; t.needsUpdate = true; return t;
+  }
+  function addDoorSignifiers(town) {
+    if (!town || !town.getScene) return;
+    import('three').then(function (T3) {
+      try {
+        var scene = town.getScene(); if (!scene) return;
+        var tex = makeDoorPortalTexture(T3);
+        var halo = makeDoorHaloTexture(T3);
+        var gyC = worldHeight(W.cabinExterior.doorX, W.cabinExterior.doorZ);
+        var gyI = worldHeight(-4.985, -5.121);
+        var specs = [
+          { id: 'cabinDoor', x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, ry: Math.PI / 2, gy: gyC, w: 0.95, h: 1.95 },
+          { id: 'innDoor', x: -4.985, z: -5.121, ry: 0.7254, gy: gyI, w: 1.0, h: 2.0 }
+        ];
+        specs.forEach(function (s, i) {
+          var dirx = Math.sin(s.ry), dirz = Math.cos(s.ry);
+          var mat = new T3.MeshBasicMaterial({ map: tex, color: 0xfff0cf, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false, side: T3.DoubleSide, blending: T3.AdditiveBlending });
+          var pl = new T3.Mesh(new T3.PlaneGeometry(s.w, s.h), mat);
+          pl.position.set(s.x + dirx * 0.07, s.gy + s.h * 0.52, s.z + dirz * 0.07);
+          pl.rotation.y = s.ry; pl.renderOrder = 5; pl.name = 'DoorSignifier_' + s.id;
+          scene.add(pl);
+          DOOR_GLOW.items.push({ id: s.id, mat: mat, base: 0.22, amp: 0.07, sp: 2.0 + i * 0.37, ph: i * 1.9, x: s.x, z: s.z });
+          var hm = new T3.SpriteMaterial({ map: halo, color: 0xffd9a0, transparent: true, opacity: 0.26, blending: T3.AdditiveBlending, depthWrite: false });
+          var hs = new T3.Sprite(hm);
+          hs.position.set(s.x + dirx * 0.12, s.gy + 1.35, s.z + dirz * 0.12); hs.scale.set(1.5, 1.9, 1); hs.renderOrder = 6; hs.name = 'DoorHalo_' + s.id;
+          scene.add(hs);
+          DOOR_GLOW.items.push({ id: s.id + 'Halo', mat: hm, base: 0.26, amp: 0.08, sp: 1.7 + i * 0.29, ph: 0.7 + i * 1.3, x: s.x, z: s.z });
+        });
+      } catch (e) { /* noop */ }
+      DOOR_GLOW.built = true;
     }).catch(function () {});
   }
 

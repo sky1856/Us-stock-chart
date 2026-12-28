@@ -2139,7 +2139,7 @@
     }
   }
 
-  function exitCabin() {
+  function exitCabin(auto) {
     WORLD.exitToOutdoor(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
     /* 문밖 스폰(SPAWNS.cabinDoor) — 좌표계가 실내(로컬)에서 야외(월드)로 바뀌므로 player.x/z 도 함께 옮긴다 */
@@ -2148,7 +2148,7 @@
     A1.mode = 'outdoor';
     A1.doorOpening = false;
     WORLD.INDOOR.doorOpen = false;
-    playDoorCine('cabin-out');
+    if (!auto) playDoorCine('cabin-out');
     sfx('portal');
     setZone('homestead', '고향 마을 길목', '남서쪽 언덕 — 아버지의 오두막 앞');
     toast('바깥 — 익숙한 흙냄새가 난다');
@@ -2157,14 +2157,15 @@
     autosave('zone');   /* #67 — 마지막 저장 위치(밖) 갱신 */
   }
 
-  function reenterCabin() {
+  function reenterCabin(auto) {
     WORLD.enterIndoor(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.INDOOR.scene);
     /* 실내 스폰(침대 옆)으로 좌표계도 되돌린다 */
     player.x = W.cabin.spawn.x; player.z = W.cabin.spawn.z; player.yaw = W.cabin.spawn.yaw;
     A1.mode = 'indoor';
     WORLD.INDOOR.doorOpen = false;
-    playDoorCine('cabin-in');
+    lastInteractKey = '@'; setInteract(null);   /* #75 문은 버튼 없이 자동 */
+    if (!auto) playDoorCine('cabin-in');
     sfx('portal');
     setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
     A1.updateHud();
@@ -2173,93 +2174,344 @@
 
   var INDOOR_STATE = { chestDone: false, cinemaDone: false, doorOpen: false };
   var CHIEF_STATE = { letterDone: false, visits: 0 };
-  var CHIEF_MEET = { active: false, t: 0, dur: 1.55, opened: false, done: false, ran: 0, startedAt: 0, finishedAt: 0, glow: 0 };
+  var CHIEF_MEET = { active: false, t: 0, dur: 1.15, opened: false, done: false, ran: 0, startedAt: 0, finishedAt: 0, glow: 0, phase: 'idle', line: 0, lineT: 0, lineDone: false, skipped: false, outcome: null, completes: 0, skips: 0, advances: 0, source: null };
   var DOOR_CINE = { active: false, kind: null, t: 0, dur: 0.4, played: 0, lastAt: 0, timer: 0 };
   var ORDER_POP = { open: false, opens: 0 };
   var EAST_BOSS = { intro: false, introDone: false, spawned: false, defeated: false, mobId: null, introStartedAt: 0, introEndedAt: 0 };
   Object.defineProperty(A1, 'indoor', { get: function () { return { chestDone: INDOOR_STATE.chestDone, cinemaDone: INDOOR_STATE.cinemaDone, doorOpen: WORLD.INDOOR.doorOpen }; } });
   Object.defineProperty(A1, 'chief', { get: function () { return { letterDone: CHIEF_STATE.letterDone, visits: CHIEF_STATE.visits }; } });
 
-  /* ── #50 촌장집 실내 촌장님 첫 만남 연출 — 시선 줌 · 따뜻한 촛불/등불 빛 번짐 · 부드러운 대사 진입 ── */
-  function finishChiefMeet() {
-    if (!CHIEF_MEET.active) return false;
-    CHIEF_MEET.active = false; CHIEF_MEET.done = true; CHIEF_MEET.finishedAt = nowMs(); CHIEF_MEET.glow = 0;
-    if (WORLD.setChiefMeet) WORLD.setChiefMeet(false);
-    var g = el('a1ChiefGlow'); if (g) { g.classList.remove('is-on'); g.style.opacity = '0'; }
-    if (WORLD.cam) { WORLD.cam.fov = 46; WORLD.cam.updateProjectionMatrix(); }
+  /* ═══════════════════════════════════════════════════════════════════════
+   * #80 촌장 만남 — 3D 촌장 .glb 클로즈업 컷신 + 대사창(확정 4문장) + 퀘스트 연동
+   *  · 촌장집 첫 진입(또는 첫 대화) 시 실제 3D 촌장 본인으로 부드럽게 줌인(1.15s) → 대사창
+   *  · 4문장 완주 또는 우상단 [건너뛰기] → 부드럽게 원래 시점 복귀(0.75s) → 즉시 편지 수령·퀘스트 갱신
+   *  · 좌측 초상화 메달 없음 — 3D 촌장이 화면에 크게 보임
+   * ═══════════════════════════════════════════════════════════════════════ */
+  var CHIEF_DLG = {
+    lines: [
+      '…결국 그 상자를 열었구나. 밤새 창밖 등불이 유난히 흔들리길래, 네가 올 때가 됐다고 여겼다.',
+      '네 아비가 떠나기 전 내게 남긴 말이 있다. \'어둠이 마을 우물까지 스미는 밤, 아이 손에 그 유품이 쥐어지거든… 그때 비로소 진실을 꺼내 달라\'고.',
+      '그때는 그저 늙은이의 기우인 줄 알았지. 그런데 간밤부터 광장 성소 아래서… 오래 잠들어 있던 빛이 다시 숨을 쉬기 시작했다.',
+      '가서 네 눈으로 직접 보아라. 아비가 왜 너에게 편지 한 장과 낡은 상자만 남기고 갔는지, 그 답이 성소 앞에 있을 게다.'
+    ],
+    T_IN: 1.15, T_OUT: 0.75, CPS: 24,
+    /* 클로즈업 포즈 — 책상 남쪽에서 3D 촌장(0.62, -2.60) 상반신을 정면으로, 벽난로·사선 햇빛·먼지가 배경에 함께 잡히게 */
+    camClose: { pos: [1.25, 1.52, -0.55], aim: [0.15, 1.40, -2.55], fov: 38 }
+  };
+  function chiefDlgRoot() { return el('a1ChiefDlg'); }
+  function chiefDlgTextEl() { return el('a1ChiefDlgText'); }
+  function chiefDlgLineText() { return CHIEF_DLG.lines[CHIEF_MEET.line] || ''; }
+  function setChiefDlgLine(i, instant) {
+    CHIEF_MEET.line = clamp(i | 0, 0, CHIEF_DLG.lines.length - 1);
+    CHIEF_MEET.lineT = 0; CHIEF_MEET.lineDone = false;
+    var root = chiefDlgRoot(), tx = chiefDlgTextEl();
+    if (root) root.classList.remove('is-ready');
+    if (tx) tx.textContent = instant ? chiefDlgLineText() : '';
+    if (instant) { CHIEF_MEET.lineDone = true; if (root) root.classList.add('is-ready'); }
+    return CHIEF_MEET.line;
+  }
+  function updateChiefDlgText() {
+    var root = chiefDlgRoot(), tx = chiefDlgTextEl(); if (!tx) return;
+    var full = chiefDlgLineText();
+    if (CHIEF_MEET.lineDone) {
+      if (tx.textContent !== full) tx.textContent = full;
+      if (root) root.classList.add('is-ready');
+      return;
+    }
+    var n = Math.floor(CHIEF_MEET.lineT * CHIEF_DLG.CPS);
+    if (n >= full.length) {
+      CHIEF_MEET.lineDone = true; tx.textContent = full;
+      if (root) root.classList.add('is-ready');
+    } else if (tx.textContent.length !== n) tx.textContent = full.slice(0, n);
+  }
+  function chiefDlgAdvance(src) {
+    if (!CHIEF_MEET.active || CHIEF_MEET.phase !== 'talk') return false;
+    if (!CHIEF_MEET.lineDone) { CHIEF_MEET.lineDone = true; CHIEF_MEET.lineT = 99; updateChiefDlgText(); return true; }
+    if (CHIEF_MEET.line < CHIEF_DLG.lines.length - 1) {
+      setChiefDlgLine(CHIEF_MEET.line + 1, false);
+      sfx('ui');
+      CHIEF_MEET.advances = (CHIEF_MEET.advances || 0) + 1;
+      return true;
+    }
+    chiefDlgFinish('complete');
     return true;
   }
-  function startChiefMeet() {
+  function chiefDlgSkip() {
+    if (!CHIEF_MEET.active) return false;
+    CHIEF_MEET.skipped = true;
+    chiefDlgFinish('skip');
+    return true;
+  }
+  function chiefDlgFinish(reason) {
+    if (!CHIEF_MEET.active || CHIEF_MEET.phase === 'out') return false;
+    CHIEF_MEET.phase = 'out'; CHIEF_MEET.t = 0; CHIEF_MEET.opened = true;
+    var root = chiefDlgRoot(); if (root) { root.classList.add('a1-hidden'); root.classList.remove('is-ready'); }
+    CHIEF_MEET.outcome = reason || 'complete';
+    if (CHIEF_MEET.outcome === 'skip') CHIEF_MEET.skips = (CHIEF_MEET.skips || 0) + 1;
+    else CHIEF_MEET.completes = (CHIEF_MEET.completes || 0) + 1;
+    return true;
+  }
+  function finishChiefMeet() { return chiefDlgFinish(CHIEF_MEET.phase === 'talk' ? 'complete' : (CHIEF_MEET.outcome || 'complete')); }
+  function grantChiefLetter(fromDialogue) {
+    if (CHIEF_STATE.letterDone) return false;
+    CHIEF_STATE.letterDone = true; S.letter = true;
+    if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
+    questProgress(1, 1, true);   /* 2단계 「촌장님께 온 편지」 완료 → 우상단 2/10 「광장 중앙의 빛」 즉시 갱신(편지 팝업이 알린다 — 중복 토스트 없음, PR #929 규칙) */
+    sfx('quest');          /* #81 — 얇은 '띠릭' 대신 따뜻한 저역+하프+종 완료음 */
+    A1.updateHud();
+    void fromDialogue;
+    return true;
+  }
+  function chiefMeetFinalize(reason) {
+    if (!CHIEF_MEET.active) return false;
+    CHIEF_MEET.active = false; CHIEF_MEET.done = true; CHIEF_MEET.opened = true; CHIEF_MEET.finishedAt = nowMs(); CHIEF_MEET.glow = 0; CHIEF_MEET.phase = 'idle';
+    CHIEF_MEET.outcome = reason || CHIEF_MEET.outcome || 'complete';
+    document.body.classList.remove('a1-chief-cine');
+    if (player.group) player.group.visible = true;
+    var g = el('a1ChiefGlow'); if (g) { g.classList.remove('is-on'); g.style.opacity = '0'; }
+    var root = chiefDlgRoot(); if (root) { root.classList.add('a1-hidden'); root.classList.remove('is-ready'); }
+    if (WORLD.setChiefMeet) WORLD.setChiefMeet(false);
+    if (WORLD.setChiefCamOverride) WORLD.setChiefCamOverride(null);
+    if (WORLD.cam) { WORLD.cam.fov = 46; WORLD.cam.updateProjectionMatrix(); }
+    var icam = WORLD.INDOOR && WORLD.INDOOR.cam; if (icam) { icam.fov = 50; icam.updateProjectionMatrix(); }
+    if (!CHIEF_STATE.letterDone) {
+      grantChiefLetter(true);
+      openLetterPopup();
+    }
+    A1.updateHud();
+    return true;
+  }
+  function startChiefMeet(source) {
     if (CHIEF_MEET.active || CHIEF_MEET.done) return false;
+    if (CHIEF_STATE.letterDone) return false;
     CHIEF_MEET.active = true; CHIEF_MEET.t = 0; CHIEF_MEET.opened = false; CHIEF_MEET.ran++; CHIEF_MEET.startedAt = nowMs();
+    CHIEF_MEET.phase = 'in'; CHIEF_MEET.line = 0; CHIEF_MEET.lineT = 0; CHIEF_MEET.lineDone = false; CHIEF_MEET.skipped = false; CHIEF_MEET.source = source || 'enter';
     if (WORLD.setChiefMeet) WORLD.setChiefMeet(true);
+    if (WORLD.setChiefCamOverride) WORLD.setChiefCamOverride(chiefMeetCamOverride);
+    document.body.classList.add('a1-chief-cine');
+    if (player.group) player.group.visible = false;
+    lastInteractKey = '@'; setInteract(null);
     var g = el('a1ChiefGlow'); if (g) g.classList.add('is-on');
+    var root = chiefDlgRoot(); if (root) { root.classList.add('a1-hidden'); root.classList.remove('is-ready'); }
+    if (WORLD.setChiefEntryFlare) WORLD.setChiefEntryFlare(1);
     sfx('ui');
     return true;
   }
   function _sm01(u) { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); }
   function chiefMeetCamOverride(dt, px, pz) {
     if (!CHIEF_MEET.active) return null;
-    var u = _sm01(CHIEF_MEET.t / 0.72);
+    /* 기본 팔로우 포즈 (updateChiefCamera 와 같은 식) */
     var tx = clamp(px, -2.4, 2.6), tz = clamp(pz, -1.6, 2.2);
     var gx = tx * 0.40 + 0.85, gz = tz + 3.15 + 1.75;
     var basePos = [clamp(gx, -1.6, 3.0), 3.45, clamp(gz, 5.2, 6.55)];
     var baseAim = [tx * 0.46 + 0.22, 0.86, tz * 0.46 - 0.32];
-    var meetPos = [1.62, 1.70, 0.92], meetAim = [0.52, 1.24, -2.55];
-    var pos = _lerp3(basePos, meetPos, u), aim = _lerp3(baseAim, meetAim, u);
-    var fov = 46 + (37 - 46) * u;
-    if (WORLD.cam && Math.abs(WORLD.cam.fov - fov) > 0.01) { WORLD.cam.fov = fov; WORLD.cam.updateProjectionMatrix(); }
+    var C = CHIEF_DLG.camClose;
+    var u;
+    if (CHIEF_MEET.phase === 'in') u = _sm01(CHIEF_MEET.t / CHIEF_DLG.T_IN);
+    else if (CHIEF_MEET.phase === 'talk') u = 1;
+    else if (CHIEF_MEET.phase === 'out') u = 1 - _sm01(CHIEF_MEET.t / CHIEF_DLG.T_OUT);
+    else u = 0;
+    var cpos = [C.pos[0], C.pos[1], C.pos[2]], caim = [C.aim[0], C.aim[1], C.aim[2]];
+    if (u > 0.98) {
+      /* 대화 중 미세한 숨쉬기 드리프트 — 생동감(0.015m 수준) */
+      var dr = (WORLD._rafTime || 0);
+      cpos[0] += Math.sin(dr * 0.55) * 0.014; cpos[1] += Math.sin(dr * 0.8 + 0.6) * 0.008;
+      caim[0] += Math.sin(dr * 0.42 + 0.3) * 0.008;
+    }
+    var pos = _lerp3(basePos, cpos, u), aim = _lerp3(baseAim, caim, u);
+    var fovI = 50 + (C.fov - 50) * u, fovW = 46 + (C.fov - 46) * u;
+    var cam = WORLD.INDOOR && WORLD.INDOOR.cam;
+    if (cam && Math.abs(cam.fov - fovI) > 0.01) { cam.fov = fovI; cam.updateProjectionMatrix(); }
+    if (WORLD.cam && Math.abs(WORLD.cam.fov - fovW) > 0.01) { WORLD.cam.fov = fovW; WORLD.cam.updateProjectionMatrix(); }
     return { pos: pos, aim: aim, snap: true };
   }
   function advanceChiefMeet(dt) {
     if (!CHIEF_MEET.active) return;
     CHIEF_MEET.t += dt;
-    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_MEET.dur) * Math.PI);
+    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_DLG.T_IN) * Math.PI);
     CHIEF_MEET.glow = Math.round(env * 1000) / 1000;
-    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.78 * env).toFixed(3));
-    if (!CHIEF_MEET.opened && CHIEF_MEET.t >= 0.95) {
-      CHIEF_MEET.opened = true;
-      finishChiefMeet();
-      openLetterPopup();
-      return;
+    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.62 * env).toFixed(3));
+    if (CHIEF_MEET.phase === 'in') {
+      if (CHIEF_MEET.t >= CHIEF_DLG.T_IN) {
+        CHIEF_MEET.phase = 'talk'; CHIEF_MEET.t = 0;
+        var root = chiefDlgRoot(); if (root) root.classList.remove('a1-hidden');
+        setChiefDlgLine(0, false);
+        if (WORLD.setChiefEntryFlare) WORLD.setChiefEntryFlare(1);
+        sfx('ui');
+      }
+    } else if (CHIEF_MEET.phase === 'talk') {
+      CHIEF_MEET.lineT += dt;
+      updateChiefDlgText();
+    } else if (CHIEF_MEET.phase === 'out') {
+      if (CHIEF_MEET.t >= CHIEF_DLG.T_OUT) chiefMeetFinalize(CHIEF_MEET.outcome || (CHIEF_MEET.skipped ? 'skip' : 'complete'));
     }
-    if (CHIEF_MEET.t >= CHIEF_MEET.dur) finishChiefMeet();
   }
-  /* QA — #50 촌장 첫 만남 연출을 원하는 시점(t초)에 멈춰 캡처(시간 0 배율과 함께 사용) */
+  /* QA — #50/#80 촌장 첫 만남·대사창을 원하는 시점(t초)에 멈춰 캡처(시간 0 배율과 함께 사용) */
   A1.qaSeekChiefMeet = function (t) {
     if (!CHIEF_MEET.active) return null;
-    CHIEF_MEET.t = clamp(Number(t) || 0, 0, 0.94);
-    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_MEET.dur) * Math.PI);
+    t = Math.max(0, Number(t) || 0);
+    if (t < CHIEF_DLG.T_IN) {
+      CHIEF_MEET.phase = 'in'; CHIEF_MEET.t = t;
+      var root0 = chiefDlgRoot(); if (root0) root0.classList.add('a1-hidden');
+    } else {
+      CHIEF_MEET.phase = 'talk'; CHIEF_MEET.t = 0;
+      var idx = clamp(Math.floor((t - CHIEF_DLG.T_IN) / 1.6), 0, CHIEF_DLG.lines.length - 1);
+      var root1 = chiefDlgRoot(); if (root1) root1.classList.remove('a1-hidden');
+      setChiefDlgLine(idx, true);
+    }
+    var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_DLG.T_IN) * Math.PI);
     CHIEF_MEET.glow = Math.round(env * 1000) / 1000;
-    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.78 * env).toFixed(3));
+    var g = el('a1ChiefGlow'); if (g) g.style.opacity = String((0.62 * env).toFixed(3));
     return A1.chiefMeetState();
   };
   A1.chiefMeetState = function () {
-    var g = el('a1ChiefGlow');
-    return { active: CHIEF_MEET.active, t: Math.round(CHIEF_MEET.t * 100) / 100, dur: CHIEF_MEET.dur, opened: CHIEF_MEET.opened, done: CHIEF_MEET.done, ran: CHIEF_MEET.ran, glow: CHIEF_MEET.glow, glowEl: !!g, glowOn: !!(g && g.classList.contains('is-on')), camFov: WORLD.cam ? Math.round(WORLD.cam.fov * 10) / 10 : null };
+    var g = el('a1ChiefGlow'), root = chiefDlgRoot(), tx = chiefDlgTextEl(), cam = WORLD.INDOOR && WORLD.INDOOR.cam;
+    return {
+      active: CHIEF_MEET.active, phase: CHIEF_MEET.phase, t: Math.round(CHIEF_MEET.t * 100) / 100, dur: CHIEF_DLG.T_IN,
+      opened: CHIEF_MEET.opened, done: CHIEF_MEET.done, ran: CHIEF_MEET.ran, glow: CHIEF_MEET.glow,
+      glowEl: !!g, glowOn: !!(g && g.classList.contains('is-on')),
+      camFov: cam ? Math.round(cam.fov * 10) / 10 : null, worldCamFov: WORLD.cam ? Math.round(WORLD.cam.fov * 10) / 10 : null,
+      line: CHIEF_MEET.line, lines: CHIEF_DLG.lines.length, lineDone: !!CHIEF_MEET.lineDone,
+      text: tx ? tx.textContent : '', outcome: CHIEF_MEET.outcome || null,
+      completes: CHIEF_MEET.completes || 0, skips: CHIEF_MEET.skips || 0, advances: CHIEF_MEET.advances || 0,
+      skipped: !!CHIEF_MEET.skipped, source: CHIEF_MEET.source || null,
+      dlgVisible: !!(root && !root.classList.contains('a1-hidden')), ready: !!(root && root.classList.contains('is-ready')),
+      cine: document.body.classList.contains('a1-chief-cine'),
+      heroHidden: !!(player.group && player.group.visible === false)
+    };
   };
+  A1.chiefDlgAdvance = chiefDlgAdvance;
+  A1.chiefDlgSkip = chiefDlgSkip;
+  A1.chiefDlgLines = CHIEF_DLG.lines.slice();
+  A1.chiefDlgSetLine = function (i, instant) { if (!CHIEF_MEET.active) return null; return setChiefDlgLine(i, instant !== false); };
+
+  /* ═══════════════════════════════════════════════════════════════════════
+   * #75 문 자동 출입 — 문에 걸어가 닿기만 하면 버튼 없이 0.3초 페이드로 자동 이동
+   *  · 오두막(실내/외관) · 촌장집(실내/외관) · 여관(실내/외관)
+   *  · 도착 직후 반대편 문으로 무한 왕복하지 않도록: 전환 직후 쿨타임 + 재장전(문 반경 밖으로 벗어나야 다시 무장)
+   *  · 문에는 글자·버튼 없이 은은한 반투명 빛(act1_world 시그니파이어)만
+   * ═══════════════════════════════════════════════════════════════════════ */
+  var DOOR_AUTO = { fade: { active: false, t: 0, dur: 0.3, done: false, kind: null }, cd: 0, arm: true, rearmAt: null, triggers: 0, entries: 0, exits: 0, lastKind: null, lastAt: 0 };
+  function doorSpots() {
+    var CH = CFG.CHIEF_HOUSE || {};
+    var ex = CH.exit || { x: 1.86, z: -10.19 };
+    var di = CH.doorIn || { x: 4.0, z: 1.515 };
+    return {
+      cabinIn: { x: W.cabin.door.x, z: W.cabin.door.z, r: 0.95, mode: 'indoor', kind: 'cabin-out', rearm: { mode: 'indoor', x: W.cabin.door.x, z: W.cabin.door.z, r: 2.30 } },
+      chiefIn: { x: di.x, z: di.z, r: 0.88, mode: 'chief', kind: 'chief-out', rearm: { mode: 'chief', x: di.x, z: di.z, r: 2.17 } },
+      innOut: { x: INN_EXIT.x, z: INN_EXIT.z, r: 0.80, mode: 'inn', kind: 'inn-out', rearm: { mode: 'inn', x: INN_EXIT.x, z: INN_EXIT.z, r: 2.02 } },
+      /* 마을 외관 — 건물 충돌체 밖 문턱(촌장집은 충돌체 때문에 문 정면 닻 = 퇴장 스폰 자리) */
+      cabinExt: { x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 0.90, mode: 'outdoor', kind: 'cabin-in', rearm: { mode: 'outdoor', x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 2.21 } },
+      chiefExt: { x: ex.x, z: ex.z, r: 1.15, mode: 'outdoor', kind: 'chief-in', rearm: { mode: 'outdoor', x: ex.x, z: ex.z, r: 2.69 } },
+      innExt: { x: INN_DOOR.x, z: INN_DOOR.z, r: 0.95, mode: 'outdoor', kind: 'inn-in', rearm: { mode: 'outdoor', x: INN_DOOR.x, z: INN_DOOR.z, r: 2.30 } }
+    };
+  }
+  function doorAutoBlocked() {
+    if (BOOTWAIT.active || S.dead) return true;
+    if (A1.bagOpen || A1.charWinOpen || A1.letterOpen || NPC_TALK.open || WPS.open || A1.ardenGateOpen) return true;
+    if (LETTER_POP.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open) return true;
+    if (CHIEF_MEET.active || WAKE.active || CHEST_CINE.active || FLASH.active) return true;
+    if (EXT.travel.busy) return true;
+    if (A1.mode === 'east' && EXT.east && EXT.east.bossIntroActive) return true;
+    if (GODDESS_FX.active) return true;
+    var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
+    if (cin && cin.active) return true;
+    return false;
+  }
+  function doorFadeGo(kind) {
+    if (!kind) return false;
+    if (DOOR_AUTO.fade.active && !DOOR_AUTO.fade.done) return false;
+    if (EXT.travel.busy) return false;
+    if (kind === 'inn-in') {
+      if (zoneTravel('inn', 'fromVillage', { via: 'inn_door', source: 'auto_door' })) { DOOR_AUTO.triggers++; DOOR_AUTO.entries++; DOOR_AUTO.lastKind = kind; DOOR_AUTO.lastAt = nowMs(); DOOR_AUTO.arm = false; DOOR_AUTO.rearmAt = { mode: 'inn', x: INN_EXIT.x, z: INN_EXIT.z, r: 2.02 }; DOOR_AUTO.cd = 1.0; sfx('doorpass'); return true; }
+      return false;
+    }
+    if (kind === 'inn-out') {
+      if (zoneTravel('village', 'fromInn', { via: 'inn_door', source: 'auto_door' })) { DOOR_AUTO.triggers++; DOOR_AUTO.exits++; DOOR_AUTO.lastKind = kind; DOOR_AUTO.lastAt = nowMs(); DOOR_AUTO.arm = false; DOOR_AUTO.rearmAt = { mode: 'outdoor', x: INN_DOOR.x, z: INN_DOOR.z, r: 2.30 }; DOOR_AUTO.cd = 1.0; sfx('doorpass'); return true; }
+      return false;
+    }
+    DOOR_AUTO.fade.active = true; DOOR_AUTO.fade.t = 0; DOOR_AUTO.fade.done = false; DOOR_AUTO.fade.kind = kind;
+    DOOR_AUTO.triggers++; DOOR_AUTO.lastKind = kind; DOOR_AUTO.lastAt = nowMs();
+    if (kind === 'cabin-in' || kind === 'chief-in') DOOR_AUTO.entries++; else DOOR_AUTO.exits++;
+    setTravelFade(true, 300);
+    sfx('doorpass');
+    return true;
+  }
+  function doorAutoTransition(kind) {
+    var spots = doorSpots(), sp = null;
+    if (kind === 'cabin-out') { exitCabin(true); sp = spots.cabinExt; }
+    else if (kind === 'cabin-in') { reenterCabin(true); sp = spots.cabinIn; }
+    else if (kind === 'chief-out') { exitChiefHouse(true); sp = spots.chiefExt; }
+    else if (kind === 'chief-in') { enterChiefHouse(true); sp = spots.chiefIn; }
+    if (sp) { DOOR_AUTO.arm = false; DOOR_AUTO.rearmAt = sp.rearm; DOOR_AUTO.cd = Math.max(DOOR_AUTO.cd, 0.9); }
+    return true;
+  }
+  function tickDoorAuto(dt) {
+    if (DOOR_AUTO.cd > 0) DOOR_AUTO.cd = Math.max(0, DOOR_AUTO.cd - dt);
+    /* 재장전 — 전환 직후에는 문 반경 밖으로 실제로 걸어 나가야 다시 무장(반대편 문 무한 왕복 방지) */
+    if (!DOOR_AUTO.arm && DOOR_AUTO.rearmAt) {
+      var ra = DOOR_AUTO.rearmAt;
+      if (A1.mode === ra.mode && dist(player.x, player.z, ra.x, ra.z) > ra.r) { DOOR_AUTO.arm = true; DOOR_AUTO.rearmAt = null; }
+    }
+    /* 0.3초 페이드 → 완전히 덮인 순간 이동 → 0.3초 페이드 아웃 */
+    if (DOOR_AUTO.fade.active) {
+      DOOR_AUTO.fade.t += dt;
+      if (!DOOR_AUTO.fade.done && DOOR_AUTO.fade.t >= DOOR_AUTO.fade.dur) {
+        DOOR_AUTO.fade.done = true;
+        doorAutoTransition(DOOR_AUTO.fade.kind);
+        setTravelFade(false, 300);
+      }
+      if (DOOR_AUTO.fade.t >= DOOR_AUTO.fade.dur + 0.36) { DOOR_AUTO.fade.active = false; DOOR_AUTO.fade.kind = null; }
+      return;
+    }
+    if (DOOR_AUTO.cd > 0 || EXT.travel.busy || !DOOR_AUTO.arm) return;
+    if (doorAutoBlocked()) return;
+    var spots = doorSpots(), m = A1.mode, hit = null;
+    if (m === 'indoor') { if (dist(player.x, player.z, spots.cabinIn.x, spots.cabinIn.z) < spots.cabinIn.r) hit = spots.cabinIn; }
+    else if (m === 'chief') { if (dist(player.x, player.z, spots.chiefIn.x, spots.chiefIn.z) < spots.chiefIn.r) hit = spots.chiefIn; }
+    else if (m === 'inn') { if (dist(player.x, player.z, spots.innOut.x, spots.innOut.z) < spots.innOut.r) hit = spots.innOut; }
+    else if (m === 'outdoor') {
+      if (dist(player.x, player.z, spots.cabinExt.x, spots.cabinExt.z) < spots.cabinExt.r) hit = spots.cabinExt;
+      else if (dist(player.x, player.z, spots.chiefExt.x, spots.chiefExt.z) < spots.chiefExt.r) hit = spots.chiefExt;
+      else if (dist(player.x, player.z, spots.innExt.x, spots.innExt.z) < spots.innExt.r) hit = spots.innExt;
+    }
+    if (hit) doorFadeGo(hit.kind);
+  }
+  A1.doorAutoState = function () {
+    var sp = null; try { sp = doorSpots(); } catch (e) {}
+    return {
+      fade: { active: DOOR_AUTO.fade.active, t: Math.round(DOOR_AUTO.fade.t * 100) / 100, dur: DOOR_AUTO.fade.dur, done: DOOR_AUTO.fade.done, kind: DOOR_AUTO.fade.kind },
+      cd: Math.round(DOOR_AUTO.cd * 100) / 100, arm: DOOR_AUTO.arm, rearmAt: DOOR_AUTO.rearmAt ? { mode: DOOR_AUTO.rearmAt.mode, r: DOOR_AUTO.rearmAt.r } : null,
+      triggers: DOOR_AUTO.triggers, entries: DOOR_AUTO.entries, exits: DOOR_AUTO.exits, lastKind: DOOR_AUTO.lastKind, lastAt: DOOR_AUTO.lastAt,
+      fadeEl: !!(el('a1TravelFade') && el('a1TravelFade').classList.contains('is-on')),
+      spots: sp ? Object.keys(sp).reduce(function (o, k) { o[k] = { x: Math.round(sp[k].x * 1000) / 1000, z: Math.round(sp[k].z * 1000) / 1000, r: sp[k].r, kind: sp[k].kind }; return o; }, {}) : null,
+      doorPromptHidden: !(interactTarget && DOOR_PROMPT_KEYS[interactTarget])
+    };
+  };
+  A1.qaDoorFadeGo = function (kind) { return doorFadeGo(kind); };
 
   /* ── 촌장집 실내 진입/퇴장 + 「아버지의 편지」 수령 팝업 ── */
-  function enterChiefHouse() {
+  function enterChiefHouse(auto) {
     if (A1.mode !== 'outdoor') return;
     if (!WORLD.enterChiefHouse) return;
+    var isAuto = !!auto;
     WORLD.enterChiefHouse(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.INDOOR.scene);
     var an = WORLD.getChiefAnchors ? WORLD.getChiefAnchors() : { spawn: W.chiefHouse ? { x: 2.82, z: 1.52, yaw: -2.59 } : null };
     player.x = an.spawn.x; player.z = an.spawn.z; player.yaw = an.spawn.yaw;
     A1.mode = 'chief';
     CHIEF_STATE.visits++;
-    if (WORLD.kickChiefDoor) WORLD.kickChiefDoor();
-    playDoorCine('chief-in');
+    lastInteractKey = '@'; setInteract(null);   /* #75 문은 버튼 없이 자동 — 들어오는 순간 상호작용 버튼 숨김 */
+    if (!isAuto) { if (WORLD.kickChiefDoor) WORLD.kickChiefDoor(); playDoorCine('chief-in'); doorSfx(); }
     setZone('chiefHouse', '촌장집', '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방');
     toast(icoSvg('door') + ' 촌장집에 들어섰다');
-    doorSfx(); sfx('portal');
-    /* #50 촌장님 첫 만남 연출 — 편지 받기 전 첫 방문에서만 */
-    if (!CHIEF_STATE.letterDone && !CHIEF_MEET.done && !LETTER_POP.open) startChiefMeet();
+    sfx('portal');
+    /* #80 촌장님 첫 만남 — 3D 클로즈업 컷신 + 확정 대사창(편지 받기 전 첫 방문에서만) */
+    if (!CHIEF_STATE.letterDone && !CHIEF_MEET.done && !LETTER_POP.open) startChiefMeet('enter');
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 안) 갱신 */
   }
-  function exitChiefHouse() {
+  function exitChiefHouse(auto) {
     if (A1.mode !== 'chief') return;
     if (CHIEF_MEET.active) finishChiefMeet();
     WORLD.exitChiefHouse(player.group);
@@ -2267,14 +2519,14 @@
     var sp = (CFG.CHIEF_HOUSE && CFG.CHIEF_HOUSE.exit) || { x: 1.86, z: -10.19, yaw: -0.134 };
     player.x = sp.x; player.z = sp.z; player.yaw = sp.yaw;
     A1.mode = 'outdoor';
-    playDoorCine('chief-out');
+    if (!auto) { playDoorCine('chief-out'); doorSfx(); }
     setZone('village', '작은 고향 마을', '촌장집 앞 — 촌장의 서재에서 돌아왔다');
     if (pillarActive()) {
       if (!S.pillarNotice) { S.pillarNotice = true; autosave('quest'); }
       toast(icoSvg('lantern') + ' 광장 중앙에 빛이 보인다 — 촌장님이 말한 알 수 없는 빛이다');
     }
     toast(icoSvg('door') + ' 촌장집 밖으로 나섰다');
-    doorSfx(); sfx('portal');
+    sfx('portal');
     syncGoddessWorld();
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 밖) 갱신 */
@@ -2300,26 +2552,20 @@
     if (accepted) receiveLetter();
   }
   function receiveLetter() {
-    if (CHIEF_STATE.letterDone) return;
-    CHIEF_STATE.letterDone = true;
-    S.letter = true;
-    /* 2026-12-28 — 편지 수령 팝업이 알렸다 → 퀘스트 완료·편지 받음 토스트 2줄 삭제(팝업 1회로 끝) */
-    questProgress(1, 1, true);   /* #55 2단계 「촌장님께 온 편지」 완료 */
-    if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
-    sfx('level');
-    A1.updateHud();
+    if (!CHIEF_STATE.letterDone) grantChiefLetter(false);   /* 대사 완주 전 경로(API·구 흐름) 대비 안전망 — 팝업 1회로 끝(토스트 중복 없음) */
     /* ② 이어서 촌장님: “아버지가 너에게 남긴 마지막 기술서다” → 기본 기술서 수령 → 9시 주력 스킬 해금·등록 */
-    if (!S.unlocked.skillBook) openSkillBookPopup();
+    if (!S.unlocked.skillBook && !SKILLBOOK_POP.open) openSkillBookPopup();
   }
   /* ── #55 1막 메인 10단계 — 촌장 대화 라우팅 (의뢰는 사람에게 · 여신은 등불·축복만) ── */
   function chiefSay(line) { toast(icoSvg('scroll') + ' 촌장 — ' + line); }
   function chiefInteract() {
     var tgt = WORLD.chiefTarget ? WORLD.chiefTarget(player.x, player.z, CHIEF_STATE.letterDone) : null;
-    if (tgt === 'chiefDoor') { exitChiefHouse(); return; }
+    if (tgt === 'chiefDoor') { doorFadeGo('chief-out'); return; }
     if (tgt === 'chief' || tgt === 'chiefAfter') {
       var C = CFG.CHIEF_HOUSE || {};
-      /* 2단계 — 편지 전달 → 기본 기술서 */
+      /* 2단계 — #80 첫 대화: 3D 클로즈업 + 확정 대사창 4문장 → 완주/건너뛰기 즉시 편지·퀘스트 갱신 */
       if (!CHIEF_STATE.letterDone) {
+        if (!CHIEF_MEET.done && !CHIEF_MEET.active) { startChiefMeet('interact'); return; }
         chiefSay(C.greeting || '…자네 왔는가. 네 아버지가 남긴 편지를 맡겨 두었지. 이제 자네가 찾아왔으니 돌려주겠네.');
         openLetterPopup(); return;
       }
@@ -2383,8 +2629,8 @@
   function outdoorInteract() {
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) { enterPortal(); return; }
     if (typeof WAYPOINT_SPOTS !== 'undefined' && dist(player.x, player.z, WAYPOINT_SPOTS.village.x, WAYPOINT_SPOTS.village.z) < WAYPOINT_REACH) { openWaypointUI('village'); return; }
-    if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
-    if (dist(player.x, player.z, INN_DOOR.x, INN_DOOR.z) < INN_DOOR.r) { zoneTravel('inn', 'fromVillage', { via: 'inn_door' }); return; }
+    if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { doorFadeGo('chief-in'); return; }
+    if (dist(player.x, player.z, INN_DOOR.x, INN_DOOR.z) < INN_DOOR.r) { doorFadeGo('inn-in'); return; }
     var G = CFG.GODDESS;
     if (goddessAwakened() && G && dist(player.x, player.z, G.x, G.z) < G.r) { interactGoddess(); return; }
     var PL = CFG.PILLAR;
@@ -2426,7 +2672,7 @@
       return;
     }
     if (dist(player.x, player.z, W.cabinExterior.doorX, W.cabinExterior.doorZ) < W.cabinExterior.doorR) {
-      reenterCabin();
+      doorFadeGo('cabin-in');
       return;
     }
     /* 2026-12-26 — 마을 NPC 3종 말 걸기(3.8m 이내 · 기존 닻 우선) */
@@ -2944,6 +3190,12 @@
   }
   function updateQuestGuide(t) {
     if (!WORLD.updateQuestGuide) return;
+    /* #80 촌장 3D 클로즈업 대사 중에는 금줄·머리위 !/? 마커를 숨긴다 */
+    if (CHIEF_MEET.active) {
+      WORLD.updateQuestGuide({ mode: 'indoor', px: player.x, pz: player.z, t: (typeof t === 'number' ? t : rafT), trail: null, markers: [] });
+      A1.guideTarget = { mode: 'zone', trail: null, markers: [], key: null };
+      return;
+    }
     if (A1.mode === 'east') { updateEastQuestGuide(t); return; }
     if (isNewZoneMode(A1.mode)) {
       /* 마을·오두막 금줄 안내는 새 존(여관·동쪽 사냥터·던전·우물 지하 비밀 수로)에서 숨긴다 */
@@ -3006,6 +3258,8 @@
     ardenGate: '성문 경비병과 대화'
   };
   var lastInteractKey = '@';
+  /* #75 — 문·출입구는 자동 출입으로 전환: 상호작용 버튼·프롬프트를 띄우지 않는다(문에는 은은한 빛만) */
+  var DOOR_PROMPT_KEYS = { door: 1, exit: 1, cabin: 1, chiefDoor: 1, chiefDoorOut: 1, chiefExit: 1, innDoor: 1, innExit: 1 };
   function outdoorTarget() {
     /* 주인공 개인 귀환 포탈(#65) — 광장 서쪽 빈자리 · 가까이 있으면 상호작용으로 진입 */
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) return 'portal';
@@ -3052,6 +3306,7 @@
   }
   A1.interactShortLabel = interactShortLabel;
   function setInteract(target) {
+    if (target && DOOR_PROMPT_KEYS[target]) target = null;   /* #75 문은 자동 출입 — 버튼·프롬프트 없음 */
     interactTarget = target;
     var key = target || '';
     if (target === 'door' && WORLD.INDOOR.doorOpen) key = 'exit';
@@ -5172,7 +5427,7 @@
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
       if (!tgt) { var dki = dogKit(); if (dki && dki.indoorTarget(player.x, player.z)) { dki.openCook('cabin'); return; } }   /* #60 오두막 벽난로 */
       if (tgt === 'chest') interactChest();
-      else if (tgt === 'door') interactDoor();
+      else if (tgt === 'door') { doorFadeGo('cabin-out'); }
       return;
     }
     if (A1.mode === 'chief') { chiefInteract(); return; }
@@ -5228,6 +5483,12 @@
     window.addEventListener('keydown', function (e) {
       /* ① 침대 기상 클로즈업 — 아무 키나 누르면 바로 스킵 */
       if (WAKE.active) { skipWake('key'); e.preventDefault(); return; }
+      /* #80 촌장 3D 클로즈업 대사창 — Enter/Space/E 다음 대사 · Esc 건너뛰기 */
+      if (CHIEF_MEET.active) {
+        if (e.code === 'Escape') { chiefDlgSkip(); e.preventDefault(); return; }
+        if (e.code === 'Enter' || e.code === 'Space' || (e.code === 'KeyE' && !e.repeat)) { chiefDlgAdvance('key'); e.preventDefault(); }
+        return;
+      }
       /* #74 캐릭터 창 v3 가 열려 있으면 Esc 닫기만 — 이동·공격 입력 잠금 */
       if (A1.charWinOpen) {
         if (e.code === 'Escape') { if (A1.closeCharWin) A1.closeCharWin(); e.preventDefault(); }
@@ -5328,10 +5589,12 @@
   function updatePlayer(dt) {
     /* 부트 로딩(실제 Mixamo 주인공 대기) 동안에는 침대 위 누운 자세를 그대로 둔다 — 충돌 밀어내기·상호작용 판정 금지(2026-12-26) */
     if (BOOTWAIT.active) return;
+    /* #75 문 자동 출입 페이드 중에는 이동잠금 */
+    if (DOOR_AUTO.fade.active) { updateHeroRig(dt, false); return; }
     /* ①② 오프닝 컷신 중에는 조작 대신 연출 타임라인만 진행한다 */
     if (WAKE.active) { advanceWake(dt); if (WAKE.active) updateHeroRig(dt, false); return; }
     if (CHEST_CINE.active) { advanceChestCinema(dt); updateHeroRig(dt, false); return; }
-    /* #50 촌장집 첫 만남 연출 — 짧은 시선 줌(1.55초) 동안 조작을 잠근다 */
+    /* #80 촌장집 3D 클로즈업 대사 컷신 — 조작을 잠그고 연출 타임라인만 진행 */
     if (CHIEF_MEET.active) { advanceChiefMeet(dt); if (CHIEF_MEET.active) updateHeroRig(dt, false); return; }
     /* #55·#56 정찰대장 등장씬(3.5초) 동안 조작을 잠근다 */
     if (A1.mode === 'east' && EXT.east.bossIntroActive) { updateHeroRig(dt, false); return; }
@@ -10842,6 +11105,8 @@
     if (hitstopT > 0) { hitstopT -= dt; dt *= 0.14; HF.slowFrames++; }
     var interiorScene = (A1.mode === 'indoor' || A1.mode === 'chief') ? WORLD.INDOOR.scene : WORLD.scene;
     LOOP_LOCK = null;
+    /* #75 문 자동 출입 — 페이드 타이머·재장전·문턱 감지 */
+    tickDoorAuto(dt);
     if (A1.bagOpen) { LOOP_LOCK = 'bag'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (A1.charWinOpen) { LOOP_LOCK = 'charwin'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     if (A1.letterOpen) { LOOP_LOCK = 'letter'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
@@ -11163,6 +11428,10 @@
       bindFlashback();
       /* 2026-12-27 — 유품 팝업 실사 아이콘 선로딩(팝업이 열리는 순간 빈 스테이지 0) */
       try { var preHeirIcon = new Image(); preHeirIcon.src = glbPath(HEIRLOOM_GLB[cls] || 'wpn-longsword') + '?v=1'; } catch (e) { /* noop */ }
+      /* #80 촌장 3D 클로즈업 대사창 — 다음 대사·건너뛰기 */
+      if (el('a1ChiefDlgNext')) el('a1ChiefDlgNext').addEventListener('click', function (e) { if (e) e.stopPropagation(); chiefDlgAdvance('next'); });
+      if (el('a1ChiefDlgBox')) el('a1ChiefDlgBox').addEventListener('click', function (e) { if (e && e.target && e.target.closest && e.target.closest('#a1ChiefDlgSkip')) return; chiefDlgAdvance('tap'); });
+      if (el('a1ChiefDlgSkip')) el('a1ChiefDlgSkip').addEventListener('click', function (e) { if (e) e.stopPropagation(); chiefDlgSkip(); });
       /* 촌장님 「아버지의 편지」 팝업 버튼(수령) — 열기 전에 바인딩 */
       if (el('letterOk')) el('letterOk').addEventListener('click', function () { closeLetterPopup(true); });
       if (el('a1LetterPop')) el('a1LetterPop').addEventListener('click', function (e) { if (e.target === el('a1LetterPop')) closeLetterPopup(true); });

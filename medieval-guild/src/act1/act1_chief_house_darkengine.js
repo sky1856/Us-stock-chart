@@ -26,7 +26,7 @@
 import * as THREE_NS from '../../vendor/three/three.module.min.js';
 
 export const MODULE_ID = 'act1_chief_house_darkengine';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const DEFAULT_SEED = 0x0c41ef;
 export const TAU = Math.PI * 2;
 
@@ -2509,16 +2509,16 @@ function buildAtmosphere(ctx) {
   const W = ROOM.window;
 
   /* ── 조명 ── */
-  const hemi = new THREE.HemisphereLight(0xd8c8ac, 0x6a543c, 1.15);
+  const hemi = new THREE.HemisphereLight(0xd8c8ac, 0x6a543c, 0.84);
   hemi.name = 'ChiefHouseHemi';
   G.add(hemi);
-  const amb = new THREE.AmbientLight(0x9a8a72, 0.36);
+  const amb = new THREE.AmbientLight(0x9a8a72, 0.26);
   amb.name = 'ChiefHouseAmbient';
   G.add(amb);
-  // 서쪽 높은 창으로 들어오는 늦오후 황금빛 햇살 (창 격자 그림자가 바닥·러그·책상에 그대로 드리운다)
-  const sun = new THREE.DirectionalLight(0xffe4bd, 2.75);
-  sun.position.set(-9.6, 5.45, 2.2);
-  sun.target.position.set(0.9, 0.5, -1.1);
+  // 서쪽 높은 창으로 들어오는 늦오후 황금빛 햇살 — 남서쪽에서 낮게 들어와 책상·촌장 뒤 책장까지 사선으로 내리꽂힌다
+  const sun = new THREE.DirectionalLight(0xffe4bd, 2.35);
+  sun.position.set(-9.6, 5.45, 4.6);
+  sun.target.position.set(0.9, 0.5, -1.6);
   sun.name = 'ChiefWindowSun';
   if (quality !== 'low' && ctx.opts.shadows !== false) {
     sun.castShadow = true;
@@ -2547,11 +2547,16 @@ function buildAtmosphere(ctx) {
   ctx.deskCandleLight = deskCandle; ctx.deskCandleBase = 0.95;
   if (quality === 'low') deskCandle.visible = false;
 
-  /* ── 창발 햇살 기둥 (위·아래 두 겹 사면체 띠) — 창 → 책상·융단 앞으로 ── */
+  /* ── 창발 햇살 기둥 (위·아래 두 겹 사면체 띠 + 가운데 띠) — 창 → 책상·융단 앞으로 ── */
+  /* #80 — 촌장집 입장 이팩트 보강: 기둥을 더 밝고 풍성하게(3겹) + 먼지·온기 후광 추가 */
   ctx.sunbeams = [];
   const defs = [
-    { g: beamQuadGeo(-3.94, W.y1 - 0.02, W.z0 + 0.07, W.z1 - 0.07, 1.53, 0.03, -2.19, -0.67), op: 0.28, seed: 1.7 },
-    { g: beamQuadGeo(-3.94, W.y0 + 0.06, W.z0 + 0.07, W.z1 - 0.07, -1.70, 0.03, -1.17, 0.35), op: 0.15, seed: 5.3 }
+    { g: beamQuadGeo(-3.94, W.y1 - 0.02, W.z0 + 0.07, W.z1 - 0.07, 1.45, 0.03, -3.05, -1.75), op: 0.62, seed: 1.7 },
+    { g: beamQuadGeo(-3.94, W.y0 + 0.06, W.z0 + 0.07, W.z1 - 0.07, -1.75, 0.03, -1.55, -0.30), op: 0.30, seed: 5.3 },
+    { g: beamQuadGeo(-3.94, 1.92, W.z0 + 0.12, W.z1 - 0.12, -0.20, 0.03, -2.60, -1.35), op: 0.42, seed: 9.1 },
+    { g: beamQuadGeo(-3.94, W.y1 - 0.04, 0.25, 0.78, 1.30, 0.03, -2.75, -2.30), op: 0.46, seed: 3.3 },
+    /* #80 촌장 클로즈업 전용 사선 신광 — 책장 벽 앞을 가로질러 어깨 뒤로 내리꽂히는 황금 빛줄기 */
+    { g: beamQuadGeo(-1.55, 2.75, -3.02, -2.70, 1.80, 0.72, -2.86, -2.52), op: 0.95, seed: 6.4 }
   ];
   for (const d of defs) {
     const mat = new THREE.ShaderMaterial({
@@ -2563,6 +2568,7 @@ function buildAtmosphere(ctx) {
     ctx.registry.mats.push(mat);
     ctx.registry.geos.push(d.g);
     const mesh = new THREE.Mesh(d.g, mat);
+    mesh.userData.baseOp = d.op;
     mesh.renderOrder = 6;
     mesh.frustumCulled = false;
     mesh.name = 'WindowSunbeam';
@@ -2572,14 +2578,14 @@ function buildAtmosphere(ctx) {
 
   /* ── 햇살 기둥 속을 떠도는 먼지 (Points) ── */
   {
-    const DN = 54;
+    const DN = 76;
     const pos = new Float32Array(DN * 3);
     const data = [];
     for (let i = 0; i < DN; i++) {
       const y0 = W.y0 + 0.06 + rng() * (W.y1 - W.y0 - 0.1);
       const z0 = W.z0 + 0.08 + rng() * (W.z1 - W.z0 - 0.16);
       const s = 0.06 + rng() * 0.9;
-      const dx = 5.47, dy = -(W.y1 - 0.03), dz = -1.52;
+      const dx = 5.37, dy = -(W.y1 - 0.03), dz = -3.30;
       const base = [
         -3.92 + dx * s * ((y0 - 0.03) / (W.y1 - 0.03)) + (rng() - 0.5) * 0.06,
         y0 + (0.03 - y0) * s + (rng() - 0.5) * 0.05,
@@ -2590,7 +2596,7 @@ function buildAtmosphere(ctx) {
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    const mat = new THREE.PointsMaterial({ map: T.glow, color: 0xffe6b0, size: 0.055, sizeAttenuation: true, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false });
+    const mat = new THREE.PointsMaterial({ map: T.glow, color: 0xffe6b0, size: 0.08, sizeAttenuation: true, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false });
     mat.name = 'dustMotes';
     ctx.registry.mats.push(mat);
     ctx.registry.geos.push(geo);
@@ -2598,6 +2604,76 @@ function buildAtmosphere(ctx) {
     pts.frustumCulled = false; pts.renderOrder = 7; pts.name = 'SunbeamDustMotes';
     G.add(pts);
     ctx.dustFx = { geo, mat, data };
+  }
+
+  /* ── #80 클로즈업 신광 속 먼지 — 촌장 어깨 뒤 사선 빛줄기를 따라 반짝이는 입자 26개 ── */
+  {
+    const CN = 26;
+    const pos = new Float32Array(CN * 3);
+    const data = [];
+    for (let i = 0; i < CN; i++) {
+      const u = rng();
+      const base = [
+        -1.45 + 3.1 * u + (rng() - 0.5) * 0.26,
+        2.60 - 1.80 * u + (rng() - 0.5) * 0.22,
+        -2.86 + 0.12 * u + (rng() - 0.5) * 0.24
+      ];
+      data.push({ base, ph: rng() * 6.28, sp: 0.18 + rng() * 0.22, amp: 0.04 + rng() * 0.07 });
+      pos[i * 3] = base[0]; pos[i * 3 + 1] = base[1]; pos[i * 3 + 2] = base[2];
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ map: T.glow, color: 0xffe2a6, size: 0.082, sizeAttenuation: true, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false });
+    mat.name = 'closeupDustMotes';
+    ctx.registry.mats.push(mat);
+    ctx.registry.geos.push(geo);
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false; pts.renderOrder = 8; pts.name = 'CloseupBeamDustMotes';
+    G.add(pts);
+    ctx.closeDustFx = { geo, mat, data };
+  }
+
+  /* ── #80 실내 공중을 천천히 떠도는 온기 먼지 (방 전체 44개) ── */
+  {
+    const AN = 44;
+    const pos = new Float32Array(AN * 3);
+    const data = [];
+    for (let i = 0; i < AN; i++) {
+      const base = [(-3.5 + rng() * 7.0), (0.35 + rng() * 2.55), (-2.9 + rng() * 5.9)];
+      data.push({ base, ph: rng() * 6.28, sp: 0.10 + rng() * 0.16, amp: 0.05 + rng() * 0.10, sy: 0.03 + rng() * 0.05 });
+      pos[i * 3] = base[0]; pos[i * 3 + 1] = base[1]; pos[i * 3 + 2] = base[2];
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const mat = new THREE.PointsMaterial({ map: T.glow, color: 0xffd9a4, size: 0.058, sizeAttenuation: true, transparent: true, opacity: 0.58, blending: THREE.AdditiveBlending, depthWrite: false });
+    mat.name = 'ambientDustMotes';
+    ctx.registry.mats.push(mat);
+    ctx.registry.geos.push(geo);
+    const pts = new THREE.Points(geo, mat);
+    pts.frustumCulled = false; pts.renderOrder = 7; pts.name = 'AmbientWarmDust';
+    G.add(pts);
+    ctx.ambDustFx = { geo, mat, data };
+  }
+
+  /* ── #80 온기 후광 — 벽난로 입구 · 벽 촛대 2 · 책상 촛불 · 창가 햇빛 안개 ── */
+  {
+    ctx.haloFx = [];
+    const halos = [
+      { x: ROOM.hearth.x, y: 0.92, z: -2.68, sx: 2.15, sy: 1.75, color: 0xff9a48, op: 0.34, sp: 3.1, ph: 0.4 },
+      { x: 3.79, y: 1.90, z: 0.42, sx: 0.62, sy: 0.74, color: 0xffc070, op: 0.36, sp: 6.4, ph: 1.3 },
+      { x: -3.79, y: 1.90, z: 2.28, sx: 0.62, sy: 0.74, color: 0xffc070, op: 0.36, sp: 5.8, ph: 2.6 },
+      { x: 1.77, y: 1.30, z: -2.05, sx: 0.66, sy: 0.72, color: 0xffd08a, op: 0.30, sp: 7.2, ph: 3.5 },
+      { x: -3.72, y: 1.82, z: 0.30, sx: 1.45, sy: 2.05, color: 0xffe4b8, op: 0.20, sp: 1.4, ph: 0.8 }
+    ];
+    for (const h of halos) {
+      const mat = new THREE.SpriteMaterial({ map: T.glow, color: h.color, transparent: true, opacity: h.op, blending: THREE.AdditiveBlending, depthWrite: false });
+      mat.name = 'warmHalo';
+      ctx.registry.mats.push(mat);
+      const s = new THREE.Sprite(mat);
+      s.position.set(h.x, h.y, h.z); s.scale.set(h.sx, h.sy, 1); s.renderOrder = 4; s.name = 'WarmHalo';
+      G.add(s);
+      ctx.haloFx.push({ mat, base: h.op, sp: h.sp, ph: h.ph });
+    }
   }
 }
 
@@ -2677,7 +2753,7 @@ export function createDarkEngineChiefHouse(a, b) {
   ceilB.flush(groups.ceiling, 'ceiling');
 
   /* ── 상태 · 업데이트 ── */
-  let time = 0, letterHL = 0, doorTarget = 0, doorCur = 0, disposed = false;
+  let time = 0, letterHL = 0, doorTarget = 0, doorCur = 0, disposed = false, entryFlare = 0;
   const fxRng = mulberry32((seed ^ 0x9e3779b9) >>> 0);
 
   function update(dtRaw) {
@@ -2696,12 +2772,21 @@ export function createDarkEngineChiefHouse(a, b) {
       m.uniforms.uPulse.value = 1 + Math.sin(t * 5.1) * 0.06 + Math.sin(t * 11.3) * 0.03;
     }
     if (ctx.letterBeamMat) ctx.letterBeamMat.uniforms.uTime.value = t;
-    for (const s of ctx.sunbeams) s.material.uniforms.uTime.value = t;
+    /* #80 입장 플레어 감쇠 — 들어오는 순간 햇살·촛불·후광이 잠깐 환하게 번진다 */
+    if (entryFlare > 0) entryFlare = Math.max(0, entryFlare - dt * 0.62);
+    for (let bi = 0; bi < ctx.sunbeams.length; bi++) {
+      const sb = ctx.sunbeams[bi];
+      sb.material.uniforms.uTime.value = t;
+      sb.material.uniforms.uOpacity.value = (sb.userData.baseOp || 0.2) * (0.88 + 0.12 * Math.sin(t * 0.6 + bi * 1.3)) * (1 + entryFlare * 0.85);
+    }
+    if (ctx.haloFx) {
+      for (const h of ctx.haloFx) h.mat.opacity = h.base * (0.82 + 0.18 * Math.sin(t * h.sp + h.ph)) + entryFlare * 0.22;
+    }
 
     // 벽난로 화광 깜빡임 · 바닥 빛웅덩이
     const flick = Math.sin(t * 9.3) * 0.5 + Math.sin(t * 17.1) * 0.3 + Math.sin(t * 4.1 + 1.7) * 0.2;
-    if (ctx.hearthLight) ctx.hearthLight.intensity = ctx.hearthBase * (1 + flick * 0.16);
-    if (ctx.hearthGlowMat) ctx.hearthGlowMat.opacity = 0.4 + flick * 0.08;
+    if (ctx.hearthLight) ctx.hearthLight.intensity = ctx.hearthBase * (1 + flick * 0.22) + entryFlare * 3.2;
+    if (ctx.hearthGlowMat) ctx.hearthGlowMat.opacity = 0.46 + flick * 0.1 + entryFlare * 0.25;
 
     // 등롱 · 촛불
     if (ctx.lanternLight) ctx.lanternLight.intensity = ctx.lanternBase * (1 + Math.sin(t * 8.3 + 1.2) * 0.06 + Math.sin(t * 13.1) * 0.04);
@@ -2762,7 +2847,33 @@ export function createDarkEngineChiefHouse(a, b) {
         arr[i * 3 + 2] = d.base[2] + Math.cos(t * d.sp * 0.9 + d.ph) * d.amp;
       }
       df.geo.attributes.position.needsUpdate = true;
-      df.mat.opacity = 0.62 + 0.12 * Math.sin(t * 1.3);
+      df.mat.opacity = 0.82 + 0.1 * Math.sin(t * 1.3) + entryFlare * 0.15;
+    }
+    // #80 실내 공중 온기 먼지 — 아주 느린 부유
+    const adf = ctx.ambDustFx;
+    if (adf && !reducedMotion) {
+      const aarr = adf.geo.attributes.position.array;
+      for (let i = 0; i < adf.data.length; i++) {
+        const d = adf.data[i];
+        aarr[i * 3] = d.base[0] + Math.sin(t * d.sp + d.ph) * d.amp;
+        aarr[i * 3 + 1] = d.base[1] + Math.sin(t * d.sp * 0.6 + d.ph * 1.9) * d.sy;
+        aarr[i * 3 + 2] = d.base[2] + Math.cos(t * d.sp * 0.8 + d.ph) * d.amp;
+      }
+      adf.geo.attributes.position.needsUpdate = true;
+      adf.mat.opacity = 0.46 + 0.12 * Math.sin(t * 0.9 + 1.2) + entryFlare * 0.2;
+    }
+    // #80 클로즈업 신광 먼지
+    const cdf = ctx.closeDustFx;
+    if (cdf && !reducedMotion) {
+      const carr = cdf.geo.attributes.position.array;
+      for (let i = 0; i < cdf.data.length; i++) {
+        const d = cdf.data[i];
+        carr[i * 3] = d.base[0] + Math.sin(t * d.sp + d.ph) * d.amp;
+        carr[i * 3 + 1] = d.base[1] + Math.sin(t * d.sp * 0.7 + d.ph * 1.6) * d.amp * 0.8;
+        carr[i * 3 + 2] = d.base[2] + Math.cos(t * d.sp * 0.9 + d.ph) * d.amp * 0.6;
+      }
+      cdf.geo.attributes.position.needsUpdate = true;
+      cdf.mat.opacity = 0.86 + 0.12 * Math.sin(t * 1.5 + 0.4) + entryFlare * 0.1;
     }
 
     // 아버지의 편지 금빛 잔광 (은은함 ↔ 강조)
@@ -2796,6 +2907,28 @@ export function createDarkEngineChiefHouse(a, b) {
     if (ctx.letterPoolMat) ctx.letterPoolMat.opacity = 0.2 + letterHL * 0.26;
     M.letter.emissiveIntensity = 0.1 + letterHL * 0.5;
     return letterHL;
+  }
+
+  /** #80 촌장집 입장 플레어 0..1 — 들어오는 순간 햇살·촛불·후광·먼지가 잠깐 환하게 번진다 */
+  function setEntryFlare(p) {
+    entryFlare = clamp(Number(p) || 0, 0, 1);
+    return entryFlare;
+  }
+  /** #80 분위기 실측(QA) — 햇살 기둥·먼지·후광·플레어 */
+  function atmoInfo() {
+    return {
+      version: MODULE_VERSION,
+      sunbeams: ctx.sunbeams.length,
+      beamOps: ctx.sunbeams.map(s => Math.round((s.material.uniforms.uOpacity.value || 0) * 1000) / 1000),
+      dust: ctx.dustFx ? ctx.dustFx.data.length : 0,
+      ambientDust: ctx.ambDustFx ? ctx.ambDustFx.data.length : 0,
+      closeDust: ctx.closeDustFx ? ctx.closeDustFx.data.length : 0,
+      halos: ctx.haloFx ? ctx.haloFx.length : 0,
+      flare: Math.round(entryFlare * 100) / 100,
+      hearth: ctx.hearthLight ? Math.round(ctx.hearthLight.intensity * 100) / 100 : 0,
+      lantern: ctx.lanternLight ? Math.round(ctx.lanternLight.intensity * 100) / 100 : 0,
+      sun: ctx.sunLight ? Math.round(ctx.sunLight.intensity * 100) / 100 : 0
+    };
   }
 
   /** 카메라가 벽 바깥으로 나가면 가까운 벽을 숨겨 내부를 보여준다(컷어웨이) */
@@ -2856,6 +2989,9 @@ export function createDarkEngineChiefHouse(a, b) {
     presets: CAMERA_PRESETS,
     update,
     setLetterHighlight,
+    setEntryFlare,
+    atmoInfo,
+    getEntryFlare: () => entryFlare,
     getLetterHighlight: () => letterHL,
     setDoorOpen: (p) => { doorTarget = clamp(Number(p) || 0, 0, 1); return doorTarget; },
     getDoorOpen: () => doorCur,
