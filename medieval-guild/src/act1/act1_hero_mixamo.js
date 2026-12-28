@@ -27,7 +27,7 @@
     var BASE = opts.basePath || './';
 
     var rig = {
-      version: '12.2.0-act1', ready: false, error: null, diag: [],
+      version: '12.3.0-act1', ready: false, error: null, diag: [],
       group: new THREE.Group(), clipNames: [], built: false
     };
     rig.group.name = 'Act1HeroMixamo';
@@ -437,6 +437,199 @@
     cols: [[0, 0, 1], [0, -1, 0], [1, 0, 0]], twist: 0, preRotZ: -11.4 * Math.PI / 180,
   };
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-28 — 안전 구역 비전투 무기 수납 (박지훈 님 "방이랑 마을에서 칼은 왜 들고 다니는데" → "허리에차라" → "활은 등에")
+   *  · 대상: 본편 주인공 리그(A1.player.heroRig)만. 캐릭터 창 · 가방 3D 미리보기 리그는 장비 확인용으로 항상 손 장착 그대로.
+   *  · 판정 단일 기준 = A1.combatUiWant() (#70 HUD data-combat 과 같은 함수) + 안전 구역 안에서 전투 입력(combatT/swingT/heavyWindupT)이
+   *    들어오면 그 순간만 발도.  안전(수납) = 오두막 · 촌장집 · 여관 · 고향 마을 · 우물 수로 · 사냥터/가도 안전선·모닥불 야영지·성문 경비초소.
+   *    전투(발도) = 동쪽 사냥터(안전선 밖) · 던전 · 노을 가도(쉴터 밖) · 성문 언덕길(초소 밖).
+   *  · 수납 위치(확정): 전사 한손검 = 왼 허리 사선 · 전사 양손 무기 = 등 사선 · 도적 쌍단검 = 좌·우 허리 대칭 ·
+   *    궁수 활 = 등(화살통 옆 사선) · 마법사 지팡이 = 등 사선.  위치·회전은 rest(A포즈) 히어로 공간 실측값을
+   *    수납 본(DEF-spine.001 허리 · DEF-spine.003 등)의 rest 행렬 역행렬로 본 로컬에 굽는다.
+   *  · 발도 시에는 손 본 자식으로 되돌리고 원래 그립 행렬(PR #923: 손바닥 중심 [±0.010, 0.100, 0.012])을 그대로 복원한다(회귀 0).
+   *  · 등 수납(cape:true)은 같은 본(DEF-spine.003)에 붙은 화살통과 상대 위치 고정이고, 망토를 입으면 망토 시뮬(thP·thS)을 따라
+   *    함께 기울어 망토 바깥에 얹힌다(관통 0). 망토가 없으면 rest 등 평면(SHEATH_BACK) 기준.
+   * ══════════════════════════════════════════════════════════════════════════ */
+  const SHEATH_BACK = { thP: 0.10, thS: 0.0, cx: 0.0, cy: 1.474, cz: -0.149 };   // 망토 없음 = 망토 시뮬 초기(rest) 자세와 같은 등 평면
+  const SHEATH = {
+    overlay: null,     // QA 강제: true=수납 · false=발도 · null=게임 상태(A1.combatUiWant) 따름
+    on: false, wantRaw: null, entries: [], switches: 0, attachs: 0, detaches: 0, lastSwitchAt: 0,
+    frames: 0, errors: [], hist: [], dbg: null
+  };
+  const _shM1 = new THREE.Matrix4(), _shM2 = new THREE.Matrix4(), _shM3 = new THREE.Matrix4(), _shM4 = new THREE.Matrix4(), _shDelta = new THREE.Matrix4();
+  const _shC0 = new THREE.Vector3(SHEATH_BACK.cx, SHEATH_BACK.cy, SHEATH_BACK.cz);
+  const _shX = new THREE.Vector3(1, 0, 0), _shZ = new THREE.Vector3(0, 0, 1), _shV = new THREE.Vector3();
+  const _shQ1 = new THREE.Quaternion(), _shQ2 = new THREE.Quaternion();
+  const _shD0 = new THREE.Vector3(0, -1, 0).applyAxisAngle(_shX, SHEATH_BACK.thP);                   // rest 등 평면 아래 방향
+  const _shN0 = new THREE.Vector3().crossVectors(_shX, _shD0).normalize();                         // rest 등 바깥 법선
+
+  /** 모델의 칼끝 축(uModel)·평면 법선(nModel)을 각각 tipHero·nrmHero 로 보내는 회전 → 모델 X·Y·Z 축의 상(열 3개) */
+  function sheathBasis(uModel, nModel, tipHero, nrmHero) {
+    const U = new THREE.Vector3(uModel[0], uModel[1], uModel[2]).normalize();
+    const Nm = new THREE.Vector3(nModel[0], nModel[1], nModel[2]);
+    Nm.addScaledVector(U, -Nm.dot(U)).normalize();
+    const Wm = new THREE.Vector3().crossVectors(U, Nm).normalize();
+    const A = new THREE.Vector3(tipHero[0], tipHero[1], tipHero[2]).normalize();
+    const Nb = new THREE.Vector3(nrmHero[0], nrmHero[1], nrmHero[2]);
+    Nb.addScaledVector(A, -Nb.dot(A)).normalize();
+    const Wb = new THREE.Vector3().crossVectors(A, Nb).normalize();
+    const R = new THREE.Matrix4().makeBasis(A, Nb, Wb).multiply(new THREE.Matrix4().makeBasis(U, Nm, Wm).transpose());
+    const e = R.elements;
+    return [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]];
+  }
+  /** 등 프레임(rest) 위의 점 — u: 왼쪽(+X) · s: 아래 · w: 바깥(등 뒤) */
+  function sheathBackPoint(u, s, w) {
+    return [
+      SHEATH_BACK.cx + u,
+      SHEATH_BACK.cy + _shD0.y * s + _shN0.y * w,
+      SHEATH_BACK.cz + _shD0.z * s + _shN0.z * w
+    ];
+  }
+  function sheathSpec(def, scale, uModel, nModel) {
+    return { bone: def.bone, p: def.p, scale: def.scale || scale, cape: !!def.cape,
+      cols: sheathBasis(uModel || [0, 1, 0], nModel || [0, 0, 1], def.tip, def.nrm) };
+  }
+  function sheathHeroMatrix(spec, out) {
+    const R = _shM4.makeBasis(
+      new THREE.Vector3(spec.cols[0][0], spec.cols[0][1], spec.cols[0][2]),
+      new THREE.Vector3(spec.cols[1][0], spec.cols[1][1], spec.cols[1][2]),
+      new THREE.Vector3(spec.cols[2][0], spec.cols[2][1], spec.cols[2][2]));
+    const S = spec.scale || 1;
+    const m = out || new THREE.Matrix4();
+    m.compose(new THREE.Vector3(spec.p[0], spec.p[1], spec.p[2]), new THREE.Quaternion().setFromRotationMatrix(R), new THREE.Vector3(S, S, S));
+    return m;
+  }
+
+  /* 전사 장검(wpn-longsword · 스케일 1.06) 수납 규격 — rest hero 공간(+X 왼쪽 · +Y 위 · +Z 정면)
+   *  waistL: 왼 허리 벨트 바깥 — 손잡이 앞위 · 칼끝 뒤아래 사선(바지 밑단 반경 0.265 밖으로 빠진다)
+   *  back  : 양손 무기(two_hand) 장착 시 등 사선 — 손잡이 왼어깨 위 · 칼끝 오른허리 아래 */
+  const SWORD_SHEATH = {
+    waistL: { bone: 'DEF-spine.001', cape: false, p: [0.225, 1.055, 0.110], tip: [0.31, -0.80, -0.52], nrm: [1.0, 0.0, 0.10] },
+    back:   { bone: 'DEF-spine.003', cape: true,  p: sheathBackPoint(0.070, 0.240, 0.085), tip: [-0.515, -0.8529, -0.0856], nrm: [0.0, 0.0998, -0.995] }
+  };
+  const SWORD_SHEATH_SPECS = { waistL: sheathSpec(SWORD_SHEATH.waistL, 1.06), back: sheathSpec(SWORD_SHEATH.back, 1.06) };
+  let _swordTwoCache = { sig: null, two: false };
+  /** 전사 장착 무기가 양손(two_hand) 인가 — A1.weaponRules() 표(act1_combat)와 같은 분류 */
+  function warriorTwoHandNow() {
+    let w = null, A = window.A1;
+    try { w = A && A.S && A.S.equipped && A.S.equipped.weapon; } catch (e) { w = null; }
+    if (!w) return false;
+    const sig = [w.id || '', w.kind || '', w.weaponClass || '', w.glb || ''].join('|');
+    if (_swordTwoCache.sig === sig) return _swordTwoCache.two;
+    let two = false, key = null;
+    try {
+      const R = (A && typeof A.weaponRules === 'function') ? A.weaponRules() : null;
+      if (w.weaponClass) key = w.weaponClass;
+      else if (w.kind === 'heirloom') key = (R && R.heirloomClass && R.heirloomClass.warrior) || 'one_hand_sword';
+      else if (w.glb && R && R.classByGlb && R.classByGlb[w.glb]) key = R.classByGlb[w.glb];
+      else if (w.id && R && R.rules && R.rules[w.id]) key = w.id;
+      const rule = key && R && R.rules && R.rules[key];
+      two = !!(key === 'two_hand' || (rule && (rule.twoHanded || rule.key === 'two_hand')));
+    } catch (e) { two = false; }
+    _swordTwoCache = { sig: sig, two: two };
+    return two;
+  }
+  function swordSheathSpecNow() { return warriorTwoHandNow() ? SWORD_SHEATH_SPECS.back : SWORD_SHEATH_SPECS.waistL; }
+
+  /** 무기 루트 1개를 수납 대상으로 등록 — 손 본 · 원래 그립 행렬(handMatrix)을 기억해 발도 시 그대로 복원한다 */
+  function registerSheathRoot(root, opt) {
+    if (!root) return null;
+    opt = opt || {};
+    const key = opt.key || root.name || ('root' + SHEATH.entries.length);
+    for (let i = SHEATH.entries.length - 1; i >= 0; i--) if (SHEATH.entries[i].key === key) SHEATH.entries.splice(i, 1);
+    const en = {
+      key: key, root: root, handBone: root.parent, handMatrix: root.matrix.clone(),
+      getSpec: opt.getSpec || null, on: false, spec: null, baseHero: null, _baseSpec: null, sheathBone: null,
+      attachCount: 0, detachCount: 0
+    };
+    SHEATH.entries.push(en);
+    return en;
+  }
+  function sheathWantNow() {
+    if (SHEATH.overlay === true) return true;
+    if (SHEATH.overlay === false) return false;
+    const A = window.A1;
+    if (!A) return false;
+    if (!(A.player && A.player.heroRig === rig)) return false;      // 미리보기(캐릭터 창 · 가방)는 항상 손 장착
+    let combat = true;
+    try { combat = (typeof A.combatUiWant === 'function') ? !!A.combatUiWant() : true; } catch (e) { combat = true; }
+    let why = combat ? 'combatZone' : 'safe';
+    if (!combat) {
+      const pl = A.player;
+      if ((pl.combatT || 0) > 0 || (pl.swingT || 0) > 0 || (pl.heavyWindupT || 0) > 0) { combat = true; why = 'combatInput'; }   // 안전 구역 안 전투 입력 → 순간 발도
+    }
+    SHEATH.dbg = { combatUiWant: combat && why === 'combatZone', why: why, combatT: +(A.player.combatT || 0).toFixed(2), swingT: +(A.player.swingT || 0).toFixed(2), heavy: +(A.player.heavyWindupT || 0).toFixed(2), overlay: SHEATH.overlay };
+    return !combat;
+  }
+  function restoreSheath(en) {
+    const root = en.root;
+    if (root.parent) root.parent.remove(root);
+    en.handBone.add(root);
+    root.matrix.copy(en.handMatrix);
+    root.matrixWorldNeedsUpdate = true;
+    en.on = false; en.detachCount++; SHEATH.detaches++;
+  }
+  function updateSheath(dt) {
+    if (!heroRoot || !rig.ready) return;
+    SHEATH.frames++;
+    const wants = sheathWantNow();
+    if (wants !== SHEATH.on) {
+      SHEATH.on = wants; SHEATH.switches++;
+      SHEATH.lastSwitchAt = (typeof performance !== 'undefined' && performance.now) ? Math.round(performance.now()) : Date.now();
+      if (SHEATH.hist.length > 15) SHEATH.hist.shift();
+      SHEATH.hist.push({ on: wants, t: SHEATH.lastSwitchAt, dbg: SHEATH.dbg });
+    }
+    if (!SHEATH.entries.length) return;
+    rig.group.updateMatrixWorld(true);
+    _shM1.copy(rig.group.matrixWorld).invert();                    // world → hero(group) 공간
+    let capeAny = false;
+    for (let i = 0; i < SHEATH.entries.length; i++) { const en = SHEATH.entries[i]; if (en.on && en.spec && en.spec.cape) capeAny = true; }
+    if (capeAny) {
+      const capeVis = !!(capeOuterMesh && capeOuterMesh.visible);
+      const thP = capeVis ? capeSim.thP : SHEATH_BACK.thP;
+      const thS = capeVis ? capeSim.thS : SHEATH_BACK.thS;
+      _shQ1.setFromAxisAngle(_shX, thP - SHEATH_BACK.thP);
+      _shQ2.setFromAxisAngle(_shZ, thS);
+      _shQ2.multiply(_shQ1);
+      _shDelta.makeRotationFromQuaternion(_shQ2);
+      _shV.copy(_shC0).applyMatrix4(_shDelta);                    // R·C0
+      _shDelta.setPosition(_shC0.x - _shV.x, _shC0.y - _shV.y, _shC0.z - _shV.z);   // T(C0)·ΔR·T(−C0)
+    }
+    for (let i = 0; i < SHEATH.entries.length; i++) {
+      const en = SHEATH.entries[i];
+      const root = en.root;
+      if (!root || !en.handBone) continue;
+      const on = !!wants && root.visible !== false && !!root.parent;
+      if (on) {
+        let spec = null;
+        try { spec = en.getSpec ? en.getSpec() : null; } catch (e) { SHEATH.errors.push(String(e && e.message || e)); }
+        if (!spec) { if (en.on) restoreSheath(en); continue; }
+        if (!en.on || en.spec !== spec) {
+          const sb = findHeroBone(spec.bone);
+          if (!sb) { SHEATH.errors.push('sheath bone missing: ' + spec.bone); continue; }
+          if (!en.on || en.sheathBone !== sb) {
+            if (root.parent) root.parent.remove(root);
+            sb.add(root);
+          }
+          en.spec = spec; en.sheathBone = sb;
+          if (!en.on) { en.on = true; en.attachCount++; SHEATH.attachs++; }
+        }
+      } else if (en.on) {
+        restoreSheath(en);
+      }
+      if (en.on) {
+        const spec = en.spec;
+        if (en._baseSpec !== spec) { en._baseSpec = spec; en.baseHero = sheathHeroMatrix(spec); }
+        _shM2.copy(en.baseHero);
+        if (spec.cape) _shM2.premultiply(_shDelta);
+        _shM3.copy(_shM1).multiply(en.sheathBone.matrixWorld);     // 수납 본 hero-space 행렬
+        _shM3.invert().multiply(_shM2);                             // 본 로컬 = inv(boneHero)·M_hero
+        root.matrix.copy(_shM3);
+        root.matrixWorldNeedsUpdate = true;
+      }
+    }
+  }
+
   function makeStudioEnv() {
     const c = document.createElement('canvas'); c.width = 128; c.height = 64;
     const g = c.getContext('2d');
@@ -500,6 +693,7 @@
     gearRoot[key] = buildWeaponRoot(mount, gearAsset[key]);
     gearRoot[key].name = 'gear-' + key;
     bone.add(gearRoot[key]);
+    if (key === 'sword') registerSheathRoot(gearRoot[key], { key: 'sword', getSpec: swordSheathSpecNow });
     applyGearVisibility();
   }
 
@@ -1760,7 +1954,9 @@
     // ---- 5) 숯색 울 바지(좌석 + 좌·우 허벅지·정강이) — 스키니드 ----
     {
       const seatV = V.torso.filter((p) => p.y < 1.02 && p.y > 0.72).concat(V.thigh.L, V.thigh.R);
-      const sf = fitRings(seatV, new THREE.Vector3(0, 0, -0.015), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), [0.70, 0.76, 0.82, 0.88, 0.94, 1.0], { n: 24, band: 0.05, clearance: () => 0.017 });
+      /* 2026-12-28 (허벅지 안쪽/바지 솔기에 피부 점 1개 — PR #923 확대 검수): 좌석(seat) 하단을 y 0.70 → 0.64 까지 내리고
+       *  하단 클리어런스 0.017 → 0.024 — 엉덩이·사타구니가 기울어질 때 좌석 밑단과 허벅지 파이프 사이로 피부가 비치지 않는다. */
+      const sf = fitRings(seatV, new THREE.Vector3(0, 0, -0.015), new THREE.Vector3(0, 1, 0), new THREE.Vector3(1, 0, 0), [0.64, 0.70, 0.76, 0.82, 0.88, 0.94, 1.0], { n: 24, band: 0.05, clearance: (t) => (t < 0.72 ? 0.024 : 0.017) });
       if (sf.rows.length >= 2) { bindSkinnedArmor(loftGeometry(sf.rows, true), AM.wool, (e) => e.g === 'thigh' || e.g === 'torso', L); n++; }
       ['L', 'R'].forEach((S) => {
         const hp = restBonePos('DEF-thigh.' + S), kn = restBonePos('DEF-shin.' + S), an = restBonePos('DEF-foot.' + S);
@@ -1769,7 +1965,8 @@
         const legF = (e) => e.s === S && (e.g === 'thigh' || e.g === 'shin');
         {
           const ts = [-0.05 * Lt, 0.06 * Lt, 0.25 * Lt, 0.50 * Lt, 0.75 * Lt, 0.93 * Lt, 1.04 * Lt];
-          const fit = fitRings(V.thigh[S], hp, axT, new THREE.Vector3(0, 0, 1), ts, { n: 16, band: 0.045, clearance: (t, k) => [0.028, 0.026, 0.024, 0.023, 0.027, 0.035, 0.038][k] });
+          /* 2026-12-28: 허벅지 파이프 윗단(hip·사타구니 쪽) 클리어런스 0.028 → 0.042 — 앉은 자세·기울인 자세에서 좌석 밑단과의 틈으로 피부가 비치지 않는다 */
+          const fit = fitRings(V.thigh[S], hp, axT, new THREE.Vector3(0, 0, 1), ts, { n: 16, band: 0.045, clearance: (t, k) => [0.042, 0.032, 0.026, 0.023, 0.027, 0.035, 0.038][k] });
           if (fit.rows.length >= 3) { bindSkinnedArmor(loftGeometry(fit.rows, true), AM.wool, legF, L); n++; }
         }
         const axS = new THREE.Vector3().subVectors(an, kn); const Ls = axS.length(); axS.normalize();
@@ -2479,6 +2676,7 @@
       heroRoot.updateMatrixWorld(true);
       updateShieldUpright();
       if (gearOn.master && equipOn.cape && gearOn.cape) updateCape(dt);
+      updateSheath(dt);   /* 2026-12-28 — 안전 구역 수납 / 전투 구역 발도 (손 그립 행렬은 그대로 복원) */
     };
     rig.setOutfit = function (mode) { setOutfit(mode); };
     /* ── 2026-12-26: 장비 슬롯 반영 — act1_combat 의 S.equipped 하나만 보고 외형을 갱신한다.
@@ -2577,8 +2775,44 @@
         shieldBone: gearRoot.shield && gearRoot.shield.parent ? gearRoot.shield.parent.name : null
       };
     };
-    /* 2026-12-27 (#24/#28) — 본편 무기 소켓(DEF-hand.R)에 장착된 실제 무기 루트. glb_toolkit v2.4 attachWeaponFX() 부착 대상 */
-    rig.weaponRoot = function () { return classGearMode ? null : (gearRoot.sword || null); };
+    /* 2026-12-27 (#24/#28) — 본편 무기 소켓(DEF-hand.R)에 장착된 실제 무기 루트. glb_toolkit v2.4 attachWeaponFX() 부착 대상
+     *  수납 중에는 null — 수납된 무기에 발광 FX 가 따라붙지 않고, 발도하면 다시 붙는다. */
+    rig.weaponRoot = function () { return (classGearMode || rig.isWeaponSheathed()) ? null : (gearRoot.sword || null); };
+    /* 2026-12-28 — 안전 구역 무기 수납 API (act1_class_gear_visual.js 타 직업 무기 등록 · QA 프로브 공용) */
+    rig.isWeaponSheathed = function () { for (var si = 0; si < SHEATH.entries.length; si++) if (SHEATH.entries[si].on) return true; return false; };
+    rig.registerSheathRoot = registerSheathRoot;
+    rig.sheathBasis = sheathBasis;
+    rig.sheathBackPoint = sheathBackPoint;
+    rig.sheathSpec = sheathSpec;
+    rig.qaSheathSpec = function (slot, def) { SWORD_SHEATH_SPECS[slot || 'waistL'] = sheathSpec(def, 1.06); return SWORD_SHEATH_SPECS[slot || 'waistL']; };
+    rig.sheathOverride = function (v) { SHEATH.overlay = (v === true || v === false) ? v : null; return SHEATH.overlay; };
+    rig.sheathState = function () {
+      return {
+        on: SHEATH.on, overlay: SHEATH.overlay, switches: SHEATH.switches, attachs: SHEATH.attachs, detaches: SHEATH.detaches,
+        frames: SHEATH.frames, errors: SHEATH.errors.slice(-6), dbg: SHEATH.dbg, hist: SHEATH.hist.slice(-8),
+        entries: SHEATH.entries.map(function (en) {
+          return {
+            key: en.key, on: !!en.on, rootVisible: !!(en.root && en.root.visible), hasParent: !!(en.root && en.root.parent),
+            parent: en.root && en.root.parent ? en.root.parent.name : null, handBone: en.handBone ? en.handBone.name : null,
+            bone: en.spec ? en.spec.bone : null, cape: !!(en.spec && en.spec.cape), attachCount: en.attachCount || 0, detachCount: en.detachCount || 0,
+            rootName: en.root ? en.root.name : null
+          };
+        })
+      };
+    };
+    /** QA — 수납 중인 무기 루트(들)의 월드 바운딩 박스 · 부착 본 · 손 그립 대비 상태 */
+    rig.sheathProbe = function () {
+      var out = [];
+      for (var i = 0; i < SHEATH.entries.length; i++) {
+        var en = SHEATH.entries[i]; var r = en.root; if (!r || !r.parent) continue;
+        r.updateWorldMatrix(true, true);
+        var bb = new THREE.Box3(), v = new THREE.Vector3();
+        r.traverse(function (o) { if (!o.isMesh || !o.geometry) return; var pa = o.geometry.attributes.position; for (var k = 0; k < pa.count; k++) { v.fromBufferAttribute(pa, k); o.localToWorld(v); bb.expandByPoint(v); } });
+        var piv = new THREE.Vector3(); r.getWorldPosition(piv);
+        out.push({ key: en.key, on: !!en.on, parent: r.parent.name, visible: !!r.visible, min: bb.min.toArray().map(function (x) { return Math.round(x * 1000) / 1000; }), max: bb.max.toArray().map(function (x) { return Math.round(x * 1000) / 1000; }), pivotWorld: piv.toArray().map(function (x) { return Math.round(x * 1000) / 1000; }), bone: en.spec ? en.spec.bone : null, cape: !!(en.spec && en.spec.cape) });
+      }
+      return out;
+    };
     rig.weaponRootInfo = function () {
       var r = gearRoot.sword;
       return r ? { name: r.name || null, parent: r.parent ? r.parent.name || null : null, visible: !!r.visible, children: r.children ? r.children.length : 0 } : null;
@@ -2612,6 +2846,7 @@
         equipped: rig.equipmentState(),
         armed: !!equipOn.weapon, swordVisible: !!(gearRoot.sword && gearRoot.sword.visible), shieldVisible: !!(gearRoot.shield && gearRoot.shield.visible),
         stand: rig.standInfo(), gait: gaitState,
+        sheath: rig.sheathState(),
         clipTimeScale: currentAction ? Math.round(currentAction.timeScale * 1000) / 1000 : null,
         bones: heroRoot ? (function () { var n = 0; heroRoot.traverse(function (o) { if (o.isBone) n++; }); return n; })() : 0
       };
@@ -2712,5 +2947,5 @@
     return rig;
   }
 
-  window.Act1HeroMixamo = { VERSION: '12.2.0-act1', create: createRig };
+  window.Act1HeroMixamo = { VERSION: '12.3.0-act1', create: createRig };
 })();
