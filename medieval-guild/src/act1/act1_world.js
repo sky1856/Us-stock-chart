@@ -1816,6 +1816,38 @@
     var cv = document.createElement('canvas'); cv.width = cv.height = 192;
     var c2 = cv.getContext('2d');
     var cx = 96, cy = 96;
+    /* 2026-12-29 지시(박지훈 님) — '!' 마커는 바깥 테두리·배경 판·다이아 핀을 전부 제거하고
+     *  부드러운 반투명 금빛/아이보리 '!' 글리프 하나만 은은한 광채·드롭섀도로 둥둥 떠 있게(박스 0). */
+    if (ch === '!') {
+      /* 1) 아주 은은한 금빛 광채 — 판 없이 글리프 뒤로 스며드는 정도 */
+      var glOnly = c2.createRadialGradient(cx, cy, 4, cx, cy, 88);
+      glOnly.addColorStop(0, 'rgba(255,214,138,0.26)'); glOnly.addColorStop(0.55, 'rgba(250,190,96,0.10)'); glOnly.addColorStop(1, 'rgba(240,170,60,0)');
+      c2.fillStyle = glOnly; c2.fillRect(0, 0, 192, 192);
+      /* 2) 반투명 금빛/아이보리 '!' — 하드 테두리 없이 부드러운 드롭섀도만 */
+      var onlyFill = c2.createLinearGradient(0, 14, 0, 172);
+      onlyFill.addColorStop(0, 'rgba(255,248,224,0.96)'); onlyFill.addColorStop(0.34, 'rgba(255,229,168,0.93)');
+      onlyFill.addColorStop(0.68, 'rgba(240,198,126,0.88)'); onlyFill.addColorStop(1, 'rgba(206,154,84,0.82)');
+      c2.save();
+      c2.shadowColor = 'rgba(14,8,3,0.62)'; c2.shadowBlur = 14; c2.shadowOffsetY = 4;
+      c2.fillStyle = onlyFill;
+      /* 세로 획 — 위는 둥글고 아래로 갈수록 좁아지는 원뿔대 */
+      c2.beginPath();
+      c2.moveTo(81, 30); c2.quadraticCurveTo(81, 14, 96, 14); c2.quadraticCurveTo(111, 14, 111, 30);
+      c2.lineTo(104.5, 110); c2.quadraticCurveTo(104, 121, 96, 121); c2.quadraticCurveTo(88, 121, 87.5, 110);
+      c2.closePath(); c2.fill();
+      /* 점 — 둥근 구슬 */
+      c2.beginPath(); c2.arc(96, 151, 14.5, 0, Math.PI * 2); c2.fill();
+      c2.restore();
+      /* 3) 좌상단 은은한 아이보리 하이라이트 — 유리·금속 광택 */
+      c2.save();
+      c2.lineCap = 'round';
+      c2.strokeStyle = 'rgba(255,252,238,0.62)'; c2.lineWidth = 3.2;
+      c2.beginPath(); c2.moveTo(88, 34); c2.lineTo(91.5, 104); c2.stroke();
+      c2.fillStyle = 'rgba(255,252,238,0.72)';
+      c2.beginPath(); c2.arc(91.5, 147, 4.2, 0, Math.PI * 2); c2.fill();
+      c2.restore();
+      var tOnly = new THREE.CanvasTexture(cv); tOnly.needsUpdate = true; return tOnly;
+    }
     /* 1) 은은한 금빛 글로우 */
     var gl = c2.createRadialGradient(cx, cy, 8, cx, cy, 94);
     gl.addColorStop(0, 'rgba(255,206,112,0.46)'); gl.addColorStop(0.55, 'rgba(250,186,86,0.16)'); gl.addColorStop(1, 'rgba(240,170,60,0)');
@@ -1846,30 +1878,14 @@
       c2.restore();
     }
     stud(cx, cy - 82, 5.6); stud(cx, cy + 82, 5.6); stud(cx - 47, cy, 3.6); stud(cx + 47, cy, 3.6);
-    /* 4) 글리프 — '!' 는 도형(원뿔대 + 다이아 점), '?' 는 세리프 글꼴 */
+    /* 4) '?' 글리프 — 세리프 글꼴(로젠지 판 위) */
     var glyphGrad = c2.createLinearGradient(0, 34, 0, 166);
     glyphGrad.addColorStop(0, '#fff1bc'); glyphGrad.addColorStop(0.34, '#f4cb6e'); glyphGrad.addColorStop(0.68, '#cd933b'); glyphGrad.addColorStop(1, '#87561f');
     c2.lineJoin = 'round'; c2.lineCap = 'round';
-    if (ch === '!') {
-      c2.beginPath();
-      c2.moveTo(84, 48); c2.quadraticCurveTo(84, 36, 96, 36); c2.quadraticCurveTo(108, 36, 108, 48);
-      c2.lineTo(102.5, 114); c2.quadraticCurveTo(102, 122, 96, 122); c2.quadraticCurveTo(90, 122, 89.5, 114);
-      c2.closePath();
-      c2.lineWidth = 8; c2.strokeStyle = 'rgba(12,7,3,0.95)'; c2.stroke();
-      c2.fillStyle = glyphGrad; c2.fill();
-      c2.lineWidth = 2.2; c2.strokeStyle = 'rgba(255,244,206,0.60)'; c2.stroke();
-      c2.beginPath(); c2.moveTo(89.5, 48); c2.lineTo(93.5, 111); c2.lineWidth = 2.4; c2.strokeStyle = 'rgba(255,252,236,0.72)'; c2.stroke();
-      c2.save(); c2.translate(cx, 144); c2.rotate(Math.PI / 4);
-      c2.fillStyle = 'rgba(12,7,3,0.95)'; c2.fillRect(-13.2, -13.2, 26.4, 26.4);
-      c2.fillStyle = glyphGrad; c2.fillRect(-10.8, -10.8, 21.6, 21.6);
-      c2.fillStyle = 'rgba(255,252,236,0.8)'; c2.fillRect(-5.6, -5.6, 8.2, 8.2);
-      c2.restore();
-    } else {
-      c2.font = '900 100px "Noto Serif KR", Georgia, "Times New Roman", serif';
-      c2.textAlign = 'center'; c2.textBaseline = 'middle';
-      c2.lineWidth = 10; c2.strokeStyle = 'rgba(12,7,3,0.95)'; c2.strokeText(ch, cx, cy + 4);
-      c2.fillStyle = glyphGrad; c2.fillText(ch, cx, cy + 4);
-    }
+    c2.font = '900 100px "Noto Serif KR", Georgia, "Times New Roman", serif';
+    c2.textAlign = 'center'; c2.textBaseline = 'middle';
+    c2.lineWidth = 10; c2.strokeStyle = 'rgba(12,7,3,0.95)'; c2.strokeText(ch, cx, cy + 4);
+    c2.fillStyle = glyphGrad; c2.fillText(ch, cx, cy + 4);
     var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   }
 
@@ -2045,7 +2061,9 @@
       var spr = active.sprites[m], item = mk[m];
       if (!item) { spr.visible = false; continue; }
       var gy = indoor ? 0 : groundFn(item.x, item.z);
-      spr.position.set(item.x, gy + item.y + Math.sin(t * 2.4 + m * 1.7) * 0.085, item.z);   /* 상하 부유 — 앤틱 골드 엠블럼 */
+      /* 2026-12-29 — '!' 클린 글리프는 판이 없어 머리·상자에 점이 묻히지 않게 0.15m 더 띄운다('?'는 기존 높이 유지) */
+      var lift = (item.tex === 'ask') ? 0 : 0.15;
+      spr.position.set(item.x, gy + item.y + lift + Math.sin(t * 2.4 + m * 1.7) * 0.085, item.z);   /* 상하 부유 — 목표 안내 마커 */
       var tex = GUIDE.tex[item.tex === 'ask' ? 'ask' : 'bang'];
       if (spr.material.map !== tex) { spr.material.map = tex; spr.material.needsUpdate = true; }
       var sc = item.tex === 'ask' ? 0.82 : 0.68;

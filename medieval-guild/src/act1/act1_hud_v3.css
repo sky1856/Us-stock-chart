@@ -1299,35 +1299,42 @@
 }
 .hv3[data-combat="safe"] #hv3-tSkill3 .hv3-ult-aura{ transition:opacity .2s ease; }
 
-/* #70 안전 구역 — 평소 우하단은 완전 비움. NPC · 문 · 상자 · 여신 · 포탈 앞에 다가갔을 때만
- *      그 자리(공격 버튼 자리)에 상황별 원형 메달 버튼 1개가 부드럽게 떠오른다: [대화]/[들어가기]/[나가기]/[열기]/[가호]/[이동] */
+/* #70 · #84 안전 구역 — 평소 우하단은 완전 비움. NPC · 문 · 상자 · 여신 · 포탈 앞에 다가갔을 때만
+ *      그 자리(공격 버튼 자리)에 상황별 실사 메달리온 1개가 부드럽게 떠오른다: [가호]/[쉬기]/[대화]/[열기]/[이동].
+ *      확정 시안(downloads/context-buttons-aaa-mockup.png)에서 추출한 256×256 투명 PNG 메달리온 +
+ *      1단어 한글 라벨(아래쪽 슬림 앤틱 골드 명패) — 평면 베이지 원 + 흰 선 SVG 제거 */
 .hv3-cbtn--act .hv3-cbtn__label{ display:none; }
+.hv3-cbtn--act .hv3-act-medal{ display:none; }
 /* 안전 구역에서는 .is-hidden 이 display:none 이 아니라 '투명 대기' — 나타날 때/사라질 때 부드럽게 페이드 */
 .hv3[data-combat="safe"] .hv3-cbtn--act.is-hidden{
   display:flex; opacity:0; visibility:hidden; pointer-events:none; transform:scale(.8);
   transition:transform .26s ease, opacity .26s ease, visibility 0s linear .26s;
 }
 .hv3[data-combat="safe"] .hv3-cbtn--act:not(.is-hidden){
-  background:
-    radial-gradient(circle at 40% 26%, rgba(126,96,52,.92) 0%, rgba(62,44,24,.94) 46%, rgba(20,14,9,.98) 100%);
-  border:2px solid rgba(248,224,166,.96);
-  box-shadow:
-    0 0 0 1px rgba(8,6,4,.96),
-    0 0 18px 4px rgba(242,196,110,.55),
-    0 4px 12px rgba(0,0,0,.62),
-    inset 0 0 18px rgba(255,206,120,.30),
-    inset 0 2px 2px rgba(255,240,206,.30);
-  animation:hv3ActPulse 1.6s ease-in-out infinite;
+  background:none; border:0; box-shadow:none; animation:none;
+  filter:drop-shadow(0 5px 9px rgba(0,0,0,.68));
   transition:transform .26s ease, opacity .26s ease, visibility 0s linear 0s;
 }
-.hv3[data-combat="safe"] .hv3-cbtn--act > svg.hv3-ic{
-  width:44%; height:44%; margin-top:-20%; color:#ffe9b4;
-  filter:drop-shadow(0 1px 2px rgba(0,0,0,.9)) drop-shadow(0 0 5px rgba(255,200,110,.55));
+.hv3[data-combat="safe"] .hv3-cbtn--act:not(.is-hidden):active{ transform:scale(.94); filter:brightness(1.12) drop-shadow(0 5px 9px rgba(0,0,0,.68)); }
+.hv3[data-combat="safe"] .hv3-cbtn--act > svg.hv3-ic{ display:none; }
+.hv3[data-combat="safe"] .hv3-cbtn--act .hv3-act-medal[data-on]{
+  display:block; position:absolute; inset:0; width:100%; height:100%; z-index:2;
+  object-fit:contain; object-position:center; pointer-events:none; user-select:none; -webkit-user-drag:none;
+  animation:hv3ActMedalGlow 2.1s ease-in-out infinite;
+}
+@keyframes hv3ActMedalGlow{
+  0%, 100%{ filter:drop-shadow(0 0 2px rgba(242,196,110,.30)); }
+  50%{ filter:drop-shadow(0 0 8px rgba(255,212,128,.78)) drop-shadow(0 0 16px rgba(242,180,90,.34)); }
 }
 .hv3[data-combat="safe"] .hv3-cbtn--act .hv3-cbtn__label{
-  display:block; position:absolute; left:50%; bottom:12%; transform:translateX(-50%); z-index:5;
-  font-family:var(--hv3-serif); font-weight:800; font-size:var(--actLabel, 12px); line-height:1; letter-spacing:.04em;
-  color:#ffe9b4; text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.6); white-space:nowrap; pointer-events:none;
+  display:block; position:absolute; left:50%; top:100%; transform:translateX(-50%); margin-top:1px; z-index:5;
+  padding:2px 9px 3px; border-radius:999px;
+  font-family:var(--hv3-serif); font-weight:800; font-size:var(--actLabel, 12px); line-height:1.05; letter-spacing:.06em;
+  color:#ffe9b4; text-shadow:0 1px 2px rgba(0,0,0,.95);
+  background:linear-gradient(180deg, rgba(28,19,11,.90) 0%, rgba(10,7,4,.94) 100%);
+  border:1px solid rgba(214,178,106,.62);
+  box-shadow:0 2px 6px rgba(0,0,0,.58), inset 0 1px 0 rgba(255,238,196,.18);
+  white-space:nowrap; pointer-events:none;
 }
 
 /* ═══ #71 전체 지도 모달 (미니맵 터치로 열림) ═══ */
