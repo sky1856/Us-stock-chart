@@ -16,7 +16,7 @@
   'use strict';
 
   var A = {
-    version: '1.2.0-act1', MODULE_ID: 'act1_audio',
+    version: '1.3.0-act1', MODULE_ID: 'act1_audio',
     BASE: './assets/audio/',
     CROSSFADE_SEC: 1.4,
     /* 8곡 — zone id → 파일·라벨·기본 볼륨 (2탄: 여관 「잿빛 멧돼지」 추가) */
@@ -45,7 +45,8 @@
     els: {}, vol: {}, errors: {}, started: {},
     fadeActive: false, fadeLast: 0,
     sfxCount: 0, sfxLast: null, sfxLastAt: 0, sfxCounts: {}, sfxLog: [], sfxEnabled: true,
-    ac: null, noiseBuf: null, lastGestureAt: 0, lastToggleAt: 0
+    ac: null, noiseBuf: null, lastGestureAt: 0, lastToggleAt: 0,
+    qaForceSynth: false   /* #81 QA — 헤드리스에서도 합성 레시피를 실제 실행해 예외·파라미터 이상을 검증 */
   };
   var MUTE_KEY = 'act1_audio_muted';
   var VOL_KEY = 'act1_audio_vol';      /* #73 — 메뉴 BGM · 효과음 볼륨 슬라이더 (0..1 · localStorage) */
@@ -514,33 +515,99 @@
     } catch (e) { A.ac = null; }
     return A.ac;
   }
+  /* Web Audio 파라미터 안전값 — NaN/0/음수/Infinity 로 exponentialRamp 예외가 나지 않게 */
+  function a1Fin(v, fb) { v = Number(v); return (isFinite(v) && v > 0) ? v : fb; }
+  /* 부드러운 중세 홀 잔향용 절차 impulse response (1.25초 감쇠 노이즈 · 2채널) — 한 번만 만들어 캐시 */
+  function createReverbBuf(ac) {
+    if (A.reverbBuf !== undefined) return A.reverbBuf;
+    A.reverbBuf = null;
+    try {
+      var sr = Math.max(8000, ac.sampleRate || 44100), len = Math.floor(sr * 1.25), buf = ac.createBuffer(2, len, sr);
+      for (var c = 0; c < 2; c++) {
+        var d = buf.getChannelData(c), last = 0;
+        for (var i = 0; i < len; i++) {
+          var k = i / len;
+          var env = Math.pow(1 - k, 2.7) * (k < 0.005 ? k / 0.005 : 1);
+          var n = Math.random() * 2 - 1;
+          last = last * 0.62 + n * 0.38;          /* 한 번 부드럽게 거른 노이즈 */
+          d[i] = last * env * 0.55;
+        }
+      }
+      A.reverbBuf = buf;
+    } catch (e) { A.reverbBuf = null; }
+    return A.reverbBuf;
+  }
+  /* 따뜻한 사운드 버스 — gain → (lowpass) → compressor → destination, (lowpass) → convolver(잔향) → wet → destination */
+  function makeWarmBus(t0, opt) {
+    opt = opt || {};
+    var ac = A.ac; if (!ac) return null;
+    try {
+      var bus = ac.createGain();
+      bus.gain.setValueAtTime(Math.max(0.0001, a1Fin(opt.gain, 1.0) * A.sfxVolume), t0);
+      var out = bus;
+      if (opt.lp) {
+        var f = ac.createBiquadFilter(); f.type = 'lowpass';
+        f.frequency.setValueAtTime(a1Fin(opt.lp, 2400), t0); f.Q.value = a1Fin(opt.q, 0.55);
+        bus.connect(f); out = f;
+      }
+      var comp = null;
+      try { comp = ac.createDynamicsCompressor ? ac.createDynamicsCompressor() : null; } catch (e1) { comp = null; }
+      if (comp) {
+        comp.threshold.value = -20; comp.knee.value = 22; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.22;
+        out.connect(comp); comp.connect(ac.destination);
+      } else out.connect(ac.destination);
+      var wet = a1Fin(opt.wet, 0.22);
+      if (wet > 0) {
+        var ir = createReverbBuf(ac);
+        if (ir) {
+          var conv = ac.createConvolver(); conv.buffer = ir;
+          var wg = ac.createGain(); wg.gain.value = wet;
+          out.connect(conv); conv.connect(wg); wg.connect(ac.destination);
+        }
+      }
+      return bus;
+    } catch (e2) { return null; }
+  }
   function synthTone(t0, o) {
     var ac = A.ac; if (!ac) return;
-    var osc = ac.createOscillator(), g = ac.createGain();
-    osc.type = o.type || 'sine';
-    osc.frequency.setValueAtTime(o.f0, t0);
-    if (o.f1 && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(Math.max(1, o.f1), t0 + (o.dur || 0.1));
-    var peak = Math.max(0.0001, (o.gain || 0.05) * A.sfxVolume), atk = o.attack || 0.004;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.1));
-    osc.connect(g); g.connect(o.dest || ac.destination);
-    osc.start(t0); osc.stop(t0 + (o.dur || 0.1) + 0.02);
+    try {
+      var osc = ac.createOscillator(), g = ac.createGain();
+      osc.type = o.type || 'sine';
+      var f0 = a1Fin(o.f0, 440), dur = Math.max(0.03, a1Fin(o.dur, 0.1));
+      var atk = Math.min(dur * 0.6, Math.max(0.002, a1Fin(o.attack, 0.004)));
+      osc.frequency.setValueAtTime(f0, t0);
+      if (o.f1 && o.f1 !== o.f0 && isFinite(Number(o.f1))) osc.frequency.exponentialRampToValueAtTime(Math.max(1, Number(o.f1)), t0 + dur);
+      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * A.sfxVolume);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      var node = g;
+      if (o.lp) {
+        var flt = ac.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(a1Fin(o.lp, 2400), t0); flt.Q.value = a1Fin(o.lpQ, 0.6);
+        g.connect(flt); node = flt;
+      }
+      node.connect(o.dest || ac.destination);
+      osc.start(t0); osc.stop(t0 + dur + 0.03);
+    } catch (e) { /* 파라미터 이상은 조용히 버린다 */ }
   }
   function synthNoise(t0, o) {
     var ac = A.ac; if (!ac || !A.noiseBuf) return;
-    var src = ac.createBufferSource(); src.buffer = A.noiseBuf;
-    var flt = ac.createBiquadFilter(); flt.type = o.type || 'bandpass';
-    flt.Q.value = o.q || 1.2;
-    flt.frequency.setValueAtTime(o.f0 || 900, t0);
-    if (o.f1 && o.f1 !== o.f0) flt.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), t0 + (o.dur || 0.15));
-    var g = ac.createGain();
-    var peak = Math.max(0.0001, (o.gain || 0.05) * A.sfxVolume), atk = o.attack || 0.004;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + (o.dur || 0.15));
-    src.connect(flt); flt.connect(g); g.connect(o.dest || ac.destination);
-    src.start(t0); src.stop(t0 + (o.dur || 0.15) + 0.02);
+    try {
+      var src = ac.createBufferSource(); src.buffer = A.noiseBuf;
+      var flt = ac.createBiquadFilter(); flt.type = o.type || 'bandpass';
+      flt.Q.value = a1Fin(o.q, 1.2);
+      var dur = Math.max(0.02, a1Fin(o.dur, 0.15));
+      var atk = Math.min(dur * 0.6, Math.max(0.002, a1Fin(o.attack, 0.004)));
+      flt.frequency.setValueAtTime(a1Fin(o.f0, 900), t0);
+      if (o.f1 && o.f1 !== o.f0 && isFinite(Number(o.f1))) flt.frequency.exponentialRampToValueAtTime(Math.max(20, Number(o.f1)), t0 + dur);
+      var g = ac.createGain();
+      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * A.sfxVolume);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      src.connect(flt); flt.connect(g); g.connect(o.dest || ac.destination);
+      src.start(t0, Math.random() * 0.2); src.stop(t0 + dur + 0.03);
+    } catch (e) { /* 파라미터 이상은 조용히 버린다 */ }
   }
   /* 합성 레시피 — 대부분 0.06~0.65초 짧은 무지연 합성 (heirloom 만 약 1.75초 획득 연출) */
   var RECIPES = {
@@ -573,12 +640,23 @@
       synthNoise(t, { f0: 520, f1: 1900, dur: 0.13, gain: 0.065, q: 1.4 });
       synthNoise(t + 0.10, { f0: 1600, f1: 420, dur: 0.13, gain: 0.05, q: 1.4 });
     },
-    drop: function (t) {    /* 드랍(골드·재료) — 맑은 금속 핑 */
-      synthTone(t, { type: 'sine', f0: 880, f1: 1320, dur: 0.14, gain: 0.045 });
-      synthTone(t + 0.05, { type: 'triangle', f0: 1760, dur: 0.10, gain: 0.02 });
+    drop: function (t) {    /* #81 드랍(골드·재료) — 가죽 주머니 톡 + 로우패스로 거른 동전 종 + 잔향 (얇은 사인 핑 교체) */
+      var bus = makeWarmBus(t, { gain: 1.05, lp: 3000, wet: 0.2 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 155, f1: 92, dur: 0.11, gain: 0.06, attack: 0.006, dest: bus });
+      synthNoise(t, { type: 'bandpass', f0: 1500, f1: 900, dur: 0.05, gain: 0.02, q: 1.4, dest: bus });
+      var td = t + 0.03;
+      synthTone(td, { type: 'triangle', f0: 880, dur: 0.24, gain: 0.03, attack: 0.006, dest: bus });
+      synthTone(td, { type: 'sine', f0: 1320, dur: 0.22, gain: 0.02, attack: 0.006, dest: bus });
+      synthTone(td, { type: 'sine', f0: 3643.2, dur: 0.12, gain: 0.006, attack: 0.005, dest: bus });
     },
-    pickup: function (t) {  /* 줍기 */
-      synthTone(t, { type: 'sine', f0: 660, f1: 990, dur: 0.18, gain: 0.045 });
+    pickup: function (t) {  /* #81 줍기 — 부드러운 하프 두 음 + 작은 가방 톡 (얇은 사인 비프 교체) */
+      var bus = makeWarmBus(t, { gain: 1.05, lp: 2600, wet: 0.18 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 180, f1: 120, dur: 0.08, gain: 0.04, attack: 0.006, dest: bus });
+      synthTone(t + 0.01, { type: 'triangle', f0: 440, dur: 0.26, gain: 0.045, attack: 0.007, dest: bus });
+      synthTone(t + 0.075, { type: 'triangle', f0: 659.25, dur: 0.34, gain: 0.04, attack: 0.007, dest: bus });
+      synthTone(t + 0.075, { type: 'sine', f0: 1318.5, dur: 0.2, gain: 0.01, attack: 0.007, dest: bus });
     },
     potion: function (t) {  /* 물약 복용 — 코르크 '뽁' + 목 넘김 + 맑은 회복음 */
       synthTone(t, { type: 'triangle', f0: 420, f1: 760, dur: 0.10, gain: 0.05 });
@@ -586,23 +664,43 @@
       synthTone(t + 0.09, { type: 'sine', f0: 520, f1: 880, dur: 0.20, gain: 0.05 });
       synthTone(t + 0.18, { type: 'sine', f0: 1040, dur: 0.26, gain: 0.03 });
     },
-    chest: function (t) {  /* 상자 열기 — 나무 뚜껑 삐걱 + 금빛 반짝임 */
-      synthTone(t, { type: 'sawtooth', f0: 120, f1: 74, dur: 0.30, gain: 0.045 });
-      synthNoise(t, { type: 'bandpass', f0: 760, f1: 320, dur: 0.24, gain: 0.05, q: 1.1 });
-      synthTone(t + 0.20, { type: 'sine', f0: 1175, dur: 0.30, gain: 0.035 });
-      synthTone(t + 0.30, { type: 'sine', f0: 1568, dur: 0.36, gain: 0.03 });
-      synthTone(t + 0.40, { type: 'triangle', f0: 2093, dur: 0.40, gain: 0.02 });
+    chest: function (t) {  /* #81 상자 열기 — 나무 뚜껑 삐걱 + 낮은 울림 + 로우패스 종 화음 + 잔향 (얇은 고음 사인 교체) */
+      var bus = makeWarmBus(t, { gain: 1.15, lp: 3000, wet: 0.26 });
+      if (!bus) return;
+      synthTone(t, { type: 'sawtooth', f0: 120, f1: 74, dur: 0.32, gain: 0.045, lp: 700, attack: 0.02, dest: bus });
+      synthNoise(t, { type: 'bandpass', f0: 760, f1: 320, dur: 0.26, gain: 0.05, q: 1.1, dest: bus });
+      synthTone(t + 0.05, { type: 'sine', f0: 98, dur: 0.5, gain: 0.06, attack: 0.03, dest: bus });
+      [587.33, 783.99, 1174.66].forEach(function (f, i) {
+        var tc = t + 0.22 + i * 0.09;
+        synthTone(tc, { type: 'sine', f0: f, dur: 0.72, gain: 0.034, attack: 0.006, dest: bus });
+        synthTone(tc, { type: 'sine', f0: f * 2, dur: 0.46, gain: 0.011, attack: 0.006, dest: bus });
+        synthTone(tc, { type: 'sine', f0: f * 2.76, dur: 0.30, gain: 0.006, attack: 0.005, dest: bus });
+      });
     },
-    levelup: function (t) { /* 레벨업 팡파르 */
-      [523, 659, 784, 1046, 1318].forEach(function (f, i) { synthTone(t + i * 0.085, { type: 'sine', f0: f, dur: 0.34, gain: 0.055 }); });
-      synthTone(t + 0.34, { type: 'triangle', f0: 1568, dur: 0.5, gain: 0.035 });
-      synthNoise(t + 0.34, { f0: 5200, dur: 0.4, gain: 0.02, q: 3.0 });
+    levelup: function (t) { /* #81 레벨업·완료 팡파르 — 저역 G2 + 하프 아르페지오 + 종 + 로우패스/잔향 (얇은 사인 아르페지오 교체) */
+      var bus = makeWarmBus(t, { gain: 1.3, lp: 3400, wet: 0.28 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 98, dur: 1.1, gain: 0.075, attack: 0.12, dest: bus });
+      synthTone(t, { type: 'triangle', f0: 196, dur: 1.0, gain: 0.035, attack: 0.1, dest: bus });
+      [392, 493.88, 587.33, 783.99, 987.77].forEach(function (f, i) {
+        var tn = t + 0.04 + i * 0.085;
+        synthTone(tn, { type: 'triangle', f0: f, dur: 0.6, gain: 0.05, attack: 0.007, dest: bus });
+        synthTone(tn, { type: 'sine', f0: f * 2, dur: 0.36, gain: 0.012, attack: 0.006, dest: bus });
+      });
+      var tt = t + 0.48;
+      synthTone(tt, { type: 'sine', f0: 783.99, dur: 1.0, gain: 0.04, attack: 0.006, dest: bus });
+      synthTone(tt, { type: 'sine', f0: 1567.98, dur: 0.62, gain: 0.013, attack: 0.006, dest: bus });
+      synthTone(tt, { type: 'sine', f0: 2163.8, dur: 0.42, gain: 0.008, attack: 0.005, dest: bus });
+      synthNoise(tt, { type: 'bandpass', f0: 4200, f1: 6200, dur: 0.9, gain: 0.014, q: 1.6, attack: 0.2, dest: bus });
     },
-    portal: function (t) {  /* 포탈 — 문을 넘어설 때 낮은 울림 + 반짝임 */
-      synthTone(t, { type: 'sine', f0: 70, f1: 170, dur: 0.45, gain: 0.085 });
-      synthNoise(t, { f0: 240, f1: 2600, dur: 0.5, gain: 0.055, q: 1.6 });
-      synthTone(t + 0.12, { type: 'sine', f0: 1568, dur: 0.3, gain: 0.03 });
-      synthTone(t + 0.22, { type: 'sine', f0: 2093, dur: 0.34, gain: 0.025 });
+    portal: function (t) {  /* #81 포탈 — 낮은 울림 + 바람 + 저역으로 거른 종 (고음 사인 핑 교체) */
+      var bus = makeWarmBus(t, { gain: 1.2, lp: 2800, wet: 0.3 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 70, f1: 170, dur: 0.5, gain: 0.085, attack: 0.03, dest: bus });
+      synthTone(t, { type: 'triangle', f0: 140, f1: 210, dur: 0.45, gain: 0.035, attack: 0.04, dest: bus });
+      synthNoise(t, { type: 'bandpass', f0: 240, f1: 1600, dur: 0.55, gain: 0.05, q: 1.3, attack: 0.05, dest: bus });
+      synthTone(t + 0.12, { type: 'sine', f0: 587.33, dur: 0.5, gain: 0.022, attack: 0.01, dest: bus });
+      synthTone(t + 0.20, { type: 'sine', f0: 880, dur: 0.55, gain: 0.018, attack: 0.01, dest: bus });
     },
     hurt: function (t) {    /* 피격 */
       synthTone(t, { type: 'triangle', f0: 150, f1: 60, dur: 0.17, gain: 0.075 });
@@ -658,15 +756,52 @@
         synthTone(t + 0.72 + i * 0.13, { type: 'sine', f0: f, dur: 0.46, gain: 0.013 - i * 0.0015, attack: 0.012, dest: bus });
       });
     },
-    ui: function (t) { synthTone(t, { type: 'sine', f0: 740, f1: 900, dur: 0.06, gain: 0.03 }); }
+    ui: function (t) {  /* #81 UI 틱 — 따뜻한 목재/가죽 '톡' + 은은한 작은 종 배음 + 잔향 (486 띠릭 사인 비프 740→900Hz 교체) */
+      var bus = makeWarmBus(t, { gain: 1.0, lp: 2600, wet: 0.16 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 196, f1: 118, dur: 0.11, gain: 0.075, attack: 0.006, dest: bus });
+      synthTone(t, { type: 'triangle', f0: 392, f1: 294, dur: 0.075, gain: 0.03, attack: 0.005, dest: bus });
+      synthNoise(t, { type: 'bandpass', f0: 820, f1: 420, dur: 0.05, gain: 0.022, q: 1.1, dest: bus });
+      synthTone(t + 0.012, { type: 'sine', f0: 784, dur: 0.20, gain: 0.018, attack: 0.006, dest: bus });
+      synthTone(t + 0.012, { type: 'sine', f0: 1568, dur: 0.14, gain: 0.007, attack: 0.005, dest: bus });
+    },
+    quest: function (t) {  /* #81 퀘스트 갱신·촌장 대화 완료 — 따뜻한 저역 공명 + 하프 아르페지오 + 맑은 종 + 부드러운 잔향 (약 1.15초) */
+      var bus = makeWarmBus(t, { gain: 1.25, lp: 3600, wet: 0.3 });
+      if (!bus) return;
+      synthTone(t, { type: 'sine', f0: 73.42, dur: 1.05, gain: 0.085, attack: 0.16, dest: bus });
+      synthTone(t, { type: 'triangle', f0: 146.83, dur: 1.0, gain: 0.038, attack: 0.14, dest: bus });
+      synthTone(t, { type: 'sine', f0: 220, dur: 0.95, gain: 0.022, attack: 0.18, dest: bus });
+      [146.83, 220, 293.66, 369.99, 440].forEach(function (f, i) {
+        var t1 = t + 0.03 + i * 0.075;
+        synthTone(t1, { type: 'triangle', f0: f, dur: 0.72 - i * 0.05, gain: 0.05 - i * 0.003, attack: 0.008, dest: bus });
+        synthTone(t1, { type: 'sine', f0: f * 2, dur: 0.42, gain: 0.012, attack: 0.008, dest: bus });
+      });
+      [880, 1174.66].forEach(function (f, i) {
+        var tc = t + 0.30 + i * 0.10;
+        synthTone(tc, { type: 'sine', f0: f, dur: 0.85, gain: 0.036, attack: 0.006, dest: bus });
+        synthTone(tc, { type: 'sine', f0: f * 2, dur: 0.52, gain: 0.012, attack: 0.006, dest: bus });
+        synthTone(tc, { type: 'sine', f0: f * 2.76, dur: 0.36, gain: 0.007, attack: 0.005, dest: bus });
+      });
+    },
+    doorpass: function (t) {  /* #75 문 자동 출입 — 부드러운 나무 문 여닫힘 + 따뜻한 공기 울림 (1겹 삐걱 교체) */
+      var bus = makeWarmBus(t, { gain: 1.0, lp: 1800, wet: 0.22 });
+      if (!bus) return;
+      synthTone(t, { type: 'sawtooth', f0: 96, f1: 60, dur: 0.34, gain: 0.034, lp: 500, attack: 0.03, dest: bus });
+      synthNoise(t, { type: 'lowpass', f0: 420, f1: 240, dur: 0.3, gain: 0.03, q: 0.8, attack: 0.03, dest: bus });
+      synthTone(t + 0.02, { type: 'sine', f0: 130, f1: 88, dur: 0.3, gain: 0.045, attack: 0.02, dest: bus });
+    }
   };
+  /* #81 구 이름 별칭 — 모듈(job_change · shared_stash · village_growth)이 'level'·'gold' 를 직접 넘겨도 RECIPES.ui 비프로 떨어지지 않게 */
+  RECIPES.level = RECIPES.levelup;
+  RECIPES.gold = RECIPES.drop;
+  RECIPES.click = RECIPES.ui;
   /** sfx(name) — 호출 기록은 헤드리스 QA 에서도 남기고, 합성은 실제 오디오 환경에서만 */
   A.sfx = function (name) {
     name = String(name || 'ui');
     A.sfxCount++; A.sfxLast = name; A.sfxLastAt = nowMs();
     A.sfxCounts[name] = (A.sfxCounts[name] || 0) + 1;
     if (A.sfxLog.length < 60) A.sfxLog.push(name);
-    if (A.muted || !A.sfxEnabled || isHeadless()) return false;
+    if (A.muted || !A.sfxEnabled || (isHeadless() && !A.qaForceSynth)) return false;
     var ac = ensureContext();
     if (!ac) return false;
     if (ac.state === 'suspended') { try { var p = ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
