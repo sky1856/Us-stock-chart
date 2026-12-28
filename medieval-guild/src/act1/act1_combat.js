@@ -795,11 +795,12 @@
     for (var j = 0; j < CFG.SUB_QUESTS.length; j++) if (!S.subQuest[j].done) return { key: 's' + j, kind: 'sub', idx: j, quest: CFG.SUB_QUESTS[j], st: S.subQuest[j] };
     return null;
   }
-  /** 우상단 1줄 퀘스트 스트립(1/4 촌장님의 편지) — HUD v3 setQuest 와 DOM 공용 값 */
+  /** 우상단 퀘스트 스트립(0/10 오두막의 참나무 상자 · 진행 중) — HUD v3 setQuest 와 DOM 공용 값
+   *  done: 추적할 퀘스트가 더 없음(주+서브 모두 완료) → 서브 라벨 '완료' */
   function questStripState() {
     var tr = resolveTracked();
     var title = tr ? (tr.quest.title + (tr.quest.target > 1 ? ' ' + Math.min(tr.st.count, tr.quest.target) + '/' + tr.quest.target : '')) : '모든 퀘스트 완료';
-    return { index: mainDoneCount(), total: CFG.QUESTS.length, title: title };
+    return { index: mainDoneCount(), total: CFG.QUESTS.length, title: title, done: !tr };
   }
   function renderQuests() {
     var box = el('a1QList');
@@ -825,6 +826,8 @@
     if (hq) hq.setQuest(qs);
     var qc = el('a1QCnt'); if (qc) qc.textContent = String(qs.index) + '/' + String(qs.total);
     var qcur = el('a1QCur'); if (qcur) qcur.textContent = qs.title;
+    var qsub = el('a1QSub'); if (qsub) qsub.textContent = qs.done ? '완료' : '진행 중';
+    var qtog = el('a1QuestToggle'); if (qtog) qtog.classList.toggle('is-done', !!qs.done);
     var tm = el('a1TabMain'), ts = el('a1TabSub');
     if (tm) { tm.classList.toggle('on', tab === 'main'); tm.setAttribute('aria-selected', tab === 'main' ? 'true' : 'false'); }
     if (ts) { ts.classList.toggle('on', tab === 'sub'); ts.setAttribute('aria-selected', tab === 'sub' ? 'true' : 'false'); }
