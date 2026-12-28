@@ -102,10 +102,38 @@
  *   hostCasCandidate.scrollExternalTransitionReceiptIds 로 호스트가
  *   자기 원장에서 각 영수증을 정확히 한 번 대조·소비해야 한다.
  *   영수증 자체의 진위는 여전히 호스트 CAS 몫이라 verified 는 false 다.
+ * v1.6.0 완전 매도 종단·창고 0 경계·원장 revision 결속 (닷 8134072611 P1):
+ * - npc_sale 로 보유량이 0 이 되면 그 UID 는 종단 소비다. 같은 UID 로
+ *   shop_purchase/drop_grant/stash_withdraw 어떤 증가 영수증을 붙여도
+ *   SCROLL_UID_TERMINALLY_SOLD 로 거부하며, 새 구매는 신규 UID 가 필수다.
+ * - stash_deposit 로 캐릭터 보유량만 0 이 된 경우는 종단이 아니다.
+ *   단 0 에서의 증가는 직전 stash_deposit 에 이은 stash_withdraw
+ *   (실제 창고 영수증)만 허용하고, 구매/드랍으로 0 을 건너뛰는 부활은
+ *   SCROLL_UID_ZERO_RESURRECTION_FORBIDDEN 으로 거부한다. 영수증이
+ *   없으면 보유량 변화 자체가 SCROLL_QTY_LINEAGE_REQUIRED 로 거부된다.
+ * - 동일 수량 왕복(예: 잔2 → npc_sale 1 → shop_purchase 2)도 정상
+ *   전이로 허용하되, 반드시 영수증 체인으로 선언해야 한다. 이를 위해
+ *   각 외부 전이 영수증은 해당 UID 스택 원장 revision 구간
+ *   { ledgerRevisionBefore, ledgerRevisionAfter } 를 함께 싣고,
+ *   scrollEvidence.externalLedgerRevision 과 hostContext.
+ *   hostScrollLedgerRevision(호스트가 자기 원장에서 읽은, 해당
+ *   account/character/itemUid 스택의 최신 revision — 전역 revision 이
+ *   아니라 스택별 revision 이며 그 스택의 외부 전이마다 전진한다)
+ *   이 서로 같아야 하며, 체인은 직전 전직 기록의
+ *   scrollExternalLedgerRevision 에서 최신 revision 까지 끊김 없이
+ *   이어져야 한다. 전이가 없으면 빈 체인 + revision 불변이어야 하므로,
+ *   왕복 전이를 영수증 생략으로 숨기면 최신 revision 과 어긋나
+ *   SCROLL_LEDGER_REVISION_MISMATCH 로 거부된다. 구형(v1.5.0 이하)
+ *   증거 형태는 더 이상 받지 않는다. v1.5.0/v1.4.0/v1.3.0 state/history
+ *   는 검증 후 v1.6.0 으로 올려 수용하되, 완전 매도 후 부활 체인이 든
+ *   이력은 재도출에서 거부된다.
+ * - 실제 host 권위 원장/CAS 는 여전히 별도이며 applied/verified 는
+ *   false 다. 호스트는 hostCasCandidate 의 prior/latest ledger revision
+ *   과 영수증 id 목록을 자기 원장에서 정확히 한 번 대조·소비해야 한다.
  */
 
 export const MODULE_ID = 'job_promotion_tree_v1';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_CONSUMED_TX = 2048;
 export const MAX_HISTORY = 2048;
@@ -385,9 +413,13 @@ const HISTORY_KEYS = [
   // v1.5.0 외부 전이 계보 영수증 체인. v1.4.0 레코드는 이 필드가
   // 없고 빈 체인으로, v1.3.0 레코드는 수량 필드도 없이 읽는다.
   'scrollExternalTransitions',
+  // v1.6.0 이 전직 시점의 해당 UID 스택 원장 최신 revision 결속.
+  // v1.5.0 이하 레코드는 이 필드가 없고 null(미결속 레거시)로 읽는다.
+  'scrollExternalLedgerRevision',
 ];
-const V14_HISTORY_KEYS = HISTORY_KEYS.slice(0, -1);
-const LEGACY_HISTORY_KEYS = HISTORY_KEYS.slice(0, -3);
+const V15_HISTORY_KEYS = HISTORY_KEYS.slice(0, -1);
+const V14_HISTORY_KEYS = HISTORY_KEYS.slice(0, -2);
+const LEGACY_HISTORY_KEYS = HISTORY_KEYS.slice(0, -4);
 // 수량 필드 없이 계보 필드만 있는 혼합 레코드도 같은 레거시로 읽는다.
 const LEGACY_WITH_LINEAGE_HISTORY_KEYS = [...LEGACY_HISTORY_KEYS, 'scrollExternalTransitions'];
 
@@ -400,22 +432,38 @@ function snapshotHistory(rawHistory) {
   for (const rawRecord of snap.value) {
     let recordSnap = snapshotExactObject(rawRecord, HISTORY_KEYS);
     if (!recordSnap.ok) {
-      const v14Snap = snapshotExactObject(rawRecord, V14_HISTORY_KEYS);
-      if (v14Snap.ok) {
-        recordSnap = { ok: true, value: { ...v14Snap.value, scrollExternalTransitions: [] } };
+      const v15Snap = snapshotExactObject(rawRecord, V15_HISTORY_KEYS);
+      if (v15Snap.ok) {
+        recordSnap = { ok: true, value: { ...v15Snap.value, scrollExternalLedgerRevision: null } };
       } else {
-        let legacySnap = snapshotExactObject(rawRecord, LEGACY_HISTORY_KEYS);
-        if (legacySnap.ok) {
-          legacySnap = { ok: true, value: { ...legacySnap.value, scrollExternalTransitions: [] } };
+        const v14Snap = snapshotExactObject(rawRecord, V14_HISTORY_KEYS);
+        if (v14Snap.ok) {
+          recordSnap = {
+            ok: true,
+            value: { ...v14Snap.value, scrollExternalTransitions: [], scrollExternalLedgerRevision: null },
+          };
         } else {
-          legacySnap = snapshotExactObject(rawRecord, LEGACY_WITH_LINEAGE_HISTORY_KEYS);
+          let legacySnap = snapshotExactObject(rawRecord, LEGACY_HISTORY_KEYS);
+          if (legacySnap.ok) {
+            legacySnap = { ok: true, value: { ...legacySnap.value, scrollExternalTransitions: [] } };
+          } else {
+            legacySnap = snapshotExactObject(rawRecord, LEGACY_WITH_LINEAGE_HISTORY_KEYS);
+          }
+          if (!legacySnap.ok) {
+            return recordSnap.error === 'INVALID_OBJECT'
+              ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
+              : recordSnap;
+          }
+          recordSnap = {
+            ok: true,
+            value: {
+              ...legacySnap.value,
+              scrollOwnedQty: null,
+              scrollRemainingQty: null,
+              scrollExternalLedgerRevision: null,
+            },
+          };
         }
-        if (!legacySnap.ok) {
-          return recordSnap.error === 'INVALID_OBJECT'
-            ? { ok: false, error: 'INVALID_HISTORY_RECORD' }
-            : recordSnap;
-        }
-        recordSnap = { ok: true, value: { ...legacySnap.value, scrollOwnedQty: null, scrollRemainingQty: null } };
       }
     }
     records.push(recordSnap.value);
@@ -426,30 +474,73 @@ function snapshotHistory(rawHistory) {
 const SCROLL_EXTERNAL_TRANSITION_KEYS = [
   'receiptId', 'kind', 'accountId', 'characterId', 'itemUid', 'itemId',
   'qtyBefore', 'qtyAfter', 'deltaQty',
+  // v1.6.0 해당 UID 스택 원장 revision 구간 결속.
+  'ledgerRevisionBefore', 'ledgerRevisionAfter',
 ];
+const LEGACY_SCROLL_EXTERNAL_TRANSITION_KEYS = SCROLL_EXTERNAL_TRANSITION_KEYS.slice(0, -2);
 
 /**
- * 변경권 스택 외부 전이 영수증 체인 검증 (v1.5.0).
+ * 변경권 스택 외부 전이 영수증 체인 검증 (v1.6.0, 닷 8134072611 P1).
  * startQty(직전 전직 잔량)에서 endQty(현재 보유량)까지 각 영수증이
- * 끊김 없이 이어져야 한다. 순변화 0 이면 빈 체인만 허용해 우회
- * 체인으로 영수증을 세탁하지 못하게 하고, 변화가 있는데 체인이
- * 비면 SCROLL_QTY_LINEAGE_REQUIRED 로 거부한다(위조 증가/감소 차단).
+ * 끊김 없이 이어져야 한다. 동일 수량 왕복(순변화 0)도 영수증 체인이
+ * 있으면 정상 전이로 허용하되, 영수증 생략은 아래 revision 결속으로
+ * 차단한다. 변화가 있는데 체인이 비면 SCROLL_QTY_LINEAGE_REQUIRED.
+ *
+ * 종단/0 경계 규칙:
+ * - npc_sale 로 0 이 되면 UID 종단 소비다. 이후 어떤 증가 영수증으로도
+ *   되살릴 수 없다(SCROLL_UID_TERMINALLY_SOLD, 새 구매는 신규 UID).
+ * - stash_deposit 로 캐릭터 보유량만 0 이 된 뒤의 증가는 직전 입고에
+ *   이은 stash_withdraw(실제 창고 영수증)만 허용한다. 구매/드랍으로
+ *   0 을 건너뛰면 SCROLL_UID_ZERO_RESURRECTION_FORBIDDEN.
+ *
+ * revision 결속 (requireLedgerRevision=true 인 v1.6.0 증거/레코드):
+ * - 각 영수증은 ledgerRevisionBefore < ledgerRevisionAfter 이고 체인
+ *   안에서 다음 영수증의 before 가 직전 after 와 같아야 한다.
+ * - priorLedgerRevision(직전 전직 기록의 결속값)이 알려져 있으면 첫
+ *   영수증 before 가 그 값과 같아야 하고, 빈 체인이면
+ *   endLedgerRevision 이 그 값과 같아야 한다(전이 없음 선언).
+ * - 체인이 있으면 마지막 영수증 after 가 endLedgerRevision(증거의
+ *   externalLedgerRevision = 호스트 최신 revision)과 같아야 한다.
+ *   따라서 왕복 전이를 생략하면 최신 revision 과 어긋나 거부된다.
+ * - priorLedgerRevision 이 null(첫 사용/레거시 이력)이면 체인 내부
+ *   연속성과 최신 revision 일치까지만 검사하고 이번 값을 새 기준으로
+ *   기록한다. 레거시 레코드(requireLedgerRevision=false)는 구형 영수증
+ *   형태를 읽되 종단/0 경계 규칙은 소급 적용한다.
  * reservedIds 에 이미 있는 영수증 id 는 재사용으로 거부한다.
  */
-function snapshotScrollExternalTransitions(raw, identity, startQty, endQty, reservedIds) {
+function snapshotScrollExternalTransitions(raw, identity, startQty, endQty, reservedIds, binding = {}) {
+  const requireLedgerRevision = binding.requireLedgerRevision === true;
+  const priorLedgerRevision = binding.priorLedgerRevision ?? null;
+  const endLedgerRevision = binding.endLedgerRevision ?? null;
+  if (requireLedgerRevision && !isStrictNonNegInt(endLedgerRevision, MAX_REVISION)) {
+    return { ok: false, error: 'INVALID_SCROLL_LEDGER_REVISION' };
+  }
+  if (priorLedgerRevision !== null && !isStrictNonNegInt(priorLedgerRevision, MAX_REVISION)) {
+    return { ok: false, error: 'INVALID_SCROLL_LEDGER_REVISION' };
+  }
   const snap = snapshotArrayValues(raw, MAX_SCROLL_EXTERNAL_TRANSITIONS);
   if (!snap.ok) return { ok: false, error: 'INVALID_SCROLL_EXTERNAL_TRANSITIONS' };
-  if (startQty === endQty) {
-    return snap.value.length === 0
-      ? { ok: true, value: [] }
-      : { ok: false, error: 'SCROLL_QTY_LINEAGE_NET_ZERO' };
+  if (snap.value.length === 0) {
+    if (startQty !== endQty) return { ok: false, error: 'SCROLL_QTY_LINEAGE_REQUIRED' };
+    // 전이 없음 선언: 결속된 직전 revision 이 있으면 최신 revision 이
+    // 그대로여야 한다. 왕복 전이가 있었으면 호스트 최신 revision 이
+    // 전진해 있어 생략이 여기서 걸린다.
+    if (requireLedgerRevision && priorLedgerRevision !== null
+      && endLedgerRevision !== priorLedgerRevision) {
+      return { ok: false, error: 'SCROLL_LEDGER_REVISION_MISMATCH' };
+    }
+    return { ok: true, value: [] };
   }
-  if (snap.value.length === 0) return { ok: false, error: 'SCROLL_QTY_LINEAGE_REQUIRED' };
+  const receiptKeys = requireLedgerRevision
+    ? SCROLL_EXTERNAL_TRANSITION_KEYS
+    : LEGACY_SCROLL_EXTERNAL_TRANSITION_KEYS;
   const receipts = [];
   const seen = new Set();
   let qty = startQty;
+  let ledgerRevision = priorLedgerRevision;
+  let previousKind = null;
   for (const rawReceipt of snap.value) {
-    const receiptSnap = snapshotExactObject(rawReceipt, SCROLL_EXTERNAL_TRANSITION_KEYS);
+    const receiptSnap = snapshotExactObject(rawReceipt, receiptKeys);
     if (!receiptSnap.ok) return { ok: false, error: 'INVALID_SCROLL_EXTERNAL_TRANSITION' };
     const r = receiptSnap.value;
     if (!isStrictString(r.receiptId)) return { ok: false, error: 'INVALID_SCROLL_TRANSITION_RECEIPT_ID' };
@@ -473,10 +564,32 @@ function snapshotScrollExternalTransitions(raw, identity, startQty, endQty, rese
       return { ok: false, error: 'SCROLL_TRANSITION_KIND_SIGN_MISMATCH', detail: r.kind };
     }
     if (r.qtyBefore !== qty) return { ok: false, error: 'SCROLL_QTY_LINEAGE_GAP', detail: r.receiptId };
+    // 0 경계: 완전 매도는 종단, 창고 입고 뒤 복귀는 출고 영수증만.
+    if (r.kind === 'npc_sale' && r.qtyAfter === 0) {
+      return { ok: false, error: 'SCROLL_UID_TERMINALLY_SOLD', detail: r.receiptId };
+    }
+    if (r.qtyBefore === 0 && !(previousKind === 'stash_deposit' && r.kind === 'stash_withdraw')) {
+      return { ok: false, error: 'SCROLL_UID_ZERO_RESURRECTION_FORBIDDEN', detail: r.receiptId };
+    }
+    if (requireLedgerRevision) {
+      if (!isStrictNonNegInt(r.ledgerRevisionBefore, MAX_REVISION)
+        || !isStrictNonNegInt(r.ledgerRevisionAfter, MAX_REVISION)
+        || r.ledgerRevisionAfter <= r.ledgerRevisionBefore) {
+        return { ok: false, error: 'SCROLL_TRANSITION_LEDGER_REVISION_MISMATCH', detail: r.receiptId };
+      }
+      if (ledgerRevision !== null && r.ledgerRevisionBefore !== ledgerRevision) {
+        return { ok: false, error: 'SCROLL_LEDGER_REVISION_GAP', detail: r.receiptId };
+      }
+      ledgerRevision = r.ledgerRevisionAfter;
+    }
     qty = r.qtyAfter;
+    previousKind = r.kind;
     receipts.push(r);
   }
   if (qty !== endQty) return { ok: false, error: 'SCROLL_QTY_LINEAGE_GAP' };
+  if (requireLedgerRevision && ledgerRevision !== endLedgerRevision) {
+    return { ok: false, error: 'SCROLL_LEDGER_REVISION_MISMATCH' };
+  }
   return { ok: true, value: receipts };
 }
 
@@ -493,6 +606,7 @@ function deriveFromHistory(records, identity) {
   const consumedScrollItemUids = [];
   const seenIds = new Set();
   const scrollRemainingByUid = new Map();
+  const scrollLedgerRevisionByUid = new Map();
   const normalized = [];
 
   for (let i = 0; i < records.length; i++) {
@@ -535,6 +649,7 @@ function deriveFromHistory(records, identity) {
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
       if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null
+        || r.scrollExternalLedgerRevision !== null
         || !Array.isArray(r.scrollExternalTransitions) || r.scrollExternalTransitions.length !== 0) {
         return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
       }
@@ -550,6 +665,7 @@ function deriveFromHistory(records, identity) {
       }
       if (!isStrictString(r.questReceiptId)) return { ok: false, error: 'INVALID_HISTORY_QUEST_RECEIPT_ID', detail: i };
       if (r.scrollItemUid !== null || r.scrollOwnedQty !== null || r.scrollRemainingQty !== null
+        || r.scrollExternalLedgerRevision !== null
         || !Array.isArray(r.scrollExternalTransitions) || r.scrollExternalTransitions.length !== 0) {
         return { ok: false, error: 'HISTORY_SCROLL_NOT_ALLOWED', detail: i };
       }
@@ -584,17 +700,31 @@ function deriveFromHistory(records, identity) {
       if (priorRemaining === 0) {
         return { ok: false, error: 'HISTORY_SCROLL_ALREADY_CONSUMED', detail: i };
       }
+      const priorLedgerRevision = scrollLedgerRevisionByUid.has(r.scrollItemUid)
+        ? scrollLedgerRevisionByUid.get(r.scrollItemUid)
+        : null;
+      // 한 번 결속된 UID 를 레거시 형태 레코드로 되돌려 revision
+      // 기준을 지우는 다운그레이드 이력은 거부한다.
+      if (priorLedgerRevision !== null && r.scrollExternalLedgerRevision === null) {
+        return { ok: false, error: 'HISTORY_SCROLL_LEDGER_REVISION_MISSING', detail: i };
+      }
       const lineage = snapshotScrollExternalTransitions(
         r.scrollExternalTransitions,
         { accountId: identity.accountId, characterId: identity.characterId, itemUid: r.scrollItemUid },
         priorRemaining ?? scrollOwnedQty,
         scrollOwnedQty,
         new Set([...seenIds, r.txId, r.scrollItemUid]),
+        {
+          requireLedgerRevision: r.scrollExternalLedgerRevision !== null,
+          priorLedgerRevision,
+          endLedgerRevision: r.scrollExternalLedgerRevision,
+        },
       );
       if (!lineage.ok) return { ...lineage, detail: lineage.detail ?? i };
       for (const receipt of lineage.value) seenIds.add(receipt.receiptId);
       r.scrollExternalTransitions = lineage.value;
       scrollRemainingByUid.set(r.scrollItemUid, scrollRemainingQty);
+      scrollLedgerRevisionByUid.set(r.scrollItemUid, r.scrollExternalLedgerRevision);
       if (scrollRemainingQty === 0) consumedScrollItemUids.push(r.scrollItemUid);
     }
 
@@ -673,7 +803,7 @@ function validateState(raw) {
   if (!snap.ok) return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_STATE' } : snap;
   const s = snap.value;
   if (s.moduleId !== MODULE_ID) return { ok: false, error: 'INVALID_MODULE_ID' };
-  if (s.version !== MODULE_VERSION && s.version !== '1.4.0' && s.version !== '1.3.0') return { ok: false, error: 'INVALID_VERSION' };
+  if (s.version !== MODULE_VERSION && s.version !== '1.5.0' && s.version !== '1.4.0' && s.version !== '1.3.0') return { ok: false, error: 'INVALID_VERSION' };
   if (!isStrictString(s.accountId)) return { ok: false, error: 'INVALID_ACCOUNT_ID' };
   if (!isStrictString(s.characterId)) return { ok: false, error: 'INVALID_CHARACTER_ID' };
   // state 경계에서도 호스트형 'ranger' 를 받아 모듈형으로 정규화한다.
@@ -862,24 +992,24 @@ const SCROLL_EVIDENCE_KEYS = [
   'consumed', 'observedRevision',
   // v1.4.0 스택 부분 소비: 보유 ownedQty 중 consumedQty=1 사용.
   'ownedQty', 'consumedQty', 'remainingQty',
-  // v1.5.0 외부 전이 계보 영수증 체인 (v1.4.0 증거는 이 필드 없이
-  // 빈 체인으로 읽으며, 그 경우 보유량이 직전 잔량과 같아야 한다).
+  // v1.5.0 외부 전이 계보 영수증 체인.
   'externalTransitions',
+  // v1.6.0 해당 UID 스택 원장 최신 revision. hostContext 의
+  // hostScrollLedgerRevision 과 같아야 하며, 구형 증거 형태는
+  // 영수증 생략 우회를 막기 위해 더 이상 받지 않는다.
+  'externalLedgerRevision',
 ];
-const LEGACY_SCROLL_EVIDENCE_KEYS = SCROLL_EVIDENCE_KEYS.slice(0, -1);
 
 /** 변경권 증거 결속: 정본 아이템·소유자·전이·revision·미소비·원장 중복 금지. */
 function validateScrollEvidence(ctx, state, transition) {
   if (!isStrictString(ctx.scrollItemUid)) return { ok: false, error: 'INVALID_SCROLL_ITEM_UID' };
 
-  let snap = snapshotExactObject(ctx.scrollEvidence, SCROLL_EVIDENCE_KEYS);
+  const snap = snapshotExactObject(ctx.scrollEvidence, SCROLL_EVIDENCE_KEYS);
   if (!snap.ok) {
-    const legacySnap = snapshotExactObject(ctx.scrollEvidence, LEGACY_SCROLL_EVIDENCE_KEYS);
-    if (legacySnap.ok) {
-      snap = { ok: true, value: { ...legacySnap.value, externalTransitions: [] } };
-    } else {
-      return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_SCROLL_EVIDENCE' } : snap;
-    }
+    return snap.error === 'INVALID_OBJECT' ? { ok: false, error: 'INVALID_SCROLL_EVIDENCE' } : snap;
+  }
+  if (!isStrictNonNegInt(ctx.hostScrollLedgerRevision, MAX_REVISION)) {
+    return { ok: false, error: 'INVALID_HOST_SCROLL_LEDGER_REVISION' };
   }
   const ev = snap.value;
   if (ev.scrollItemUid !== ctx.scrollItemUid) return { ok: false, error: 'SCROLL_EVIDENCE_UID_MISMATCH' };
@@ -892,6 +1022,10 @@ function validateScrollEvidence(ctx, state, transition) {
   if (ev.fromTier !== transition.fromTier) return { ok: false, error: 'SCROLL_EVIDENCE_FROM_TIER_MISMATCH' };
   if (ev.toTier !== 1) return { ok: false, error: 'SCROLL_EVIDENCE_TO_TIER_MISMATCH' };
   if (ev.observedRevision !== state.revision) return { ok: false, error: 'SCROLL_EVIDENCE_REVISION_MISMATCH' };
+  if (!isStrictNonNegInt(ev.externalLedgerRevision, MAX_REVISION)
+    || ev.externalLedgerRevision !== ctx.hostScrollLedgerRevision) {
+    return { ok: false, error: 'SCROLL_LEDGER_REVISION_MISMATCH' };
+  }
   if (ev.consumed !== false) return { ok: false, error: 'SCROLL_ALREADY_CONSUMED' };
   if (!isStrictNonNegInt(ev.ownedQty, 99) || ev.ownedQty < 1
     || ev.consumedQty !== 1 || ev.remainingQty !== ev.ownedQty - 1) {
@@ -914,12 +1048,20 @@ function validateScrollEvidence(ctx, state, transition) {
     if (record.questReceiptId) reservedIds.add(record.questReceiptId);
     for (const receipt of record.scrollExternalTransitions ?? []) reservedIds.add(receipt.receiptId);
   }
+  const priorLedgerRevision = priorUses.length > 0
+    ? (priorUses[priorUses.length - 1].scrollExternalLedgerRevision ?? null)
+    : null;
   const lineage = snapshotScrollExternalTransitions(
     ev.externalTransitions,
     { accountId: state.accountId, characterId: state.characterId, itemUid: ctx.scrollItemUid },
     lastRemaining ?? ev.ownedQty,
     ev.ownedQty,
     reservedIds,
+    {
+      requireLedgerRevision: true,
+      priorLedgerRevision,
+      endLedgerRevision: ev.externalLedgerRevision,
+    },
   );
   if (!lineage.ok) return lineage;
   if (ctx.scrollItemUid === ctx.txId
@@ -934,6 +1076,8 @@ function validateScrollEvidence(ctx, state, transition) {
     consumedQty: 1,
     remainingQty: ev.remainingQty,
     externalTransitions: lineage.value,
+    externalLedgerRevision: ev.externalLedgerRevision,
+    priorExternalLedgerRevision: priorLedgerRevision,
   };
 }
 
@@ -971,6 +1115,7 @@ function nextState(state, ctx, transition) {
     scrollOwnedQty: transition.scrollOwnedQty ?? null,
     scrollRemainingQty: transition.scrollRemainingQty ?? null,
     scrollExternalTransitions: transition.scrollExternalTransitions ?? [],
+    scrollExternalLedgerRevision: transition.scrollExternalLedgerRevision ?? null,
     npcId: transition.npcId,
     distanceM: transition.distanceM,
   };
@@ -1011,7 +1156,7 @@ function hostCasBase(ctx, state, kind) {
 }
 
 const QUEST_CONTEXT_KEYS = ['questId', 'questReceiptId', 'questReceipt', 'npcId', 'distanceM', 'npcEvidence'];
-const SCROLL_CONTEXT_KEYS = ['scrollItemUid', 'scrollEvidence', 'npcId', 'distanceM', 'npcEvidence'];
+const SCROLL_CONTEXT_KEYS = ['scrollItemUid', 'scrollEvidence', 'hostScrollLedgerRevision', 'npcId', 'distanceM', 'npcEvidence'];
 
 export function listBranchesForClass(baseClass) {
   try {
@@ -1227,6 +1372,7 @@ export function changePromotionWithScroll(rawState, rawInput) {
         scrollOwnedQty: scroll.ownedQty,
         scrollRemainingQty: scroll.remainingQty,
         scrollExternalTransitions: scroll.externalTransitions,
+        scrollExternalLedgerRevision: scroll.externalLedgerRevision,
         npcId: npc.npcId, distanceM: npc.distanceM,
       }),
       'PROMOTION_CHANGED',
@@ -1249,6 +1395,14 @@ export function changePromotionWithScroll(rawState, rawInput) {
         scrollExternalTransitionReceiptIds: Object.freeze(
           scroll.externalTransitions.map((receipt) => receipt.receiptId),
         ),
+        // 호스트는 자기 스택 원장에서 prior→latest revision 구간과
+        // 위 영수증 id 들을 정확히 한 번 대조·소비해야 한다. 전이가
+        // 없으면 prior 와 latest 가 같아야 하며(첫 사용/레거시는
+        // prior=null 이고 latest 가 새 결속 기준이 된다).
+        scrollPriorExternalLedgerRevision: scroll.priorExternalLedgerRevision,
+        scrollExternalLedgerRevision: scroll.externalLedgerRevision,
+        scrollExternalTransitionCount: scroll.externalTransitions.length,
+        scrollExternalLedgerRevisionScope: 'per_uid_stack',
         npcId: npc.npcId,
         distanceM: npc.distanceM,
       },

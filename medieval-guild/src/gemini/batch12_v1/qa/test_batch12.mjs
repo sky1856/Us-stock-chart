@@ -31,7 +31,7 @@ test('promotion: quest/NPC/host-history evidence bound, DOT counterexamples reje
   const p2 = advanceFinalPromotion(p1.state, { hostContext: questCtx(p1.state, 't2', 'lancer', 1, 2, 'final_lancer', 'r2') });
   assert.equal(p2.ok, true, JSON.stringify(p2)); assert.equal(p2.state.promotionTier, 2);
   // receipt reuse
-  const chCtx = { accountId: 'a1', characterId: 'c1', expectedRevision: 2, txId: 't3', hostRevision: 2, hostBranchId: 'lancer', hostPromotionTier: 2, hostHistory: p2.state.history, scrollItemUid: 'scroll-1', scrollEvidence: { scrollItemUid: 'scroll-1', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: 'lancer', targetBranchId: 'berserker', fromTier: 2, toTier: 1, observedRevision: 2, consumed: false, ownedQty: 1, consumedQty: 1, remainingQty: 0 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(p2.state, 'lancer', 'berserker', 2, 1) };
+  const chCtx = { accountId: 'a1', characterId: 'c1', expectedRevision: 2, txId: 't3', hostRevision: 2, hostBranchId: 'lancer', hostPromotionTier: 2, hostHistory: p2.state.history, scrollItemUid: 'scroll-1', hostScrollLedgerRevision: 10, scrollEvidence: { scrollItemUid: 'scroll-1', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: 'lancer', targetBranchId: 'berserker', fromTier: 2, toTier: 1, observedRevision: 2, consumed: false, ownedQty: 1, consumedQty: 1, remainingQty: 0, externalTransitions: [], externalLedgerRevision: 10 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(p2.state, 'lancer', 'berserker', 2, 1) };
   const ch = changePromotionWithScroll(p2.state, { targetBranchId: 'berserker', hostContext: chCtx });
   assert.equal(ch.ok, true, JSON.stringify(ch)); assert.equal(ch.resetPolicy.preserveSharedAuras, true);
   const { proxy, revoke } = Proxy.revocable({}, {}); revoke();
@@ -362,7 +362,7 @@ test('v1.4.0 P1: scroll stack partial consumption + authoritative sell evidence'
   const init = createCharacterClassState({ accountId: 'a1', characterId: 'c1', baseClass: 'warrior' });
   const p1 = promoteCharacter(init.state, { branchId: 'lancer', hostContext: questCtx(init.state, 'pt1', 'lancer', 0, 1, 'promotion_lancer', 'pr1') });
   assert.equal(p1.ok, true);
-  const changeCtx = (s, tx, fromB, toB, owned) => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: 'scroll-stack-2', scrollEvidence: { scrollItemUid: 'scroll-stack-2', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
+  const changeCtx = (s, tx, fromB, toB, owned) => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: 'scroll-stack-2', hostScrollLedgerRevision: 20, scrollEvidence: { scrollItemUid: 'scroll-stack-2', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1, externalTransitions: [], externalLedgerRevision: 20 }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
   const ch1 = changePromotionWithScroll(p1.state, { targetBranchId: 'berserker', hostContext: changeCtx(p1.state, 'pt2', 'lancer', 'berserker', 2) });
   assert.equal(ch1.ok, true, JSON.stringify(ch1));
   assert.equal(ch1.hostCasCandidate.scrollRemainingQty, 1);
@@ -376,7 +376,7 @@ test('v1.4.0 P1: scroll stack partial consumption + authoritative sell evidence'
   const chForged = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: changeCtx(ch1.state, 'pt5', 'berserker', 'lancer', 2) });
   assert.equal(chForged.ok, false);
   // legacy v1.3.0 state/history still validates and upgrades
-  const legacyState = { ...p1.state, version: '1.3.0', history: p1.state.history.map(({ scrollOwnedQty, scrollRemainingQty, ...rest }) => rest) };
+  const legacyState = { ...p1.state, version: '1.3.0', history: p1.state.history.map(({ scrollOwnedQty, scrollRemainingQty, scrollExternalTransitions, scrollExternalLedgerRevision, ...rest }) => rest) };
   const p2legacy = advanceFinalPromotion(legacyState, { hostContext: questCtx(legacyState, 'pt6', 'lancer', 1, 2, 'final_lancer', 'pr6') });
   assert.equal(p2legacy.ok, true, JSON.stringify(p2legacy));
 });
@@ -385,8 +385,8 @@ test('v1.5.0 HOLD: scroll stack external lineage 3->2->1->0 mixed path', () => {
   const init = createCharacterClassState({ accountId: 'a1', characterId: 'c1', baseClass: 'warrior' });
   const p1 = promoteCharacter(init.state, { branchId: 'lancer', hostContext: questCtx(init.state, 'lt1', 'lancer', 0, 1, 'promotion_lancer', 'lr1') });
   assert.equal(p1.ok, true, JSON.stringify(p1));
-  const lineage = (receiptId, kind, qtyBefore, qtyAfter) => ({ receiptId, kind, accountId: 'a1', characterId: 'c1', itemUid: 'scroll-mixed', itemId: 'promotion_change_scroll', qtyBefore, qtyAfter, deltaQty: qtyAfter - qtyBefore });
-  const ctx = (s, tx, fromB, toB, owned, externalTransitions = []) => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: 'scroll-mixed', scrollEvidence: { scrollItemUid: 'scroll-mixed', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1, externalTransitions }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
+  const lineage = (receiptId, kind, qtyBefore, qtyAfter, ledgerRevisionBefore = 100, ledgerRevisionAfter = 101) => ({ receiptId, kind, accountId: 'a1', characterId: 'c1', itemUid: 'scroll-mixed', itemId: 'promotion_change_scroll', qtyBefore, qtyAfter, deltaQty: qtyAfter - qtyBefore, ledgerRevisionBefore, ledgerRevisionAfter });
+  const ctx = (s, tx, fromB, toB, owned, externalTransitions = [], ledgerRevision = 100) => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: 'scroll-mixed', hostScrollLedgerRevision: ledgerRevision, scrollEvidence: { scrollItemUid: 'scroll-mixed', itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1, externalTransitions, externalLedgerRevision: ledgerRevision }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
   // 3 -> promotion consume 1 -> remaining 2
   const ch1 = changePromotionWithScroll(p1.state, { targetBranchId: 'berserker', hostContext: ctx(p1.state, 'lt2', 'lancer', 'berserker', 3) });
   assert.equal(ch1.ok, true, JSON.stringify(ch1)); assert.equal(ch1.hostCasCandidate.scrollRemainingQty, 2);
@@ -396,18 +396,19 @@ test('v1.5.0 HOLD: scroll stack external lineage 3->2->1->0 mixed path', () => {
   // chain gap / sign mismatch / net-zero cycle: rejected
   assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'ltX3', 'berserker', 'lancer', 1, [lineage('gap-1', 'npc_sale', 3, 1)]) }).ok, false);
   assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'ltX4', 'berserker', 'lancer', 1, [lineage('sign-1', 'shop_purchase', 2, 1)]) }).ok, false);
-  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'ltX5', 'berserker', 'lancer', 2, [lineage('nz-1', 'npc_sale', 2, 1), lineage('nz-2', 'shop_purchase', 1, 2)]) }).ok, false);
+  const nz = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'ltX5', 'berserker', 'lancer', 2, [lineage('nz-1', 'npc_sale', 2, 1, 100, 101), lineage('nz-2', 'shop_purchase', 1, 2, 101, 102)], 102) });
+  assert.equal(nz.ok, true, JSON.stringify(nz)); assert.equal(nz.hostCasCandidate.scrollExternalLedgerRevision, 102);
   // NPC sale of 1 from remaining 2 (actual sell module), then promotion with last 1
   const sell = sellBookToNpc({ itemId: 'promotion_change_scroll', qty: 1, itemUid: 'scroll-mixed', currentGold: 0, txId: 'sell-mixed-1', expectedRevision: 5, accountId: 'a1', characterId: 'c1', inventoryEvidence: sellEv({ itemId: 'promotion_change_scroll', kind: 'consumable', itemUid: 'scroll-mixed', itemUids: ['scroll-mixed'], ownedQty: 2, observedRevision: 5 }) });
   assert.equal(sell.ok, true, JSON.stringify(sell)); assert.equal(sell.remainingQty, 1);
   const saleLineage = [lineage(sell.hostCasCandidate.txId, 'npc_sale', 2, sell.remainingQty)];
-  const ch2 = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt3', 'berserker', 'lancer', 1, saleLineage) });
+  const ch2 = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt3', 'berserker', 'lancer', 1, saleLineage, 101) });
   assert.equal(ch2.ok, true, JSON.stringify(ch2));
   assert.equal(ch2.hostCasCandidate.scrollRemainingQty, 0);
   assert.deepEqual([...ch2.hostCasCandidate.scrollExternalTransitionReceiptIds], ['sell-mixed-1']);
   assert.deepEqual([...ch2.state.consumedScrollItemUids], ['scroll-mixed']);
   // exhausted UID stays terminal even with a purchase lineage claim
-  assert.equal(changePromotionWithScroll(ch2.state, { targetBranchId: 'berserker', hostContext: ctx(ch2.state, 'lt4', 'lancer', 'berserker', 1, [lineage('buy-back', 'shop_purchase', 0, 1)]) }).error, 'SCROLL_ALREADY_CONSUMED');
+  assert.equal(changePromotionWithScroll(ch2.state, { targetBranchId: 'berserker', hostContext: ctx(ch2.state, 'lt4', 'lancer', 'berserker', 1, [lineage('buy-back', 'shop_purchase', 0, 1, 101, 102)], 102) }).error, 'SCROLL_ALREADY_CONSUMED');
   // state reloads: history carries the lineage and re-derives
   const reloaded = JSON.parse(JSON.stringify(ch2.state));
   assert.equal(advanceFinalPromotion(reloaded, { hostContext: questCtx(reloaded, 'lt5', 'lancer', 1, 2, 'final_lancer', 'lr5') }).ok, true);
@@ -417,12 +418,104 @@ test('v1.5.0 HOLD: scroll stack external lineage 3->2->1->0 mixed path', () => {
   tampered.history[2].scrollExternalTransitions[0].deltaQty = 1;
   assert.equal(advanceFinalPromotion(tampered, { hostContext: questCtx(tampered, 'lt6', 'lancer', 1, 2, 'final_lancer', 'lr6') }).ok, false);
   // legitimate increase via purchase lineage: remaining 2 -> buy 1 -> owned 3 -> consume
-  const chBuy = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt7', 'berserker', 'lancer', 3, [lineage('buy-mixed-1', 'shop_purchase', 2, 3)]) });
+  const chBuy = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt7', 'berserker', 'lancer', 3, [lineage('buy-mixed-1', 'shop_purchase', 2, 3, 100, 101)], 101) });
   assert.equal(chBuy.ok, true, JSON.stringify(chBuy)); assert.equal(chBuy.hostCasCandidate.scrollRemainingQty, 2);
   // lineage receipt reuse across two changes: rejected
-  const chReuse = changePromotionWithScroll(chBuy.state, { targetBranchId: 'berserker', hostContext: ctx(chBuy.state, 'lt8', 'lancer', 'berserker', 1, [lineage('buy-mixed-1', 'npc_sale', 2, 1)]) });
+  const chReuse = changePromotionWithScroll(chBuy.state, { targetBranchId: 'berserker', hostContext: ctx(chBuy.state, 'lt8', 'lancer', 'berserker', 1, [lineage('buy-mixed-1', 'npc_sale', 2, 1, 101, 102)], 102) });
   assert.equal(chReuse.ok, false);
   // multi-step external chain: deposit 2->0 is terminal for character use until withdraw back
-  const chChain = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt9', 'berserker', 'lancer', 1, [lineage('dep-mixed', 'stash_deposit', 2, 0), lineage('wd-mixed', 'stash_withdraw', 0, 1)]) });
+  const chChain = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'lt9', 'berserker', 'lancer', 1, [lineage('dep-mixed', 'stash_deposit', 2, 0, 100, 101), lineage('wd-mixed', 'stash_withdraw', 0, 1, 101, 102)], 102) });
   assert.equal(chChain.ok, true, JSON.stringify(chChain));
+});
+
+test('v1.6.0 P1 (DOT 8134072611): complete sale terminal, stash zero return, roundtrip ledger binding', () => {
+  const init = createCharacterClassState({ accountId: 'a1', characterId: 'c1', baseClass: 'warrior' });
+  const p1 = promoteCharacter(init.state, { branchId: 'lancer', hostContext: questCtx(init.state, 'mt1', 'lancer', 0, 1, 'promotion_lancer', 'mr1') });
+  assert.equal(p1.ok, true, JSON.stringify(p1));
+  const lineage = (uid, receiptId, kind, qtyBefore, qtyAfter, ledgerRevisionBefore, ledgerRevisionAfter) => ({ receiptId, kind, accountId: 'a1', characterId: 'c1', itemUid: uid, itemId: 'promotion_change_scroll', qtyBefore, qtyAfter, deltaQty: qtyAfter - qtyBefore, ledgerRevisionBefore, ledgerRevisionAfter });
+  const ctx = (s, tx, fromB, toB, owned, externalTransitions = [], ledgerRevision = 100, uid = 'scroll-p1') => ({ accountId: 'a1', characterId: 'c1', expectedRevision: s.revision, txId: tx, hostRevision: s.revision, hostBranchId: s.branchId, hostPromotionTier: s.promotionTier, hostHistory: s.history, scrollItemUid: uid, hostScrollLedgerRevision: ledgerRevision, scrollEvidence: { scrollItemUid: uid, itemId: 'promotion_change_scroll', accountId: 'a1', characterId: 'c1', baseClass: 'warrior', fromBranchId: fromB, targetBranchId: toB, fromTier: s.promotionTier, toTier: 1, observedRevision: s.revision, consumed: false, ownedQty: owned, consumedQty: 1, remainingQty: owned - 1, externalTransitions, externalLedgerRevision: ledgerRevision }, npcId: PROMOTION_NPC_IDS.warrior, distanceM: 2, npcEvidence: npcEv(s, fromB, toB, s.promotionTier, 1) });
+  const L = (id, kind, qb, qa, lb, la) => lineage('scroll-p1', id, kind, qb, qa, lb, la);
+  // 3 -> promotion consume 1 -> remaining 2, ledger baseline 100 recorded
+  const ch1 = changePromotionWithScroll(p1.state, { targetBranchId: 'berserker', hostContext: ctx(p1.state, 'mt2', 'lancer', 'berserker', 3) });
+  assert.equal(ch1.ok, true, JSON.stringify(ch1));
+  assert.equal(ch1.hostCasCandidate.scrollRemainingQty, 2);
+  assert.equal(ch1.hostCasCandidate.scrollPriorExternalLedgerRevision, null);
+  assert.equal(ch1.hostCasCandidate.scrollExternalLedgerRevision, 100);
+
+  // P1-1: complete sale 2->0 then same-UID increase is terminal, any kind
+  for (const [id, kind] of [['buy-back-p1', 'shop_purchase'], ['wd-back-p1', 'stash_withdraw'], ['drop-back-p1', 'drop_grant']]) {
+    const r = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-' + id, 'berserker', 'lancer', 1, [L('sale-all-p1', 'npc_sale', 2, 0, 100, 101), L(id, kind, 0, 1, 101, 102)], 102) });
+    assert.equal(r.ok, false, kind); assert.equal(r.error, 'SCROLL_UID_TERMINALLY_SOLD', kind);
+  }
+  // a genuinely new UID (new purchase) is the only way back
+  const chNew = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-new', 'berserker', 'lancer', 1, [], 102, 'scroll-new-uid') });
+  assert.equal(chNew.ok, true, JSON.stringify(chNew));
+
+  // P1-2: stash deposit 2->0 -> withdraw returns (warehouse receipt required)
+  const chStash = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-stash', 'berserker', 'lancer', 1, [L('dep-p1', 'stash_deposit', 2, 0, 100, 101), L('wd-p1', 'stash_withdraw', 0, 1, 101, 102)], 102) });
+  assert.equal(chStash.ok, true, JSON.stringify(chStash));
+  assert.equal(chStash.hostCasCandidate.scrollRemainingQty, 0);
+  // deposit 2->0 -> withdraw 0->2 (full return, net zero) also allowed
+  const chStashFull = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-stash-full', 'berserker', 'lancer', 2, [L('dep-f', 'stash_deposit', 2, 0, 100, 101), L('wd-f', 'stash_withdraw', 0, 2, 101, 102)], 102) });
+  assert.equal(chStashFull.ok, true, JSON.stringify(chStashFull));
+  // without the warehouse receipt: unexplained decrease / omission rejected
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-stash-noreceipt', 'berserker', 'lancer', 1, [], 101) }).error, 'SCROLL_QTY_LINEAGE_REQUIRED');
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-stash-omit', 'berserker', 'lancer', 2, [], 102) }).error, 'SCROLL_LEDGER_REVISION_MISMATCH');
+  // deposit 2->0 then purchase/drop across zero is resurrection, not return
+  for (const [id, kind] of [['buy-zero', 'shop_purchase'], ['drop-zero', 'drop_grant']]) {
+    const r = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-' + id, 'berserker', 'lancer', 1, [L('dep-z', 'stash_deposit', 2, 0, 100, 101), L(id, kind, 0, 1, 101, 102)], 102) });
+    assert.equal(r.ok, false, kind); assert.equal(r.error, 'SCROLL_UID_ZERO_RESURRECTION_FORBIDDEN', kind);
+  }
+
+  // P1-3: same-qty roundtrip 2->1->2 allowed only with receipts + revision bridge
+  const chRound = changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-round', 'berserker', 'lancer', 2, [L('sale-r', 'npc_sale', 2, 1, 100, 101), L('buy-r', 'shop_purchase', 1, 2, 101, 102)], 102) });
+  assert.equal(chRound.ok, true, JSON.stringify(chRound));
+  assert.equal(chRound.hostCasCandidate.scrollPriorExternalLedgerRevision, 100);
+  assert.equal(chRound.hostCasCandidate.scrollExternalLedgerRevision, 102);
+  assert.equal(chRound.hostCasCandidate.scrollExternalTransitionCount, 2);
+  assert.deepEqual([...chRound.hostCasCandidate.scrollExternalTransitionReceiptIds], ['sale-r', 'buy-r']);
+  assert.equal(chRound.applied, false); assert.equal(chRound.verified, false);
+  // omitting the roundtrip receipts while host latest revision advanced: rejected
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-omit', 'berserker', 'lancer', 2, [], 102) }).error, 'SCROLL_LEDGER_REVISION_MISMATCH');
+  // genuinely no transition: empty chain + unchanged latest revision still works
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-none', 'berserker', 'lancer', 2, [], 100) }).ok, true);
+  // revision gap / stale prior / end mismatch / non-increasing interval: rejected
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-gap', 'berserker', 'lancer', 2, [L('sale-g', 'npc_sale', 2, 1, 100, 101), L('buy-g', 'shop_purchase', 1, 2, 103, 104)], 104) }).error, 'SCROLL_LEDGER_REVISION_GAP');
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-stale', 'berserker', 'lancer', 2, [L('sale-s', 'npc_sale', 2, 1, 99, 101), L('buy-s', 'shop_purchase', 1, 2, 101, 102)], 102) }).error, 'SCROLL_LEDGER_REVISION_GAP');
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-end', 'berserker', 'lancer', 2, [L('sale-e', 'npc_sale', 2, 1, 100, 101), L('buy-e', 'shop_purchase', 1, 2, 101, 102)], 103) }).error, 'SCROLL_LEDGER_REVISION_MISMATCH');
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-flat', 'berserker', 'lancer', 1, [L('sale-flat', 'npc_sale', 2, 1, 100, 100)], 100) }).error, 'SCROLL_TRANSITION_LEDGER_REVISION_MISMATCH');
+  // evidence/host latest revision disagreement and old evidence shape: rejected
+  const disagree = ctx(ch1.state, 'mt-disagree', 'berserker', 'lancer', 2, [], 100);
+  disagree.hostScrollLedgerRevision = 102;
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: disagree }).error, 'SCROLL_LEDGER_REVISION_MISMATCH');
+  const oldShape = ctx(ch1.state, 'mt-old', 'berserker', 'lancer', 2, [], 100);
+  delete oldShape.hostScrollLedgerRevision;
+  delete oldShape.scrollEvidence.externalLedgerRevision;
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: oldShape }).ok, false);
+  // forged increase/decrease and receipt reuse regressions stay rejected
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-forge-up', 'berserker', 'lancer', 3, [], 100) }).error, 'SCROLL_QTY_LINEAGE_REQUIRED');
+  assert.equal(changePromotionWithScroll(ch1.state, { targetBranchId: 'lancer', hostContext: ctx(ch1.state, 'mt-forge-down', 'berserker', 'lancer', 1, [], 100) }).error, 'SCROLL_QTY_LINEAGE_REQUIRED');
+  assert.equal(changePromotionWithScroll(chRound.state, { targetBranchId: 'berserker', hostContext: ctx(chRound.state, 'mt-reuse', 'lancer', 'berserker', 1, [], 102) }).ok, true);
+  const reuse = changePromotionWithScroll(chRound.state, { targetBranchId: 'berserker', hostContext: ctx(chRound.state, 'mt-reuse2', 'lancer', 'berserker', 2, [L('sale-r', 'npc_sale', 1, 0, 102, 103), L('buy-r2', 'shop_purchase', 0, 2, 103, 104)], 104) });
+  assert.equal(reuse.ok, false);
+
+  // reload: roundtrip history re-derives; tampered ledger/terminal chain breaks it
+  const reloaded = JSON.parse(JSON.stringify(chRound.state));
+  assert.equal(advanceFinalPromotion(reloaded, { hostContext: questCtx(reloaded, 'mt-fin', 'lancer', 1, 2, 'final_lancer', 'mr-fin') }).ok, true);
+  const tamperRev = JSON.parse(JSON.stringify(chRound.state));
+  tamperRev.history[2].scrollExternalLedgerRevision = 103;
+  assert.equal(advanceFinalPromotion(tamperRev, { hostContext: questCtx(tamperRev, 'mt-fin2', 'lancer', 1, 2, 'final_lancer', 'mr-fin2') }).ok, false);
+  const tamperTerminal = JSON.parse(JSON.stringify(chRound.state));
+  tamperTerminal.history[2].scrollExternalTransitions = [
+    lineage('scroll-p1', 'sale-t', 'npc_sale', 2, 0, 100, 101),
+    lineage('scroll-p1', 'buy-t', 'shop_purchase', 0, 2, 101, 102),
+  ];
+  assert.equal(advanceFinalPromotion(tamperTerminal, { hostContext: questCtx(tamperTerminal, 'mt-fin3', 'lancer', 1, 2, 'final_lancer', 'mr-fin3') }).ok, false);
+  // v1.5.0 state (no ledger field in history) still validates and upgrades
+  const v15State = JSON.parse(JSON.stringify(ch1.state));
+  v15State.version = '1.5.0';
+  for (const record of v15State.history) delete record.scrollExternalLedgerRevision;
+  const upgraded = changePromotionWithScroll(v15State, { targetBranchId: 'lancer', hostContext: ctx(v15State, 'mt-upgrade', 'berserker', 'lancer', 2, [], 100) });
+  assert.equal(upgraded.ok, true, JSON.stringify(upgraded));
+  assert.equal(upgraded.state.version, '1.6.0');
 });

@@ -65,7 +65,7 @@ import {
 } from './job_promotion_tree_v1.mjs';
 
 export const MODULE_ID = 'skill_book_rules_v1';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 export const MAX_REVISION = 1_000_000_000;
 export const MAX_SKILL_LEVEL_DEFAULT = 10;
 export const MAX_SKILL_LEVEL_RARE = 5;

@@ -116,7 +116,7 @@ export {
 };
 
 export const MODULE_ID = 'skill_shop_drop_ledger_v1';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 export const MAX_GOLD = 999_999_999;
 export const MAX_QTY = 999;
 export const MAX_TX_GOLD = 250_000;

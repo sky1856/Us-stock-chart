@@ -54,3 +54,10 @@ npm test
 - 변경권 스택 외부 전이 계보: 같은 UID 3장 → 전직 소비(잔2) → NPC 1장 매도(잔1) → 마지막 1장 전직 변경(잔0) 혼합 경로 허용. 직전 전직 잔량과 현재 보유량이 다르면 `scrollEvidence.externalTransitions`에 호스트 재고 원장 전이 영수증 체인(`receiptId/kind/accountId/characterId/itemUid/itemId/qtyBefore/qtyAfter/deltaQty`, kind 부호·체인 연속성·영수증 1회 사용)이 필수이며, 무영수증 증가/감소·체인 공백·부호 불일치·순변화 0 우회·영수증 재사용은 거부한다. 잔량 0 종단 소비 UID는 구매 영수증으로도 되살릴 수 없다.
 - 계보 영수증은 history `scrollExternalTransitions`에 기록돼 재로드 재도출에서도 검증되고, `hostCasCandidate.scrollExternalTransitionReceiptIds`로 호스트가 자기 원장에서 각 영수증을 정확히 한 번 대조·소비해야 한다. v1.4.0/v1.3.0 전직·창고 state는 검증 후 v1.5.0으로 올려 수용한다.
 - 전부 `applied:false`/`verified:false`, 실제 host CAS·본편 배선·실기기 미검증.
+
+## v1.6.0 (DOT 8134072611 마지막 P1)
+- 완전 매도 종단: `npc_sale`로 보유량이 0이 되면 그 UID는 종단 소비다. 같은 UID로 `shop_purchase`/`stash_withdraw`/`drop_grant` 어떤 증가 영수증을 붙여도 `SCROLL_UID_TERMINALLY_SOLD`로 거부하고, 새 구매는 신규 UID가 필수다.
+- 창고 0 경계: `stash_deposit` 2→0은 캐릭터 보유량만 0이므로 종단이 아니다. 단 0에서의 증가는 직전 입고에 이은 `stash_withdraw`(실제 창고 영수증)만 허용하며, 영수증 없으면 `SCROLL_QTY_LINEAGE_REQUIRED`, 구매/드랍으로 0을 건너뛰면 `SCROLL_UID_ZERO_RESURRECTION_FORBIDDEN`으로 거부한다.
+- 동일 수량 왕복·revision 결속: 잔2→`npc_sale` 1→`shop_purchase` 2 같은 왕복도 정상 전이로 허용하되 영수증 체인 선언이 필수다. 각 영수증은 해당 UID 스택 원장 revision 구간(`ledgerRevisionBefore`/`ledgerRevisionAfter`, 스택별 revision이며 그 스택의 외부 전이마다 전진)을 싣고, `scrollEvidence.externalLedgerRevision`은 `hostContext.hostScrollLedgerRevision`(호스트가 자기 원장에서 읽은 그 스택 최신 revision)과 같아야 하며, 체인은 직전 전직 기록 `scrollExternalLedgerRevision`에서 최신 revision까지 끊김 없이 이어져야 한다. 전이가 없으면 빈 체인+revision 불변이어야 하므로 왕복을 영수증 생략으로 숨기면 `SCROLL_LEDGER_REVISION_MISMATCH`로 거부된다. 구형 증거 형태는 받지 않는다. `hostCasCandidate`는 prior/latest revision·전이 수·영수증 id 목록을 실어 호스트가 자기 원장에서 정확히 한 번 대조·소비하게 한다.
+- v1.5.0/v1.4.0/v1.3.0 전직·창고 state는 검증 후 v1.6.0으로 올려 수용하되, 완전 매도 후 부활 체인이 든 이력은 재도출에서 거부된다.
+- 전부 `applied:false`/`verified:false`, 실제 host 권위 원장/CAS·본편 배선·실기기 미검증.

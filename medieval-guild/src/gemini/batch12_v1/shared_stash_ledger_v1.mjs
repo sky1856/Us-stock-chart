@@ -57,7 +57,7 @@ import {
 } from './job_promotion_tree_v1.mjs';
 
 export const MODULE_ID = 'shared_stash_ledger_v1';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 export const DEFAULT_MAX_SLOTS = 24;
 export const HARD_MAX_SLOTS = 60;
 export const MAX_CONSUMED_TX = 2048;
@@ -326,7 +326,7 @@ function validateState(raw) {
   const f = r.fields;
   if (f.get('moduleId') !== MODULE_ID) return { ok: false, error: 'INVALID_MODULE_ID' };
   const stateVersion = f.get('version');
-  if (stateVersion !== MODULE_VERSION && stateVersion !== '1.4.0' && stateVersion !== '1.3.0') {
+  if (stateVersion !== MODULE_VERSION && stateVersion !== '1.5.0' && stateVersion !== '1.4.0' && stateVersion !== '1.3.0') {
     return { ok: false, error: 'INVALID_VERSION' };
   }
   const accountId = f.get('accountId');

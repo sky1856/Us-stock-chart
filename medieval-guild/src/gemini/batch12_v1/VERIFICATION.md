@@ -137,3 +137,10 @@ node --test medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs  # → 5/5 
 - 수정: 외부 전이 영수증 체인(`externalTransitions`)으로 매도/창고 입출고/구매/드랍의 정당한 보유량 변화를 결속하고, 무영수증 위조 증가/감소·체인 공백·kind 부호 불일치·순변화 0 우회·영수증 재사용·종단 UID 부활은 거부. 계보는 history에 기록돼 재로드 재도출·변조 검출까지 이어진다.
 - QA: `node --test qa/test_batch12.mjs` 9/9 PASS (기존 8 + v1.5.0 혼합 경로 3→2→1→0 묶음).
 - 미검증: host CAS/재고 원장 실연결·본편 배선·실기기. `verified:false`/`applied:false` 유지.
+
+## v1.6.0 보완 (MUSE, DOT 8134072611 마지막 P1 · 로컬 작업)
+- 기준: Draft #868 exact head `43eea18065bbdf3d673aaa0f0c57b41f24fa6950` 로컬 사본, 본편 0줄, Draft 유지, 머지 금지.
+- 반례 재현(수정 전): 전직 잔2에서 `npc_sale` 2→0 뒤 `shop_purchase` 0→1을 같은 UID로 결속하면 성공(부활). 동일 수량 왕복 2→1→2는 영수증을 붙여도 `SCROLL_QTY_LINEAGE_NET_ZERO`로 거부되고, 영수증을 생략하면 보유2 그대로 성공해 왕복을 숨길 수 있었다.
+- 수정: (1) `npc_sale`→0은 UID 종단 소비(`SCROLL_UID_TERMINALLY_SOLD`, 새 구매는 신규 UID). (2) `stash_deposit`→0 뒤 복귀는 `stash_withdraw` 창고 영수증만 허용, 영수증 없음/구매·드랍 0 경계 부활 거부. (3) 왕복(2→1→2)은 영수증 체인+UID 스택 원장 revision 결속(영수증별 `ledgerRevisionBefore/After`, 증거 `externalLedgerRevision`=`hostContext.hostScrollLedgerRevision` 최신값, 직전 기록 `scrollExternalLedgerRevision`에서 연속)으로 허용하고, 생략 시 최신 revision 불일치로 거부. 구형 증거 형태 거부, history 재도출·변조 검출·v1.5.0 state 업그레이드 포함.
+- QA: `node --test qa/test_batch12.mjs` 10/10 PASS (기존 9 + v1.6.0 P1 묶음: 완전 매도 부활 3종 거부·신규 UID 허용·창고 복귀/전량 복귀·무영수증/0 경계 거부·왕복 허용/생략·revision 공백·stale·끝점 불일치·구형 형태 거부·위조 증가/감소·영수증 재사용·재로드/변조·업그레이드 회귀).
+- 미검증: host 권위 원장/CAS 실연결·본편 배선·실기기. `verified:false`/`applied:false` 유지. 모듈 QA 통과는 머지 승인 아님.
