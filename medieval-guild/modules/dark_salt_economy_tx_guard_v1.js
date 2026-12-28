@@ -1,34 +1,46 @@
 // dark_salt_economy_tx_guard_v1 — 본편 경제 거래 순수 계약 (import 0)
-// 닷 8161849295 P0/P1 중 Muse 몫만 분리: 창고 정확 UID 이동, 중복 요청 차단,
-// 계정 공용 창고 보존, 상점 offer 재확인, 부분 저장 실패 시 성공 금지/복구 분류,
-// 가방 표시 서명. 초코 본편 파일은 수정하지 않으며 호스트가 candidate를 단일
-// 권위 거래로 저장하고 readback으로 확정해야 한다. verified/applied=false.
+// 닷 8161849295 P0/P1 + 8166216721 HOLD 5건 보완:
+// 1) candidate payload deep immutable + canonical 전체 재검증(txKind/계정/캐릭터/
+//    requestId/before·after/revisions/authority/storeBindings 결속)
+// 2) processed 원장 전체 검증 후에만 replay 판정(중복·충돌·손상 fail-closed,
+//    exact payload 증거 대조, digest 문자열 재사용 금지)
+// 3) 입력 상한(512)과 게임 용량 분리: 창고 48·가방 capacity·계정 캐릭터 제한을
+//    권위 설정 authority+configRevision으로 결속
+// 4) 가방 서명은 표시 순서+viewRevision/folder/선택/capacity/표시 필드 전부 포함
+// 5) persist 분류는 exact candidate+store revision/digest+durable receipt+
+//    readback source/attempt 증거 결속 시에만 committed, 불명은 quarantine/freeze.
+// 순수 분류기는 실제 저장 보장이 아니며 #947 host 원자성은 별도 CHOCO 범위다.
+// verified/applied=false. 초코 본편 파일 수정 0줄.
 export const MODULE_ID = 'dark_salt_economy_tx_guard_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'pure', deps: Object.freeze([]) });
 export const LIMITS = Object.freeze({
-  maxItemsPerStore: 512, maxBatchUids: 64, maxCharacters: 64,
-  maxProcessed: 1000, maxGold: 999999999, maxQty: 9999, maxStat: 999999,
+  maxInputItems: 512, maxBatchUids: 64, maxProcessed: 1000,
+  stashCapacity: 48, maxBagCapacity: 256, maxCharactersCap: 64,
+  maxGold: 999999999, maxQty: 9999, maxStat: 999999, maxCanonicalChars: 65536,
 });
 
 const ID_RE = /^[A-Za-z0-9_-]{1,48}$/;
 const UID_RE = /^[A-Za-z0-9_:-]{1,64}$/;
-const fail = (reason) => Object.freeze({ ok: false, reason, verified: false, applied: false });
+const DIGEST_RE = /^[0-9a-f]{16}$/;
+const fail = (reason, extra) => Object.freeze({ ok: false, reason, verified: false, applied: false, ...(extra || {}) });
 const isId = (v) => typeof v === 'string' && ID_RE.test(v) && v !== '__proto__' && v !== 'constructor' && v !== 'prototype';
 const isUid = (v) => typeof v === 'string' && UID_RE.test(v) && v !== '__proto__' && v !== 'constructor' && v !== 'prototype';
 const isInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
+const isRev = (v) => isInt(v, 0, Number.MAX_SAFE_INTEGER - 1);
 
 function isPlain(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return false;
   try { const p = Object.getPrototypeOf(v); return p === Object.prototype || p === null; } catch { return false; }
 }
-// descriptor로만 읽는 plain 복사본. getter/Proxy trap/throw/미허용 키는 전부 거부.
 function readPlain(v, allowed) {
   try {
     if (!isPlain(v)) return null;
+    const keys = Reflect.ownKeys(v);
+    if (allowed && keys.length !== allowed.size) return null; // 누락 필드도 불일치
     const out = {};
-    for (const k of Reflect.ownKeys(v)) {
-      if (typeof k !== 'string' || !allowed.has(k)) return null;
+    for (const k of keys) {
+      if (typeof k !== 'string' || (allowed && !allowed.has(k))) return null;
       const d = Object.getOwnPropertyDescriptor(v, k);
       if (!d || !('value' in d)) return null;
       out[k] = d.value;
@@ -59,50 +71,207 @@ function readUidList(v, cap) {
   const arr = readArray(v, cap);
   if (!arr) return null;
   const seen = new Set();
-  for (const uid of arr) {
-    if (!isUid(uid) || seen.has(uid)) return null;
-    seen.add(uid);
-  }
+  for (const uid of arr) { if (!isUid(uid) || seen.has(uid)) return null; seen.add(uid); }
   return arr;
 }
-function digestOf(canonical) {
+// descriptor 기반 deep snapshot: plain data만, getter/Proxy/순환/과깊이 거부.
+function snapshotDeep(v, depth, seen) {
+  if (depth > 8) return undefined;
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') {
+    return typeof v === 'string' && v.length > 256 ? undefined : v;
+  }
+  if (typeof v === 'number') return Number.isSafeInteger(v) ? v : undefined;
+  if (typeof v !== 'object' || seen.has(v)) return undefined;
+  seen.add(v);
+  try {
+    if (Array.isArray(v)) {
+      const arr = readArray(v, LIMITS.maxInputItems);
+      if (!arr) return undefined;
+      const out = [];
+      for (const el of arr) { const s = snapshotDeep(el, depth + 1, seen); if (s === undefined) return undefined; out.push(s); }
+      return out;
+    }
+    if (!isPlain(v)) return undefined;
+    const out = {};
+    for (const k of Reflect.ownKeys(v)) {
+      if (typeof k !== 'string' || !/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(k)
+        || k === '__proto__' || k === 'constructor' || k === 'prototype') return undefined;
+      const d = Object.getOwnPropertyDescriptor(v, k);
+      if (!d || !('value' in d)) return undefined;
+      const s = snapshotDeep(d.value, depth + 1, seen);
+      if (s === undefined) return undefined;
+      out[k] = s;
+    }
+    return out;
+  } catch { return undefined; } finally { seen.delete(v); }
+}
+function deepFreeze(v) {
+  if (v && typeof v === 'object') { for (const k of Object.keys(v)) deepFreeze(v[k]); Object.freeze(v); }
+  return v;
+}
+function canonical(v) {
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  return '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+}
+function digestOf(s) {
   let h1 = 2166136261; let h2 = 42424242;
-  for (let i = 0; i < canonical.length; i++) {
-    const c = canonical.charCodeAt(i);
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
     h1 ^= c; h1 = Math.imul(h1, 16777619);
     h2 ^= c + i; h2 = Math.imul(h2, 2654435761);
   }
   return ((h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0'));
 }
-function candidate(kind, requestId, payload) {
-  const canonical = JSON.stringify(payload);
-  const digest = digestOf(canonical);
-  return Object.freeze({
-    ok: true, kind: 'host_tx_candidate', txKind: kind, requestId,
-    txId: `tx:${requestId}:${digest}`, digest,
-    payload: Object.freeze(payload), verified: false, applied: false,
-    successAllowed: false, // 저장+readback 확정 전에는 성공 표시 금지
+const stateDigest = (obj) => digestOf(canonical(obj));
+const sorted = (a) => [...a].sort();
+const eqArr = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => x === b[i]);
+const isSortedUidList = (a, cap) => Array.isArray(a) && a.length <= cap
+  && a.every(isUid) && eqArr(a, sorted(a)) && new Set(a).size === a.length;
+
+// 권위 설정: 창고 48 고정 canon, 가방/캐릭터 제한+configRevision 결속.
+function readAuthority(v) {
+  const a = readPlain(v, new Set(['stashCapacity', 'bagCapacity', 'maxCharacters', 'configRevision', 'expectedConfigRevision']));
+  if (!a || a.stashCapacity !== LIMITS.stashCapacity
+    || !isInt(a.bagCapacity, 1, LIMITS.maxBagCapacity)
+    || !isInt(a.maxCharacters, 1, LIMITS.maxCharactersCap)
+    || !isRev(a.configRevision) || a.configRevision !== a.expectedConfigRevision) return null;
+  return { stashCapacity: a.stashCapacity, bagCapacity: a.bagCapacity, maxCharacters: a.maxCharacters, configRevision: a.configRevision };
+}
+function validAuthority(a) {
+  return isPlain(a) && Object.keys(a).length === 4 && a.stashCapacity === LIMITS.stashCapacity
+    && isInt(a.bagCapacity, 1, LIMITS.maxBagCapacity)
+    && isInt(a.maxCharacters, 1, LIMITS.maxCharactersCap) && isRev(a.configRevision);
+}
+function binding(store, expectedRevision, nextRevision, beforeState, afterState) {
+  return { store, expectedRevision, nextRevision, beforeDigest: stateDigest(beforeState), afterDigest: stateDigest(afterState) };
+}
+function candidate(txKind, payload) {
+  const snap = snapshotDeep(payload, 0, new Set());
+  const digest = digestOf(canonical(snap));
+  return deepFreeze({
+    ok: true, kind: 'host_tx_candidate', txKind, requestId: snap.requestId,
+    txId: `tx:${snap.requestId}:${digest}`, digest, payload: snap,
+    verified: false, applied: false, successAllowed: false,
   });
 }
 
-// 창고 이동 계획: 인덱스가 아닌 정확 UID만, 같은 UID 중복 선택은 거부한다.
-// 캐릭터/창고 양쪽에 같은 UID가 이미 있으면 복제 상태라 계획 자체를 거부한다.
+// ---- candidate 의미 재검증 (canonical 재계산의 전제) ----
+function validBindings(bs, expected) {
+  if (!Array.isArray(bs) || bs.length !== expected.length) return false;
+  return bs.every((b, i) => isPlain(b) && Object.keys(b).length === 5
+    && b.store === expected[i].store && b.expectedRevision === expected[i].expectedRevision
+    && b.nextRevision === expected[i].nextRevision
+    && b.beforeDigest === expected[i].beforeDigest && b.afterDigest === expected[i].afterDigest);
+}
+function validPayload(p) {
+  if (!isPlain(p) || !isId(p.accountId) || !isId(p.requestId) || !validAuthority(p.authority)) return false;
+  const auth = p.authority;
+  if (p.txKind === 'stash_transfer') {
+    if (Object.keys(p).length !== 13 || !isId(p.characterId)) return false;
+    if (p.direction !== 'deposit' && p.direction !== 'withdraw') return false;
+    if (!isSortedUidList(p.uids, LIMITS.maxBatchUids) || p.uids.length === 0) return false;
+    if (!isPlain(p.before) || !isPlain(p.after)) return false;
+    if (!isSortedUidList(p.before.characterUids, LIMITS.maxInputItems)
+      || !isSortedUidList(p.before.stashUids, LIMITS.maxInputItems)
+      || !isSortedUidList(p.after.characterUids, LIMITS.maxInputItems)
+      || !isSortedUidList(p.after.stashUids, LIMITS.maxInputItems)) return false;
+    if (p.before.stashUids.length > auth.stashCapacity || p.after.stashUids.length > auth.stashCapacity
+      || p.before.characterUids.length > auth.bagCapacity || p.after.characterUids.length > auth.bagCapacity) return false;
+    const charSet = new Set(p.before.characterUids);
+    if (p.before.stashUids.some((u) => charSet.has(u))) return false;
+    const move = new Set(p.uids);
+    const src = p.direction === 'deposit' ? p.before.characterUids : p.before.stashUids;
+    const dst = p.direction === 'deposit' ? p.before.stashUids : p.before.characterUids;
+    if (!p.uids.every((u) => src.includes(u) && !dst.includes(u))) return false;
+    const nextChar = p.direction === 'deposit'
+      ? p.before.characterUids.filter((u) => !move.has(u)) : sorted([...p.before.characterUids, ...p.uids]);
+    const nextStash = p.direction === 'deposit'
+      ? sorted([...p.before.stashUids, ...p.uids]) : p.before.stashUids.filter((u) => !move.has(u));
+    if (!eqArr(p.after.characterUids, nextChar) || !eqArr(p.after.stashUids, nextStash)) return false;
+    if (!Array.isArray(p.moves) || p.moves.length !== p.uids.length) return false;
+    const from = p.direction === 'deposit' ? 'character' : 'stash';
+    const to = p.direction === 'deposit' ? 'stash' : 'character';
+    if (!p.moves.every((m, i) => isPlain(m) && Object.keys(m).length === 3 && m.uid === p.uids[i] && m.from === from && m.to === to)) return false;
+    if (!isPlain(p.preconditions) || !isPlain(p.nextRevisions)
+      || !isRev(p.preconditions.characterRevision) || !isRev(p.preconditions.stashRevision)
+      || p.nextRevisions.characterRevision !== p.preconditions.characterRevision + 1
+      || p.nextRevisions.stashRevision !== p.preconditions.stashRevision + 1) return false;
+    return validBindings(p.storeBindings, [
+      binding('character', p.preconditions.characterRevision, p.nextRevisions.characterRevision,
+        { characterId: p.characterId, uids: p.before.characterUids }, { characterId: p.characterId, uids: p.after.characterUids }),
+      binding('stash', p.preconditions.stashRevision, p.nextRevisions.stashRevision,
+        { accountId: p.accountId, uids: p.before.stashUids }, { accountId: p.accountId, uids: p.after.stashUids }),
+    ]);
+  }
+  if (p.txKind === 'new_character') {
+    if (Object.keys(p).length !== 12 || !isId(p.characterId) || p.characterId !== p.newCharacterId) return false;
+    if (p.stashAction !== 'preserve') return false;
+    if (!Array.isArray(p.existingCharacterIds) || p.existingCharacterIds.length >= auth.maxCharacters
+      || !p.existingCharacterIds.every(isId) || !eqArr(p.existingCharacterIds, sorted(p.existingCharacterIds))
+      || new Set(p.existingCharacterIds).size !== p.existingCharacterIds.length
+      || p.existingCharacterIds.includes(p.newCharacterId)) return false;
+    if (!isSortedUidList(p.stashUids, LIMITS.maxInputItems) || p.stashUids.length > auth.stashCapacity) return false;
+    if (!isPlain(p.preconditions) || !isPlain(p.nextRevisions) || !isRev(p.preconditions.stashRevision)
+      || p.nextRevisions.stashRevision !== p.preconditions.stashRevision) return false;
+    return validBindings(p.storeBindings, [
+      binding('character', 0, 1, { characterId: p.characterId, exists: false }, { characterId: p.characterId, exists: true, uids: [] }),
+      binding('stash', p.preconditions.stashRevision, p.nextRevisions.stashRevision,
+        { accountId: p.accountId, uids: p.stashUids }, { accountId: p.accountId, uids: p.stashUids }),
+    ]);
+  }
+  if (p.txKind === 'shop_purchase') {
+    if (Object.keys(p).length !== 19 || !isId(p.characterId) || !isId(p.offerId) || !isId(p.itemId)) return false;
+    if (!isInt(p.price, 0, LIMITS.maxGold) || !isInt(p.day, 0, 1000000)
+      || !isInt(p.goldBefore, 0, LIMITS.maxGold) || p.goldAfter !== p.goldBefore - p.price || p.goldAfter < 0
+      || !isInt(p.stockBefore, 1, LIMITS.maxQty) || p.stockAfter !== p.stockBefore - 1) return false;
+    if (!isUid(p.newUid) || !isSortedUidList(p.inventoryBefore, LIMITS.maxInputItems)
+      || !isSortedUidList(p.inventoryAfter, LIMITS.maxInputItems)) return false;
+    if (p.inventoryBefore.includes(p.newUid)
+      || !eqArr(p.inventoryAfter, sorted([...p.inventoryBefore, p.newUid]))
+      || p.inventoryAfter.length > auth.bagCapacity) return false;
+    if (!isPlain(p.preconditions) || !isPlain(p.nextRevisions) || !isRev(p.preconditions.revision)
+      || p.nextRevisions.revision !== p.preconditions.revision + 1) return false;
+    return validBindings(p.storeBindings, [
+      binding('character', p.preconditions.revision, p.nextRevisions.revision,
+        { characterId: p.characterId, gold: p.goldBefore, inventoryUids: p.inventoryBefore, offerId: p.offerId, stock: p.stockBefore },
+        { characterId: p.characterId, gold: p.goldAfter, inventoryUids: p.inventoryAfter, offerId: p.offerId, stock: p.stockAfter }),
+    ]);
+  }
+  return false;
+}
+export function validateCandidate(raw) {
+  const c = readPlain(raw, new Set(['ok', 'kind', 'txKind', 'requestId', 'txId', 'digest', 'payload', 'verified', 'applied', 'successAllowed']));
+  if (!c || c.ok !== true || c.kind !== 'host_tx_candidate'
+    || c.verified !== false || c.applied !== false || c.successAllowed !== false
+    || !isId(c.requestId) || typeof c.digest !== 'string' || !DIGEST_RE.test(c.digest)) return null;
+  const payload = snapshotDeep(c.payload, 0, new Set());
+  if (!payload || !validPayload(payload)) return null;
+  if (payload.txKind !== c.txKind || payload.requestId !== c.requestId) return null;
+  const canon = canonical(payload);
+  if (canon.length > LIMITS.maxCanonicalChars) return null;
+  const digest = digestOf(canon);
+  if (digest !== c.digest || c.txId !== `tx:${c.requestId}:${digest}`) return null;
+  return deepFreeze({ ...c, payload });
+}
+
+// ---- 계획 ----
 export function planStashTransfer(input) {
   const inp = readPlain(input, new Set(['accountId', 'characterId', 'requestId', 'direction',
-    'uids', 'characterUids', 'stashUids', 'expected', 'current']));
+    'uids', 'characterUids', 'stashUids', 'expected', 'current', 'authority']));
   if (!inp || !isId(inp.accountId) || !isId(inp.characterId) || !isId(inp.requestId)) return fail('INVALID_INPUT');
   if (inp.direction !== 'deposit' && inp.direction !== 'withdraw') return fail('INVALID_DIRECTION');
+  const authority = readAuthority(inp.authority);
+  if (!authority) return fail('INVALID_AUTHORITY');
   const uids = readUidList(inp.uids, LIMITS.maxBatchUids);
-  const characterUids = readUidList(inp.characterUids, LIMITS.maxItemsPerStore);
-  const stashUids = readUidList(inp.stashUids, LIMITS.maxItemsPerStore);
+  const characterUids = readUidList(inp.characterUids, LIMITS.maxInputItems);
+  const stashUids = readUidList(inp.stashUids, LIMITS.maxInputItems);
   if (!uids || uids.length === 0 || !characterUids || !stashUids) return fail('INVALID_UIDS');
+  if (stashUids.length > authority.stashCapacity || characterUids.length > authority.bagCapacity) return fail('STORE_CAP');
   const expected = readPlain(inp.expected, new Set(['characterRevision', 'stashRevision']));
   const current = readPlain(inp.current, new Set(['characterRevision', 'stashRevision']));
-  if (!expected || !current
-    || !isInt(expected.characterRevision, 0, Number.MAX_SAFE_INTEGER - 1)
-    || !isInt(expected.stashRevision, 0, Number.MAX_SAFE_INTEGER - 1)
-    || !isInt(current.characterRevision, 0, Number.MAX_SAFE_INTEGER - 1)
-    || !isInt(current.stashRevision, 0, Number.MAX_SAFE_INTEGER - 1)) return fail('INVALID_REVISION');
+  if (!expected || !current || !isRev(expected.characterRevision) || !isRev(expected.stashRevision)
+    || !isRev(current.characterRevision) || !isRev(current.stashRevision)) return fail('INVALID_REVISION');
   if (expected.characterRevision !== current.characterRevision
     || expected.stashRevision !== current.stashRevision) return fail('STALE_REVISION');
   const charSet = new Set(characterUids); const stashSet = new Set(stashUids);
@@ -118,51 +287,59 @@ export function planStashTransfer(input) {
     ? characterUids.filter((u) => !moveSet.has(u)) : [...characterUids, ...uids];
   const nextStash = inp.direction === 'deposit'
     ? [...stashUids, ...uids] : stashUids.filter((u) => !moveSet.has(u));
-  if (nextCharacter.length > LIMITS.maxItemsPerStore || nextStash.length > LIMITS.maxItemsPerStore) return fail('STORE_CAP');
-  return candidate('stash_transfer', inp.requestId, {
-    accountId: inp.accountId, characterId: inp.characterId, direction: inp.direction,
-    uids: [...uids].sort(),
-    moves: [...uids].sort().map((uid) => Object.freeze({
-      uid, from: inp.direction === 'deposit' ? 'character' : 'stash',
-      to: inp.direction === 'deposit' ? 'stash' : 'character',
-    })),
-    before: Object.freeze({ characterUids: [...characterUids].sort(), stashUids: [...stashUids].sort() }),
-    after: Object.freeze({ characterUids: [...nextCharacter].sort(), stashUids: [...nextStash].sort() }),
-    preconditions: Object.freeze({ ...expected }),
-    nextRevisions: Object.freeze({
-      characterRevision: expected.characterRevision + 1, stashRevision: expected.stashRevision + 1,
-    }),
+  if (nextStash.length > authority.stashCapacity || nextCharacter.length > authority.bagCapacity) return fail('STORE_CAP');
+  const before = { characterUids: sorted(characterUids), stashUids: sorted(stashUids) };
+  const after = { characterUids: sorted(nextCharacter), stashUids: sorted(nextStash) };
+  const nextRevisions = { characterRevision: expected.characterRevision + 1, stashRevision: expected.stashRevision + 1 };
+  return candidate('stash_transfer', {
+    txKind: 'stash_transfer', requestId: inp.requestId, accountId: inp.accountId, characterId: inp.characterId,
+    direction: inp.direction, uids: sorted(uids),
+    moves: sorted(uids).map((uid) => ({ uid, from: inp.direction === 'deposit' ? 'character' : 'stash', to: inp.direction === 'deposit' ? 'stash' : 'character' })),
+    before, after, preconditions: { ...expected }, nextRevisions, authority,
+    storeBindings: [
+      binding('character', expected.characterRevision, nextRevisions.characterRevision,
+        { characterId: inp.characterId, uids: before.characterUids }, { characterId: inp.characterId, uids: after.characterUids }),
+      binding('stash', expected.stashRevision, nextRevisions.stashRevision,
+        { accountId: inp.accountId, uids: before.stashUids }, { accountId: inp.accountId, uids: after.stashUids }),
+    ],
   });
 }
 
-// 신규 캐릭터: 계정 공용 창고는 절대 초기화하지 않는다. 보존이 candidate에 명시된다.
 export function planNewCharacterPreservingStash(input) {
   const inp = readPlain(input, new Set(['accountId', 'requestId', 'newCharacterId',
-    'existingCharacterIds', 'stashUids', 'stashRevision']));
+    'existingCharacterIds', 'stashUids', 'stashRevision', 'authority']));
   if (!inp || !isId(inp.accountId) || !isId(inp.requestId) || !isId(inp.newCharacterId)) return fail('INVALID_INPUT');
-  const existingRaw = readArray(inp.existingCharacterIds, LIMITS.maxCharacters);
-  const stashUids = readUidList(inp.stashUids, LIMITS.maxItemsPerStore);
-  if (!existingRaw || !stashUids || !isInt(inp.stashRevision, 0, Number.MAX_SAFE_INTEGER - 1)) return fail('INVALID_INPUT');
+  const authority = readAuthority(inp.authority);
+  if (!authority) return fail('INVALID_AUTHORITY');
+  const existingRaw = readArray(inp.existingCharacterIds, LIMITS.maxInputItems);
+  const stashUids = readUidList(inp.stashUids, LIMITS.maxInputItems);
+  if (!existingRaw || !stashUids || !isRev(inp.stashRevision)) return fail('INVALID_INPUT');
+  if (stashUids.length > authority.stashCapacity) return fail('STORE_CAP');
   const existing = new Set();
-  for (const id of existingRaw) {
-    if (!isId(id) || existing.has(id)) return fail('INVALID_CHARACTERS');
-    existing.add(id);
-  }
+  for (const id of existingRaw) { if (!isId(id) || existing.has(id)) return fail('INVALID_CHARACTERS'); existing.add(id); }
   if (existing.has(inp.newCharacterId)) return fail('CHARACTER_EXISTS');
-  return candidate('new_character', inp.requestId, {
-    accountId: inp.accountId, newCharacterId: inp.newCharacterId,
-    stashAction: 'preserve', stashUids: [...stashUids].sort(),
-    preconditions: Object.freeze({ stashRevision: inp.stashRevision }),
-    nextRevisions: Object.freeze({ stashRevision: inp.stashRevision }),
+  if (existing.size >= authority.maxCharacters) return fail('CHARACTER_CAP');
+  const stashSorted = sorted(stashUids);
+  return candidate('new_character', {
+    txKind: 'new_character', requestId: inp.requestId, accountId: inp.accountId,
+    characterId: inp.newCharacterId, newCharacterId: inp.newCharacterId,
+    existingCharacterIds: sorted([...existing]), stashAction: 'preserve', stashUids: stashSorted,
+    preconditions: { stashRevision: inp.stashRevision }, nextRevisions: { stashRevision: inp.stashRevision },
+    authority,
+    storeBindings: [
+      binding('character', 0, 1, { characterId: inp.newCharacterId, exists: false }, { characterId: inp.newCharacterId, exists: true, uids: [] }),
+      binding('stash', inp.stashRevision, inp.stashRevision,
+        { accountId: inp.accountId, uids: stashSorted }, { accountId: inp.accountId, uids: stashSorted }),
+    ],
   });
 }
 
-// 상점 구매 계획: 화면 선택과 현재 offer의 itemId·price·day가 정확히 같아야 한다.
-// 자정에 generic offer가 바뀌면 OFFER_CHANGED로 거부하고 재선택을 요구한다.
 export function planShopPurchase(input) {
   const inp = readPlain(input, new Set(['accountId', 'characterId', 'requestId', 'offer',
-    'selected', 'gold', 'inventoryUids', 'newUid', 'expectedRevision', 'currentRevision']));
+    'selected', 'gold', 'inventoryUids', 'newUid', 'expectedRevision', 'currentRevision', 'authority']));
   if (!inp || !isId(inp.accountId) || !isId(inp.characterId) || !isId(inp.requestId)) return fail('INVALID_INPUT');
+  const authority = readAuthority(inp.authority);
+  if (!authority) return fail('INVALID_AUTHORITY');
   const offer = readPlain(inp.offer, new Set(['offerId', 'itemId', 'price', 'day', 'stock']));
   const selected = readPlain(inp.selected, new Set(['itemId', 'price', 'day']));
   if (!offer || !selected || !isId(offer.offerId) || !isId(offer.itemId) || !isId(selected.itemId)) return fail('INVALID_OFFER');
@@ -173,103 +350,129 @@ export function planShopPurchase(input) {
   if (offer.stock === 0) return fail('OUT_OF_STOCK');
   if (!isInt(inp.gold, 0, LIMITS.maxGold)) return fail('INVALID_GOLD');
   if (inp.gold < offer.price) return fail('INSUFFICIENT_GOLD');
-  const inventoryUids = readUidList(inp.inventoryUids, LIMITS.maxItemsPerStore);
+  const inventoryUids = readUidList(inp.inventoryUids, LIMITS.maxInputItems);
   if (!inventoryUids || !isUid(inp.newUid)) return fail('INVALID_INVENTORY');
   if (inventoryUids.includes(inp.newUid)) return fail('UID_EXISTS');
-  if (inventoryUids.length >= LIMITS.maxItemsPerStore) return fail('STORE_CAP');
-  if (!isInt(inp.expectedRevision, 0, Number.MAX_SAFE_INTEGER - 1)
-    || !isInt(inp.currentRevision, 0, Number.MAX_SAFE_INTEGER - 1)) return fail('INVALID_REVISION');
+  if (inventoryUids.length >= authority.bagCapacity) return fail('STORE_CAP');
+  if (!isRev(inp.expectedRevision) || !isRev(inp.currentRevision)) return fail('INVALID_REVISION');
   if (inp.expectedRevision !== inp.currentRevision) return fail('STALE_REVISION');
-  return candidate('shop_purchase', inp.requestId, {
-    accountId: inp.accountId, characterId: inp.characterId,
+  const inventoryBefore = sorted(inventoryUids);
+  const inventoryAfter = sorted([...inventoryUids, inp.newUid]);
+  return candidate('shop_purchase', {
+    txKind: 'shop_purchase', requestId: inp.requestId, accountId: inp.accountId, characterId: inp.characterId,
     offerId: offer.offerId, itemId: offer.itemId, price: offer.price, day: offer.day,
     goldBefore: inp.gold, goldAfter: inp.gold - offer.price,
     stockBefore: offer.stock, stockAfter: offer.stock - 1, newUid: inp.newUid,
-    preconditions: Object.freeze({ revision: inp.expectedRevision }),
-    nextRevisions: Object.freeze({ revision: inp.expectedRevision + 1 }),
+    inventoryBefore, inventoryAfter,
+    preconditions: { revision: inp.expectedRevision }, nextRevisions: { revision: inp.expectedRevision + 1 },
+    authority,
+    storeBindings: [
+      binding('character', inp.expectedRevision, inp.expectedRevision + 1,
+        { characterId: inp.characterId, gold: inp.gold, inventoryUids: inventoryBefore, offerId: offer.offerId, stock: offer.stock },
+        { characterId: inp.characterId, gold: inp.gold - offer.price, inventoryUids: inventoryAfter, offerId: offer.offerId, stock: offer.stock - 1 }),
+    ],
   });
 }
 
-// 같은 requestId 재전송: 정확히 같은 candidate면 부작용 없는 replay,
-// 내용이 다르면 conflict. txId만 같고 requestId가 달라도 conflict다.
+// processed 원장은 exact candidate 전체를 보관한다. 전체 검증·중복 검사를
+// 끝낸 뒤에만 replay/conflict/new를 판정한다.
 export function replayDecision(input) {
   const inp = readPlain(input, new Set(['candidate', 'processed']));
   if (!inp) return fail('INVALID_INPUT');
-  const cand = readPlain(inp.candidate, new Set(['requestId', 'txId', 'digest',
-    'ok', 'kind', 'txKind', 'payload', 'verified', 'applied', 'successAllowed']));
+  const cand = validateCandidate(inp.candidate);
   const processedRaw = readArray(inp.processed, LIMITS.maxProcessed);
-  if (!cand || !processedRaw || !isId(cand.requestId)
-    || typeof cand.txId !== 'string' || typeof cand.digest !== 'string') return fail('INVALID_INPUT');
-  for (const entry of processedRaw) {
-    const e = readPlain(entry, new Set(['requestId', 'txId', 'digest']));
-    if (!e || !isId(e.requestId) || typeof e.txId !== 'string' || typeof e.digest !== 'string') return fail('INVALID_PROCESSED');
-    if (e.requestId === cand.requestId && e.txId === cand.txId && e.digest === cand.digest) {
-      return Object.freeze({ ok: true, outcome: 'exact_replay_no_side_effect', verified: false, applied: false });
-    }
+  if (!cand || !processedRaw) return fail('INVALID_INPUT');
+  const entries = [];
+  const seenReq = new Set(); const seenTx = new Set();
+  for (const raw of processedRaw) {
+    const e = validateCandidate(raw);
+    if (!e || seenReq.has(e.requestId) || seenTx.has(e.txId)) return fail('INVALID_PROCESSED');
+    seenReq.add(e.requestId); seenTx.add(e.txId); entries.push(e);
+  }
+  for (const e of entries) {
     if (e.requestId === cand.requestId || e.txId === cand.txId) {
+      if (e.requestId === cand.requestId && e.txId === cand.txId && e.digest === cand.digest
+        && canonical(e.payload) === canonical(cand.payload)) {
+        return Object.freeze({ ok: true, outcome: 'exact_replay_no_side_effect', verified: false, applied: false });
+      }
       return Object.freeze({ ok: false, reason: 'REQUEST_CONFLICT', outcome: 'conflict', verified: false, applied: false });
     }
   }
   return Object.freeze({ ok: true, outcome: 'new', verified: false, applied: false });
 }
 
-// 저장 결과 분류: 부분 실패·불명·readback 불일치는 절대 성공이 아니다.
-// committed는 전 store ok + readback after + 영수증 txId 일치일 때만이다.
+// 증거 결속 분류. caller 문자열만으로는 committed가 될 수 없다.
 export function classifyPersistOutcome(input) {
-  const inp = readPlain(input, new Set(['txId', 'stores', 'readback']));
-  if (!inp || typeof inp.txId !== 'string' || inp.txId.length === 0 || inp.txId.length > 160) return fail('INVALID_INPUT');
-  const stores = readPlain(inp.stores, new Set(['character', 'stash', 'receipt']));
-  const readback = readPlain(inp.readback, new Set(['placement', 'receiptTxId']));
-  if (!stores || !readback) return fail('INVALID_INPUT');
-  const states = [stores.character, stores.stash, stores.receipt];
-  if (!states.every((s) => s === 'ok' || s === 'failed' || s === 'unknown')) return fail('INVALID_STORE_STATE');
-  if (!['before', 'after', 'mixed', 'unknown'].includes(readback.placement)) return fail('INVALID_READBACK');
-  if (readback.receiptTxId !== null && typeof readback.receiptTxId !== 'string') return fail('INVALID_READBACK');
-  const base = { ok: true, txId: inp.txId, verified: false, applied: false };
-  if (states.every((s) => s === 'ok') && readback.placement === 'after' && readback.receiptTxId === inp.txId) {
-    return Object.freeze({ ...base, outcome: 'committed', successAllowed: true, retryAllowed: false, recoveryRequired: false });
+  const bad = (reason) => fail(reason, { successAllowed: false, retryAllowed: false, recoveryRequired: true, quarantine: true, freeze: true });
+  const inp = readPlain(input, new Set(['candidate', 'evidence']));
+  if (!inp) return bad('INVALID_INPUT');
+  const cand = validateCandidate(inp.candidate);
+  if (!cand) return bad('INVALID_CANDIDATE');
+  const ev = readPlain(inp.evidence, new Set(['accountId', 'characterId', 'stores', 'readback']));
+  if (!ev || ev.accountId !== cand.payload.accountId || ev.characterId !== cand.payload.characterId) return bad('EVIDENCE_IDENTITY_MISMATCH');
+  const storesRaw = readArray(ev.stores, 8);
+  const rb = readPlain(ev.readback, new Set(['placement', 'source', 'attemptId', 'candidateDigest', 'receipt']));
+  if (!storesRaw || !rb || !['before', 'after', 'mixed', 'unknown'].includes(rb.placement)
+    || rb.source !== 'host_durable_readback' || !isId(rb.attemptId) || rb.candidateDigest !== cand.digest) return bad('INVALID_READBACK');
+  const bindings = cand.payload.storeBindings;
+  if (storesRaw.length !== bindings.length) return bad('INVALID_STORES');
+  const byStore = new Map();
+  for (const raw of storesRaw) {
+    const s = readPlain(raw, new Set(['store', 'state', 'revision', 'digest']));
+    if (!s || !isId(s.store) || byStore.has(s.store)
+      || !['ok', 'failed', 'unknown'].includes(s.state)
+      || !isInt(s.revision, 0, Number.MAX_SAFE_INTEGER)
+      || typeof s.digest !== 'string' || !DIGEST_RE.test(s.digest)) return bad('INVALID_STORES');
+    byStore.set(s.store, s);
   }
-  if (states.every((s) => s === 'failed') && readback.placement === 'before' && readback.receiptTxId === null) {
-    return Object.freeze({ ...base, outcome: 'failed_clean', successAllowed: false, retryAllowed: true, recoveryRequired: false });
+  if (!bindings.every((b) => byStore.has(b.store))) return bad('INVALID_STORES');
+  let receipt = null;
+  if (rb.receipt !== null) {
+    receipt = readPlain(rb.receipt, new Set(['txId', 'digest', 'accountId', 'characterId', 'durable']));
+    if (!receipt) return bad('INVALID_RECEIPT');
   }
-  return Object.freeze({ ...base, outcome: 'indeterminate', successAllowed: false, retryAllowed: false, recoveryRequired: true });
+  const base = { ok: true, txId: cand.txId, verified: false, applied: false };
+  const allAfter = bindings.every((b) => { const s = byStore.get(b.store); return s.state === 'ok' && s.revision === b.nextRevision && s.digest === b.afterDigest; });
+  const receiptExact = receipt && receipt.txId === cand.txId && receipt.digest === cand.digest
+    && receipt.accountId === cand.payload.accountId && receipt.characterId === cand.payload.characterId
+    && receipt.durable === true;
+  if (allAfter && rb.placement === 'after' && receiptExact) {
+    return Object.freeze({ ...base, outcome: 'committed', successAllowed: true, retryAllowed: false, recoveryRequired: false, quarantine: false, freeze: false });
+  }
+  const allBefore = bindings.every((b) => { const s = byStore.get(b.store); return s.state === 'failed' && s.revision === b.expectedRevision && s.digest === b.beforeDigest; });
+  if (allBefore && rb.placement === 'before' && receipt === null) {
+    return Object.freeze({ ...base, outcome: 'failed_clean', successAllowed: false, retryAllowed: true, recoveryRequired: false, quarantine: false, freeze: false });
+  }
+  return Object.freeze({ ...base, outcome: 'indeterminate', successAllowed: false, retryAllowed: false, recoveryRequired: true, quarantine: true, freeze: true });
 }
 
-// 가방 표시 서명: UID·rarity·atk·name 등 실제 표시 필드를 전부 포함한다.
-// 같은 catalog/수량이라도 UID나 표시값이 바뀌면 서명이 달라져 재렌더된다.
+// 가방 서명: 표시 순서 그대로 + view 상태 + 표시 필드 전부.
 const BAG_KEYS = new Set(['uid', 'catalogId', 'qty', 'eq', 'stage', 'rarity', 'atk', 'name', 'revision']);
-export function bagViewSignature(items) {
-  const arr = readArray(items, 256);
-  if (!arr) return fail('INVALID_ITEMS');
+export function bagViewSignature(items, view) {
+  const v = readPlain(view, new Set(['viewRevision', 'folderId', 'selectedUid', 'capacity', 'sortMode']));
+  if (!v || !isInt(v.viewRevision, 0, Number.MAX_SAFE_INTEGER) || !isId(v.folderId)
+    || !(v.selectedUid === null || isUid(v.selectedUid))
+    || !isInt(v.capacity, 1, LIMITS.maxBagCapacity) || v.sortMode !== 'display_order') return fail('INVALID_VIEW');
+  const arr = readArray(items, LIMITS.maxBagCapacity);
+  if (!arr || arr.length > v.capacity) return fail('INVALID_ITEMS');
   const seen = new Set(); const rows = [];
-  for (const raw of arr) {
+  arr.forEach((raw, index) => {
     const it = readPlain(raw, BAG_KEYS);
-    if (!it || !isUid(it.uid) || !isId(it.catalogId) || !isInt(it.qty, 0, LIMITS.maxQty)) return fail('INVALID_ITEM');
-    if (seen.has(it.uid)) return fail('DUPLICATE_UID');
+    if (!it || !isUid(it.uid) || !isId(it.catalogId) || !isInt(it.qty, 0, LIMITS.maxQty)
+      || typeof it.eq !== 'boolean' || !isInt(it.stage, 0, 100) || !isId(it.rarity)
+      || !isInt(it.atk, 0, LIMITS.maxStat)
+      || typeof it.name !== 'string' || it.name.length === 0 || it.name.length > 64 || /[\u0000-\u001f]/.test(it.name)
+      || !isInt(it.revision, 0, Number.MAX_SAFE_INTEGER) || seen.has(it.uid)) { rows.push(null); return; }
     seen.add(it.uid);
-    const eq = it.eq === undefined ? null : it.eq;
-    const stage = it.stage === undefined ? null : it.stage;
-    const rarity = it.rarity === undefined ? null : it.rarity;
-    const atk = it.atk === undefined ? null : it.atk;
-    const name = it.name === undefined ? null : it.name;
-    const revision = it.revision === undefined ? null : it.revision;
-    if (eq !== null && typeof eq !== 'boolean') return fail('INVALID_ITEM');
-    if (stage !== null && !isInt(stage, 0, 100)) return fail('INVALID_ITEM');
-    if (rarity !== null && !isId(rarity)) return fail('INVALID_ITEM');
-    if (atk !== null && !isInt(atk, 0, LIMITS.maxStat)) return fail('INVALID_ITEM');
-    if (name !== null && (typeof name !== 'string' || name.length > 64 || /[\u0000-\u001f]/.test(name))) return fail('INVALID_ITEM');
-    if (revision !== null && !isInt(revision, 0, Number.MAX_SAFE_INTEGER)) return fail('INVALID_ITEM');
-    rows.push([it.uid, it.catalogId, it.qty, eq, stage, rarity, atk, name, revision]);
-  }
-  rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-  const signature = JSON.stringify(rows);
+    rows.push([index, it.uid, it.catalogId, it.qty, it.eq, it.stage, it.rarity, it.atk, it.name, it.revision]);
+  });
+  if (rows.includes(null)) return fail('INVALID_ITEM');
+  if (v.selectedUid !== null && !seen.has(v.selectedUid)) return fail('INVALID_VIEW');
+  const signature = canonical({ view: v, rows });
   return Object.freeze({ ok: true, signature, digest: digestOf(signature), verified: false, applied: false });
 }
-export function bagNeedsRender(previousSignature, items) {
-  const next = bagViewSignature(items);
+export function bagNeedsRender(previousSignature, items, view) {
+  const next = bagViewSignature(items, view);
   if (!next.ok) return Object.freeze({ ok: false, reason: next.reason, needsRender: true, verified: false, applied: false });
-  return Object.freeze({
-    ok: true, needsRender: previousSignature !== next.signature, signature: next.signature,
-    verified: false, applied: false,
-  });
+  return Object.freeze({ ok: true, needsRender: previousSignature !== next.signature, signature: next.signature, verified: false, applied: false });
 }
