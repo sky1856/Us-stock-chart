@@ -296,6 +296,7 @@
     rogue: { heavy: './assets/skills/rogue_slam.png', skill1: './assets/skills/rogue_shadow.png', skill2: './assets/skills/poison_dagger.png' },
     ranger: { heavy: './assets/skills/ranger_slam.png', skill1: './assets/skills/ranger_pierce.png', skill2: './assets/skills/multishot.png' }
   };
+  A1.classMotionState = function () { return (window.Act1ClassMotion && typeof window.Act1ClassMotion.state === 'function') ? window.Act1ClassMotion.state() : null; };
   A1.classSkillIcons = function () { return CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior; };
   /* ── 스킬 패널(우상단 3번째 책 메달리온 = 스킬, 2026-12-28 확정) 데이터 — 현재 직업·장착 스킬 목록 ── */
   function skillPanelInfo() {
@@ -3398,6 +3399,16 @@
       onReady: function (r) { onHeroReady(r); }
     });
     player.heroRig = rig;
+    /* 2026-12-28 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 배선. 의미 이름(Mx_*)은 그대로 두고
+     *  act1_class_motion.js 가 현재 직업/무기에 맞는 팩을 불러와 번역·보폭 동기화한다(전사는 기존 경로 그대로). */
+    if (window.Act1ClassMotion && typeof window.Act1ClassMotion.attach === 'function') {
+      try {
+        window.Act1ClassMotion.attach(rig, {
+          getClassId: function () { return S.classId; },
+          getWeaponSpd: function () { var r = weaponRuleNow(); return (r && r.spd) || ''; }
+        });
+      } catch (e) { A1._classMotionError = String((e && e.message) || e); }
+    }
     syncHeroEquipment();   // 초기 장비(천옷 1벌만 · 나머지 빈 슬롯)를 3D 리그에 그대로 반영
     rig.group.visible = false;   // 준비 전에는 빈 그룹
     player.group.add(rig.group);
@@ -3478,6 +3489,7 @@
     st.error = st.error || rig.error || null;
     st.peaceful = heroPeaceful();
     /* 2026-12-27 보폭 동기화 검증 스냅샷 — 의도 속도(m/s) · 실측 이동 속도(m/s) · 클립/ timeScale / 비율 */
+    st.classMotion = (window.Act1ClassMotion && typeof window.Act1ClassMotion.state === 'function') ? window.Act1ClassMotion.state() : null;
     st.moveSpeed = {
       speed: Math.round((S.speed || 0) * 1000) / 1000,
       intended: Math.round((player.moveSpeedIntent || 0) * 100) / 100,
