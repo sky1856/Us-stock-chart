@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>class motion gait probe</title></head>
+<body>
+<script src="../vendor/viewer-apose/three.min.js"></script>
+<script src="../vendor/viewer-apose/GLTFLoader.r147.js"></script>
+<script>
+/* QA 계측 전용 — 타 직업 Mixamo 팩(궁수·마법사·도적·양손 대검) 걷기·달리기 클립의 "접지 발 후방 속도"(자연 속도 m/s) 실측.
+ * PR #880 전사(knight) 측정과 같은 정의: 발/발끝 본이 지면에 붙은(접지) 프레임에서 뒤로 미끄러지는 속도의 평균.
+ *   → timeScale = 이동 속도(m/s) ÷ 자연 속도(m/s) 로 쓰면 발 접지 = 지면 이동(미끄러짐 0). */
+window.__probeGait = async function (pack, clipNames, rawOut) {
+  const MODEL_URL = '../assets/models/test/warrior-apose-rigged.glb?v=4';
+  const DATA_URL = '../assets/anim/mixamo/' + pack + '-mixamo-retarget.json';
+  const dat = await (await fetch(DATA_URL)).json();
+  const gltf = await new Promise((resolve, reject) => new THREE.GLTFLoader().load(MODEL_URL, resolve, undefined, reject));
+  const root = gltf.scene;
+  const scene = new THREE.Scene(); scene.add(root);
+  root.updateMatrixWorld(true);
+  const bones = {};
+  root.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  const findBone = (name) => bones[name] || bones[name.replace(/\./g, '')] || null;
+  function decI16(b64, scale) {
+    const bin = atob(b64); const u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    const i16 = new Int16Array(u8.buffer); const out = new Float32Array(i16.length);
+    for (let i = 0; i < i16.length; i++) out[i] = i16[i] / scale;
+    return out;
+  }
+  const qScale = dat.qScale || 32767, posScale = dat.posScale || 20000;
+  const mixer = new THREE.AnimationMixer(root);
+  const out = {};
+  for (const name of clipNames) {
+    const c = dat.clips[name]; if (!c) { out[name] = { error: 'no clip' }; continue; }
+    const n = c.frames;
+    const times = new Float32Array(n);
+    for (let i = 0; i < n; i++) times[i] = c.duration * i / (n - 1);
+    const tracks = [];
+    c.bones.forEach((t) => {
+      const bone = findBone(t.bone); if (!bone) return;
+      const qarr = (typeof t.q === 'string') ? decI16(t.q, qScale) : new Float32Array(t.q);
+      tracks.push(new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, qarr));
+    });
+    const hips = findBone('DEF-hips');
+    if (hips && c.hips) {
+      const pv = (typeof c.hips === 'string') ? decI16(c.hips, posScale) : new Float32Array(c.hips);
+      tracks.push(new THREE.VectorKeyframeTrack(hips.name + '.position', times, pv));
+    }
+    const clip = new THREE.AnimationClip(c.name, c.duration, tracks);
+    mixer.stopAllAction();
+    const act = mixer.clipAction(clip); act.reset(); act.setLoop(THREE.LoopRepeat, Infinity); act.play();
+    const fps = c.fps || 30;
+    const probeNames = ['DEF-hips', 'DEF-foot.L', 'DEF-toe.L', 'DEF-foot.R', 'DEF-toe.R'];
+    const samples = [];
+    for (let i = 0; i <= n; i++) {
+      const t = (i === n) ? 0 : (i / (n - 1)) * c.duration;
+      mixer.setTime(t);
+      root.updateMatrixWorld(true);
+      const row = {};
+      probeNames.forEach((pn) => {
+        const b = findBone(pn); if (!b) return;
+        const v = new THREE.Vector3(); b.getWorldPosition(v); row[pn] = [v.x, v.y, v.z];
+      });
+      samples.push(row);
+    }
+    const dt = c.duration / (n - 1);
+    const perFoot = {};
+    ['L', 'R'].forEach((S) => {
+      const fk = 'DEF-foot.' + S, tk = 'DEF-toe.' + S;
+      if (!samples[0][fk]) return;
+      const ys = samples.slice(0, n).map((s) => s[fk][1]);
+      const minY = Math.min(...ys);
+      const thr = minY + 0.06;
+      const vels = [];
+      for (let i = 0; i < n; i++) {
+        const a = samples[i], b = samples[i + 1];
+        if (a[fk][1] <= thr && b[fk][1] <= thr) {
+          const dz = (b[fk][2] - a[fk][2]) / dt;
+          const dx = (b[fk][0] - a[fk][0]) / dt;
+          const dzt = a[tk] ? (b[tk][2] - a[tk][2]) / dt : dz;
+          vels.push({ dz, dx, dzt, y: a[fk][1] });
+        }
+      }
+      const meanZ = vels.length ? vels.reduce((s, v) => s + v.dz, 0) / vels.length : 0;
+      const meanX = vels.length ? vels.reduce((s, v) => s + v.dx, 0) / vels.length : 0;
+      const meanZt = vels.length ? vels.reduce((s, v) => s + v.dzt, 0) / vels.length : 0;
+      perFoot[S] = { minY: +minY.toFixed(4), thr: +thr.toFixed(4), planted: vels.length, frames: n, meanVz: +meanZ.toFixed(4), meanVx: +meanX.toFixed(4), meanVzToe: +meanZt.toFixed(4) };
+    });
+    const ps = Object.values(perFoot).filter((p) => p.planted > 0);
+    const avgVz = ps.length ? ps.reduce((s, p) => s + p.meanVz, 0) / ps.length : 0;
+    const avgVx = ps.length ? ps.reduce((s, p) => s + p.meanVx, 0) / ps.length : 0;
+    const avgVzToe = ps.length ? ps.reduce((s, p) => s + p.meanVzToe, 0) / ps.length : 0;
+    if (rawOut) out[name + '__raw'] = samples.map(function(s){return {f:s['DEF-foot.L'], t:s['DEF-toe.L'], fr:s['DEF-foot.R'], tr:s['DEF-toe.R'], h:s['DEF-hips']};});
+    out[name] = {
+      duration: c.duration, frames: n, fps, loop: !!c.loop, source: c.source,
+      footSpeedZ: +Math.abs(avgVz).toFixed(4), footSpeedX: +Math.abs(avgVx).toFixed(4), footSpeedZToe: +Math.abs(avgVzToe).toFixed(4),
+      /** 접지 발 후방 속도(자연 속도) = 두 발 평균의 z 이동(발 방향) — 한 주기 이동 거리 = 자연 속도 × duration */
+      natSpeed: +Math.abs(avgVz).toFixed(3),
+      cycleTravel: +(Math.abs(avgVz) * c.duration).toFixed(3),
+      perFoot
+    };
+    act.stop();
+  }
+  return out;
+};
+</script>
+</body></html>
