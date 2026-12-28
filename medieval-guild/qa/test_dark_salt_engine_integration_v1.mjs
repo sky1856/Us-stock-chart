@@ -28,5 +28,60 @@ for(const [name,opts] of [['wrong build',{wrongBuild:'base'}],['stage',{stageFai
 for(const [name,m] of [['cycle',[row('base',{dependsOn:['peer']}),row('peer',{dependsOn:['base']})]],['missing',[row('base',{dependsOn:['peer']})]],['duplicate',[row('base'),row('base')]],['conflict unknown',[row('base',{conflicts:['peer']})]]]){let bad=false;try{createDarkSaltEngine(manifest(m),fixture([]).host)}catch{bad=true}check(name,bad);}
 for(const [name,opts] of [['live scope',{scope:'live'}],['wrong inventory build',{build:'0'.repeat(40)}],['installed version',{installed:[['base','2.0.0']]}]]){let bad=false;const f=fixture(['base'],opts),e=createDarkSaltEngine(manifest([row('base')]),f.host);try{await e.run()}catch{bad=true}check(name,bad&&!f.events.length);}
 {const f=fixture(['child'],{installed:[['child','1.0.0']]}),e=createDarkSaltEngine(manifest(mods),f.host),r=await e.run();check('inconsistent installed',r.rows.find(x=>x.id==='child').reason==='installed-inconsistent'&&!f.events.length);}
+for(const existing of [false,true]){
+ for(const mode of ['missing','policy','unreadable','refused','throw','clean','preflight']){
+  const f=fixture(['base','child'],{installed:existing?[['base','1.0.0']]:[],fail:'child'});
+  const {begin,inventory}=f.host;
+  let cleanup=false,confirmed=existing,seen=false;
+  f.host.inventory=async()=>{
+   if(mode==='preflight'&&confirmed&&(!existing||seen))throw Error('preflight unavailable');
+   seen=true;
+   if(cleanup&&mode==='unreadable')throw Error('offline');
+   const state=await inventory();
+   if(f.installed.has('base'))confirmed=true;
+   if(cleanup&&mode==='policy')state.capabilities=['updated'];
+   return state;
+  };
+  f.host.begin=async request=>{
+   const tx=await begin(request);
+   if(request.id==='child'){
+    const rollback=tx.rollback;
+    let reads=0;
+    Object.defineProperty(tx,'rollback',{get(){
+     if(++reads>2&&mode==='clean')throw Error('duplicate lookup');
+     return async function(){
+      if(this!==tx)throw Error('receiver');
+      cleanup=true;
+      if(mode==='throw')throw Error('rollback exception');
+      if(mode==='refused')return false;
+      if(mode==='missing')f.installed.delete('base');
+      return rollback();
+     };
+    }});
+   }
+   return tx;
+  };
+  const engine=createDarkSaltEngine(manifest(mods.slice(0,2)),f.host);
+  const result=await engine.run(),[base,child]=result.rows;
+  check('prior state '+mode,mode==='clean'?base.status===(existing?'already-applied':'applied-isolated'):
+   base.status==='hold'&&base.reason==='inventory-unconfirmed'&&!base.failure);
+  check('quarantine '+mode,engine.diagnostics().fatal===(mode!=='clean'));
+  const failure=child.failure;
+  check('immutable original failure',Object.isFrozen(failure)&&failure.stage===(mode==='preflight'?'preflight':'verify'));
+  if(mode==='preflight'){
+   check('no child transaction',!f.events.includes('begin:child')&&!cleanup);
+  }else{
+   check('ack distinct from state',failure.rollbackAck===!['throw','refused'].includes(mode));
+   check('restoration confirmed only on clean rollback',failure.inventoryRestored===(mode==='clean'));
+   check('primary error retained',failure.reason==='regression not passed');
+   check('cleanup detail',failure.rollbackError===({throw:'rollback exception',refused:'rollback not acknowledged',
+    missing:'inventory or policy drift',policy:'inventory or policy drift',unreadable:'offline',clean:null})[mode]);
+  }
+  const count=f.events.length;
+  f.host.inventory=inventory;
+  await engine.run();
+  check('no repeated writes',count===f.events.length);
+ }
+}
 return n;}
 console.log('Dark Salt Engine integration QA: '+await runQA()+' PASS');
