@@ -30,7 +30,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader as GLTFLoaderAddon } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 
 export const MODULE_ID = 'act1_perf_lite';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 function readQS() {
   try { return new URLSearchParams(location.search); } catch (e) { return new URLSearchParams(''); }
@@ -78,11 +78,18 @@ function downscaleTexture(tex, cap, NS) {
   nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT;
   nt.magFilter = tex.magFilter; nt.minFilter = tex.minFilter;
   nt.format = tex.format; nt.type = tex.type;
+  /* UV channel · 변환 · 밉맵 설정 보존 (P1 — 이전에 빠져 있던 속성) */
+  nt.channel = (typeof tex.channel === 'number') ? tex.channel : 0;
+  nt.matrixAutoUpdate = (tex.matrixAutoUpdate !== false);
+  nt.generateMipmaps = (tex.generateMipmaps !== false);
+  nt.premultiplyAlpha = tex.premultiplyAlpha;
+  nt.unpackAlignment = tex.unpackAlignment;
   if ('encoding' in tex && !('colorSpace' in tex)) nt.encoding = tex.encoding;   /* r147 */
   else nt.colorSpace = tex.colorSpace;                                            /* r152+ */
   if (tex.offset && nt.offset) { nt.offset.copy(tex.offset); nt.repeat.copy(tex.repeat); nt.center.copy(tex.center); nt.rotation = tex.rotation; }
+  if (tex.matrix && nt.matrix) { try { nt.matrix.copy(tex.matrix); } catch (e) {} }
   nt.anisotropy = Math.min(4, tex.anisotropy || 1);
-  nt.generateMipmaps = true; nt.needsUpdate = true;
+  nt.needsUpdate = true;
   return nt;
 }
 
@@ -91,54 +98,78 @@ function capForUrl(url) {
   return PERF_CFG.texCap;
 }
 
-/** GLTF 로드 완료 직후 — 재질의 모든 텍스처 슬롯을 훑어 상한 초과분만 다운스케일 */
+/** GLTF 로드 완료 직후 — 재질의 모든 텍스처 슬롯을 훑어 상한 초과분만 다운스케일
+ *  P1 수정(2026-12-29): 예전에는 텍스처가 여러 슬롯/재질에 공유되면 첫 슬롯만 교체하고 원본을 바로 dispose 해
+ *  나머지 참조가 파괴된 원본을 계속 가리켰다(실제 VRAM 26.7MB vs 집계 5.3MB).
+ *  → ① 모든 재질의 모든 슬롯을 먼저 훑어 원본→대체 texture 매핑 테이블을 만들고
+ *    ② 모든 참조를 대체로 교체 완료한 뒤
+ *    ③ 원본은 정확히 1회만 dispose 한다. */
 function optimizeGltfTextures(gltf, url, NS) {
   if (!PERF_CFG.enabled || !PERF_CFG.tex || !gltf) return;
   const cap = capForUrl(String(url || ''));
-  const seen = new Set();
   const fileKey = String(url || '').split('/').pop().split('?')[0];
   const rec = texStat.byFile[fileKey] || (texStat.byFile[fileKey] = { downscaled: 0, source: 0, srcMB: 0, capMB: 0, cap });
   const roots = [];
   if (gltf.scene) roots.push(gltf.scene);
   if (Array.isArray(gltf.scenes)) for (const s of gltf.scenes) if (s && s !== gltf.scene) roots.push(s);
-  const visitMat = (m) => {
-    if (!m) return;
+  /* ① 재질 수집(중복 제거) */
+  const mats = [];
+  const matSet = new Set();
+  const collect = (o) => {
+    if (!o || !o.material) return;
+    const ms = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ms) { if (m && !matSet.has(m)) { matSet.add(m); mats.push(m); } }
+  };
+  for (const r of roots) { try { r.traverse(collect); } catch (e) { /* noop */ } }
+  /* ② 고유 텍스처마다 원본→대체 매핑 1개 — 공유 참조가 몇 개든 1회만 다운스케일 */
+  const texList = [];
+  const texSet = new Set();
+  for (const m of mats) {
+    for (const slot of TEX_SLOTS) {
+      const t = m[slot];
+      if (!t || !t.isTexture || texSet.has(t)) continue;
+      texSet.add(t); texList.push(t);
+    }
+  }
+  const texMap = new Map();
+  for (const t of texList) {
+    const [w, h] = imgDims(t);
+    if (!w || !h) continue;
+    texStat.source += 1; rec.source += 1;
+    const srcB = texBytes(w, h);
+    if (Math.max(w, h) > cap) {
+      try {
+        const nt = downscaleTexture(t, cap, NS);
+        texMap.set(t, nt);
+        const [nw, nh] = imgDims(nt);
+        const capB = texBytes(nw, nh);
+        texStat.downscaled += 1; rec.downscaled += 1;
+        if (cap <= 512) texStat.small += 1;
+        texStat.srcBytes += srcB; rec.srcMB += srcB;
+        texStat.capBytes += capB; rec.capMB += capB;
+      } catch (e) {
+        /* 다운스케일 실패 — 원본 유지 */
+        texStat.srcBytes += srcB; texStat.capBytes += srcB; rec.srcMB += srcB; rec.capMB += srcB;
+      }
+    } else {
+      texStat.srcBytes += srcB; texStat.capBytes += srcB; rec.srcMB += srcB; rec.capMB += srcB;
+      if ((t.anisotropy || 1) > 4) t.anisotropy = 4;   // anisotropy 균형 — 4 초과 상향 금지
+    }
+  }
+  if (!texMap.size) return;
+  /* ③ 모든 참조(슬롯·재질·공유 인스턴스 전부)를 대체 texture 로 교체 */
+  const touchedMats = new Set();
+  for (const m of mats) {
     let touched = false;
     for (const slot of TEX_SLOTS) {
       const t = m[slot];
-      if (!t || !t.isTexture || seen.has(t.uuid)) continue;
-      seen.add(t.uuid);
-      const [w, h] = imgDims(t);
-      if (!w || !h) continue;
-      texStat.source += 1; rec.source += 1;
-      const srcB = texBytes(w, h);
-      if (Math.max(w, h) > cap) {
-        try {
-          m[slot] = downscaleTexture(t, cap, NS);
-          t.dispose();
-          const [nw, nh] = imgDims(m[slot]);
-          const capB = texBytes(nw, nh);
-          texStat.downscaled += 1; rec.downscaled += 1;
-          if (cap <= 512) texStat.small += 1;
-          texStat.srcBytes += srcB; rec.srcMB += srcB;
-          texStat.capBytes += capB; rec.capMB += capB;
-          touched = true;
-        } catch (e) { /* 다운스케일 실패 — 원본 유지 */ }
-      } else {
-        texStat.srcBytes += srcB; texStat.capBytes += srcB; rec.srcMB += srcB; rec.capMB += srcB;
-        if ((t.anisotropy || 1) > 4) t.anisotropy = 4;   // anisotropy 균형 — 4 초과 상향 금지
-      }
+      if (t && texMap.has(t)) { m[slot] = texMap.get(t); touched = true; }
     }
-    if (touched) m.needsUpdate = true;
-  };
-  const visit = (o) => {
-    if (!o) return;
-    if (o.material) {
-      const ms = Array.isArray(o.material) ? o.material : [o.material];
-      for (const m of ms) visitMat(m);
-    }
-  };
-  for (const r of roots) { try { r.traverse(visit); } catch (e) { /* noop */ } }
+    if (touched) touchedMats.add(m);
+  }
+  for (const m of touchedMats) m.needsUpdate = true;
+  /* ④ 모든 참조 교체 완료 후 — 원본은 정확히 1회만 dispose */
+  for (const [orig] of texMap) { try { orig.dispose(); } catch (e) { /* noop */ } }
 }
 
 /* ── ①b GL 드로우 카운터(선택) ────────────────────────────────────────────────
@@ -183,7 +214,9 @@ function wrapRenderer(renderer, tag) {
   if (!renderer || typeof renderer.render !== 'function') return null;
   let rec = RENDERERS.find((x) => x.renderer === renderer);
   if (rec) { if (tag && rec.tags.indexOf(tag) < 0) rec.tags.push(tag); return rec; }
-  rec = { renderer, tags: tag ? [tag] : [], canvasId: canvasKeyOf(renderer), count: 0, shadowPassed: 0, shadowSkipped: 0, shadowFrame: 0, frames: [], programsMax: 0, firstAt: performance.now(), lastAt: 0, lastScene: null, lastCamera: null };
+  rec = { renderer, tags: tag ? [tag] : [], canvasId: canvasKeyOf(renderer), count: 0, shadowPassed: 0, shadowSkipped: 0, shadowFrame: 0, frames: [], programsMax: 0, firstAt: performance.now(), lastAt: 0, lastScene: null, lastCamera: null,
+    /* P1 — enabled=false / shadowEvery<2 로 되돌릴 때 복구할 원래 autoUpdate 값 */
+    shadowAutoOrig: (renderer.shadowMap && typeof renderer.shadowMap.autoUpdate === 'boolean') ? renderer.shadowMap.autoUpdate : true };
   const origRender = renderer.render;
   renderer.render = function a1plRender(scene, camera) {
     const sm = this.shadowMap;
@@ -198,7 +231,11 @@ function wrapRenderer(renderer, tag) {
         sm.needsUpdate = (rec.shadowFrame % every) === 0;
         shadowWanted = sm.needsUpdate;
       }
-    } else if (sm && sm.autoUpdate) sm.needsUpdate = true;
+    } else {
+      /* 경량화 해제(enabled=false · shadowEvery<2) → 원래 shadowMap.autoUpdate 값으로 복구 */
+      if (sm && sm.autoUpdate !== rec.shadowAutoOrig) sm.autoUpdate = rec.shadowAutoOrig;
+      if (sm && sm.autoUpdate) sm.needsUpdate = true;
+    }
     const t0 = performance.now();
     if (GL.enabled) { GL.calls = 0; GL.tris = 0; }
     const ret = origRender.apply(this, arguments);
@@ -370,6 +407,10 @@ const api = {
   },
   /** 렌더러를 직접 등록(QA·미래 구역용) */
   adopt(renderer, tag) { return !!wrapRenderer(renderer, tag); },
+  /** 마스터 스위치 on/off — off 면 다음 render 부터 shadowMap.autoUpdate 를 원래 값으로 복구한다 */
+  setEnabled(on) { PERF_CFG.enabled = !!on; return PERF_CFG.enabled; },
+  /** QA — 텍스처 다운스케일 단일 진입점(원본→대체 매핑·1회 dispose 검증용) */
+  optimizeGltfTextures(gltf, url, NS) { try { optimizeGltfTextures(gltf, url, NS); return true; } catch (e) { return false; } },
   scan() { return scanRenderers().length; },
   resetFrames() { for (const r of RENDERERS) r.frames.length = 0; return true; },
   /** GL draw* 직접 카운터 on/off (그림자 패스 포함 전체 드로우콜·삼각형) */

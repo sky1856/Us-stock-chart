@@ -28,7 +28,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 
 export const MODULE_ID = 'act1_inn_rumors';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const STORAGE_KEY = 'darksalt_act1.inn_rumors_v1';
 
 const win = (typeof window !== 'undefined') ? window : {};
@@ -141,7 +141,15 @@ function loadState() {
   return STATE;
 }
 function saveState() {
-  try { if (!win.localStorage) return false; STATE.updatedAt = Date.now(); win.localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE)); return true; } catch (e) { return false; }
+  try {
+    var ls = win.localStorage;
+    if (!ls || typeof ls.setItem !== 'function') return false;
+    STATE.updatedAt = Date.now();
+    var body = JSON.stringify(STATE);
+    ls.setItem(STORAGE_KEY, body);
+    if (typeof ls.getItem === 'function' && ls.getItem(STORAGE_KEY) !== body) return false;   /* 쓰기 확인 실패 = 저장 안 됨 */
+    return true;
+  } catch (e) { return false; }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -617,6 +625,17 @@ function loadMerchant(town) {
 var SHOP_UI = { open: false, built: false };
 var SHOP_PANEL_ID = 'a1MerchPanel';
 var _buyLock = 0;
+/* P0 — 화면에 마지막으로 그린 행상 목록 스냅샷(날짜·품목·가격·한정일).
+ *  자정이 지나 행상이 바뀐 뒤 옛 화면의 선택을 그대로 사면 다른 물건/다른 값이 결제되므로,
+ *  buyOffer 는 화면 스냅샷(또는 버튼이 들고 온 기대값)과 지금 계산한 offer 의 day·itemId·price 를 재대조한다. */
+var SHOP_VIEW = { day: '', offers: {}, at: 0 };
+function shopViewSig(o) { return [o.key, o.type || '', o.gearId || '', o.price | 0, o.limitedDay || '', o.soldOut ? 1 : 0].join('|'); }
+function recordShopView(v) {
+  SHOP_VIEW.day = v.offers.day; SHOP_VIEW.at = Date.now(); SHOP_VIEW.offers = {};
+  v.offers.offers.forEach(function (o) {
+    SHOP_VIEW.offers[o.key] = { day: v.offers.day, key: o.key, type: o.type, gearId: o.gearId || null, price: o.price | 0, limitedDay: o.limitedDay || null, soldOut: !!o.soldOut, sig: shopViewSig(o) };
+  });
+}
 var SHOP_LAST = { buys: 0, fails: 0, lastAction: null, lastAt: 0, blockedOwned: 0, blockedGold: 0, blockedSoldOut: 0, throttled: 0 };
 
 /* #85 — 전 화면 공통 등급별 유리광 타일(act1_item_tile.css) 헬퍼 */
@@ -653,7 +672,11 @@ function ensureShopPanel() {
       var b = e.target && e.target.closest ? e.target.closest('[data-buy]') : null;
       if (!b || b.disabled) return;
       e.stopPropagation();
-      buyOffer(b.getAttribute('data-buy'));
+      buyOffer(b.getAttribute('data-buy'), {
+        gearId: b.getAttribute('data-buy-gear') || null,
+        price: parseInt(b.getAttribute('data-buy-price'), 10) || 0,
+        day: b.getAttribute('data-buy-day') || null
+      });
     });
     var x = doc.getElementById('a1mrClose'); if (x) x.addEventListener('click', function (e) { if (e) e.stopPropagation(); closeShop(); });
   }
@@ -764,7 +787,7 @@ function renderShopBar(v) {
       '<span class="a1mr-barsub">' + sub + '</span>' + cmpHtml +
     '</span>' +
     (o.price ? '<span class="a1mr-barprice' + (st.can ? '' : ' is-poor') + '"><i class="a1mr-coin" aria-hidden="true"></i>' + o.price + ' G</span>' : '') +
-    '<button type="button" class="a1mr-buy" data-buy="' + esc(o.key) + '"' + (st.can ? '' : ' disabled') + ' aria-label="' + esc(o.name + ' 구매하기' + (o.price ? ' · ' + o.price + ' 골드' : '')) + '">구매하기</button>';
+    '<button type="button" class="a1mr-buy" data-buy="' + esc(o.key) + '" data-buy-gear="' + esc(o.gearId || '') + '" data-buy-price="' + (o.price | 0) + '" data-buy-day="' + esc(v.offers.day) + '"' + (st.can ? '' : ' disabled') + ' aria-label="' + esc(o.name + ' 구매하기' + (o.price ? ' · ' + o.price + ' 골드' : '')) + '">구매하기</button>';
 }
 
 function renderShop(force) {
@@ -772,6 +795,7 @@ function renderShop(force) {
   var listEl = doc.getElementById('a1mrList'); if (!listEl) return;
   var v = shopViewNow();
   var S = v.S, offers = v.offers;
+  recordShopView(v);
   if (!SHOP_SEL || !offers.offers.some(function (o) { return o.key === SHOP_SEL; })) {
     var first = offers.offers[0] || null;
     SHOP_SEL = first ? first.key : null;
@@ -831,7 +855,24 @@ function closeShop() {
   return true;
 }
 
-function buyOffer(key) {
+/* P0 — 구매 직전 스냅샷(골드·물약·재료·가방·장착·상점 상태)와 실패 복구 */
+function snapshotShopPurchase(S) {
+  var eq = {}; Object.keys(S.equipped || {}).forEach(function (k) { eq[k] = S.equipped[k]; });
+  return {
+    gold: S.gold, potions: JSON.parse(JSON.stringify(S.potions || {})), mats: JSON.parse(JSON.stringify(S.mats || {})),
+    backpack: (S.backpack || []).slice(), equipped: eq, state: JSON.parse(JSON.stringify(STATE))
+  };
+}
+function restoreShopPurchase(S, snap) {
+  if (!snap) return;
+  S.gold = snap.gold;
+  if (S.potions) { Object.keys(S.potions).forEach(function (k) { delete S.potions[k]; }); Object.keys(snap.potions).forEach(function (k) { S.potions[k] = snap.potions[k]; }); }
+  if (S.mats) { Object.keys(S.mats).forEach(function (k) { delete S.mats[k]; }); Object.keys(snap.mats).forEach(function (k) { S.mats[k] = snap.mats[k]; }); }
+  if (Array.isArray(S.backpack)) { S.backpack.length = 0; for (var i = 0; i < snap.backpack.length; i++) S.backpack.push(snap.backpack[i]); }
+  if (S.equipped) { Object.keys(S.equipped).forEach(function (k) { S.equipped[k] = snap.equipped[k] || null; }); }
+  STATE = JSON.parse(JSON.stringify(snap.state));
+}
+function buyOffer(key, expect) {
   var A = a1(); if (!A || !A.S) return { ok: false, reason: 'no-player' };
   var S = A.S;
   try { if (S.dead) return { ok: false, reason: 'dead' }; } catch (e) {}
@@ -839,6 +880,24 @@ function buyOffer(key) {
   var o = null;
   for (var i = 0; i < offers.offers.length; i++) if (offers.offers[i].key === key) { o = offers.offers[i]; break; }
   if (!o) return { ok: false, reason: 'unknown' };
+  /* ① 화면 선택과 실제 구매의 itemId·price·day 재검증 (자정 넘어 행상이 바뀐 뒤 옛 화면 클릭 차단) */
+  var stale = false;
+  if (expect) {
+    if (expect.day && String(expect.day) !== offers.day) stale = true;
+    if (expect.gearId !== undefined && (o.gearId || null) !== (expect.gearId || null)) stale = true;
+    if (expect.price !== undefined && (o.price | 0) !== (expect.price | 0)) stale = true;
+  }
+  if (!stale && SHOP_UI.open && SHOP_VIEW.day) {
+    var shown = SHOP_VIEW.offers[key];
+    if (SHOP_VIEW.day !== offers.day || !shown || shown.sig !== shopViewSig(o)) stale = true;
+  }
+  if (stale) {
+    SHOP_LAST.fails++; SHOP_LAST.lastAction = 'offer-changed:' + key; SHOP_LAST.lastAt = Date.now();
+    _shopSig = ''; if (SHOP_UI.open) renderShop(true);
+    toast('떠돌이 상인 — 날짜가 바뀌어 행상의 물건이 바뀌었다. 새 물건을 확인하십시오.');
+    sfx('ui');
+    return { ok: false, reason: 'offer-changed', key: key, day: offers.day, offer: { gearId: o.gearId || null, price: o.price | 0, day: offers.day } };
+  }
   var owned = ownedGearIds();
   var st = shopRowState(o, S, offers.day, owned);
   if (!st.can) {
@@ -856,6 +915,7 @@ function buyOffer(key) {
     return { ok: false, reason: 'throttled', key: key };
   }
   _buyLock = now;
+  var snapBefore = snapshotShopPurchase(S);
   /* 결제 */
   S.gold = Math.max(0, (S.gold || 0) - o.price);
   var detail = '';
@@ -869,26 +929,50 @@ function buyOffer(key) {
     var res = null;
     try { res = A.qaGrantCatalog ? A.qaGrantCatalog(o.gearId) : null; } catch (e2) { res = null; }
     if (!res) {
-      /* 지급 실패 → 골드 환급 */
-      S.gold = (S.gold || 0) + o.price;
-      SHOP_LAST.lastAction = 'grant-failed:' + key;
+      /* 지급 실패 → 전체 원상 복구 */
+      restoreShopPurchase(S, snapBefore);
+      try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e2b) {}
+      SHOP_LAST.fails++; SHOP_LAST.lastAction = 'grant-failed:' + key; SHOP_LAST.lastAt = Date.now();
       toast('떠돌이 상인 — 물건을 건네지 못했다 (골드 환급)');
-      renderShop(); return { ok: false, reason: 'grant-failed', key: key };
+      if (SHOP_UI.open) renderShop(true); return { ok: false, reason: 'grant-failed', key: key };
     }
     if (o.limitedDay) STATE.shop.soldRareDay = o.limitedDay;
     detail = o.name + (res.equipped ? ' — 바로 장착' : ' — 가방 보관');
   }
   STATE.shop.day = offers.day; STATE.shop.bought = (STATE.shop.bought | 0) + 1;
   STATE.shop.buyBy[key] = (STATE.shop.buyBy[key] | 0) + 1;
-  saveState();
+  /* ② 캐릭터 저장(saveNow) 결과를 먼저 확인 — 실패하면 골드/아이템/재고 확정 없이 롤백 */
+  var charOk = false;
+  try {
+    if (typeof A.saveNow === 'function') { var sr = A.saveNow(); charOk = !!(sr && sr.ok === true); }
+    else charOk = true;
+  } catch (eSave) { charOk = false; }
+  if (!charOk) {
+    restoreShopPurchase(S, snapBefore);
+    try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e5) {}
+    SHOP_LAST.fails++; SHOP_LAST.lastAction = 'save-failed:' + key; SHOP_LAST.lastAt = Date.now();
+    toast('떠돌이 상인 — 저장에 실패해 거래를 취소했다');
+    if (SHOP_UI.open) renderShop(true);
+    return { ok: false, reason: 'save-failed', key: key };
+  }
+  /* ③ 상점 상태 저장(saveState)도 확인 — 실패하면 캐릭터 저장까지 원래 스냅샷으로 되돌린다 */
+  if (!saveState()) {
+    restoreShopPurchase(S, snapBefore);
+    try { var sr2 = A.saveNow(); } catch (eSave2) {}
+    try { saveState(); } catch (eS3) {}
+    try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e6) {}
+    SHOP_LAST.fails++; SHOP_LAST.lastAction = 'shop-save-failed:' + key; SHOP_LAST.lastAt = Date.now();
+    toast('떠돌이 상인 — 상점 기록 저장에 실패해 거래를 취소했다');
+    if (SHOP_UI.open) renderShop(true);
+    return { ok: false, reason: 'shop-save-failed', key: key };
+  }
   SHOP_LAST.buys++; SHOP_LAST.lastAction = 'buy:' + key; SHOP_LAST.lastAt = now;
   sfx('gold');
   toast('떠돌이 상인 — ' + detail + ' · ' + o.price + ' G (보유 ' + S.gold + ' G)');
   try { if (A.updateHud) A.updateHud(); } catch (e3) {}
   SHOP_SEL = key;
   if (SHOP_UI.open) renderShop(true);
-  try { if (A.saveNow) A.saveNow(); } catch (e4) {}
-  return { ok: true, key: key, price: o.price, gold: S.gold, detail: detail };
+  return { ok: true, key: key, price: o.price, gold: S.gold, detail: detail, day: offers.day };
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
