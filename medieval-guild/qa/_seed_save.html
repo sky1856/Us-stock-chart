@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>seed save</title></head>
+<body>
+<script type="module">
+import { createSaveEnvelope } from '../src/act1/save_and_respawn.js';
+window.__seedSave = function (payload, key, reason) {
+  const env = createSaveEnvelope(payload, { slot: 'auto', savedAt: Date.now(), reason: reason || 'quest', auto: true });
+  localStorage.setItem(key || 'darksalt_act1.auto.save_envelope_v1', JSON.stringify(env));
+  return JSON.parse(localStorage.getItem(key || 'darksalt_act1.auto.save_envelope_v1')).checksum;
+};
+window.__seedReady = true;
+</script>
+</body></html>
