@@ -1,0 +1,191 @@
+/* ══════════════════════════════════════════════════════════════════════════════
+ * act1_item_tile.css — 《다크 솔트: 꺼져가는 등불의 순례》 1막
+ *   #85 전 화면 공통 '등급별 유리광 타일' 단일 모듈 (v1 · 2026-12-29)
+ *
+ *   · 적용 화면 — 가방(#a1Bag) · 공유 창고 48칸(#a1StashWin) · 떠돌이 상인 오르반(#a1MerchPanel)
+ *                 · 스킬책 상점(#a1JobWin) · 캐릭터 창(#a1CharWin)
+ *   · 등급 5색 (박지훈 님 확정 2026-12-29 — "일반이 더좋아보여")
+ *       일반 = 차분한 은회/슬레이트 유리광 (튀지 않게 · --tin .72 로 빛을 낮춘다)
+ *       고급 = 또렷한 에메랄드 그린
+ *       희귀 = 선명한 사파이어 블루
+ *       영웅 = 깊은 아메시스트 퍼플
+ *       전설 = 웜 앤틱 골드
+ *       (확장 — 세트 청록 · 유니크 앰버 · 신화 진홍)
+ *   · 선택 표시 = 얇은 흰금색 헤어라인 1px + 은은한 빛 (--a1-sel-ring).
+ *       선택됐다고 '일반' 타일이 고급/희귀보다 화려해지지 않는다 — 유리광은 등급이 정한다.
+ *   · 이 파일은 act1.html 의 모든 화면 CSS 뒤에 로드되어, 같은 선택자에서도 이 값이 이긴다.
+ *   · 타일 배경 자체가 유리광을 갖는다 — 신규 타일은 .a1-itile, 레거시 타일(가방 .gcell/.gslot,
+ *       캐릭터 창 .cw-plate, 공유 창고 .st-cell)은 이 모듈의 화면별 선택자가 같은 레시피로 덮는다.
+ * ══════════════════════════════════════════════════════════════════════════════ */
+
+/* ── 1. 등급 팔레트 — 전 화면 단일 기준 ── */
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-common{
+  --rc:#8FA3B5; --rt:150,168,184; --rbg:rgba(150,168,184,.14); --rglow:rgba(150,168,184,.22); --rhi:#dfe7ee; --tin:.72;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-uncommon{
+  --rc:#2FCB8E; --rt:47,203,142; --rbg:rgba(47,203,142,.16); --rglow:rgba(47,203,142,.46); --rhi:#b8f7dc; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-rare{
+  --rc:#4A90FF; --rt:74,144,255; --rbg:rgba(74,144,255,.17); --rglow:rgba(74,144,255,.50); --rhi:#b3d2ff; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-epic{
+  --rc:#A066FF; --rt:160,102,255; --rbg:rgba(160,102,255,.18); --rglow:rgba(160,102,255,.52); --rhi:#ddc4ff; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-legendary{
+  --rc:#E0A84A; --rt:224,168,74; --rbg:rgba(224,168,74,.18); --rglow:rgba(224,168,74,.56); --rhi:#ffe598; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-set{
+  --rc:#18C7B0; --rt:24,199,176; --rbg:rgba(24,199,176,.16); --rglow:rgba(24,199,176,.46); --rhi:#aef7ec; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-unique{
+  --rc:#FF7A2A; --rt:255,122,42; --rbg:rgba(255,122,42,.18); --rglow:rgba(255,122,42,.50); --rhi:#ffc9a3; --tin:1;
+}
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) .r-mythic{
+  --rc:#E5484A; --rt:229,72,74; --rbg:rgba(229,72,74,.22); --rglow:rgba(229,72,74,.56); --rhi:#ffb6b6; --tin:1;
+}
+
+/* ── 2. 공통 레시피 (배경 유리광 · 테두리 · 선택 헤어라인) ──
+ *   주의: --a1-glass-bg 안의 var(--rt)·var(--tin) 는 이 사용자 정의 속성을 "정의한 요소"에서
+ *   치환된다. :root 에 두면 모든 등급이 공통 기본값으로 굳어 버리므로(실제 실측),
+ *   등급 클래스(.r-*)를 가진 요소 자신에게 아래 규칙으로 정의한다. */
+:is(#a1Bag, #a1StashWin, #a1JobWin, #a1CharWin, #a1MerchPanel) :is(.r-common, .r-uncommon, .r-rare, .r-epic, .r-legendary, .r-set, .r-unique, .r-mythic){
+  --a1-glass-bg:
+    radial-gradient(120% 115% at 50% 0%,
+      rgba(var(--rt,150,168,184), calc(.42 * var(--tin,1))) 0%,
+      rgba(var(--rt,150,168,184), calc(.20 * var(--tin,1))) 44%,
+      rgba(var(--rt,150,168,184), calc(.08 * var(--tin,1))) 72%,
+      rgba(7,7,10,.56) 100%);
+  --a1-glass-shadow:
+    inset 0 0 0 1.5px var(--rc,#8FA3B5),
+    inset 0 0 14px rgba(var(--rt,150,168,184), calc(.32 * var(--tin,1))),
+    0 0 12px var(--rglow, rgba(0,0,0,0)),
+    0 2px 6px rgba(0,0,0,.48);
+}
+:root{
+  --a1-sel-ring:
+    0 0 0 1px rgba(255,244,214,.94),
+    0 0 0 2px rgba(16,11,6,.55),
+    0 0 10px rgba(255,230,160,.20);
+}
+
+/* ── 3. 신규 공통 타일 클래스 .a1-itile ── */
+.a1-itile{
+  position:relative;
+  background:var(--a1-glass-bg);
+  box-shadow:var(--a1-glass-shadow);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+.a1-itile::before{
+  content:''; position:absolute; inset:0; border-radius:inherit; pointer-events:none; z-index:0;
+  background:linear-gradient(180deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.04) 30%, rgba(255,255,255,0) 52%, rgba(0,0,0,.18) 100%);
+}
+.a1-itile::after{
+  content:''; position:absolute; right:9%; top:6%; width:24%; height:8%; border-radius:50%; pointer-events:none; z-index:0;
+  background:radial-gradient(closest-side, rgba(255,255,255,.30), rgba(255,255,255,0)); transform:rotate(-28deg);
+}
+.a1-itile > *{position:relative; z-index:1;}
+.a1-itile.sel, .a1-itile.is-sel, .a1-itile[aria-selected="true"]{
+  box-shadow:var(--a1-glass-shadow), var(--a1-sel-ring);
+}
+
+/* ── 4. 화면별 타일 통합 — 레거시 타일도 같은 레시피를 쓴다 ── */
+
+/* 4-1. 가방(#a1Bag) 격자 .gcell — 아이콘 타일 배경 자체가 등급 유리광 */
+#a1Bag .gcell:not(.empty){
+  background:var(--a1-glass-bg);
+  box-shadow:var(--a1-glass-shadow);
+}
+#a1Bag .gcell.r-set:not(.empty), #a1Bag .gcell.r-unique:not(.empty), #a1Bag .gcell.r-mythic:not(.empty){
+  background:var(--a1-glass-bg);
+  box-shadow:var(--a1-glass-shadow);
+}
+#a1Bag .gcell.sel{
+  border-color:transparent;
+  box-shadow:var(--a1-glass-shadow), var(--a1-sel-ring);
+}
+#a1Bag .gcell.r-legendary:not(.empty){animation:a1TileGoldPulse 2.8s ease-in-out infinite;}
+
+/* 4-2. 가방(#a1Bag) 장착 슬롯 .gslot — 등급 림 + 유리광 내판 */
+#a1Bag .gslot.filled .plate{
+  padding:2px; border-radius:6px;
+  background:linear-gradient(160deg, rgba(var(--rt), .95) 0%, rgba(var(--rt), .45) 42%, rgba(16,13,9,.92) 100%);
+  box-shadow:0 0 0 1px var(--rc), 0 0 10px var(--rglow), 0 3px 7px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.25);
+}
+#a1Bag .gslot.filled .plate-in{
+  border-radius:4px;
+  background:radial-gradient(120% 115% at 50% 0%,
+    rgba(var(--rt), calc(.40 * var(--tin))) 0%,
+    rgba(var(--rt), calc(.18 * var(--tin))) 46%,
+    rgba(var(--rt), calc(.07 * var(--tin))) 72%,
+    rgba(7,7,10,.55) 100%);
+  box-shadow:inset 0 0 0 1px rgba(var(--rt), .55), inset 0 0 12px rgba(var(--rt), calc(.30 * var(--tin)));
+}
+#a1Bag .gslot.r-mythic.filled .plate{
+  background:linear-gradient(160deg, rgba(var(--rt), .95) 0%, rgba(var(--rt), .45) 42%, rgba(16,13,9,.92) 100%);
+  box-shadow:0 0 0 1px var(--rc), 0 0 10px var(--rglow), 0 3px 7px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.25);
+}
+#a1Bag .gslot.sel .plate{
+  box-shadow:var(--a1-glass-shadow), var(--a1-sel-ring);
+  background:var(--a1-glass-bg);
+}
+#a1Bag .gslot.sel .plate-in{background:transparent; box-shadow:none;}
+#a1Bag .gslot.r-legendary.filled .plate{animation:a1TileGoldPulse 2.8s ease-in-out infinite;}
+
+/* 4-3. 캐릭터 창(#a1CharWin) 장착 슬롯 .cw-plate */
+#a1CharWin .cw-slot.filled .cw-plate{
+  padding:2px; border-radius:8px;
+  background:linear-gradient(160deg, rgba(var(--rt), .95) 0%, rgba(var(--rt), .45) 42%, rgba(16,13,9,.92) 100%);
+  box-shadow:0 0 0 1px var(--rc), 0 0 10px var(--rglow), 0 4px 9px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.25);
+}
+#a1CharWin .cw-slot.filled .cw-plate-in{
+  border-radius:6px;
+  background:radial-gradient(120% 115% at 50% 0%,
+    rgba(var(--rt), calc(.40 * var(--tin))) 0%,
+    rgba(var(--rt), calc(.18 * var(--tin))) 46%,
+    rgba(var(--rt), calc(.07 * var(--tin))) 72%,
+    rgba(7,7,10,.55) 100%);
+  box-shadow:inset 0 0 0 1px rgba(var(--rt), .55), inset 0 0 12px rgba(var(--rt), calc(.30 * var(--tin)));
+}
+#a1CharWin .cw-slot.r-mythic.filled .cw-plate, #a1CharWin .cw-slot--relic.filled .cw-plate{
+  background:linear-gradient(160deg, rgba(var(--rt), .95) 0%, rgba(var(--rt), .45) 42%, rgba(16,13,9,.92) 100%);
+  box-shadow:0 0 0 1px var(--rc), 0 0 10px var(--rglow), 0 4px 9px rgba(0,0,0,.7), inset 0 1px 0 rgba(255,255,255,.25);
+}
+#a1CharWin .cw-slot.r-legendary.filled .cw-plate{animation:a1TileGoldPulse 2.8s ease-in-out infinite;}
+
+/* 4-4. 공유 창고(#a1StashWin) — .a1-itile 을 단 스킬책/장비/재료 칸과 하단 선택 아이콘 */
+#a1StashWin .st-cell.a1-itile.has{
+  background:var(--a1-glass-bg);
+  box-shadow:var(--a1-glass-shadow);
+  border-color:transparent;
+}
+#a1StashWin .st-cell.a1-itile.has:hover{border-color:transparent; box-shadow:var(--a1-glass-shadow), 0 0 0 1px rgba(255,244,214,.55);}
+#a1StashWin .st-cell.a1-itile.sel, #a1StashWin .st-cell.a1-itile.focus{
+  border-color:transparent; border-width:1px;
+  box-shadow:var(--a1-glass-shadow), var(--a1-sel-ring);
+}
+#a1StashWin .st-cell.a1-itile.sel img{filter:drop-shadow(0 2px 3px rgba(0,0,0,.75)); transform:none;}
+#a1StashWin .st-cell.a1-itile.r-legendary{animation:a1TileGoldPulse 2.8s ease-in-out infinite;}
+#a1StashWin .st-focus .ficon.a1-itile:not(.is-empty){
+  background:var(--a1-glass-bg); box-shadow:var(--a1-glass-shadow);
+}
+
+/* 4-5. 가방 등급 필터 칩의 점 색도 같은 등급 팔레트를 쓴다 (인라인 --c 는 구 표 색) */
+#a1Bag .gbag-filters .fchip[data-rarity="common"]:not(.on) .dot{background:#8FA3B5; box-shadow:0 0 5px rgba(143,163,181,.8);}
+#a1Bag .gbag-filters .fchip[data-rarity="uncommon"]:not(.on) .dot{background:#2FCB8E; box-shadow:0 0 5px rgba(47,203,142,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="rare"]:not(.on) .dot{background:#4A90FF; box-shadow:0 0 5px rgba(74,144,255,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="epic"]:not(.on) .dot{background:#A066FF; box-shadow:0 0 5px rgba(160,102,255,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="set"]:not(.on) .dot{background:#18C7B0; box-shadow:0 0 5px rgba(24,199,176,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="legendary"]:not(.on) .dot{background:#E0A84A; box-shadow:0 0 5px rgba(224,168,74,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="unique"]:not(.on) .dot{background:#FF7A2A; box-shadow:0 0 5px rgba(255,122,42,.85);}
+#a1Bag .gbag-filters .fchip[data-rarity="mythic"]:not(.on) .dot{background:#E5484A; box-shadow:0 0 5px rgba(229,72,74,.85);}
+
+/* ── 5. 전설 — 웜 앤틱 골드 호흡 (전 화면 공용) ── */
+@keyframes a1TileGoldPulse{
+  0%,100%{box-shadow:inset 0 0 0 1.5px #E0A84A, inset 0 0 14px rgba(224,168,74,.32), 0 0 12px rgba(224,168,74,.50), 0 2px 6px rgba(0,0,0,.48);}
+  50%{box-shadow:inset 0 0 0 1.5px #FFD98A, inset 0 0 18px rgba(224,168,74,.44), 0 0 18px rgba(224,168,74,.72), 0 2px 6px rgba(0,0,0,.48);}
+}
+
+@media (prefers-reduced-motion: reduce){
+  .a1-itile, #a1Bag .gcell.r-legendary:not(.empty), #a1Bag .gslot.r-legendary.filled .plate,
+  #a1CharWin .cw-slot.r-legendary.filled .cw-plate, #a1StashWin .st-cell.a1-itile.r-legendary{animation:none;}
+}

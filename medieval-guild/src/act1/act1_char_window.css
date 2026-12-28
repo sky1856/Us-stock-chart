@@ -15,15 +15,8 @@
 #a1CharWin.a1-hidden{display:none !important;}
 #a1CharWin *{box-sizing:border-box;}
 
-/* ── 8단계 등급 팔레트 (가방 .gbag 과 동일 단일 기준) ── */
-#a1CharWin .r-common{--rc:#6B6B6B; --rt:150,150,160; --rglow:rgba(150,150,160,.26); --rhi:#dcdee3;}
-#a1CharWin .r-uncommon{--rc:#C29B61; --rt:194,155,97; --rglow:rgba(194,155,97,.40); --rhi:#f0d3a4;}
-#a1CharWin .r-rare{--rc:#3B82F6; --rt:59,130,246; --rglow:rgba(59,130,246,.46); --rhi:#a9ccff;}
-#a1CharWin .r-epic{--rc:#A855F7; --rt:168,85,247; --rglow:rgba(168,85,247,.48); --rhi:#dcb8ff;}
-#a1CharWin .r-set{--rc:#10D97E; --rt:16,217,126; --rglow:rgba(16,217,126,.46); --rhi:#a5f7d0;}
-#a1CharWin .r-legendary{--rc:#F5C542; --rt:245,197,66; --rglow:rgba(245,197,66,.55); --rhi:#ffe598;}
-#a1CharWin .r-unique{--rc:#FF6D1A; --rt:255,109,26; --rglow:rgba(255,109,26,.52); --rhi:#ffc39a;}
-#a1CharWin .r-mythic{--rc:#E53935; --rt:229,57,53; --rglow:rgba(229,57,53,.62); --rhi:#ffa39c;}
+/* ── 8단계 등급 팔레트 (#85 단일 모듈) ──
+ *   등급 색·유리광 타일은 src/act1/act1_item_tile.css 가 전 화면 단일 기준이다. */
 
 /* ── 바깥 금테 프레임 ── */
 #a1CharWin .cw-frame{

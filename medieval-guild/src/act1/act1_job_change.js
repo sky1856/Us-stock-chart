@@ -897,7 +897,13 @@ function installSkillWindowBridge() {
 /* ═══════════════════════════════════════════════════════════════════════════
    UI — 전직 · 열 갈래 창 (#a1JobWin)
    ═══════════════════════════════════════════════════════════════════════════ */
-const UI = { open: false, tab: 'job', selBranch: null, lastAction: null, opens: 0, msg: '' };
+const UI = { open: false, tab: 'job', selBranch: null, shopFolder: null, shopPick: null, lastAction: null, opens: 0, msg: '' };
+/* #85 — 스킬책 상점 v2: 갈래별 색상 폴더 탭(내 직업 갈래만 + 변경권 퍼플) · 4열 격자 카드 · 하단 단일 구매 바 */
+const BRANCH_FOLDER_THEME = Object.freeze({
+  shield_knight: 'gold', berserker: 'crimson', lancer: 'steel',
+  ranger: 'forest', marksman: 'teal', sage: 'indigo', archmage: 'ember',
+  assassin: 'night', blood_claw: 'blood', blademaster: 'jade',
+});
 function $(id) { return doc ? doc.getElementById(id) : null; }
 
 function ensureJobDom() {
@@ -923,6 +929,10 @@ function ensureJobDom() {
     if (t === div) { closeJob(); return; }
     const tabBtn = t.closest ? t.closest('[data-jc-tab]') : null;
     if (tabBtn) { UI.tab = tabBtn.getAttribute('data-jc-tab'); renderJob(); return; }
+    const folderBtn = t.closest ? t.closest('[data-jc-folder]') : null;
+    if (folderBtn) { UI.shopFolder = folderBtn.getAttribute('data-jc-folder'); UI.shopPick = null; UI.tab = 'shop'; renderJob(); return; }
+    const pickBtn = t.closest ? t.closest('[data-jc-pick]') : null;
+    if (pickBtn) { UI.shopPick = pickBtn.getAttribute('data-jc-pick'); renderJob(); return; }
     const card = t.closest ? t.closest('[data-jc-branch]') : null;
     if (card) { UI.selBranch = card.getAttribute('data-jc-branch'); renderJob(); return; }
     const actBtn = t.closest ? t.closest('[data-jc-act]') : null;
@@ -946,11 +956,25 @@ function myBranches() {
   const moduleClass = HOST_CLASS_TO_MODULE_CLASS[STATE.classId];
   return Object.keys(PROMOTION_BRANCHES).map(function (k) { return PROMOTION_BRANCHES[k]; }).filter(function (b) { return b.baseClass === moduleClass; });
 }
+function shopBooksOfBranch(branchId) {
+  const out = [];
+  ALL_SKILL_IDS.forEach(function (id) {
+    const s = SKILL_CATALOG[id];
+    if (s.category === 'branch' && s.branchId === branchId && s.source === 'shop' && Object.prototype.hasOwnProperty.call(SKILL_BOOK_SHOP_PRICES, s.rarity)) out.push(s);
+  });
+  return out;
+}
+function scrollPriceNow() { return SHOP_CATALOG.promotion_change_scroll.priceGold | 0; }
+function shopItemCountNow() {
+  let n = 1;   /* 전직 변경권 폴더 */
+  myBranches().forEach(function (b) { n += shopBooksOfBranch(b.id).length; });
+  return n;
+}
 function tabDefs() {
   const bookCount = STATE.books.length;
   return [
     { key: 'job', label: '전직 갈래', n: String(myBranches().length) },
-    { key: 'shop', label: '스킬책 상점', n: '4' },
+    { key: 'shop', label: '스킬책 상점', n: String(shopItemCountNow()) },
     { key: 'books', label: '보유 스킬책', n: String(bookCount) },
   ];
 }
@@ -1061,48 +1085,109 @@ function renderConfirm() {
       }
     }
   } else if (UI.tab === 'shop') {
-    info = '<b>스킬책 상점 · ' + esc(HOST_NPC.name) + '</b><span class="req">상점은 일반·고급 스킬책과 전직 변경권만 판다. 희귀~전설 스킬책·공통 오라 책은 필드·던전·보스 드랍 전용.</span>';
+    /* #85 — 하단 단일 구매 바: 선택 책 아이콘 · 한글 이름 · 한 줄 효과 · 상태 배지 · 가격 · [구매하기] */
+    box.classList.add('is-buybar');
+    box.innerHTML = shopBuyBarHtml(ensureShopPick());
+    return;
   } else {
     info = '<b>보유 스킬책 ' + STATE.books.length + '권</b><span class="req">스킬책은 1권 = 1장이다. 중복 스킬책은 스킬 강화 재료로 쓴다. 타 직업 스킬책은 배울 수 없다 — 공유 창고로 부캐에게 넘기거나 상점에 팔 수 있다.</span>';
   }
+  box.classList.remove('is-buybar');
   box.innerHTML = '<div class="selinfo">' + info + '</div>' + btn;
 }
 
+/* ═══ #85 스킬책 상점 v2 — 갈래별 색상 폴더 탭 + 4열 격자 카드 + 하단 단일 구매 바 ═══ */
+function tileH() { return win.Act1ItemTile || null; }
+function shopTileClass(rarity, extra) {
+  const H = tileH();
+  if (H && typeof H.tileClass === 'function') return H.tileClass(rarity, extra);
+  return 'a1-itile r-' + (rarity || 'common') + (extra ? ' ' + extra : '');
+}
+function shopRarityKo(r) { return RARITY_KO[r] || r; }
+function folderDefs() {
+  const out = myBranches().map(function (b) {
+    return { key: 'b:' + b.id, branchId: b.id, label: branchNameKo(b.id), theme: BRANCH_FOLDER_THEME[b.id] || 'gold', kind: 'branch' };
+  });
+  out.push({ key: 'scroll', branchId: null, label: '변경권', theme: 'purple', kind: 'scroll' });
+  return out;
+}
+/* 폴더별 진열 카드 — 상점 판매 정본만: 갈래별 일반·고급 스킬책(3종) + 전직 변경권(1종) */
+function shopFolderCards(folderKey) {
+  if (folderKey === 'scroll') {
+    const price = scrollPriceNow();
+    const n = countScrolls();
+    return [{
+      key: 'scroll', act: 'buy-scroll', arg: '', rarity: 'rare', name: '전직 변경권',
+      effect: '같은 직업의 다른 갈래로 변경 · 이전 갈래 스킬 초기화 · 공통 오라 유지',
+      price: price, icon: iconPath(SCROLL_ICON), learned: n > 0, owned: n > 0,
+      stateText: n > 0 ? ('보유 ' + n + '장') : '미보유', maxLevel: 1, level: n,
+    }];
+  }
+  const bid = folderKey.indexOf('b:') === 0 ? folderKey.slice(2) : folderKey;
+  return shopBooksOfBranch(bid).map(function (s) {
+    const st = skillStateOf(s.id);
+    const price = SKILL_BOOK_SHOP_PRICES[s.rarity] | 0;
+    return {
+      key: s.id, act: 'buy-book', arg: s.id, rarity: s.rarity, name: displayName(s.id),
+      effect: branchNameKo(s.branchId) + (st.role ? ' · ' + st.role : ''),
+      price: price, icon: bookIconUrl(s.itemId),
+      learned: !!st.learned, owned: !!st.learned,
+      stateText: st.learned ? ('보유 중 · 레벨 ' + st.level) : '미습득', maxLevel: st.maxLevel, level: st.level,
+    };
+  });
+}
+function ensureShopPick() {
+  const folders = folderDefs();
+  if (!UI.shopFolder || !folders.some(function (f) { return f.key === UI.shopFolder; })) UI.shopFolder = folders[0].key;
+  const cards = shopFolderCards(UI.shopFolder);
+  if (!UI.shopPick || !cards.some(function (c) { return c.key === UI.shopPick; })) UI.shopPick = cards.length ? cards[0].key : null;
+  const A = a1(); const S = A && A.S;
+  return {
+    folders: folders, cards: cards,
+    folder: folders.filter(function (f) { return f.key === UI.shopFolder; })[0] || folders[0],
+    card: cards.filter(function (c) { return c.key === UI.shopPick; })[0] || cards[0] || null,
+    gold: S ? (S.gold | 0) : 0,
+  };
+}
+function shopBuyBarHtml(f) {
+  const c = f.card;
+  if (!c) return '<div class="jc-buybar is-empty"><span class="jc-buyname">이 갈래에는 상점 스킬책이 없다</span></div>';
+  const can = f.gold >= c.price;
+  return '<div class="jc-buybar" data-jc-buy-for="' + esc(c.key) + '">' +
+    '<span class="jc-buyicon ' + shopTileClass(c.rarity) + '"><img src="' + esc(c.icon) + '" alt="" aria-hidden="true" draggable="false"></span>' +
+    '<span class="jc-buymeta">' +
+      '<span class="jc-buyname">' + esc(c.name) + '<em class="jc-buystate ' + (c.learned ? 'is-owned' : 'is-new') + '">' + esc(c.stateText) + '</em></span>' +
+      '<span class="jc-buyeff">' + esc(c.effect) + '</span>' +
+    '</span>' +
+    '<span class="jc-buyprice' + (can ? '' : ' is-poor') + '"><i class="jc-coin" aria-hidden="true"></i>' + c.price + ' G</span>' +
+    '<button type="button" class="jc-btn jc-buygo" data-jc-act="' + esc(c.act) + '" data-jc-arg="' + esc(c.arg) + '"' + (can ? '' : ' disabled') + ' aria-label="' + esc(c.name + ' 구매하기 · ' + c.price + ' 골드') + '">구매하기</button>' +
+  '</div>';
+}
 function renderShopTab() {
   syncClass();
-  const A = a1(); const S = A && A.S;
-  const gold = S ? (S.gold | 0) : 0;
-  const moduleClass = HOST_CLASS_TO_MODULE_CLASS[STATE.classId];
-  const branches = Object.keys(PROMOTION_BRANCHES).map(function (k) { return PROMOTION_BRANCHES[k]; }).filter(function (b) { return b.baseClass === moduleClass; });
-  let html = '<section class="jc-sec"><div class="jc-sechead"><b>기본 스킬책 — 상점 판매</b><span>내 직업(' + esc(CLASS_KO[STATE.classId]) + ') 갈래의 일반·고급 스킬책 · 보유 ' + gold + ' G</span></div><div class="jc-rows">';
-  branches.forEach(function (b) {
-    ALL_SKILL_IDS.forEach(function (id) {
-      const s = SKILL_CATALOG[id];
-      if (s.category !== 'branch' || s.branchId !== b.id || s.source !== 'shop') return;
-      const price = SKILL_BOOK_SHOP_PRICES[s.rarity] | 0;
-      const st = skillStateOf(s.id);
-      const can = gold >= price;
-      const learnedTxt = st.learned ? ('습득 레벨 ' + st.level + ' / ' + st.maxLevel) : '미습득';
-      html += '<div class="jc-row r-' + s.rarity + '" data-jc-shop="' + esc(s.id) + '">' +
-        '<span class="pic"><img src="' + esc(bookIconUrl(s.itemId)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
-        '<span class="tx"><b>' + esc(displayName(s.id)) + '</b><small><span class="r">' + RARITY_KO[s.rarity] + '</span> · ' + esc(branchNameKo(b.id)) + ' · ' + esc(st.role || '') + '</small></span>' +
-        '<span class="state">' + esc(learnedTxt) + '</span>' +
-        '<span class="price' + (can ? '' : ' no') + '">' + price + ' G</span>' +
-        '<button type="button" class="jc-btn sm" data-jc-act="buy-book" data-jc-arg="' + esc(s.id) + '"' + (can ? '' : ' disabled') + ' aria-label="' + esc(displayName(s.id) + ' 스킬책 구매 ' + price + ' 골드') + '">구매</button>' +
-      '</div>';
-    });
+  const f = ensureShopPick();
+  let html = '<section class="jc-shopv2" data-jc-shop-v2="1" data-jc-folder-on="' + esc(UI.shopFolder) + '">';
+  html += '<nav class="jc-folders" role="tablist" aria-label="스킬책 갈래 폴더 — ' + esc(CLASS_KO[STATE.classId]) + '">';
+  f.folders.forEach(function (fd) {
+    const on = fd.key === UI.shopFolder;
+    const cnt = fd.kind === 'scroll' ? 1 : shopBooksOfBranch(fd.branchId).length;
+    html += '<button type="button" role="tab" class="jc-folder fc-' + esc(fd.theme) + (on ? ' on' : '') + '" data-jc-folder="' + esc(fd.key) + '" aria-selected="' + (on ? 'true' : 'false') + '">' +
+      '<span>' + esc(fd.label) + '</span><i class="n">' + cnt + '</i></button>';
+  });
+  html += '</nav>';
+  html += '<div class="jc-shelf" role="listbox" aria-label="' + esc(f.folder.label) + ' 스킬책 ' + f.cards.length + '종">';
+  f.cards.forEach(function (c) {
+    const on = c.key === UI.shopPick;
+    const poor = f.gold < c.price;
+    html += '<button type="button" role="option" aria-selected="' + (on ? 'true' : 'false') + '" class="jc-book ' + shopTileClass(c.rarity, on ? 'sel' : '') + (poor ? ' is-poor' : '') + '" data-jc-pick="' + esc(c.key) + '" data-jc-shop="' + esc(c.arg) + '" aria-label="' + esc(c.name + ' — ' + shopRarityKo(c.rarity) + ' · ' + c.price + ' 골드 · ' + c.stateText) + '">' +
+      '<span class="jc-book-art"><img src="' + esc(c.icon) + '" alt="" aria-hidden="true" draggable="false"></span>' +
+      '<b class="jc-book-name">' + esc(c.name) + '</b>' +
+      '<span class="jc-book-rar">' + esc(shopRarityKo(c.rarity)) + '</span>' +
+      '<span class="jc-book-price"><i class="jc-coin" aria-hidden="true"></i>' + c.price + ' G</span>' +
+      '<span class="jc-book-state' + (c.learned ? ' is-owned' : '') + '">' + esc(c.stateText) + '</span>' +
+    '</button>';
   });
   html += '</div></section>';
-  const scrollPrice = SHOP_CATALOG.promotion_change_scroll.priceGold | 0;
-  const canScroll = gold >= scrollPrice;
-  html += '<section class="jc-sec"><div class="jc-sechead"><b>전직 변경권 — 상점 판매</b><span>1,500 G · 마을에서 갈래를 바꿀 때 1장 소모</span></div><div class="jc-rows">' +
-    '<div class="jc-row r-rare"><span class="pic"><img src="' + esc(iconPath(SCROLL_ICON)) + '" alt="" aria-hidden="true" draggable="false"></span>' +
-    '<span class="tx"><b>전직 변경권</b><small><span class="r">희귀</span> · 같은 직업의 다른 갈래로 변경 (이전 갈래 스킬 초기화 · 공통 오라 유지)</small></span>' +
-    '<span class="state">보유 ' + countScrolls() + '장</span>' +
-    '<span class="price' + (canScroll ? '' : ' no') + '">' + scrollPrice + ' G</span>' +
-    '<button type="button" class="jc-btn sm" data-jc-act="buy-scroll" data-jc-arg=""' + (canScroll ? '' : ' disabled') + ' aria-label="전직 변경권 구매 ' + scrollPrice + ' 골드">구매</button></div>' +
-    '</div></section>';
-  html += '<div class="jc-note" style="margin-top:2px">드랍 전용 — <b>희귀~전설</b> 스킬책과 <b>공통 보조 오라 5종</b>은 필드(희귀)·던전(희귀·영웅)·보스(희귀·영웅·전설)에서만 나온다. 다른 직업 스킬책도 드랍될 수 있지만 습득은 그 직업·갈래만 가능하다.</div>';
   return html;
 }
 
@@ -1221,7 +1306,7 @@ export function uiState() {
   const body = $('a1JcBody');
   return {
     open: UI.open, tab: UI.tab, selBranch: UI.selBranch, msg: UI.msg, opens: UI.opens, lastAction: UI.lastAction,
-    atNpc: AT_NPC, cards: body ? body.querySelectorAll('.jc-v2-card, .jc-card').length : 0,
+    atNpc: AT_NPC, shopFolder: UI.shopFolder, shopPick: UI.shopPick, cards: body ? body.querySelectorAll('.jc-v2-card, .jc-card').length : 0,
     texts: body ? body.innerText : '', confirm: ($('a1JcConfirm') || {}).innerText || '', note: ($('a1JcNote') || {}).innerText || '',
     visible: !!(($('a1JobWin') || {}).classList && !$('a1JobWin').classList.contains('a1-hidden')),
   };
