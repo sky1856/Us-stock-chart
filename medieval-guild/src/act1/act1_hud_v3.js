@@ -118,6 +118,16 @@ function menuIcon(key) {
   return '<img class="hv3-mbtn__img" src="' + MENU_ICON_SRC[key] + '" alt="" aria-hidden="true" draggable="false">';
 }
 
+/* 좌상단 HUD — 확정 시안(downloads/topleft-hud-closeup-mockup.png)에서 그대로 추출한 투명 PNG 앤틱 브론즈 프레임 세트 (2026-12-29)
+ *  · hud-topleft-frame.png  980×323 RGBA : 메달 링(세공·징) + Lv 명패 + 뾰족 HP/MP 바 프레임 (초상화 원·게이지 내부는 투명 구멍)
+ *  · hud-topleft-fill-hp/-mp.png        : 시안 채색 루비/사파이어 게이지 텍스처(숫자 인페인트)
+ *  · 기하 상수 = 프레임 PNG 픽셀 실측 — 메달 원 중심 (160.0, 157.8) · 반지름 143.0(지름 286.0 = lvD) · 우측 화살촉 끝 976.5 */
+const HUD_TL = { W: 980, H: 323, CX: 160.0, CY: 157.8, R: 143.0, TIP_X: 976.5 };
+const HUD_TL_TIPK = (HUD_TL.TIP_X - (HUD_TL.CX - HUD_TL.R)) / (2 * HUD_TL.R);   /* 메달 원 왼쪽 → 화살촉 끝 = 3.355 lvD */
+const HUD_TL_FRAME_SRC = menuAsset('hud-topleft-frame.png?v=1');
+const HUD_TL_FILL_HP = menuAsset('hud-topleft-fill-hp.png?v=1');
+const HUD_TL_FILL_MP = menuAsset('hud-topleft-fill-mp.png?v=1');
+
 /* ── 컬러 스킬/물약 아이콘 — 저장소 최신 PNG (medieval-guild/assets/skills/*.png) ──
  *  단색 라인 SVG 대신 이미 저장소에 있는 컬러 아이콘을 원형 버튼 안에 꽉 차게(object-fit:cover) 넣는다.
  *  경로는 이 모듈(import.meta.url) 기준 상대 → act1.html · hud-v3-preview.html · qa 하네스 어디서든 동일 */
@@ -1128,23 +1138,25 @@ export function mountHudV3(root, callbacks, options) {
   dom.setAttribute('data-hv3-root', '');
   dom.innerHTML =
     SVG_DEFS +
+    /* 2026-12-29 — 좌상단: 시안에서 추출한 투명 PNG 금속 프레임(hud-topleft-frame.png) 한 장을 맨 위에 씌우고,
+     *  그 구멍 뒤에 초상화(실제 주인공)·게이지 트랙/채색 텍스처를, 위에 숫자·Lv.1 텍스트를 % 좌표로 얹는다. */
     '<div class="hv3-status" data-hv3id="status">' +
       '<div class="hv3-lv" id="a1Emblem" aria-label="레벨">' +
-        '<span class="hv3-lv__frame" aria-hidden="true"></span>' +
         '<img class="hv3-lv__portrait" id="a1PortraitImg" alt="" draggable="false">' +
-        '<span class="hv3-lv__gloss" aria-hidden="true"></span>' +
-        '<svg class="hv3-lv__orn" viewBox="-6 -6 132 132" aria-hidden="true" focusable="false">' + LV_ORN_SVG + '</svg>' +
+        '<span class="hv3-lv__vig" aria-hidden="true"></span>' +
+        '<div class="hv3-bars">' +
+          '<div class="hv3-bar hv3-bar--hp" id="barHp" role="progressbar" aria-label="체력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
+            '<div class="hv3-bar__inner"><i></i></div>' +
+          '</div>' +
+          '<div class="hv3-bar hv3-bar--mp" id="barMp" role="progressbar" aria-label="마나" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
+            '<div class="hv3-bar__inner"><i></i></div>' +
+          '</div>' +
+        '</div>' +
+        '<img class="hv3-lv__frame" id="a1LvFrame" src="' + HUD_TL_FRAME_SRC + '" alt="" aria-hidden="true" draggable="false">' +
+        '<b class="hv3-bar__val hv3-bar__val--hp" id="hv3HpVal">100 / 100</b>' +
+        '<b class="hv3-bar__val hv3-bar__val--mp" id="hv3MpVal">60 / 60</b>' +
+        '<em id="txtHp" class="hv3-sr"></em><em id="txtMp" class="hv3-sr"></em>' +
         '<span class="hv3-lv__text" id="a1LvBadge">Lv.1</span>' +
-      '</div>' +
-      '<div class="hv3-bars">' +
-        '<div class="hv3-bar hv3-bar--hp" id="barHp" role="progressbar" aria-label="체력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i></div>' +
-          '<b class="hv3-bar__val" id="hv3HpVal">100 / 100</b><em id="txtHp" class="hv3-sr"></em>' +
-        '</div>' +
-        '<div class="hv3-bar hv3-bar--mp" id="barMp" role="progressbar" aria-label="마나" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i></div>' +
-          '<b class="hv3-bar__val" id="hv3MpVal">60 / 60</b><em id="txtMp" class="hv3-sr"></em>' +
-        '</div>' +
       '</div>' +
     '</div>' +
     /* #54 좌상단 HP/MP 바 바로 오른쪽 — 《등불의 가호》 원형 링 (평소 숫자 없음 · 누르면 남은 분 팝오버) */
@@ -1276,6 +1288,9 @@ export function mountHudV3(root, callbacks, options) {
     '</div>';
   host.appendChild(dom);
   dom.setAttribute('data-combat', 'combat');
+  /* 좌상단 게이지 채색 텍스처 — 모듈 상대 경로(import.meta.url) 로 CSS 변수에 꽂는다 */
+  dom.style.setProperty('--hv3-fill-hp', 'url("' + HUD_TL_FILL_HP + '")');
+  dom.style.setProperty('--hv3-fill-mp', 'url("' + HUD_TL_FILL_MP + '")');
 
   function $(id) { return dom.querySelector('#' + id); }
   var els = {
@@ -1298,7 +1313,10 @@ export function mountHudV3(root, callbacks, options) {
     stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast'),
     buff: $('hv3Buff'), buffFg: $('hv3BuffFg'), buffPop: $('hv3BuffPop'), buffTime: $('hv3BuffTime'), buffName: $('hv3BuffName')
   };
-  ['barHp', 'barMp', 'barExp'].forEach(function (id) {
+  ['barHp', 'barMp'].forEach(function (id) {
+    var n = $(id); n.querySelector('i').style.clipPath = 'inset(0 100% 0 0)';
+  });
+  ['barExp'].forEach(function (id) {
     var n = $(id); n.querySelector('i').style.transform = 'scaleX(0)';
   });
 
@@ -1528,13 +1546,14 @@ export function mountHudV3(root, callbacks, options) {
       m.u = u;
       /* #72+v2 원형 앤틱 골드 초상화 메달 — 2026-12-28 확정 시안 1:1 (74u · 4방향 다이아 세공 링 · 하단 Lv.1 명패) */
       m.lvD = Math.round(74 * u);
-      m.lvFont = Math.round(26 * u);
       m.lvBadgeH = Math.max(15, Math.round(m.lvD * 0.26));
-      m.lvBadgeFont = Math.max(11, Math.round(m.lvD * 0.205));
-      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);   /* 메달 하단에 걸치는 Lv.1 배지 돌출 */
+      m.lvBadgeFont = Math.max(8, Math.round(m.lvD * 0.138 * 10) / 10);   /* Lv.1 명패 세리프 — 시안 실측 0.138D */
+      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);   /* 미니맵 상단 여백 계산용(시안 명패 돌출부) */
+      m.barValFont = Math.max(11, Math.round(m.lvD * 0.194));    /* HP/MP 수치 세리프 — 시안 실측 0.194D */
+      m.lvFont = m.barValFont;
       m.stLeft = Math.round(s.left + 24 * u);
       m.stTop = Math.round(s.top + 18 * u);
-      m.barW = Math.round(m.lvD * 2.40);              /* 바 길이 ≈ 메달 지름 2.4배 (시안 2.55배) */
+      m.barW = Math.round(m.lvD * (HUD_TL_TIPK - 1) + Math.round(m.lvD * 0.10));   /* 화살촉 끝까지 = 3.355 lvD (시안 실측) */
       m.hpH = Math.max(15, Math.round(m.lvD * 0.285)); /* 두께감 있는 루비 바 */
       m.mpH = Math.max(14, Math.round(m.lvD * 0.265));
       m.barGap = Math.max(3, Math.round(m.lvD * 0.085));
@@ -1592,13 +1611,14 @@ export function mountHudV3(root, callbacks, options) {
       m.u = k;
       /* #72+v2 원형 앤틱 골드 초상화 메달 — 2026-12-28 확정 시안 1:1 (47k→60k, 얼굴 꽉 차게 + 링·징 확대) */
       m.lvD = Math.round(60 * k);
-      m.lvFont = Math.round(21 * k);
       m.lvBadgeH = Math.max(14, Math.round(m.lvD * 0.26));
-      m.lvBadgeFont = Math.max(10, Math.round(m.lvD * 0.205));
+      m.lvBadgeFont = Math.max(8, Math.round(m.lvD * 0.138 * 10) / 10);
       m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);
+      m.barValFont = Math.max(10, Math.round(m.lvD * 0.194));
+      m.lvFont = m.barValFont;
       m.stLeft = Math.round(s.left + 8 * k);
       m.stTop = Math.round(s.top + 8 * k);
-      m.barW = Math.round(m.lvD * 2.40);              /* 60k → 144 (85% 화면 안 · 🐾 배지·가호 링과 겹침 0) */
+      m.barW = Math.round(m.lvD * (HUD_TL_TIPK - 1) + Math.round(m.lvD * 0.10));   /* 화살촉 끝까지 = 3.355 lvD (시안 실측) */
       m.hpH = Math.round(Math.max(15, m.lvD * 0.285)); /* 60 → 17 — 두께감 있는 루비 바 */
       m.mpH = Math.round(Math.max(14, m.lvD * 0.265)); /* 60 → 16 */
       m.barGap = Math.max(3, Math.round(m.lvD * 0.085));
@@ -1700,30 +1720,19 @@ export function mountHudV3(root, callbacks, options) {
     m.atkCy = Math.round(vh - s.bottom - m.atkMarginB - m.atk / 2);
     metrics = m;
 
-    /* ① 좌상단 — 원형 앤틱 골드 초상화 메달 + 하단 작은 Lv.1 배지 + 슬림 루비/사파이어 HP/MP 바 (#72) */
-    els.status.style.left = m.stLeft + 'px';
-    els.status.style.top = m.stTop + 'px';
-    els.lv.style.width = m.lvD + 'px';
-    els.lv.style.height = m.lvD + 'px';
-    els.lv.style.fontSize = m.lvFont + 'px';
-    els.lv.style.setProperty('--lvb', m.lvBadgeOver + 'px');
-    els.lv.style.setProperty('--lvbh', m.lvBadgeH + 'px');
+    /* ① 좌상단 — 확정 시안 추출 투명 PNG 금속 프레임(980×323) + 실시간 초상화·게이지·숫자·Lv.1 (2026-12-29)
+     *    · stLeft/stTop = 메달 원(지름 lvD)의 좌상단 → 🐾 배지·가호 링 공식(getMetrics) 호환 유지.
+     *    · 프레임 상자는 원 좌상단보다 (CX−R, CY−R) 시안px 만큼 왼쪽·위로 걸쳐 있다(장식 끝 여백). */
+    var fsc = m.lvD / (2 * HUD_TL.R);
+    m.stW = m.lvD * (HUD_TL.W / (2 * HUD_TL.R));
+    m.stH = m.lvD * (HUD_TL.H / (2 * HUD_TL.R));
+    els.status.style.left = (m.stLeft - (HUD_TL.CX - HUD_TL.R) * fsc).toFixed(2) + 'px';
+    els.status.style.top = (m.stTop - (HUD_TL.CY - HUD_TL.R) * fsc).toFixed(2) + 'px';
+    els.status.style.width = m.stW.toFixed(2) + 'px';
+    els.status.style.height = m.stH.toFixed(2) + 'px';
     els.lv.style.setProperty('--lvbf', m.lvBadgeFont + 'px');
-    els.bars.style.width = m.barW + 'px';
-    els.bars.style.gap = m.barGap + 'px';
-    els.bars.style.marginLeft = (-Math.round(m.lvD * 0.10)) + 'px';
-    els.barHp.style.height = m.hpH + 'px';
-    els.barMp.style.height = m.mpH + 'px';
-    /* 우측 화살촉 베벨 — 바 두께의 ~0.82배로 길게 뽑아 뾰족한 페넌트 끝(시안 1:1) */
-    var tipHp = Math.round(m.hpH * 0.82), tipMp = Math.round(m.mpH * 0.82);
-    els.barHp.style.width = m.barW + 'px';
-    els.barMp.style.width = Math.round(m.barW * 0.94) + 'px';   /* MP 바는 HP 바보다 한 뼘 짧게(시안 0.92~0.94) */
-    els.barHp.style.setProperty('--tip', tipHp + 'px');
-    els.barHp.style.setProperty('--tip2', Math.max(2, tipHp - 2) + 'px');
-    els.barMp.style.setProperty('--tip', tipMp + 'px');
-    els.barMp.style.setProperty('--tip2', Math.max(2, tipMp - 2) + 'px');
-    if (els.hpVal) els.hpVal.style.fontSize = Math.max(9, Math.round(m.hpH * 0.76)) + 'px';
-    if (els.mpVal) els.mpVal.style.fontSize = Math.max(9, Math.round(m.mpH * 0.76)) + 'px';
+    if (els.hpVal) els.hpVal.style.fontSize = m.barValFont + 'px';
+    if (els.mpVal) els.mpVal.style.fontSize = m.barValFont + 'px';
 
     /* ① 오른쪽 — #54 《등불의 가호》 원형 링 (HP/MP 바 끝에서 ~14px · 팝오버는 링 아래)
      *  2026-12-28 — 🐾 강아지 배지(48px · 바 끝 +14px)가 보이면 가호 링은 그 오른쪽으로 비켜 앉는다(겹침 0). */
@@ -1951,14 +1960,14 @@ export function mountHudV3(root, callbacks, options) {
   /* ── 상태 반영 ── */
   function renderHp() {
     var f = state.maxHp > 0 ? clamp(state.hp / state.maxHp, 0, 1) : 0;
-    els.barHp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
+    els.barHp.querySelector('i').style.clipPath = 'inset(0 ' + ((1 - f) * 100).toFixed(2) + '% 0 0)';
     els.barHp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtHp.textContent = 'HP ' + Math.ceil(state.hp) + ' / ' + Math.ceil(state.maxHp);
     if (els.hpVal) els.hpVal.textContent = Math.ceil(state.hp) + ' / ' + Math.ceil(state.maxHp);
   }
   function renderMp() {
     var f = state.maxMp > 0 ? clamp(state.mp / state.maxMp, 0, 1) : 0;
-    els.barMp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
+    els.barMp.querySelector('i').style.clipPath = 'inset(0 ' + ((1 - f) * 100).toFixed(2) + '% 0 0)';
     els.barMp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtMp.textContent = 'MP ' + Math.floor(state.mp) + ' / ' + Math.ceil(state.maxMp);
     if (els.mpVal) els.mpVal.textContent = Math.floor(state.mp) + ' / ' + Math.ceil(state.maxMp);
