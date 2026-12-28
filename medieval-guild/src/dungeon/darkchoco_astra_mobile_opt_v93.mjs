@@ -1095,7 +1095,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     for (const ent of prewarm.inflight) {
       checkCurrent();
       let st = 'unknown';
-      try { st = typeof ent.verify === 'function' ? String(ent.verify() || 'unknown') : 'unknown'; } catch (e) { st = 'failed'; }
+      // A failed poll says nothing about the external job's completion.
+      try { if (ent.verify) st = Reflect.apply(ent.verify, ent.receipt, []); }
+      catch (e) { st = 'unknown'; }
       checkCurrent();
       if (st === 'done') {
         prewarm.confirmed += 1;
@@ -1279,7 +1281,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       }
       const plan = planShaderPrewarm({ jobs });
       prewarm.seq += 1;
-      const reps = []; let enqueued = 0; let rejected = 0; let retried = 0;
+      const reps = []; let enqueued = 0; let rejected = 0; let retried = 0; let ackUnknown = 0;
       const enqueueHook = H.enqueuePrewarm;
       checkCurrent();
       const enqueueFn = typeof enqueueHook === 'function' ? enqueueHook : null;
@@ -1291,31 +1293,50 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         if (!budget.allow('enqueue')) break;
         const material = jobToMaterial.get(g.representative);
         if (!material) continue;
-        let res = null; let ok = false;
-        if (enqueueFn) {
-          let id = 'v93_' + prewarm.seq + '_' + g.representative;
-          checkCurrent();
-          try { res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority }); } catch (e) { res = null; }
-          checkCurrent();
-          ok = res === true || !!(res && res.ok === true);
+        if (!enqueueFn) continue;
+        const id = 'v93_' + prewarm.seq + '_' + g.representative;
+        const members = [];
+        for (const mid of g.members) {
+          const m = jobToMaterial.get(mid);
+          if (m) members.push({ m, sig: sigByJobId.get(mid) || null });
         }
+        // Reserve before dispatch: a host can submit work and then throw.
+        const entry = { id, members, verify: null, receipt: null, ackUnknown: true };
         checkCurrent();
-        if (ok) {
-          const verify = res && res.verify;
+        prewarm.inflight.push(entry);
+        let res, ack;
+        try {
+          res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority });
           checkCurrent();
-          enqueued += 1; reps.push(g.representative);
-          const members = [];
-          for (const mid of g.members) {
-            const mm = jobToMaterial.get(mid);
-            const sig = sigByJobId.get(mid) || null;
-            if (mm && sig !== null) {
-              prewarm.plannedByMaterial.set(mm, { sig, status: 'inflight' });
-              if (prewarm.failedSigs.has(sig)) { prewarm.failedSigs.delete(sig); retried += 1; }
-            }
-            if (mm) members.push({ m: mm, sig });
-          }
-          prewarm.inflight.push({ id: 'v93_' + prewarm.seq + '_' + g.representative, verify: typeof verify === 'function' ? verify : null, members });
-        } else if (enqueueFn) { rejected += 1; }
+          const value = typeof res === 'boolean' ? res : res?.ok;
+          checkCurrent();
+          if (value === false) {
+            // The v49 bridge cannot guarantee cancellation on scheduler failure.
+            const reason = res?.reason;
+            if (reason !== 'throw' && reason !== 'not-scheduled') ack = false;
+          } else if (value === true) ack = true;
+        } catch (e) { /* retain the reservation when acknowledgement is unknown */ }
+        checkCurrent();
+        if (ack === false) {
+          prewarm.inflight.pop(); // nested floor builds are blocked by prewarm.busy
+          rejected += 1;
+          continue;
+        }
+        entry.ackUnknown = ack !== true;
+        if (entry.ackUnknown) ackUnknown += 1;
+        else { enqueued += 1; reps.push(g.representative); }
+        for (const { m, sig } of members) {
+          if (!sig) continue;
+          prewarm.plannedByMaterial.set(m, { sig, status: 'inflight' });
+          if (ack === true && prewarm.failedSigs.delete(sig)) retried += 1;
+        }
+        let verify;
+        try { verify = res?.verify; } catch (e) { /* keep slot until reset */ }
+        checkCurrent();
+        if (typeof verify === 'function') {
+          entry.verify = verify;
+          entry.receipt = res;
+        }
       }
       reconcilePrewarm(checkCurrent);
       const finalBudget = budget.snapshot();
@@ -1324,7 +1345,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       prewarm.enqueued += enqueued; prewarm.rejected += rejected; prewarm.retried += retried;
       prewarm.last = Object.freeze({
         ok: true, theme: theme || null, requested: plan.requested, planned: plan.planned, avoided: plan.avoided,
-        unshared: plan.unshared, enqueued, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
+        unshared: plan.unshared, enqueued, ackUnknown, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
         rejected, failed: prewarm.failed, retried, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
         reps: Object.freeze(reps), ...finalBudget, candidateLimit, signatureLimit,
           coverage: 'bounded-subset', retryPolicy: 'no-auto-resume',
@@ -1408,6 +1429,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         runs: prewarm.runs, requested: prewarm.requested, planned: prewarm.planned, avoided: prewarm.avoided,
         enqueued: prewarm.enqueued, rejected: prewarm.rejected, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
         confirmed: prewarm.confirmed, failed: prewarm.failed, retried: prewarm.retried, inflight: prewarm.inflight.length,
+        ackUnknown: prewarm.inflight.filter(entry => entry.ackUnknown).length,
         errors: prewarm.errors, last: prewarm.last,
       }),
       context: Object.freeze({ lost: ctx.lost, losses: ctx.losses, restores: ctx.restores }),

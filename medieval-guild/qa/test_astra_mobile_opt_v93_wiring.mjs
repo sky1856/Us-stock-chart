@@ -979,6 +979,53 @@ for(const [where,action] of [
   check('all groups rescheduled once after restore',fresh.ok&&fresh.confirmed===3&&fresh.inflight===0&&calls===6);
   opt.dispose();
 }
+for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyThrow','null','throw','not-scheduled','reject']){
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  let submitted=0,badReceiver=0,finish=false;
+  const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,
+    enqueuePrewarm(){
+      submitted++;
+      if(mode==='enqueueThrow')throw Error('after scheduling');
+      if(mode==='null')return null;
+      if(mode==='throw'||mode==='not-scheduled')return {ok:false,reason:mode};
+      if(mode==='reject')return {ok:false};
+      if(mode==='okGetter')return {get ok(){throw Error('ack');}};
+      if(mode==='verifyGetter')return {ok:true,get verify(){throw Error('lookup');}};
+      const receipt={ok:true,verify(){
+        if(this!==receipt){badReceiver++;throw Error('receiver');}
+        if(mode==='verifyThrow'&&!finish)throw Error('poll');
+        return finish?'done':'pending';
+      }};
+      return receipt;
+    }});
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  const first=opt.onFloorBuilt('first');
+  opt.onFloorBuilt('same');
+  check(mode+' same material',submitted===(mode==='reject'?2:1));
+  for(let i=2;i<100;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('stress');
+  }
+  const stats=opt.debug().prewarm;
+  console.log('ACK',mode,submitted,stats.inflight,stats.failed);
+  if(mode==='reject'){
+    check('explicit refusal retriable',stats.rejected===100&&submitted===100&&stats.inflight===0);
+  }else{
+    check(mode+' bounded',submitted===24&&stats.inflight===24&&stats.failed===0&&badReceiver===0);
+    const unknown=['enqueueThrow','okGetter','null','throw','not-scheduled'].includes(mode);
+    check(mode+' acknowledgement',first.enqueued===(unknown?0:1)&&first.ackUnknown===(unknown?1:0)&&first.rejected===0);
+    check(mode+' outstanding ACK count',stats.ackUnknown===(unknown?24:0));
+    if(mode==='receiver'||mode==='verifyThrow'){
+      finish=true;
+      const done=opt.onFloorBuilt('recover');
+      check(mode+' recover',done.confirmed===25&&done.inflight===0);
+    }
+  }
+  opt.dispose();
+  check(mode+' disposed',opt.debug().prewarm.inflight===0);
+}
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
   console.log(fails.map((f) => ' - ' + f).join('\n'));
