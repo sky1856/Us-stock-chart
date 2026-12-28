@@ -73,6 +73,9 @@
     { id: 'east_pine_hollow',  zone: 'east',           x: 58.0,  z: 10.5,  grade: 2, name: '소나무 숲 비밀상자',     hint: '동쪽 사냥터 · 소나무 숲 언덕 남쪽 바위 곁' },
     { id: 'east_pine_north',   zone: 'east',           x: 82.0,  z: -10.0, grade: 2, name: '이끼 바위 비밀상자',     hint: '동쪽 사냥터 · 소나무 숲 언덕 북쪽 이끼 바위 그늘' },
     { id: 'east_watch_rubble', zone: 'east',           x: 101.0, z: -13.5, grade: 2, name: '망루 폐허 비밀상자',     hint: '동쪽 사냥터 · 낡은 망루 폐허 북서쪽 돌무더기' },
+    /* 2026-12-28 — 1→2막 연결 가도 2필드 숨은 비밀상자 (노을 가도 1 · 성문 언덕길 1) */
+    { id: 'sunset_road_cache', zone: 'sunset_road',    x: 56.0,  z: -5.83, grade: 2, name: '노을 가도 바위 그늘 비밀상자', hint: '노을 가도 · 중간 이정표 북쪽 바위 그늘' },
+    { id: 'gate_hill_cache',   zone: 'gate_hill_road', x: 112.0, z: -8.32, grade: 3, name: '성문 언덕 바위 그늘 비밀상자', hint: '성문 언덕길 · 붉은 화로대 북쪽 바위 그늘' },
     { id: 'dg_wolf_cache',     zone: 'dungeon_wolf',   x: 5.4,   z: -6.6,  grade: 3, name: '늑대 굴 희귀 보물상자',  hint: '버려진 늑대 굴 그늘진 갈림길' },
     { id: 'dg_ore_cache',      zone: 'dungeon_ore',    x: 3.2,   z: -14.2, grade: 4, name: '광맥 굴 영웅 보물상자',   hint: '숨겨진 광맥 굴 버려진 채굴지' },
     { id: 'dg_crypt_cache',    zone: 'dungeon_crypt',  x: -13.0, z: 7.0,   grade: 6, name: '지하 묘지 전설 보물상자', hint: '잊혀진 지하 묘지 서쪽 우묵한 곳' }
@@ -191,12 +194,13 @@
     if (mode === 'chief') return 'chief';
     if (mode === 'outdoor') return 'village';
     if (mode === 'east') return 'east';
+    if (mode === 'road') return zoneId || 'sunset_road';   /* 2026-12-28 — 노을 가도 · 성문 언덕길 */
     if (mode === 'inn') return 'inn';
     if (mode === 'well') return 'well';
     if (mode === 'dungeon') return zoneId || 'dungeon_wolf';
     return mode || 'village';
   }
-  function isDogZone(mode) { return mode === 'outdoor' || mode === 'east' || mode === 'inn' || mode === 'well' || mode === 'dungeon'; }
+  function isDogZone(mode) { return mode === 'outdoor' || mode === 'east' || mode === 'road' || mode === 'inn' || mode === 'well' || mode === 'dungeon'; }
 
   /* ── 강아지 Lv/XP ── */
   function dogAddXp(n, why) {
@@ -939,7 +943,7 @@
     if (!d.adopted) return;
     var mode = H.getMode(), zid = H.getZoneId();
     var zk = zoneKeyNow(mode, zid);
-    if (zk !== 'east' && mode !== 'dungeon') return;
+    if (zk !== 'east' && mode !== 'dungeon' && mode !== 'road') return;
     var info = levelInfo(d.level), p = H.getPlayer();
     for (var i = 0; i < CHESTS.length; i++) {
       var c = CHESTS[i];
@@ -1135,7 +1139,7 @@
    * ────────────────────────────────────────────────────────────────────── */
   function paintMinimap(ctx, X, Z, sc, u, dot, mode, zoneId) {
     var zk = zoneKeyNow(mode, zoneId);
-    if (mode === 'east' || mode === 'dungeon') {
+    if (mode === 'east' || mode === 'road' || mode === 'dungeon') {
       CHESTS.forEach(function (c) {
         if (c.zone !== zk) return;
         if (!ST.discovered[c.id]) return;
@@ -1152,7 +1156,7 @@
    * 이벤트 훅 (act1_combat.js 가 호출)
    * ────────────────────────────────────────────────────────────────────── */
   function zoneTarget(mode, zoneId, px, pz) {
-    if (mode === 'east' || mode === 'dungeon') {
+    if (mode === 'east' || mode === 'road' || mode === 'dungeon') {
       if (nearbyChest(px, pz)) return 'secretChest';
     }
     if (mode === 'inn' && d2(px, pz, -3.50, 0.0) < 1.95) return 'innHearth';
@@ -1257,6 +1261,8 @@
   /* ── 첫 만남 트리거 ── */
   function checkMeeting(p) {
     if (ST.dog.adopted || meetOpen) return;
+    /* 2026-12-28 — 강아지 첫 만남은 마을 모닥불(야외)에서만. 1→2막 연결 가도(road)에서 좌표가 겹쳐 뜨지 않게 막는다 */
+    if (H.getMode() !== 'outdoor') return;
     var cf = H.getCampfire(); if (!cf) return;
     var dist = d2(p.x, p.z, cf.x, cf.z);
     if (dist > 9.0) { armedMeet = true; return; }

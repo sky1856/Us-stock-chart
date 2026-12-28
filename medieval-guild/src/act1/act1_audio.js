@@ -28,9 +28,12 @@
       'dungeon1': { file: 'bgm-dungeon1-wolf-den.mp3', label: '버려진 늑대 굴', gain: 0.42 },
       'dungeon2': { file: 'bgm-dungeon2-ore-vein.mp3', label: '숨겨진 광맥 굴', gain: 0.42 },
       'dungeon3': { file: 'bgm-dungeon3-crypt.mp3', label: '잊혀진 지하 묘지', gain: 0.42 },
-      'boss': { file: 'bgm-boss-scout-captain.mp3', label: '정찰대장 — 보스전', gain: 0.50 }
+      'boss': { file: 'bgm-boss-scout-captain.mp3', label: '정찰대장 — 보스전', gain: 0.50 },
+      /* 2026-12-28 — 1→2막 연결 가도 전용 BGM 2곡: Web Audio 프로시저럴(파일 0바이트 · 로딩 렉 0 · #a1MpBgmVol 연동) */
+      'sunset-road': { file: null, procedural: true, bpm: 84, label: '① 노을 가도 — 황혼의 여정', gain: 0.42 },
+      'gate-hill': { file: null, procedural: true, bpm: 72, label: '② 성문 언덕길 — 아덴으로 차오르는 웅장함', gain: 0.44 }
     },
-    MUSIC_TRACK_IDS: ['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss'],
+    MUSIC_TRACK_IDS: ['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss', 'sunset-road', 'gate-hill'],
 
     zone: null,          // 현재 논리 구역 (cabin | chief | village | field | dungeon1..3 | boss)
     current: null,       // 현재 목표 트랙 id
@@ -93,11 +96,15 @@
     if (A.muted) {
       /* 페이드아웃 후 정지 */
       for (var id in A.els) { if (A.els[id]) { try { A.els[id].pause(); } catch (e) {} } A.vol[id] = 0; }
-      if (A.ac && A.ac.state === 'running') { try { A.ac.suspend(); } catch (e) {} }
+      if (PROC.active) procApplyGain(0.25);
+      else if (A.ac && A.ac.state === 'running') { try { A.ac.suspend(); } catch (e) {} }
     } else {
       /* 현재 트랙 다시 시작 */
-      if (A.current) { A.vol[A.current] = 0; startCurrent(); }
       if (A.ac && A.ac.state === 'suspended') { try { A.ac.resume(); } catch (e) {} }
+      if (A.current) {
+        if (procTrack(A.current)) { if (PROC.active === A.current) procApplyGain(0.2); else procStart(A.current); }
+        else { A.vol[A.current] = 0; startCurrent(); }
+      }
     }
     return A.muted;
   };
@@ -129,7 +136,7 @@
     }
   }
   A.setBgmVolume = function (v) {
-    A.bgmVolume = clamp(Number(v) || 0, 0, 1); storeVolumes(); applyBgmVolume();
+    A.bgmVolume = clamp(Number(v) || 0, 0, 1); storeVolumes(); applyBgmVolume(); procApplyGain(0.08);
     return A.bgmVolume;
   };
   A.setSfxVolume = function (v) {
@@ -138,11 +145,222 @@
   };
   A.getVolumes = function () { return { bgm: A.bgmVolume, sfx: A.sfxVolume, muted: !!A.muted }; };
 
+  /* ------------------------------------------------------------ 프로시저럴 BGM 2곡 (노을 가도 · 성문 언덕길)
+   *  · mp3 파일 0바이트 — Web Audio 오실레이터·노이즈·필터로 실시간 합성(로딩 렉 0).
+   *  · 볼륨 슬라이더(#a1MpBgmVol → setBgmVolume) · 음소거 · iOS 터치 언락 · 크로스페이드(1.4초)를
+   *    기존 mp3 트랙과 똑같이 따른다(마스터 GainNode 를 bgmVolume·muted 에 연동).
+   *  · 노을 가도 = G 장조 따뜻한 황혼 여정(하프 아르페지오 · 플루트 멜로디 · 낮은 베이스 · 바람).
+   *  · 성문 언덕길 = D 단조 대도시 접근(현악 패드 · 호른 동기 · 팀파니 · 합창 · 종 — 4구간 crescendo). */
+  var PROC = { active: null, ac: null, master: null, wind: null, timer: 0, nextT: 0, step: 0, notes: 0, startedAt: 0, token: 0 };
+  function procTrack(id) { var t = A.TRACKS[id]; return (t && t.procedural) ? t : null; }
+  function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+  function procGainTarget(id) { var t = procTrack(id); if (!t) return 0; return A.muted ? 0 : t.gain * A.bgmVolume * 0.62; }
+  function procApplyGain(rampSec) {
+    if (!PROC.master || !PROC.ac || !PROC.active) return;
+    try {
+      var t = PROC.ac.currentTime, g = Math.max(0.0001, procGainTarget(PROC.active));
+      PROC.master.gain.cancelScheduledValues(t);
+      PROC.master.gain.setValueAtTime(Math.max(0.0001, PROC.master.gain.value), t);
+      PROC.master.gain.linearRampToValueAtTime(g, t + (rampSec == null ? 0.12 : rampSec));
+    } catch (e) { /* noop */ }
+  }
+  function procOsc(ac, o) {
+    var osc = ac.createOscillator(), g = ac.createGain();
+    osc.type = o.type || 'sine';
+    var t0 = o.t0, dur = Math.max(0.05, o.dur || 0.3), gain = Math.max(0.0002, o.gain || 0.03);
+    var atk = Math.min(dur * 0.5, o.attack || 0.01);
+    osc.frequency.setValueAtTime(o.f0, t0);
+    if (o.f1 && o.f1 !== o.f0) osc.frequency.exponentialRampToValueAtTime(Math.max(8, o.f1), t0 + dur);
+    if (o.detune) osc.detune.setValueAtTime(o.detune, t0);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(gain, t0 + atk);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    var node = osc;
+    if (o.lp) { var f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.setValueAtTime(o.lp, t0); f.Q.value = o.q || 0.6; osc.connect(f); node = f; }
+    node.connect(g); g.connect(PROC.master);
+    osc.start(t0); osc.stop(t0 + dur + 0.04);
+    PROC.notes++;
+  }
+  function procNoiseHit(ac, o) {
+    if (!A.noiseBuf) return;
+    var src = ac.createBufferSource(); src.buffer = A.noiseBuf;
+    var f = ac.createBiquadFilter(); f.type = o.type || 'lowpass'; f.frequency.setValueAtTime(o.f0 || 800, o.t0);
+    if (o.f1) f.frequency.exponentialRampToValueAtTime(Math.max(20, o.f1), o.t0 + o.dur);
+    f.Q.value = o.q || 0.8;
+    var g = ac.createGain(); g.gain.setValueAtTime(0.0001, o.t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, o.gain || 0.05), o.t0 + (o.attack || 0.004));
+    g.gain.exponentialRampToValueAtTime(0.0001, o.t0 + o.dur);
+    src.connect(f); f.connect(g); g.connect(PROC.master);
+    src.start(o.t0, Math.random() * 0.25); src.stop(o.t0 + o.dur + 0.03);
+    PROC.notes++;
+  }
+  /* ① 노을 가도 — 16마디 · G 장조 · 84 BPM */
+  var SUNSET_CHORDS = {
+    G: { pad: [55, 62, 67], bass: 43, arp: [55, 62, 67, 71, 74, 71, 67, 62] },
+    Em: { pad: [52, 59, 64], bass: 40, arp: [52, 59, 64, 67, 71, 67, 64, 59] },
+    C: { pad: [48, 55, 60], bass: 36, arp: [48, 55, 60, 64, 67, 64, 60, 55] },
+    D: { pad: [50, 57, 62], bass: 38, arp: [50, 57, 62, 66, 69, 66, 62, 57] },
+    Am: { pad: [45, 52, 57], bass: 33, arp: [45, 52, 57, 60, 64, 60, 57, 52] }
+  };
+  var SUNSET_PROG = ['G', 'Em', 'C', 'D', 'G', 'Em', 'C', 'D', 'Em', 'C', 'G', 'D', 'Em', 'C', 'Am', 'D'];
+  var SUNSET_MELODY = [
+    [], [], [], [],
+    [[0, 74, 2], [2, 76, 1], [3, 78, 3], [6, 76, 2]],
+    [[0, 74, 4], [4, 71, 2], [6, 69, 2]],
+    [[0, 71, 2], [2, 72, 1], [3, 74, 4]],
+    [[0, 69, 6]],
+    [[0, 71, 2], [2, 74, 2], [4, 76, 3], [7, 78, 1]],
+    [[0, 79, 4], [4, 76, 2], [6, 74, 2]],
+    [[0, 74, 2], [2, 71, 1], [3, 67, 4]],
+    [[0, 69, 2], [2, 71, 2], [4, 69, 4]],
+    [[0, 66, 2], [2, 69, 2], [4, 71, 4]],
+    [[0, 74, 4], [4, 72, 2], [6, 71, 2]],
+    [[0, 71, 2], [2, 69, 2], [4, 67, 4]],
+    [[0, 62, 6]]
+  ];
+  /* ② 성문 언덕길 — 16마디 · D 단조 · 72 BPM · 4마디마다 한 단씩 차오른다 */
+  var GATE_CHORDS = {
+    Dm: { pad: [50, 57, 62, 65], bass: 38 },
+    Bb: { pad: [46, 53, 58, 62], bass: 34 },
+    F: { pad: [41, 48, 53, 57], bass: 29 },
+    C: { pad: [48, 55, 60, 64], bass: 36 },
+    A: { pad: [45, 52, 57, 61], bass: 33 }
+  };
+  var GATE_PROG = ['Dm', 'Dm', 'Bb', 'Bb', 'F', 'F', 'C', 'C', 'Dm', 'Dm', 'Bb', 'Bb', 'F', 'F', 'A', 'A'];
+  var GATE_HORN = [
+    [[0, 50, 4], [4, 53, 2], [6, 57, 2]], [[0, 55, 4], [4, 53, 4]], [[0, 50, 4], [4, 58, 4]], [[0, 57, 6]],
+    [[0, 53, 4], [4, 58, 2], [6, 60, 2]], [[0, 62, 4], [4, 60, 2], [6, 58, 2]], [[0, 55, 4], [4, 60, 4]], [[0, 64, 6]],
+    [[0, 50, 4], [4, 57, 4]], [[0, 58, 4], [4, 57, 2], [6, 55, 2]], [[0, 53, 4], [4, 58, 4]], [[0, 57, 6]],
+    [[0, 53, 4], [4, 60, 4]], [[0, 65, 4], [4, 62, 2], [6, 60, 2]], [[0, 57, 4], [4, 61, 4]], [[0, 69, 6]]
+  ];
+  function procScheduleSunset(ac, bar, s, t0, stepDur) {
+    var ch = SUNSET_CHORDS[SUNSET_PROG[bar]], barDur = stepDur * 8;
+    if (s === 0) {
+      for (var i = 0; i < ch.pad.length; i++) {
+        var m = ch.pad[i];
+        procOsc(ac, { type: 'sawtooth', f0: mtof(m), t0: t0, dur: barDur * 1.04, gain: 0.022, attack: 0.55, lp: 560, q: 0.5 });
+        procOsc(ac, { type: 'triangle', f0: mtof(m + 12), t0: t0, dur: barDur * 0.95, gain: 0.01, attack: 0.72 });
+      }
+      procOsc(ac, { type: 'sine', f0: mtof(ch.bass), t0: t0, dur: 1.9, gain: 0.085, attack: 0.03 });
+    }
+    if (s === 4) procOsc(ac, { type: 'triangle', f0: mtof(ch.bass + (bar % 2 ? 7 : 0)), t0: t0, dur: 0.95, gain: 0.048, attack: 0.03 });
+    var am = ch.arp[s];
+    if (am && (bar >= 2 || s % 2 === 0)) {
+      procOsc(ac, { type: 'triangle', f0: mtof(am), t0: t0, dur: 0.5, gain: 0.048, attack: 0.006 });
+      procOsc(ac, { type: 'sine', f0: mtof(am + 12), t0: t0, dur: 0.3, gain: 0.013, attack: 0.006 });
+    }
+    var mel = SUNSET_MELODY[bar];
+    if (mel && mel.length) for (var k = 0; k < mel.length; k++) {
+      var n = mel[k];
+      if (n[0] === s) procOsc(ac, { type: 'sine', f0: mtof(n[1]), t0: t0, dur: Math.max(0.42, n[2] * stepDur * 0.94), gain: 0.052, attack: 0.09 });
+    }
+    if (s === 0 && (bar === 0 || bar === 8)) procOsc(ac, { type: 'sine', f0: mtof(81), t0: t0, dur: 1.6, gain: 0.02, attack: 0.01 });
+  }
+  function procScheduleGate(ac, bar, s, t0, stepDur) {
+    var dyn = [0.56, 0.72, 0.88, 1.0][Math.floor(bar / 4)];
+    var ch = GATE_CHORDS[GATE_PROG[bar]], barDur = stepDur * 8;
+    if (s === 0) {
+      for (var i = 0; i < ch.pad.length; i++) {
+        var m = ch.pad[i];
+        procOsc(ac, { type: 'sawtooth', f0: mtof(m), t0: t0, dur: barDur * 1.05, gain: 0.021 * dyn, attack: 0.78, lp: 760 + 140 * Math.floor(bar / 4), q: 0.5 });
+        procOsc(ac, { type: 'sawtooth', f0: mtof(m), t0: t0, dur: barDur * 1.05, gain: 0.013 * dyn, attack: 0.88, lp: 700, detune: 7 });
+      }
+      procOsc(ac, { type: 'triangle', f0: mtof(ch.bass), t0: t0, dur: barDur * 0.95, gain: 0.08 * dyn, attack: 0.04 });
+      if (bar >= 8) for (var c = 0; c < ch.pad.length; c++) procOsc(ac, { type: 'triangle', f0: mtof(ch.pad[c] + 12), t0: t0, dur: barDur * 0.9, gain: 0.014 * dyn, attack: 0.9 });
+    }
+    var horn = GATE_HORN[bar];
+    if (horn) for (var k = 0; k < horn.length; k++) {
+      var n = horn[k];
+      if (n[0] === s) procOsc(ac, { type: 'sawtooth', f0: mtof(n[1]), t0: t0, dur: Math.max(0.55, n[2] * stepDur * 0.95), gain: 0.05 * dyn, attack: 0.16, lp: 520, q: 0.4 });
+    }
+    if (bar >= 4) {
+      var hit = (s === 0 || s === 4) || (bar >= 10 && (s === 2 || s === 6));
+      if (hit) {
+        procOsc(ac, { type: 'sine', f0: 68, f1: 42, t0: t0, dur: 0.5, gain: 0.1 * dyn, attack: 0.006 });
+        procNoiseHit(ac, { type: 'lowpass', f0: 260, f1: 90, t0: t0, dur: 0.16, gain: 0.06 * dyn });
+      }
+    }
+    if (s === 0 && (bar === 12 || bar === 14)) procOsc(ac, { type: 'sine', f0: mtof(81), t0: t0, dur: 2.0, gain: 0.024 * dyn, attack: 0.005 });
+    if (s === 4 && bar === 15) procOsc(ac, { type: 'sine', f0: mtof(74), t0: t0, dur: 2.4, gain: 0.026 * dyn, attack: 0.005 });
+  }
+  function procTick() {
+    if (!PROC.active || !PROC.ac || !PROC.master) return;
+    var ac = PROC.ac, tr = procTrack(PROC.active);
+    if (!tr) { procStop(0.3); return; }
+    try {
+      if (ac.state === 'suspended') { var p = ac.resume(); if (p && p.catch) p.catch(function () {}); }
+      var stepDur = 60 / tr.bpm / 2;
+      if (PROC.nextT < ac.currentTime - 0.4) PROC.nextT = ac.currentTime + 0.05;
+      var guard = 0;
+      while (PROC.nextT < ac.currentTime + 0.28 && guard++ < 12) {
+        var bar = Math.floor(PROC.step / 8) % 16, s = PROC.step % 8;
+        if (PROC.active === 'sunset-road') procScheduleSunset(ac, bar, s, PROC.nextT, stepDur);
+        else procScheduleGate(ac, bar, s, PROC.nextT, stepDur);
+        PROC.step++; PROC.nextT += stepDur;
+      }
+    } catch (e) { A.errors[PROC.active] = String(e && e.message || e); }
+  }
+  function procStop(fade) {
+    if (!PROC.active) return;
+    var id = PROC.active; PROC.active = null; PROC.token++;
+    var f = (fade == null ? A.CROSSFADE_SEC : fade);
+    if (PROC.master && PROC.ac) {
+      try {
+        var t = PROC.ac.currentTime;
+        PROC.master.gain.cancelScheduledValues(t);
+        PROC.master.gain.setValueAtTime(Math.max(0.0001, PROC.master.gain.value), t);
+        PROC.master.gain.linearRampToValueAtTime(0.0001, t + f);
+      } catch (e) { /* noop */ }
+    }
+    if (PROC.timer) { clearInterval(PROC.timer); PROC.timer = 0; }
+    var m = PROC.master, wind = PROC.wind, tk = PROC.token;
+    PROC.master = null; PROC.wind = null;
+    setTimeout(function () { if (PROC.token === tk) { try { if (m) m.disconnect(); } catch (e) {} try { if (wind) { wind.stop(); wind.disconnect(); } } catch (e) {} } }, (f + 0.25) * 1000);
+    void id;
+  }
+  function procStart(id) {
+    var tr = procTrack(id); if (!tr) return false;
+    var ac = ensureContext(); if (!ac) { A.errors[id] = 'no-audiocontext'; return false; }
+    if (PROC.active === id) { if (ac.state === 'suspended') { try { var p0 = ac.resume(); if (p0 && p0.catch) p0.catch(function () {}); } catch (e0) {} } procApplyGain(); return true; }
+    procStop();
+    try {
+      if (ac.state === 'suspended') { var p = ac.resume(); if (p && p.catch) p.catch(function () {}); }
+      var master = ac.createGain(); master.gain.value = 0.0001;
+      var comp = null; try { comp = ac.createDynamicsCompressor ? ac.createDynamicsCompressor() : null; } catch (e1) { comp = null; }
+      if (comp) { comp.threshold.value = -16; comp.knee.value = 18; comp.ratio.value = 4; comp.attack.value = 0.006; comp.release.value = 0.25; master.connect(comp); comp.connect(ac.destination); }
+      else master.connect(ac.destination);
+      PROC.active = id; PROC.ac = ac; PROC.master = master; PROC.step = 0; PROC.notes = 0; PROC.startedAt = nowMs(); PROC.token++;
+      try {
+        if (A.noiseBuf) {
+          var src = ac.createBufferSource(); src.buffer = A.noiseBuf; src.loop = true;
+          var flt = ac.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = id === 'gate-hill' ? 340 : 520; flt.Q.value = 0.5;
+          var wg = ac.createGain(); wg.gain.value = id === 'gate-hill' ? 0.014 : 0.02;
+          src.connect(flt); flt.connect(wg); wg.connect(master); src.start(); PROC.wind = src;
+        }
+      } catch (e2) { /* 바람은 장식 — 실패해도 본체 진행 */ }
+      PROC.nextT = ac.currentTime + 0.08;
+      procApplyGain(A.CROSSFADE_SEC);
+      PROC.timer = setInterval(procTick, 60);
+      procTick();
+    } catch (e) { A.errors[id] = String(e && e.message || e); PROC.active = null; return false; }
+    return true;
+  }
+  A.proceduralState = function () {
+    return {
+      active: PROC.active, state: PROC.ac ? PROC.ac.state : null, step: PROC.step, notes: PROC.notes,
+      bpm: PROC.active && A.TRACKS[PROC.active] ? A.TRACKS[PROC.active].bpm : null,
+      masterGain: PROC.master ? Math.round(PROC.master.gain.value * 1000) / 1000 : 0,
+      targetGain: PROC.active ? Math.round(procGainTarget(PROC.active) * 1000) / 1000 : 0,
+      startedAt: PROC.startedAt, tracks: ['sunset-road', 'gate-hill'], errors: Object.assign({}, A.errors)
+    };
+  };
+
   /* ------------------------------------------------------------ BGM 엘리먼트·크로스페이드 */
   function ensureEl(id) {
     if (A.els[id]) return A.els[id];
     var tr = A.TRACKS[id];
     if (!tr) return null;
+    if (tr.procedural) return null;
     var el;
     try { el = new Audio(A.BASE + tr.file); } catch (e) { A.errors[id] = String(e && e.message || e); return null; }
     el.loop = true;
@@ -169,7 +387,14 @@
     }
   }
   function startCurrent() {
-    if (!A.current || A.muted) return;
+    if (!A.current || A.muted) { if (A.muted && PROC.active) procApplyGain(0.2); return; }
+    if (procTrack(A.current)) {
+      /* 프로시저럴 트랙 — 파일 엘리먼트 대신 실시간 합성(기존 mp3 는 fadeTick 이 알아서 페이드아웃) */
+      procStart(A.current);
+      procApplyGain();
+      return;
+    }
+    if (PROC.active) procStop();
     ensureEl(A.current);
     tryPlay(A.current);
     A.fadeActive = true; A.fadeLast = nowMs();
@@ -214,6 +439,9 @@
     if (zone === 'cabin' || zone === 'chief' || zone === 'village') return A.timeOfDay() === 'night' ? 'village-night' : 'village';
     if (zone === 'inn') return 'inn';   /* 고향 여관 「잿빛 멧돼지」 실내 — 밤낮과 무관하게 여관 곡 */
     if (zone === 'field' || zone === 'east' || zone === 'north' || zone === 'homestead') return 'field';
+    /* 2026-12-28 — 1→2막 연결 가도 전용 곡 (프로시저럴) */
+    if (zone === 'sunset_road' || zone === 'sunset' || zone === 'sunset-road') return 'sunset-road';
+    if (zone === 'gate_hill_road' || zone === 'gatehill' || zone === 'gate-hill') return 'gate-hill';
     if (A.TRACKS[zone]) return zone;   // dungeon1..3 · boss (미래 배선 호환)
     return null;
   };
@@ -227,7 +455,7 @@
     var track = A.resolveTrack(zone);
     if (track && track !== A.current) {
       A.current = track;
-      ensureEl(track);
+      if (!procTrack(track)) ensureEl(track);
       A.fadeActive = true; A.fadeLast = nowMs();
       ensureFadeLoop();
       startCurrent();
@@ -262,7 +490,12 @@
     if (A.ac && A.ac.state === 'suspended') { try { var p = A.ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
     if (!A.unlocked || A.unlockPending) {
       A.unlocked = true; A.unlockPending = false;
-      if (A.current && !A.muted) { ensureEl(A.current); tryPlay(A.current); }
+      if (A.current && !A.muted) {
+        if (procTrack(A.current)) procStart(A.current);
+        else { ensureEl(A.current); tryPlay(A.current); }
+      }
+    } else if (A.current && !A.muted && procTrack(A.current) && PROC.active !== A.current) {
+      procStart(A.current);
     }
     return A.unlocked;
   };
@@ -463,6 +696,7 @@
       playing: playing, players: players,
       audioContext: A.ac ? { state: A.ac.state, sampleRate: A.ac.sampleRate } : null,
       sfx: { enabled: A.sfxEnabled, count: A.sfxCount, last: A.sfxLast, lastAt: A.sfxLastAt, counts: Object.assign({}, A.sfxCounts), log: A.sfxLog.slice(-20), names: Object.keys(RECIPES) },
+      procedural: A.proceduralState(),
       headlessSynthSkipped: isHeadless()
     };
   };
