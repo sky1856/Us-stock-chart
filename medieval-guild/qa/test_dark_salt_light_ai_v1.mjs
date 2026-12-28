@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs';
 import {
   BLOCK_META, PROFILE_PRESETS, MERCENARY_ROSTER, PERSONALITY_AXES, generateMercenaryProfiles, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
   CLASS_ID, CLASS_ROSTER, CLASS_TRAIT_POOL, HIRE_CARD_SPEC, normalizeClassId, hireCardFor, generateClassMercenaryProfiles,
-  PERF_BUDGET, MEMORY_EVENT, moraleFor, bossPhaseFor,
+  PERF_BUDGET, MEMORY_EVENT, moraleFor, bossPhaseFor, BASIC_RANGE,
+  SQUAD_SIZE, SQUAD_OFFSETS, SQUAD_PRESETS, planSquads, squadMoraleFor,
 } from '../src/muse/dark_salt_light_ai_v1.js';
 
 let passed = 0;
@@ -583,7 +584,7 @@ check('dot hold: proxy dispose during snapshot, emit dispose single batch', () =
     ownKeys(t) { ai.dispose(); return Reflect.ownKeys(t); },
   });
   const r = ai.update(1 / 60, evil);
-  assert.equal(r.ok, true);
+  assert.equal(r.ok, false); assert.equal(r.reason, 'DISPOSED'); // v2.1: dispose during snapshot aborts, no emit
   assert.equal(ai.update(1 / 60, { tick: 12, characters: [] }).reason, 'DISPOSED');
   let batches = 0;
   const ai2 = makeAi(); ai2.init({ hostId: 'h', emitIntent: () => { batches += 1; ai2.dispose(); } });
@@ -709,6 +710,660 @@ check('v2 bench: 32/64/128/256 actors ms/tick within caps (node, not device FPS)
     console.log('  bench ' + n + ' actors: ' + msPerTick.toFixed(3) + ' ms/tick (node, not device FPS)');
     assert.ok(msPerTick < 16, n + ' actors ' + msPerTick);
   }
+});
+
+
+// --- v2.1 DOT HOLD 8151690798 + 8151975146 regressions ---
+const prof2 = (o = {}) => ({ kind: 'companion', role: 'melee', tactic: 'balanced', trait: 'none', aggression: 0.6, retreatHpRatio: 0.15, weights: { ...W }, ...o });
+check('hold1: dispose during snapshot aborts every entry point, emit never fires', () => {
+  let emitted = 0;
+  const ai = makeAi(); ai.init({ hostId: 'h', emitIntent: () => { emitted += 1; } });
+  ai.attach('m1', monsterProfile);
+  const evil = new Proxy({ tick: 0, characters: [char('m1', 100, 100, 0, 0)] },
+    { ownKeys(t) { ai.dispose(); return Reflect.ownKeys(t); } });
+  assert.equal(ai.update(1 / 60, evil).reason, 'DISPOSED');
+  assert.equal(emitted, 0); // emit 중단
+  // sibling paths: attach/swap/record/restore/init proxy-dispose
+  for (const mode of ['attach', 'swap', 'record', 'restore', 'init']) {
+    const a = mode === 'init' ? makeAi() : readyAi();
+    if (mode !== 'init') a.attach('m1', monsterProfile);
+    const snap = mode === 'restore' ? a.serialize().snapshot : null;
+    const rev = mode === 'restore' ? a.attachedIds().revision : 0;
+    const payload = mode === 'attach' ? { ...monsterProfile }
+      : mode === 'swap' ? { ...monsterProfile, trait: 'berserk' }
+      : mode === 'record' ? { type: 'player_helped', characterId: 'm1', targetId: null, amount: 1, tick: 0 }
+      : mode === 'restore' ? { snapshot: snap, expectedRevision: rev } : { hostId: 'h' };
+    const proxy = new Proxy(payload, { ownKeys(t) { a.dispose(); return Reflect.ownKeys(t); } });
+    const r = mode === 'attach' ? a.attach('m2', proxy) : mode === 'swap' ? a.swapProfile('m1', proxy)
+      : mode === 'record' ? a.recordEvent(proxy) : mode === 'restore' ? a.restore(proxy) : a.init(proxy);
+    assert.equal(r.ok, false, mode); assert.equal(r.reason, 'DISPOSED', mode);
+    assert.equal(a.attach('z', monsterProfile).reason, 'DISPOSED', mode); // no resurrection
+  }
+  // reentry from inside snapshot trap: all mutators blocked
+  const a2 = readyAi(); a2.attach('m1', monsterProfile);
+  const inner = {};
+  const evil2 = new Proxy({ tick: 0, characters: [char('m1', 100, 100, 0, 0)] }, {
+    ownKeys(t) {
+      inner.attach = a2.attach('m2', monsterProfile).reason;
+      inner.swap = a2.swapProfile('m1', monsterProfile).reason;
+      inner.record = a2.recordEvent({ type: 'player_helped', characterId: 'm1', targetId: null, amount: 1, tick: 0 }).reason;
+      inner.detach = a2.detach('m1').reason;
+      inner.update = a2.update(1 / 60, { tick: 0, characters: [] }).reason;
+      return Reflect.ownKeys(t);
+    },
+  });
+  assert.equal(a2.update(1 / 60, evil2).ok, true);
+  assert.deepEqual(inner, { attach: 'REENTRANT', swap: 'REENTRANT', record: 'REENTRANT', detach: 'REENTRANT', update: 'REENTRANT' });
+});
+check('hold2: emit batch receipt, indeterminate failure, idempotent retry, event dedupe', () => {
+  let batches = 0; const seenBatchIds = [];
+  const ai = makeAi();
+  ai.init({ hostId: 'h', emitIntent: (r) => { batches += 1; seenBatchIds.push(r.batchId); throw new Error('host died'); } });
+  ai.attach('c1', prof2());
+  const state = { tick: 0, characters: [char('c1', 90, 100, 0, 0, [ent('e1', 90, 100, 2, 0, 10)])],
+    events: [{ eventId: 'ev-1', type: 'harmed_by', characterId: 'c1', targetId: 'e1', amount: 1, tick: 0 }], squad: null, boss: null };
+  const r1 = ai.update(1 / 60, state);
+  assert.equal(r1.ok, false); assert.equal(r1.reason, 'HOST_EMIT_FAILED');
+  assert.equal(r1.emitStatus, 'indeterminate'); assert.equal(r1.batchId, seenBatchIds[0]);
+  assert.equal(r1.intents.length, 1); // host can dedupe/apply by batchId
+  const r2 = ai.update(1 / 60, state); // identical retry: replay, no re-emit/re-apply
+  assert.equal(r2.replayed, true); assert.equal(r2.batchId, r1.batchId); assert.equal(batches, 1);
+  assert.equal(ai.memoryOf('c1').memory.eventsSeen, 1);
+  // same eventId in a later batch: duplicate skipped; conflict rejected
+  const later = { ...state, tick: 12 };
+  const ai2 = readyAi(); ai2.attach('c1', prof2());
+  assert.equal(ai2.update(1 / 60, state).duplicateEvents, 0);
+  assert.equal(ai2.update(1 / 60, later).duplicateEvents, 1);
+  assert.equal(ai2.memoryOf('c1').memory.eventsSeen, 1);
+  const conflict = { ...state, tick: 24, events: [{ eventId: 'ev-1', type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 }] };
+  assert.equal(ai2.update(1 / 60, conflict).reason, 'EVENT_ID_CONFLICT');
+  // legacy event without id: identical payload deduped across paths
+  const legacy = { type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 5 };
+  assert.equal(ai2.recordEvent(legacy).duplicate, false);
+  assert.equal(ai2.recordEvent(legacy).duplicate, true);
+  assert.equal(ai2.recordEvent({ eventId: 'ev-1', type: 'harmed_by', characterId: 'c1', targetId: 'e1', amount: 1, tick: 0 }).duplicate, true);
+  // duplicate inside one batch applied once
+  const ai3 = readyAi(); ai3.attach('c1', prof2());
+  const dupBatch = { tick: 0, characters: [char('c1', 90, 100, 0, 0)], events: [{ ...legacy, tick: 0 }, { ...legacy, tick: 0 }], squad: null, boss: null };
+  const rd = ai3.update(1 / 60, dupBatch);
+  assert.equal(rd.duplicateEvents, 1); assert.equal(ai3.memoryOf('c1').memory.eventsSeen, 1);
+});
+check('hold3: restore stale snapshot, cross-class, config mismatch, ledger survives', () => {
+  const ranger = { kind: 'companion', classId: 'ranger', role: 'ranger', tactic: 'focus', trait: 'sniper', aggression: 0.7, retreatHpRatio: 0.4, weights: { ...W } };
+  const warrior = { kind: 'companion', classId: 'warrior', role: 'melee', tactic: 'balanced', trait: 'berserk', aggression: 0.9, retreatHpRatio: 0.1, weights: { ...W } };
+  const src = readyAi(); src.attach('c1', warrior);
+  src.recordEvent({ eventId: 'ev-9', type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 });
+  const snap = src.serialize().snapshot;
+  const dst = readyAi(); dst.attach('c1', ranger);
+  assert.equal(dst.restore({ snapshot: snap, expectedRevision: dst.attachedIds().revision }).reason, 'CLASS_CHANGE_REQUIRES_REATTACH');
+  const fresh = readyAi();
+  assert.equal(fresh.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
+  assert.equal(fresh.recordEvent({ eventId: 'ev-9', type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 }).duplicate, true);
+  // stale: older snapshot into live module
+  const live = readyAi(); live.attach('c1', ranger);
+  const oldSnap = live.serialize().snapshot;
+  live.recordEvent({ type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 });
+  assert.equal(live.restore({ snapshot: oldSnap, expectedRevision: live.attachedIds().revision }).reason, 'STALE_SNAPSHOT');
+  assert.equal(live.restore({ snapshot: oldSnap, expectedRevision: 999 }).reason, 'STALE_REVISION');
+  // config binding: different seed module rejects
+  const other = makeAi({ seed: 999 }); other.init({ hostId: 'h' });
+  assert.equal(other.restore({ snapshot: snap, expectedRevision: 0 }).reason, 'SNAPSHOT_CONFIG_MISMATCH');
+});
+check('hold4: nested getter throw isolated at every level, state unchanged', () => {
+  const boom = (obj, key) => { Object.defineProperty(obj, key, { enumerable: true, get() { throw new Error('boom'); } }); return obj; };
+  const ai = readyAi(); ai.attach('c1', prof2());
+  const before = ai.attachedIds().revision;
+  const cases = [
+    () => ai.attach('x1', { ...prof2(), weights: boom({ ...W }, 'heal') }),
+    () => ai.swapProfile('c1', boom({ ...prof2() }, 'trait')),
+    () => ai.recordEvent(boom({ type: 'player_helped', characterId: 'c1', targetId: null, amount: 1, tick: 0 }, 'amount')),
+    () => ai.update(1 / 60, { tick: 0, characters: [boom(char('c1', 90, 100, 0, 0), 'hostiles')] }),
+    () => ai.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0, [boom(ent('e1', 90, 100, 1, 0), 'hp')])] }),
+    () => ai.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0, [], [], [boom(skill('s', 'damage', 2, 90), 'power')])] }),
+    () => ai.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0)], events: [], squad: boom({ focusTargetId: null, healerId: null, anchorX: 0, anchorY: 0 }, 'anchorX'), boss: null }),
+    () => ai.update(1 / 60, boom({ tick: 0, characters: [] }, 'tick')),
+  ];
+  for (const fn of cases) assert.equal(fn().ok, false);
+  const snap = JSON.parse(JSON.stringify(ai.serialize().snapshot));
+  snap.slots[0].memory = boom({ ...snap.slots[0].memory }, 'trust');
+  assert.equal(ai.restore({ snapshot: snap, expectedRevision: ai.attachedIds().revision }).ok, false);
+  assert.equal(ai.attachedIds().revision, before);
+  assert.equal(ai.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0)] }).ok, true);
+});
+check('hold5: explicit retreat beats squad/boss/grudge/morale/loot, berserk marked', () => {
+  const retreat = prof2({ tactic: 'retreat', aggression: 1, trait: 'hothead', role: 'brute' });
+  const squadState = (c) => ({ tick: 0, characters: [c], events: [],
+    squad: { focusTargetId: 'e1', healerId: 'healer', anchorX: 0, anchorY: 0 }, boss: null });
+  const a1 = readyAi(); a1.attach('c1', retreat);
+  assert.equal(a1.update(1 / 60, squadState(char('c1', 90, 100, 0, 0,
+    [ent('e1', 90, 100, 2, 0, 50)], [ent('healer', 80, 100, 1, 0)], [skill('sh', 'shield', 6, 50)]))).intents[0].state, 'ordered_retreat');
+  const a2 = readyAi(); a2.attach('c1', retreat);
+  assert.equal(a2.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 10, 10)], events: [],
+    squad: { focusTargetId: null, healerId: null, anchorX: 0, anchorY: 0 }, boss: null }).intents[0].state, 'ordered_retreat');
+  assert.equal(decide({ ...retreat, kind: 'monster' }, char('boss', 200, 1000, 0, 0, [ent('e1', 90, 100, 2, 0, 10)]),
+    {}, { events: [], squad: null, boss: { characterId: 'boss' } }).state, 'ordered_retreat');
+  assert.equal(decide(prof2({ tactic: 'retreat', trait: 'greedy', role: 'skirmisher' }),
+    char('c1', 90, 100, 0, 0, [], [], [], null, ent('loot1', 1, 1, 4, 0))).state, 'ordered_retreat');
+  const berserk = decide(prof2({ tactic: 'retreat', trait: 'berserk', role: 'brute', aggression: 1 }),
+    char('c1', 90, 100, 0, 0, [ent('e1', 90, 100, 2, 0, 50)]));
+  assert.notEqual(berserk.action, 'retreat'); assert.equal(berserk.orderIgnored, 'berserk');
+  // retreat bypasses think-wait and tick budget like death
+  const tight = readyAi({ tickBudget: 16 }); tight.attach('c1', retreat);
+  const many = [ent('a', 90, 100, 1, 0, 10), ent('b', 90, 100, 2, 0), ent('c', 90, 100, 3, 0), ent('d', 90, 100, 4, 0), ent('e', 90, 100, 5, 0)];
+  assert.equal(tight.update(1 / 60, { tick: 1, characters: [char('c1', 90, 100, 0, 0, many)] }).intents[0].state, 'ordered_retreat');
+});
+check('hold6: cached keep_intent revalidated (dead target / ready / range), valid kept', () => {
+  function farScene(enemy, skills) {
+    const ai = readyAi({ tickBudget: 100000, maxActors: 256, maxThinkPerTick: 16 });
+    const chars = [];
+    for (let i = 0; i < 129; i++) {
+      ai.attach('a' + String(i).padStart(3, '0'), prof2({ role: 'mage' }));
+      chars.push(char('a' + String(i).padStart(3, '0'), 90, 100, 0, 0, [ent('far', 90, 100, 60, 0, 10)]));
+    }
+    chars[0] = char('a000', 90, 100, 0, 0, [enemy], [], skills);
+    return { ai, chars };
+  }
+  // valid keep: chase far living target, move recomputed
+  {
+    const { ai, chars } = farScene(ent('e1', 90, 100, 30, 0, 10), []);
+    assert.equal(ai.update(1 / 60, { tick: 0, characters: chars }).intents[0].action, 'chase');
+    chars[0] = char('a000', 90, 100, 0, 0, [ent('e1', 90, 100, 0, 30, 10)]);
+    const kept = ai.update(1 / 60, { tick: 1, characters: chars }).intents[0];
+    assert.equal(kept.state, 'keep_intent'); assert.ok(kept.move.y > 0.99 && Math.abs(kept.move.x) < 0.01);
+  }
+  // dead target: stale, not kept
+  {
+    const { ai, chars } = farScene(ent('e1', 90, 100, 30, 0, 10), []);
+    ai.update(1 / 60, { tick: 0, characters: chars });
+    chars[0] = char('a000', 90, 100, 0, 0, [ent('e1', 0, 100, 30, 0, 10)]);
+    assert.equal(ai.update(1 / 60, { tick: 1, characters: chars }).intents[0].state, 'stale_intent');
+  }
+  // skill cooldown + out of range: stale
+  for (const variant of ['cooldown', 'range']) {
+    const { ai, chars } = farScene(ent('e1', 90, 100, 30, 0, 10), [skill('bolt', 'damage', 40, 90)]);
+    assert.equal(ai.update(1 / 60, { tick: 0, characters: chars }).intents[0].action, 'skill', variant);
+    chars[0] = variant === 'cooldown'
+      ? char('a000', 90, 100, 0, 0, [ent('e1', 90, 100, 30, 0, 10)], [], [skill('bolt', 'damage', 40, 90, false)])
+      : char('a000', 90, 100, 0, 0, [ent('e1', 90, 100, 50, 0, 10)], [], [skill('bolt', 'damage', 40, 90)]);
+    assert.equal(ai.update(1 / 60, { tick: 1, characters: chars }).intents[0].state, 'stale_intent', variant);
+  }
+});
+check('hold926: team loot overlap, selectable skills, oversized liveness, ops estimate', () => {
+  const overlap = readyAi(); overlap.attach('c1', prof2({ trait: 'greedy', role: 'skirmisher' }));
+  assert.equal(overlap.update(1 / 60, { tick: 0, characters: [char('c1', 90, 100, 0, 0,
+    [ent('x', 90, 100, 1, 0)], [], [], null, ent('x', 1, 1, 4, 0))] }).ok, false);
+  const picked = decide(prof2({ role: 'mage' }), char('m1', 100, 100, 0, 0,
+    [ent('e1', 100, 100, 20, 0, 10)], [], [skill('nuke', 'damage', 2, 200), skill('bolt', 'damage', 30, 90)]));
+  assert.equal(picked.skillId, 'bolt'); // in-range weaker beats out-of-range stronger
+  const healPicked = decide({ ...companionProfile, tactic: 'heal' }, char('c1', 90, 100, 0, 0,
+    [ent('e1', 90, 100, 9, 0, 10)], [ent('ally', 20, 100, 5, 0)],
+    [skill('bigmend', 'heal', 2, 200), skill('mend', 'heal', 6, 60)]));
+  assert.equal(healPicked.action, 'heal'); assert.equal(healPicked.skillId, 'mend');
+  const zeroPower = decide({ ...companionProfile, tactic: 'heal' }, char('c1', 90, 100, 0, 0,
+    [], [ent('ally', 20, 100, 2, 0)], [skill('mend', 'heal', 6, 0)]));
+  assert.notEqual(zeroPower.action, 'heal');
+  // alive actor whose ops exceed whole budget still decides (flagged)
+  const tight = readyAi({ tickBudget: 16 }); tight.attach('m1', monsterProfile);
+  const r = tight.update(1 / 60, { tick: 0, characters: [char('m1', 90, 100, 0, 0,
+    [ent('a', 90, 100, 1, 0, 10), ent('b', 90, 100, 2, 0), ent('c', 90, 100, 3, 0), ent('d', 90, 100, 4, 0), ent('e', 90, 100, 5, 0)])] });
+  assert.notEqual(r.intents[0].state, 'budget_deferred');
+  assert.equal(r.perf.overBudget, true); assert.equal(r.opsEstimated, true);
+  assert.ok(r.perf.snapshotOpsEstimate > 0 && r.perf.totalOpsEstimate >= r.opsUsed);
+});
+check('hold926: starvation bound + frame-rate independent think', () => {
+  const ai = readyAi({ tickBudget: 100000, maxActors: 128, maxThinkPerTick: 8 });
+  const chars = [];
+  for (let i = 0; i < 128; i++) { ai.attach('a' + i, monsterProfile); chars.push(char('a' + i, 90, 100, 0, 0, [ent('e', 90, 100, 2, 0, 10)])); }
+  const last = new Map(); const counts = new Map(); let maxWait = 0;
+  for (let t = 0; t < 240; t++) {
+    for (const intent of ai.update(1 / 60, { tick: t, characters: chars }).intents) {
+      if (intent.state === 'think_wait' || intent.state === 'budget_deferred') continue;
+      if (last.has(intent.characterId)) maxWait = Math.max(maxWait, t - last.get(intent.characterId));
+      last.set(intent.characterId, t);
+      counts.set(intent.characterId, (counts.get(intent.characterId) || 0) + 1);
+    }
+  }
+  console.log('  starvation: maxWait ' + maxWait + ' ticks, min decisions ' + Math.min(...counts.values()) + '/240 ticks');
+  assert.equal(counts.size, 128); assert.ok(maxWait <= 36, 'maxWait ' + maxWait);
+  // dt accumulation: 0.25s steps decide next tick; 1/60 steps wait
+  const fast = readyAi(); fast.attach('m1', monsterProfile);
+  const c = char('m1', 90, 100, 0, 0, [ent('e', 90, 100, 2, 0, 10)]);
+  fast.update(0.25, { tick: 0, characters: [c] });
+  assert.notEqual(fast.update(0.25, { tick: 1, characters: [c] }).intents[0].state, 'think_wait');
+  const slow = readyAi(); slow.attach('m1', monsterProfile);
+  slow.update(1 / 60, { tick: 0, characters: [c] });
+  assert.equal(slow.update(1 / 60, { tick: 1, characters: [c] }).intents[0].state, 'think_wait');
+});
+check('hold926 bench: 128 actors x 32 hostiles/32 allies steady-state p95 (node, not device FPS)', () => {
+  const ai = readyAi({ tickBudget: 100000, maxActors: 128, maxThinkPerTick: 16 });
+  const hostiles = Array.from({ length: 32 }, (_, i) => ent('e' + i, 50 + i, 100, 2 + (i % 8), i % 5, i * 3));
+  const allies = Array.from({ length: 32 }, (_, i) => ent('al' + i, 40 + i, 100, 1, i % 4, i));
+  const chars = [];
+  const gen = generateMercenaryProfiles({ seed: 3, count: 128 });
+  for (let i = 0; i < 128; i++) {
+    ai.attach('a' + i, gen.profiles[i].profile);
+    chars.push(char('a' + i, 80, 100, i % 8, i % 5, hostiles, allies,
+      [skill('dmg', 'damage', 6, 90), skill('heal1', 'heal', 6, 60), skill('shield1', 'shield', 6, 50)], 'e3', ent('loot1', 1, 1, 2, 2)));
+  }
+  let coldMs = 0;
+  for (let tick = 0; tick < 90; tick++) { // warmup: JIT + caches, excluded from samples
+    const t0 = performance.now();
+    assert.equal(ai.update(1 / 60, { tick, characters: chars }).ok, true);
+    if (tick === 0) coldMs = performance.now() - t0;
+  }
+  const times = [];
+  for (let tick = 90; tick < 690; tick++) {
+    const t0 = performance.now();
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    times.push(performance.now() - t0);
+    assert.equal(r.ok, true); assert.ok(r.perf.decided <= 16);
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(times.length * 0.5)]; const p95 = times[Math.floor(times.length * 0.95)];
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  console.log('  bench 128x(32+32) shared lists: cold ' + coldMs.toFixed(3) + 'ms, steady p50 ' + p50.toFixed(3) +
+    'ms p95 ' + p95.toFixed(3) + 'ms mean ' + mean.toFixed(3) + 'ms max ' + times[times.length - 1].toFixed(3) + 'ms (node, not device FPS)');
+  assert.ok(p50 < 8, 'p50 ' + p50);
+  assert.ok(p95 < 16, 'p95 ' + p95);
+});
+check('differentiation: 12 scenes x roster/generated, state-excluded + survival/win spread', () => {
+  const SK = [skill('dmg', 'damage', 6, 90), skill('heal1', 'heal', 6, 60), skill('shield1', 'shield', 6, 50)];
+  const scenes = [
+    (id) => char(id, 70, 100, 0, 0, [ent('weak', 15, 100, 2, 0, 5), ent('strong', 300, 300, 5, 0, 90), ent('far', 80, 100, 12, 0, 20), ent('near', 60, 100, 1, 0, 30)], [ent('hero', 45, 100, 1, 1, 80), ent('ally2', 85, 100, 3, 3, 0)], SK, 'strong', ent('loot1', 1, 1, 2, 2, 0)),
+    (id) => char(id, 90, 100, 0, 0, [ent('far', 80, 100, 20, 0, 20), ent('farweak', 10, 100, 25, 0, 0)], [ent('hero', 90, 100, 1, 1, 0)], SK),
+    (id) => char(id, 18, 100, 0, 0, [ent('near', 80, 100, 1, 0, 60), ent('weak', 10, 100, 3, 0, 0)], [ent('hero', 60, 100, 2, 0, 40)], SK),
+    (id) => char(id, 90, 100, 0, 0, [ent('e1', 90, 100, 4, 0, 70)], [ent('hero', 8, 100, 2, 0, 80), ent('ally2', 90, 100, 3, 0, 0)], SK, 'hero'),
+    (id) => char(id, 90, 100, 0, 0, [ent('weak', 5, 100, 1, 0, 0)], [ent('hero', 90, 100, 1, 1, 0)], SK, null, ent('loot1', 1, 1, -3, 0)),
+    (id) => char(id, 70, 100, 0, 0, [ent('weak', 15, 100, 2, 0, 5), ent('strong', 300, 300, 5, 0, 90)], [ent('hero', 45, 100, 1, 1, 80)], [], 'strong'),
+    (id) => char(id, 70, 100, 0, 0, [ent('weak', 15, 100, 2, 0, 5), ent('strong', 300, 300, 5, 0, 90)], [ent('hero', 45, 100, 1, 1, 80)], SK.map((s) => ({ ...s, ready: false })), 'strong', ent('loot1', 1, 1, 2, 2, 0)),
+    (id) => char(id, 60, 100, 0, 0, [ent('e1', 90, 100, 3, 0, 50), ent('e2', 90, 100, 4, 0, 50), ent('e3', 90, 100, 5, 0, 50), ent('weak', 10, 100, 2, 0, 0)], [ent('dead1', 0, 100, 1, 0), ent('hero', 50, 100, 1, 1, 60)], SK),
+    (id) => char(id, 90, 100, 0, 0, [ent('boss', 500, 500, 4, 0, 99)], [ent('hero', 90, 100, 1, 1, 0)], SK, 'boss'),
+    (id) => char(id, 90, 100, 0, 0, [ent('w1', 10, 100, 1, 0, 0), ent('w2', 20, 100, 2, 0, 0), ent('w3', 30, 100, 3, 0, 0), ent('w4', 90, 100, 6, 0, 10)], [ent('hero', 90, 100, 1, 1, 0)], SK, null, ent('loot1', 1, 1, 5, 5, 0)),
+    (id) => char(id, 90, 100, 0, 0, [], [ent('hero', 30, 100, 2, 0, 0)], SK, null, ent('loot1', 1, 1, 3, 0, 0)),
+    (id) => char(id, 70, 100, 0, 0, [ent('weak', 15, 100, 2, 0, 5), ent('strong', 300, 300, 5, 0, 90)], [ent('hero', 45, 100, 1, 1, 80)], SK, 'weak'),
+  ];
+  function profileSignatures(profiles) {
+    const perProfile = profiles.map(() => []);
+    for (const build of scenes) {
+      const ai = readyAi({ tickBudget: 100000, maxActors: 128 });
+      const chars = profiles.map((p, i) => { ai.attach('m' + i, p); return build('m' + i); });
+      const got = new Map();
+      for (let t = 0; t < 60 && got.size < profiles.length; t++) {
+        for (const intent of ai.update(1 / 60, { tick: t, characters: chars }).intents) {
+          if (intent.state === 'think_wait' || intent.state === 'budget_deferred') continue;
+          if (!got.has(intent.characterId)) got.set(intent.characterId, intent);
+        }
+      }
+      assert.equal(got.size, profiles.length);
+      profiles.forEach((p, i) => {
+        const intent = got.get('m' + i); const c = chars[i];
+        perProfile[i].push(intent.action + '/' + intent.targetId + '/' + intent.skillId + '/' +
+          (intent.move ? intent.move.x + ',' + intent.move.y : '-')); // state excluded
+        const target = [...c.hostiles, ...c.allies].find((e) => e.id === intent.targetId);
+        const d = target ? Math.hypot(c.x - target.x, c.y - target.y) : null;
+        if (intent.action === 'attack' && d !== null) assert.ok(d <= BASIC_RANGE[p.role] + 1e-9, 'attack range ' + p.trait);
+        if (['skill', 'heal', 'protect'].includes(intent.action)) {
+          const k = c.skills.find((x) => x.id === intent.skillId);
+          assert.ok(k && k.ready && k.power > 0 && (d === null || d <= k.range), 'skill selectable ' + p.trait);
+        }
+      });
+    }
+    return new Set(perProfile.map((a) => a.join('|'))).size;
+  }
+  const rosterDistinct = profileSignatures(MERCENARY_ROSTER.map((r) => r.profile));
+  const genDistinct = profileSignatures(generateMercenaryProfiles({ seed: 99, count: 64 }).profiles.map((x) => x.profile));
+  console.log('  differentiation 12 scenes: roster signatures ' + rosterDistinct + '/45, generated ' + genDistinct + '/64');
+  assert.ok(rosterDistinct >= 30, 'roster ' + rosterDistinct);
+  assert.ok(genDistinct >= 30, 'generated ' + genDistinct);
+  // Host-executed survival/win simulation across 3 encounters.
+  function sim(profile, enc) {
+    const ai = readyAi({ tickBudget: 100000, maxActors: 4 });
+    ai.attach('merc', profile);
+    let hp = 100; let allyHp = enc.allyHp; let x = 0;
+    const enemies = enc.enemies.map((e) => ({ ...e }));
+    for (let tick = 0; tick < 600; tick++) {
+      if (tick % 12 === 0) {
+        const c = char('merc', Math.max(0, hp), 100, x, 0,
+          enemies.filter((e) => e.hp > 0).map((e) => ent(e.id, Math.max(0, e.hp), e.maxHp, e.x, 0, e.threat)),
+          [ent('ally', Math.max(0, allyHp), 100, x + 1, 1, 50)], SK, 'ally', enc.loot ? ent('loot1', 1, 1, x - 3, 0) : null);
+        const intent = ai.update(1 / 60, { tick, characters: [c] }).intents[0];
+        const e = enemies.find((en) => en.id === intent.targetId);
+        if (intent.action === 'attack' && e && Math.abs(e.x - x) <= BASIC_RANGE[profile.role]) e.hp -= 12;
+        if (intent.action === 'skill' && e) e.hp -= 45;
+        if (intent.action === 'heal') allyHp = Math.min(100, allyHp + 40);
+        if ((intent.action === 'chase' || intent.action === 'retreat') && intent.move) x += intent.move.x * 1.2;
+      }
+      for (const e of enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.abs(e.x - x) > 1.6) e.x += Math.sign(x - e.x) * 0.03; else hp -= enc.dmg / 60;
+        if (allyHp > 0 && Math.abs(e.x - (x + 1)) <= 2) allyHp -= enc.dmg / 120;
+      }
+      if (hp <= 0) return [0, tick, 0, Math.max(0, Math.round(allyHp))];
+      if (enemies.every((e) => e.hp <= 0)) return [1, tick, Math.round(hp), Math.max(0, Math.round(allyHp))];
+    }
+    return [0, 600, Math.round(hp), Math.max(0, Math.round(allyHp))];
+  }
+  const encs = [
+    { allyHp: 60, dmg: 14, enemies: [{ id: 'e1', hp: 60, maxHp: 60, x: 3, threat: 30 }, { id: 'e2', hp: 40, maxHp: 40, x: 6, threat: 10 }] },
+    { allyHp: 30, dmg: 22, enemies: [{ id: 'boss', hp: 220, maxHp: 220, x: 4, threat: 90 }] },
+    { allyHp: 90, dmg: 10, loot: true, enemies: [{ id: 'w1', hp: 25, maxHp: 25, x: 2, threat: 0 }, { id: 'w2', hp: 25, maxHp: 25, x: 4, threat: 0 }, { id: 'w3', hp: 60, maxHp: 60, x: 7, threat: 40 }] },
+  ];
+  for (const [label, profiles] of [['roster', MERCENARY_ROSTER.map((r) => r.profile)],
+      ['generated', generateMercenaryProfiles({ seed: 99, count: 64 }).profiles.map((x) => x.profile)]]) {
+    const outcomes = profiles.map((p) => encs.map((e) => sim(p, e)));
+    const tuples = new Set(outcomes.map((o) => JSON.stringify(o))).size;
+    const wins = outcomes.map((o) => o.reduce((a, b) => a + b[0], 0));
+    console.log('  sim ' + label + ': outcome tuples ' + tuples + '/' + profiles.length +
+      ', wins ' + Math.min(...wins) + '-' + Math.max(...wins) + ' of 3');
+    assert.ok(tuples >= 20, label + ' tuples ' + tuples);
+    assert.ok(Math.max(...wins) > Math.min(...wins), label + ' win spread');
+  }
+});
+
+// --- v2.2 squads: regular troops 3-per-AI, companions/boss individual ---
+const mini = (id, hp, maxHp, x, y) => ({ id, hp, maxHp, x, y });
+const squadScene = (leaderHp = 90) => [
+  char('t1', leaderHp, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]),
+  mini('t2', 90, 100, -1.2, 0.8),
+  mini('t3', 90, 100, 10, 10),
+];
+check('squad: one decision yields 3 offset intents, minimal member rows, personality diverges', () => {
+  assert.equal(SQUAD_SIZE, 3);
+  assert.deepEqual(planSquads(['a', 'b', 'c', 'd', 'e', 'f', 'g']).groups, [['a', 'b', 'c'], ['d', 'e', 'f'], ['g']]);
+  assert.equal(planSquads(['a', 'a']).ok, false);
+  for (const [name, profile] of Object.entries(SQUAD_PRESETS)) {
+    const a = readyAi(); assert.equal(a.attachSquad('sq', profile, ['x1', 'x2', 'x3']).ok, true, name);
+  }
+  const ai = readyAi();
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']).leaderId, 't1');
+  const r = ai.update(1 / 60, { tick: 0, characters: squadScene() });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.perf.decided, 1); assert.equal(r.perf.squadDecisions, 1);
+  assert.equal(r.perf.aiUnits, 1); assert.equal(r.perf.squadMembers, 3);
+  assert.equal(r.intents.length, 3);
+  const [leader, m2, m3] = r.intents;
+  assert.equal(leader.squadRole, 'leader'); assert.equal(leader.action, 'attack'); assert.equal(leader.targetId, 'e1');
+  assert.deepEqual(leader.offset, SQUAD_OFFSETS[0]); assert.deepEqual(m2.offset, SQUAD_OFFSETS[1]);
+  assert.equal(m2.targetId, 'e1'); assert.equal(m2.bark, null);
+  assert.equal(m3.state, 'squad_formation'); assert.equal(m3.targetId, 't1'); assert.ok(m3.move.x < 0 && m3.move.y < 0);
+  assert.ok(r.intents.every((i) => i.squadId === 'sq1' && i.leaderId === 't1' && i.morale === leader.morale));
+  // same scene, different squad personality -> different leader order, members mirror it
+  const run = (profile) => {
+    const a = readyAi(); a.attachSquad('sq', profile, ['t1', 't2', 't3']);
+    return a.update(1 / 60, { tick: 0, characters: [
+      char('t1', 70, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]),
+      mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8)] }).intents;
+  };
+  const coward = run(SQUAD_PRESETS.coward_militia);
+  const zealot = run(SQUAD_PRESETS.zealot_cult);
+  assert.equal(coward[0].action, 'retreat');
+  assert.ok(coward.every((i) => i.action === 'retreat')); // retreat mirrors to all members
+  assert.notEqual(zealot[0].action, 'retreat');
+  // missing member row: leader still decides, missing member holds
+  const partial = ai.update(1 / 60, { tick: 12, characters: [
+    char('t1', 90, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]), mini('t2', 90, 100, -1.2, 0.8)] });
+  assert.equal(partial.intents.length, 3);
+  assert.equal(partial.intents[2].reason, 'MISSING_STATE');
+  assert.equal(partial.intents[0].action, 'attack');
+  const full = squadMoraleFor(SQUAD_PRESETS.cautious_skirmish,
+    { livingMembers: 3, totalMembers: 3, livingHostiles: 1, livingAllies: 0 }, null).morale;
+  const hurt = squadMoraleFor(SQUAD_PRESETS.cautious_skirmish,
+    { livingMembers: 1, totalMembers: 3, livingHostiles: 6, livingAllies: 0 }, null).morale;
+  assert.ok(hurt < full, full + ' -> ' + hurt);
+});
+check('squad offset: chase target+offset, attack in range, skill stays leader-only', () => {
+  const ai = readyAi(); ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']);
+  const chase = ai.update(1 / 60, { tick: 0, characters: [
+    char('t1', 90, 100, 0, 0, [ent('e1', 90, 100, 10, 0, 50)]),
+    mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8)] }).intents;
+  assert.equal(chase[0].action, 'chase');
+  assert.equal(chase[1].action, 'chase'); assert.equal(chase[1].targetId, 'e1');
+  assert.ok(chase[1].move.x > 0.99 && Math.abs(chase[1].move.y) < 0.01); // toward e1+offset, offset kept
+  const ai2 = readyAi(); ai2.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']);
+  const strike = ai2.update(1 / 60, { tick: 0, characters: [
+    char('t1', 90, 100, 0, 0, [ent('e1', 90, 100, -0.5, 0, 50)], [], [skill('smash', 'damage', 6, 90)]),
+    mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8)] }).intents;
+  assert.equal(strike[0].action, 'skill'); assert.equal(strike[0].skillId, 'smash');
+  assert.equal(strike[1].action, 'attack'); assert.equal(strike[1].targetId, 'e1'); assert.equal(strike[1].skillId, null);
+});
+check('squad succession: leader death deterministic, persists, member death drops morale', () => {
+  const ai = readyAi(); ai.attachSquad('sq1', SQUAD_PRESETS.cautious_skirmish, ['t1', 't2', 't3']);
+  const full = ai.update(1 / 60, { tick: 0, characters: squadScene() });
+  const moraleFull = full.intents[0].morale;
+  const r = ai.update(0.25, { tick: 12, characters: [
+    mini('t1', 0, 100, 0, 0),
+    char('t2', 90, 100, -1.2, 0.8, [ent('e1', 90, 100, 0, 0, 50), ent('e2', 90, 100, 3, 0, 50)]),
+    mini('t3', 90, 100, -1.2, -0.8)] });
+  assert.equal(ai.squadInfo('sq1').leaderId, 't2');
+  assert.equal(r.intents[0].action, 'dead'); assert.equal(r.intents[0].squadRole, 'member');
+  assert.equal(r.intents[1].squadRole, 'leader'); assert.ok(r.intents.every((i) => i.leaderId === 't2'));
+  assert.ok(r.intents[1].morale < moraleFull, moraleFull + ' -> ' + r.intents[1].morale);
+  // revived ex-leader does not flip leadership back
+  ai.update(0.25, { tick: 24, characters: [
+    mini('t1', 90, 100, 0, 0),
+    char('t2', 90, 100, -1.2, 0.8, [ent('e1', 90, 100, 0, 0, 50)]),
+    mini('t3', 90, 100, -1.2, -0.8)] });
+  assert.equal(ai.squadInfo('sq1').leaderId, 't2');
+  // leader + successor dead -> last member leads
+  ai.update(0.25, { tick: 36, characters: [
+    mini('t1', 0, 100, 0, 0), mini('t2', 0, 100, 0, 0),
+    char('t3', 90, 100, -1.2, -0.8, [ent('e1', 90, 100, 0, 0, 50)])] });
+  assert.equal(ai.squadInfo('sq1').leaderId, 't3');
+});
+check('squad dissolved: annihilation, no intents after, members freed, cleanup', () => {
+  const ai = readyAi(); ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']);
+  const r = ai.update(1 / 60, { tick: 0, characters: [mini('t1', 0, 100, 0, 0), mini('t2', 0, 100, 1, 0), mini('t3', 0, 100, 2, 0)] });
+  assert.equal(r.intents.length, 3);
+  assert.ok(r.intents.every((i) => i.action === 'dead' && i.squadState === 'dissolved'));
+  assert.equal(ai.squadInfo('sq1').dissolved, true);
+  assert.equal(ai.attachedSquads().aiUnits, 0);
+  const after = ai.update(1 / 60, { tick: 12, characters: [mini('t1', 0, 100, 0, 0), mini('t2', 0, 100, 1, 0), mini('t3', 0, 100, 2, 0)] });
+  assert.equal(after.ok, true); assert.equal(after.intents.length, 0); // dissolved: no further intents
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['u1', 'u2', 'u3']).reason, 'ALREADY_ATTACHED');
+  assert.equal(ai.attach('t1', monsterProfile).ok, true); // member id freed
+  assert.equal(ai.detachSquad('sq1').ok, true);
+  assert.equal(ai.squadInfo('sq1').reason, 'NOT_ATTACHED');
+});
+check('squad morale collapse vs fearless, explicit retreat priority, berserk ignores order', () => {
+  const scene = () => [
+    char('t1', 90, 100, 0, 0, Array.from({ length: 6 }, (_, i) => ent('e' + i, 90, 100, 2 + i, 0, 50))),
+    mini('t2', 0, 100, -1.2, 0.8), mini('t3', 0, 100, -1.2, -0.8)];
+  const coward = readyAi(); coward.attachSquad('sq', SQUAD_PRESETS.coward_militia, ['t1', 't2', 't3']);
+  const broken = coward.update(1 / 60, { tick: 0, characters: scene() }).intents;
+  assert.equal(broken[0].state, 'squad_morale_break'); assert.equal(broken[0].action, 'retreat');
+  assert.ok(broken[0].morale < 0.25);
+  assert.equal(broken[1].action, 'dead');
+  const zealot = readyAi(); zealot.attachSquad('sq', SQUAD_PRESETS.zealot_cult, ['t1', 't2', 't3']);
+  assert.notEqual(zealot.update(1 / 60, { tick: 0, characters: scene() }).intents[0].state, 'squad_morale_break');
+  const ordered = readyAi();
+  ordered.attachSquad('sq', { ...SQUAD_PRESETS.disciplined_line, tactic: 'retreat', trait: 'hothead', role: 'brute' }, ['t1', 't2', 't3']);
+  const retreat = ordered.update(1 / 60, { tick: 1, characters: [
+    char('t1', 90, 100, 0, 0, [ent('e1', 90, 100, 2, 0, 50)], [], [], null, ent('loot1', 1, 1, 3, 0)),
+    mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8)] }).intents; // tick 1: retreat bypasses think stagger
+  assert.ok(retreat.every((i) => i.action === 'retreat' && i.state === 'ordered_retreat'));
+  // explicit retreat wins even when the leader row is missing
+  const leaderless = readyAi();
+  leaderless.attachSquad('sq', { ...SQUAD_PRESETS.disciplined_line, tactic: 'retreat' }, ['t1', 't2', 't3']);
+  const ll = leaderless.update(1 / 60, { tick: 0, characters: [
+    char('t2', 90, 100, 0, 0, [ent('e1', 90, 100, 2, 0, 50)]), mini('t3', 90, 100, -1.2, -0.8)] }).intents;
+  assert.equal(ll[0].reason, 'MISSING_STATE');
+  assert.ok(ll.slice(1).every((i) => i.action === 'retreat' && i.state === 'ordered_retreat'));
+  const berserk = readyAi();
+  berserk.attachSquad('sq', { ...SQUAD_PRESETS.reckless_charge, tactic: 'retreat', trait: 'berserk' }, ['t1', 't2', 't3']);
+  const ignored = berserk.update(0.25, { tick: 0, characters: squadScene() }).intents;
+  assert.notEqual(ignored[0].action, 'retreat'); assert.equal(ignored[0].orderIgnored, 'berserk');
+});
+check('squad mixed with individual companion and boss: units counted, roles separate', () => {
+  const ai = readyAi({ maxActors: 8 });
+  ai.attach('c1', companionProfile);
+  ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']);
+  ai.attach('boss', monsterProfile);
+  const r = ai.update(0.25, { tick: 0, characters: [
+    char('c1', 100, 100, 0, 5, [ent('e9', 100, 100, 5, 5, 50)], [ent('ally', 20, 100, 2, 5)], [skill('mend', 'heal', 6, 80)]),
+    char('t1', 90, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]),
+    mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8),
+    char('boss', 500, 1000, 20, 0, [ent('weak', 10, 100, 22, 0, 0), ent('strong', 300, 300, 23, 0, 90)], [], [skill('dmg', 'damage', 6, 90)])],
+    events: [], squad: null, boss: { characterId: 'boss' } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.perf.aiUnits, 3); assert.equal(r.perf.decided, 3); assert.equal(r.perf.squadDecisions, 1);
+  assert.equal(r.intents.length, 5);
+  const byId = Object.fromEntries(r.intents.map((i) => [i.characterId, i]));
+  assert.equal(byId.c1.action, 'heal'); assert.equal(byId.c1.squadId, undefined);
+  assert.equal(byId.boss.state, 'boss_phase2'); assert.equal(byId.boss.bossPhase, 2);
+  assert.equal(byId.t1.squadRole, 'leader'); assert.equal(byId.t2.targetId, 'e1');
+});
+check('squad attach/detach/replace/remove/swap/cap: atomic, succession on remove', () => {
+  const ai = readyAi({ maxActors: 2 });
+  ai.attach('solo', monsterProfile);
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['a', 'b', 'c', 'd']).ok, false); // >3
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['a', 'a', 'b']).ok, false); // dup
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['solo', 'b', 'c']).reason, 'ALREADY_ATTACHED');
+  assert.deepEqual(ai.attachedSquads().squads, []); // atomic: nothing attached
+  assert.equal(ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['a', 'b', 'c']).ok, true);
+  assert.equal(ai.attachSquad('sq2', SQUAD_PRESETS.disciplined_line, ['d', 'e', 'f']).reason, 'MAX_ACTORS'); // units cap
+  assert.equal(ai.attach('a', monsterProfile).reason, 'ALREADY_ATTACHED');
+  assert.equal(ai.swapProfile('a', monsterProfile).reason, 'SQUAD_MEMBER');
+  assert.equal(ai.replaceSquadMember('sq1', 'c', 'c2').ok, true);
+  assert.deepEqual(ai.squadInfo('sq1').memberIds, ['a', 'b', 'c2']);
+  assert.equal(ai.replaceSquadMember('sq1', 'a', 'a2').leaderId, 'a2'); // replacement inherits leader slot
+  assert.equal(ai.removeSquadMember('sq1', 'a2').leaderId, 'b'); // succession on remove
+  assert.equal(ai.swapSquadProfile('sq1', SQUAD_PRESETS.zealot_cult).ok, true);
+  const rangerSquad = { kind: 'companion', classId: 'ranger', role: 'ranger', tactic: 'focus', trait: 'sniper', aggression: 0.7, retreatHpRatio: 0.4, weights: { ...W } };
+  assert.equal(ai.swapSquadProfile('sq1', rangerSquad).reason, 'CLASS_CHANGE_REQUIRES_REATTACH');
+  assert.equal(ai.detach('b').kind, 'squad_member');
+  const last = ai.detach('c2');
+  assert.equal(last.squadRemoved, true); assert.equal(ai.squadInfo('sq1').reason, 'NOT_ATTACHED');
+  assert.equal(ai.attachSquad('sq9', SQUAD_PRESETS.disciplined_line, ['x', 'y', 'z']).ok, true);
+  assert.equal(ai.detach('sq9').kind, 'squad');
+  assert.equal(ai.detachSquad('sq9').reason, 'NOT_ATTACHED');
+});
+check('squad think/budget: one slot per squad, deferred members hold, retreat bypasses', () => {
+  const ai = readyAi({ tickBudget: 100000, maxActors: 8, maxThinkPerTick: 1 });
+  for (let n = 0; n < 3; n++) ai.attachSquad('sq' + n, SQUAD_PRESETS.disciplined_line, ['a' + n, 'b' + n, 'c' + n]);
+  const chars = [];
+  for (let n = 0; n < 3; n++) {
+    chars.push(char('a' + n, 90, 100, 0, 0, [ent('e1', 90, 100, 1, 0, 50)]));
+    chars.push(mini('b' + n, 90, 100, -1.2, 0.8), mini('c' + n, 90, 100, -1.2, -0.8));
+  }
+  const r = ai.update(0.25, { tick: 0, characters: chars });
+  assert.equal(r.perf.decided, 1); assert.equal(r.perf.deferred ?? r.deferred, 2);
+  assert.equal(r.intents.filter((i) => i.state === 'budget_deferred').length, 6);
+  const tight = readyAi({ tickBudget: 16 });
+  tight.attachSquad('sq', { ...SQUAD_PRESETS.disciplined_line, tactic: 'retreat' }, ['t1', 't2', 't3']);
+  const many = Array.from({ length: 8 }, (_, i) => ent('e' + i, 90, 100, 1 + i, 0, 10));
+  const rr = tight.update(1 / 60, { tick: 1, characters: [
+    char('t1', 90, 100, 0, 0, many), mini('t2', 90, 100, -1.2, 0.8), mini('t3', 90, 100, -1.2, -0.8)] });
+  assert.ok(rr.intents.every((i) => i.state === 'ordered_retreat'));
+});
+check('squad hostile inputs + event dedupe + serialize/restore roundtrip', () => {
+  const ai = readyAi(); ai.attachSquad('sq1', SQUAD_PRESETS.disciplined_line, ['t1', 't2', 't3']);
+  const evilMembers = ['u1', 'u2'];
+  Object.defineProperty(evilMembers, '1', { enumerable: true, get() { throw new Error('boom'); } });
+  assert.equal(ai.attachSquad('sq2', SQUAD_PRESETS.disciplined_line, evilMembers).ok, false);
+  const evilRow = mini('t2', 90, 100, 0, 0);
+  Object.defineProperty(evilRow, 'hp', { enumerable: true, get() { throw new Error('boom'); } });
+  assert.equal(ai.update(1 / 60, { tick: 0, characters: [char('t1', 90, 100, 0, 0), evilRow, mini('t3', 90, 100, 0, 0)] }).ok, false);
+  // own member listed as hostile: inconsistent state fails closed
+  assert.equal(ai.update(1 / 60, { tick: 0, characters: [
+    char('t1', 90, 100, 0, 0, [ent('t2', 90, 100, 1, 0, 50)]), mini('t2', 90, 100, 0, 0), mini('t3', 90, 100, 0, 0)] }).ok, false);
+  // minimal row for a non-member is not a character row
+  assert.equal(ai.update(1 / 60, { tick: 0, characters: [mini('ghost', 90, 100, 0, 0)] }).ok, false);
+  // events to a member apply once to squad memory, duplicates deduped
+  const ev = { eventId: 'sq-ev-1', type: 'player_helped', characterId: 't2', targetId: null, amount: 1, tick: 0 };
+  assert.equal(ai.recordEvent(ev).duplicate, false);
+  assert.equal(ai.recordEvent(ev).duplicate, true);
+  assert.ok(ai.memoryOf('sq1').memory.affinity > 0);
+  assert.equal(ai.memoryOf('t3').memory.eventsSeen, 1);
+  const state = { tick: 0, characters: squadScene(),
+    events: [{ eventId: 'sq-ev-2', type: 'harmed_by', characterId: 't1', targetId: 'e1', amount: 1, tick: 0 }],
+    squad: null, boss: null };
+  const r1 = ai.update(1 / 60, state);
+  assert.equal(r1.ok, true);
+  const r2 = ai.update(1 / 60, state);
+  assert.equal(r2.replayed, true); assert.equal(r2.batchId, r1.batchId);
+  assert.equal(ai.memoryOf('sq1').memory.eventsSeen, 2);
+  // serialize/restore keeps squad roster, leader, memory; tamper rejected
+  const snap = ai.serialize().snapshot;
+  assert.equal(snap.version, '2.2.0');
+  const ai2 = readyAi();
+  assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
+  assert.deepEqual(ai2.squadInfo('sq1').memberIds, ['t1', 't2', 't3']);
+  assert.equal(ai2.squadInfo('sq1').leaderId, 't1');
+  assert.ok(ai2.memoryOf('sq1').memory.affinity > 0);
+  assert.equal(ai2.recordEvent(ev).duplicate, true); // ledger survives restore
+  const tampered = JSON.parse(JSON.stringify(snap));
+  tampered.squads[0].leaderId = 't2';
+  const ai3 = readyAi();
+  assert.equal(ai3.restore({ snapshot: tampered, expectedRevision: 0 }).ok, false);
+  assert.deepEqual(ai3.attachedSquads().squads, []);
+  // dispose during attachSquad snapshot aborts, no resurrection
+  const ai4 = readyAi();
+  const evilProfile = new Proxy({ ...SQUAD_PRESETS.disciplined_line, weights: { ...W } },
+    { ownKeys(t) { ai4.dispose(); return Reflect.ownKeys(t); } });
+  assert.equal(ai4.attachSquad('sqx', evilProfile, ['a', 'b', 'c']).reason, 'DISPOSED');
+  assert.equal(ai4.attachSquad('sqy', SQUAD_PRESETS.disciplined_line, ['a', 'b', 'c']).reason, 'DISPOSED');
+});
+check('squad bench: 384 troops = 128 squads steady-state p95 (node, not device FPS)', () => {
+  const ai = readyAi({ tickBudget: 100000, maxActors: 128, maxThinkPerTick: 16 });
+  const hostiles = Array.from({ length: 32 }, (_, i) => ent('e' + i, 50 + i, 100, 2 + (i % 8), i % 5, i * 3));
+  const allies = Array.from({ length: 32 }, (_, i) => ent('al' + i, 40 + i, 100, 1, i % 4, i));
+  const presets = Object.values(SQUAD_PRESETS);
+  const chars = [];
+  for (let n = 0; n < 128; n++) {
+    ai.attachSquad('sq' + n, presets[n % presets.length], ['t' + n + 'a', 't' + n + 'b', 't' + n + 'c']);
+    chars.push(char('t' + n + 'a', 80, 100, n % 8, n % 5, hostiles, allies,
+      [skill('dmg', 'damage', 6, 90)], 'e3', ent('loot1', 1, 1, 2, 2)));
+    chars.push(mini('t' + n + 'b', 80, 100, (n % 8) - 1.2, (n % 5) + 0.8));
+    chars.push(mini('t' + n + 'c', 80, 100, (n % 8) - 1.2, (n % 5) - 0.8));
+  }
+  for (let tick = 0; tick < 90; tick++) assert.equal(ai.update(1 / 60, { tick, characters: chars }).ok, true);
+  const times = []; let decidedSum = 0;
+  for (let tick = 90; tick < 690; tick++) {
+    const t0 = performance.now();
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    times.push(performance.now() - t0);
+    assert.equal(r.intents.length, 384);
+    assert.ok(r.perf.decided <= 16 && r.perf.squadDecisions <= 16);
+    decidedSum += r.perf.decided;
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(times.length * 0.5)]; const p95 = times[Math.floor(times.length * 0.95)];
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  console.log('  bench 384 troops/128 squads: p50 ' + p50.toFixed(3) + 'ms p95 ' + p95.toFixed(3) +
+    'ms mean ' + mean.toFixed(3) + 'ms max ' + times[times.length - 1].toFixed(3) +
+    'ms, avg decided/tick ' + (decidedSum / times.length).toFixed(1) + ' (node, not device FPS)');
+  assert.ok(p50 < 8, 'p50 ' + p50);
+  assert.ok(p95 < 16, 'p95 ' + p95);
+});
+
+check('bench distinct lists: 128 actors, per-actor hostiles/allies arrays, steady p95 (node)', () => {
+  // Worst case for snapshot cost: no shared arrays for the identity cache.
+  const ai = readyAi({ tickBudget: 100000, maxActors: 128, maxThinkPerTick: 16 });
+  const gen = generateMercenaryProfiles({ seed: 3, count: 128 });
+  const chars = [];
+  for (let i = 0; i < 128; i++) {
+    ai.attach('a' + i, gen.profiles[i].profile);
+    chars.push(char('a' + i, 80, 100, i % 8, i % 5,
+      Array.from({ length: 32 }, (_, j) => ent('e' + j, 50 + j, 100, 2 + (j % 8), j % 5, j * 3)),
+      Array.from({ length: 32 }, (_, j) => ent('al' + j, 40 + j, 100, 1, j % 4, j)),
+      [skill('dmg', 'damage', 6, 90), skill('heal1', 'heal', 6, 60), skill('shield1', 'shield', 6, 50)],
+      'e3', ent('loot1', 1, 1, 2, 2)));
+  }
+  for (let tick = 0; tick < 90; tick++) assert.equal(ai.update(1 / 60, { tick, characters: chars }).ok, true);
+  const times = [];
+  for (let tick = 90; tick < 690; tick++) {
+    const t0 = performance.now();
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    times.push(performance.now() - t0);
+    assert.equal(r.ok, true); assert.ok(r.perf.decided <= 16);
+  }
+  times.sort((a, b) => a - b);
+  const p50 = times[Math.floor(times.length * 0.5)]; const p95 = times[Math.floor(times.length * 0.95)];
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  console.log('  bench 128x(32+32) distinct lists: p50 ' + p50.toFixed(3) + 'ms p95 ' + p95.toFixed(3) +
+    'ms mean ' + mean.toFixed(3) + 'ms max ' + times[times.length - 1].toFixed(3) + 'ms (node, not device FPS)');
+  assert.ok(p50 < 8, 'p50 ' + p50);
+  assert.ok(p95 < 16, 'p95 ' + p95);
 });
 
 console.log('\n' + passed + '/' + passed + ' PASS');

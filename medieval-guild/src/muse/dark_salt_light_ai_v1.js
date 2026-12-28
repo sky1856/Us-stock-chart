@@ -1,32 +1,16 @@
-// dark_salt_light_ai_v1.js
-//
-// Dark Salt lightweight character AI — transplantable pure-logic module.
-// NOT an LLM, no network, no DOM, zero imports (host injects ctx/deps).
-//
-// Design: utility AI + behaviour-tree/state-machine hybrid, deterministic
-// (seeded hash jitter, Math.random is never used), tick-budget capped for
-// web / iPhone. The module only DECIDES and returns intents; the host
-// executes movement/combat. Character state stays host-owned; per-
-// character AI state (profile, think stagger) is isolated inside.
-//
-// Transplant lifecycle (DarkChoco block spec):
-//   const ai = createLightAiModule({ seed, difficulty, tickBudget, maxActors });
-//   ai.init(ctx);            // ctx = { hostId, emitIntent? } injected
-//   ai.attach(id, profile);  // per character, personality/tactic weights
-//   ai.update(dt, state);    // -> { ok, intents:[...] } host executes
-//   ai.swapProfile(id, p);   // hot-swap, validated before replacing
-//   ai.detach(id);
-//   ai.dispose();            // idempotent
-//
-// All inputs are hostile: snapshotted through own-property descriptors
-// (getters never invoked), exact fields only, bounded finite numbers,
-// duplicate IDs rejected, Proxy/revoked-proxy fail closed, and every
-// rejection leaves module state unchanged. verified/applied stay false:
-// nothing here proves main-game wiring or real-device FPS.
-
+// dark_salt_light_ai_v1.js — Dark Salt lightweight character AI (NOT an LLM,
+// no network/DOM/imports). Deterministic utility AI; module DECIDES, host
+// executes. create->init(ctx)->attach/attachSquad->update(dt,state)->dispose.
+// Regular troops fight as squads: 1 AI per 3 members (leader decides,
+// members take formation-offset intents); companions/mercenaries/bosses
+// keep individual AI. Squad members may send minimal rows {id,hp,maxHp,x,y};
+// the leader row carries hostiles/allies/skills context.
+// Hostile inputs: descriptor snapshot, getters never invoked, Proxy
+// fail-closed. One update = one batchId; identical retry replays it.
+// verified/applied/mergeAllowed stay false (host/device unverified).
 export const BLOCK_META = Object.freeze({
   blockId: 'dark-salt-light-ai-v1',
-  version: '2.0.0',
+  version: '2.2.0',
   kind: 'lifecycle',
   deps: Object.freeze([]),
   isLlm: false,
@@ -34,9 +18,8 @@ export const BLOCK_META = Object.freeze({
   applied: false,
   mergeAllowed: false,
   baseMain: '8bdcc7b7',
-  note: 'Pure decision module returning intents. Host wiring, balance and real-device FPS are unverified.',
+  note: 'Pure intents only; squad=1 AI/3 troops; opsUsed estimated; host/device unverified.',
 });
-
 export const DIFFICULTY = Object.freeze(['easy', 'normal', 'hard', 'nightmare']);
 export const PROFILE_KIND = Object.freeze(['monster', 'companion']);
 export const ROLE = Object.freeze(['melee', 'ranger', 'mage', 'support', 'brute', 'skirmisher']);
@@ -48,10 +31,6 @@ export const TRAIT = Object.freeze(['none', 'shadow_guard', 'kill_stealer', 'hea
   'looter', 'gambler', 'stoic', 'hothead', 'cautious', 'reckless', 'loyalist', 'mercenary_pragmatist', 'zealot', 'sadist',
   'protector_of_weak', 'giant_slayer', 'pack_hunter', 'lone_wolf', 'ambusher', 'skirmish_kiter', 'anchor', 'avenger_ward',
   'treasure_hunter', 'bloodthirsty', 'disciplined', 'wild_card', 'sentinel', 'raider', 'duelist_weak', 'oathkeeper']);
-
-// Canonical classes (main-game canon): warrior/ranger/mage/rogue.
-// 'archer' is an engine/pack alias for ranger and is normalized at the
-// host boundary; paladin is a future class and is rejected for now.
 export const CLASS_ID = Object.freeze(['warrior', 'ranger', 'mage', 'rogue']);
 export const CLASS_ALIAS = Object.freeze({ archer: 'ranger' });
 export const CLASS_KO = Object.freeze({ warrior: '전사', ranger: '궁수', mage: '마법사', rogue: '도적' });
@@ -67,25 +46,19 @@ const CLASS_ROLES = Object.freeze({
   rogue: Object.freeze(['skirmisher']),
 });
 const CLASS_DEFAULT_ROLE = Object.freeze({ warrior: 'melee', ranger: 'ranger', mage: 'mage', rogue: 'skirmisher' });
-// Traits a class may carry: personality never overrides class identity.
 export const CLASS_TRAIT_POOL = Object.freeze({
   warrior: Object.freeze(['shadow_guard','berserk','radius_guard','duelist','vengeful','brawler','bodyguard','shieldbearer','stoic','hothead','reckless','loyalist','zealot','protector_of_weak','giant_slayer','anchor','avenger_ward','bloodthirsty','disciplined','oathkeeper','coward','bully','executioner','pack_hunter']),
   ranger: Object.freeze(['kill_stealer','sniper','cautious','skirmish_kiter','sentinel','treasure_hunter','opportunist','loyalist','disciplined','pack_hunter','lone_wolf','ambusher','coward','greedy','mercenary_pragmatist','duelist_weak']),
   mage: Object.freeze(['heal_obsessed','tactician','medic','gambler','cautious','loyalist','disciplined','mercenary_pragmatist','coward','greedy','zealot','opportunist','executioner','sadist']),
   rogue: Object.freeze(['assassin','greedy','opportunist','looter','raider','ambusher','lone_wolf','pack_hunter','sadist','bully','bloodthirsty','wild_card','treasure_hunter','mercenary_pragmatist','duelist_weak','vengeful','executioner','coward']),
 });
-// Hire-card data contract (설명창): DATA ONLY, no UI code here. Per the
-// UI quality gates, any hire-window UI needs a mockup confirmed by the
-// user before implementation; this spec is what that mockup must show:
-// personality name + one short line + class + 2-3 combat tags, nothing
-// more (no text wall; detail belongs to the selected card's one line).
 export const HIRE_CARD_SPEC = Object.freeze({
   fields: Object.freeze(['nameKo', 'oneLine', 'classId', 'classKo', 'tags', 'detail']),
   nameKoMaxChars: 16, oneLineMaxChars: 32, tagsMin: 2, tagsMax: 3,
   detailFields: Object.freeze(['behavior', 'strength', 'weakness', 'synergy']),
   detailMaxChars: 56, detailVisibility: 'selected-only',
   uiImplementation: 'mockup-confirm-first',
-  note: 'Data contract only. Hire-window UI must pass mockup confirmation before any UI code.',
+  note: 'Data only; hire UI needs mockup confirmation first.',
 });
 const TRAIT_KO = Object.freeze({
   none:'무난한', shadow_guard:'그림자 방패', kill_stealer:'킬 스틸러', heal_obsessed:'힐 집착', berserk:'광전사',
@@ -114,9 +87,6 @@ const TRAIT_TAGS = Object.freeze({
   disciplined:['지정목표','규율'], wild_card:['예측불가'], sentinel:['반경감시'], raider:['약탈','전리품'],
   duelist_weak:['이길결투만'], oathkeeper:['맹세','보호'], none:['무난'],
 });
-
-// Detailed personality explanation: shown ONLY when the card is
-// selected/expanded (text-wall gate). Default hire screen stays short.
 const TRAIT_DETAIL = Object.freeze({
   none:['시키는 대로 무난하게 싸운다','어디에 넣어도 무난하다','특별히 잘하는 게 없다','아무 조합에나'],
   shadow_guard:['주인공 옆에 붙어 대신 맞는다','주인공이 잘 안 죽는다','혼자서는 화력이 약하다','몸 약한 주인공과'],
@@ -169,7 +139,6 @@ function detailFor(trait) {
   const d = TRAIT_DETAIL[trait] || TRAIT_DETAIL.none;
   return Object.freeze({ behavior: d[0], strength: d[1], weakness: d[2], synergy: d[3] });
 }
-
 export function hireCardFor(profile, nameKo, oneLine) {
   const p = validProfile(profile);
   if (!p || !p.classId) return fail('INVALID_PROFILE');
@@ -184,26 +153,8 @@ export function hireCardFor(profile, nameKo, oneLine) {
     tags: freeze(tags.slice(0, 3)), detail: detailFor(p.trait),
   }), verified: false, applied: false });
 }
-
-// Extreme personality presets: each trait visibly changes intent choice
-// (proven in QA), not just weight nudges.
 const preset = (kind, role, tactic, trait, aggression, retreatHpRatio, weights) =>
   Object.freeze({ kind, role, tactic, trait, aggression, retreatHpRatio, weights: Object.freeze(weights) });
-export const PROFILE_PRESETS = Object.freeze({
-  shield_shadow: preset('companion', 'melee', 'protect', 'shadow_guard', 0.5, 0.1, { threat: 3, lowHp: 0, proximity: 1, heal: 0, protect: 10, focus: 10 }),
-  archer_kill_stealer: preset('companion', 'ranger', 'focus', 'kill_stealer', 0.9, 0.35, { threat: 0, lowHp: 10, proximity: 0, heal: 0, protect: 0, focus: 0 }),
-  mage_heal_obsessed: preset('companion', 'mage', 'heal', 'heal_obsessed', 0.2, 0.4, { threat: 0, lowHp: 1, proximity: 0, heal: 10, protect: 1, focus: 0 }),
-  berserker: preset('companion', 'brute', 'balanced', 'berserk', 1, 0, { threat: 1, lowHp: 3, proximity: 3, heal: 0, protect: 0, focus: 0 }),
-  radius_guardian: preset('companion', 'melee', 'protect', 'radius_guard', 0.4, 0.15, { threat: 2, lowHp: 0, proximity: 5, heal: 0, protect: 5, focus: 5 }),
-  assassin: preset('companion', 'skirmisher', 'focus', 'assassin', 0.8, 0.3, { threat: 0, lowHp: 10, proximity: 0, heal: 0, protect: 0, focus: 0 }),
-  coward_recruit: preset('companion', 'melee', 'balanced', 'coward', 0.1, 0.55, { threat: 0, lowHp: 1, proximity: 5, heal: 1, protect: 0, focus: 0 }),
-  greedy_mercenary: preset('companion', 'skirmisher', 'balanced', 'greedy', 0.6, 0.3, { threat: 1, lowHp: 2, proximity: 1, heal: 0, protect: 0, focus: 0 }),
-  honor_duelist: preset('companion', 'melee', 'focus', 'duelist', 0.85, 0.05, { threat: 5, lowHp: 0, proximity: 0, heal: 0, protect: 0, focus: 10 }),
-});
-
-// Mercenary roster: 36 unique personalities (name + one-line character +
-// hard-branch trait). Mercenaries are numerous, so variety scales with
-// headcount: roster presets plus the axis-combination generator below.
 const rosterEntry = (id, nameKo, oneLine, role, tactic, trait, aggression, retreatHpRatio, weights) =>
   Object.freeze({ id, nameKo, oneLine, profile: preset('companion', role, tactic, trait, aggression, retreatHpRatio, weights) });
 const RW = (threat, lowHp, proximity, heal, protect, focus) => ({ threat, lowHp, proximity, heal, protect, focus });
@@ -254,9 +205,9 @@ export const MERCENARY_ROSTER = Object.freeze([
   rosterEntry('weak_duelist','약자 결투가','이길 상대랑만 결투한다','melee','focus','duelist_weak',0.6,0.35,RW(0,8,0,0,0,5)),
   rosterEntry('oathkeeper','맹세 지킴이','맹세는 목숨보다 무겁다','melee','protect','oathkeeper',0.55,0.05,RW(3,0,2,2,10,10)),
 ]);
-
-// Class rosters: 12 personalities per canonical class. Every entry
-// carries its hire card (name/one-line/class/tags) for the hire window.
+export const PROFILE_PRESETS = Object.freeze(Object.fromEntries(['shield_shadow','archer_kill_stealer',
+  'mage_heal_obsessed','berserker','radius_guardian','assassin','coward_recruit','greedy_mercenary',
+  'honor_duelist'].map((id) => [id, MERCENARY_ROSTER.find((r) => r.id === id).profile])));
 const classEntry = (classId, id, nameKo, oneLine, tactic, trait, aggression, retreatHpRatio, weights, role) => {
   const profile = Object.freeze({ kind: 'companion', classId, role: role || CLASS_DEFAULT_ROLE[classId],
     tactic, trait, aggression, retreatHpRatio, weights: Object.freeze(weights) });
@@ -323,7 +274,6 @@ export const CLASS_ROSTER = Object.freeze({
     classEntry('rogue','g_wild','와일드카드','어디로 튈지 본인도 모른다','balanced','wild_card',0.9,0.2,RW(0,0,0,0,0,0)),
   ]),
 });
-
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const MAX_ID = 64;
 const MAX_ENTITIES = 32;
@@ -333,27 +283,21 @@ const MAX_HP = 1000000000;
 const OPS_PER_ENTITY = 4;
 const OPS_PER_SKILL = 2;
 const OPS_BASE = 8;
-
 const DIFFICULTY_PROFILE = Object.freeze({
   easy: Object.freeze({ aggressionBonus: -0.15, skillThreshold: 0.75, reactionTicks: 18, retreatBonus: 0.1, damageScale: 0.8 }),
   normal: Object.freeze({ aggressionBonus: 0, skillThreshold: 0.55, reactionTicks: 12, retreatBonus: 0, damageScale: 1 }),
   hard: Object.freeze({ aggressionBonus: 0.12, skillThreshold: 0.4, reactionTicks: 8, retreatBonus: -0.05, damageScale: 1.15 }),
-  nightmare: Object.freeze({ aggressionBonus: 0.25, skillThreshold: 0.28, reactionTicks: 5, retreatBonus: -0.1, damageScale: 1.35 }),
-});
-
+  nightmare: Object.freeze({ aggressionBonus: 0.25, skillThreshold: 0.28, reactionTicks: 5, retreatBonus: -0.1, damageScale: 1.35 }) });
 export function difficultyProfile(level) {
   if (typeof level !== 'string' || !DIFFICULTY.includes(level)) return fail('INVALID_DIFFICULTY');
   return freeze({ ok: true, level, ...DIFFICULTY_PROFILE[level], verified: false, applied: false });
 }
-
-// ---------- hostile-input snapshot helpers ----------
-
 function fail(reason) {
   return freeze({ ok: false, reason, verified: false, applied: false });
 }
 function freeze(o) {
-  if (o && typeof o === 'object') {
-    for (const v of Object.values(o)) if (v && typeof v === 'object') freeze(v);
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    for (const k in o) { const v = o[k]; if (v && typeof v === 'object') freeze(v); }
     Object.freeze(o);
   }
   return o;
@@ -365,7 +309,6 @@ function isPlainObject(v) {
     return p === Object.prototype || p === null;
   } catch { return false; }
 }
-// Snapshot exact fields through descriptors; null on any anomaly.
 function snap(obj, fields) {
   try {
     if (!isPlainObject(obj)) return null;
@@ -386,22 +329,37 @@ function snapArray(arr, max) {
     const out = [];
     for (let i = 0; i < arr.length; i++) {
       const d = Object.getOwnPropertyDescriptor(arr, String(i));
-      if (!d || !('value' in d)) return null; // holes / accessors rejected
+      if (!d || !('value' in d)) return null;
       out.push(d.value);
     }
     return out;
   } catch { return null; }
 }
-const isId = (v) => typeof v === 'string' && v.length <= MAX_ID && ID_RE.test(v);
+const idCache = new Map();
+const isId = (v) => {
+  if (typeof v !== 'string' || v.length > MAX_ID) return false;
+  if (idCache.get(v) !== undefined) return true;
+  if (!ID_RE.test(v)) return false;
+  if (idCache.size < 16384) {
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < v.length; i++) h = Math.imul(h ^ v.charCodeAt(i), 16777619) >>> 0;
+    idCache.set(v, (h | 0) || 1);
+  }
+  return true;
+};
+const idHash = (v) => (v === null ? -1 : idCache.get(v) || 0);
 const isNum = (v, lo, hi) => typeof v === 'number' && Number.isFinite(v) && v >= lo && v <= hi;
 const isInt = (v, lo, hi) => Number.isSafeInteger(v) && v >= lo && v <= hi;
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
-
-// Deterministic hash jitter in [0,1): seed+tick+ids, no Math.random.
 function jitter(seed, tick, a, b) {
   let h = (seed ^ Math.imul(tick + 1, 2654435761)) >>> 0;
   const s = a + '|' + b;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+function jitterHash(seed, tick, aHash, bHash) {
+  let h = (seed ^ Math.imul(tick + 1, 2654435761) ^ aHash ^ Math.imul(bHash, 40503)) >>> 0;
   h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h ^= h >>> 13;
   return (h >>> 0) / 4294967296;
 }
@@ -419,15 +377,10 @@ export function createSeededRng(seed) {
     },
   });
 }
-
-// ---------- schema validators ----------
-
 const PROFILE_FIELDS = ['kind', 'role', 'tactic', 'trait', 'aggression', 'retreatHpRatio', 'weights'];
 const PROFILE_FIELDS_CLASS = ['kind', 'classId', 'role', 'tactic', 'trait', 'aggression', 'retreatHpRatio', 'weights'];
 const WEIGHT_FIELDS = ['threat', 'lowHp', 'proximity', 'heal', 'protect', 'focus'];
 function validProfile(p) {
-  // Legacy profiles (no classId) stay valid; classed profiles must be
-  // class/role/trait consistent. 'archer' normalizes to 'ranger'.
   let s = snap(p, PROFILE_FIELDS_CLASS);
   let classId = null;
   if (s) {
@@ -447,9 +400,6 @@ function validProfile(p) {
   const { classId: _raw, ...rest } = s;
   return classId ? { ...rest, classId, weights: w } : { ...rest, weights: w };
 }
-// Axis-combination generator: courage/greed/loyalty/cruelty/caution/honor
-// each 0..3 => 4096 combinations. Deterministic permutation (coprime
-// step) yields count-many unique profiles for any headcount, no repeats.
 export const PERSONALITY_AXES = Object.freeze(['courage', 'greed', 'loyalty', 'cruelty', 'caution', 'honor']);
 const AXIS_TRAITS = Object.freeze({
   courage: ['hothead', 'brawler', 'berserk', 'reckless', 'giant_slayer', 'zealot'],
@@ -472,8 +422,8 @@ export function generateClassMercenaryProfiles(input) {
 function generateProfiles(input, fixedClass) {
   const s = snap(input, ['seed', 'count']);
   if (!s || !isInt(s.seed, 0, 4294967295) || !isInt(s.count, 1, 512)) return fail('INVALID_INPUT');
-  const total = 4096; // 4^6 axis combinations
-  const step = 1021; // coprime with 4096: full-cycle permutation
+  const total = 4096;
+  const step = 1021;
   const start = (s.seed % total + total) % total;
   const seen = new Set();
   const profiles = [];
@@ -484,8 +434,6 @@ function generateProfiles(input, fixedClass) {
     const axes = {};
     let rest = combo;
     for (const axis of PERSONALITY_AXES) { axes[axis] = rest % 4; rest = Math.floor(rest / 4); }
-    // Dominant axis (ties broken by axis order) picks the hard-branch trait;
-    // strength 1..3 picks which variant. All-zero combo is the pragmatist.
     let dominant = null;
     for (const axis of PERSONALITY_AXES) {
       if (axes[axis] > 0 && (!dominant || axes[axis] > axes[dominant])) dominant = axis;
@@ -518,79 +466,168 @@ function generateProfiles(input, fixedClass) {
   }
   return freeze({ ok: true, count: profiles.length, profiles: freeze(profiles), verified: false, applied: false });
 }
-
-const ENTITY_FIELDS = ['id', 'hp', 'maxHp', 'x', 'y', 'threat'];
+// Hot snapshot path (v2.2): descriptor checks stay (getters never invoked,
+// Proxy fail-closed) but field access is unrolled with literal shapes, list
+// validation is identity-cached within one update (a shared hostiles/allies
+// array is snapshotted once per batch, giving one consistent batch view),
+// duplicate/overlap checks share one id set per list, and the replay hash +
+// morale counts are folded into validation instead of re-walking every
+// entity afterwards. Minimal rows {id,hp,maxHp,x,y} are accepted only for
+// squad members (ctx.memberIds); the leader row carries the full context.
+const descVal = (o, f) => {
+  const d = Object.getOwnPropertyDescriptor(o, f);
+  return d && ('value' in d) && d.enumerable ? d.value : undefined;
+};
+const mix1 = (h, v) => Math.imul(h ^ v, 16777619) >>> 0;
+const mix2 = (h, v) => Math.imul(h ^ (v + 0x9e3779b9), 2246822519) >>> 0;
 function validEntity(e) {
-  const s = snap(e, ENTITY_FIELDS);
-  if (!s || !isId(s.id)) return null;
-  if (!isNum(s.maxHp, 1, MAX_HP) || !isNum(s.hp, 0, s.maxHp)) return null;
-  if (!isNum(s.x, -MAX_COORD, MAX_COORD) || !isNum(s.y, -MAX_COORD, MAX_COORD)) return null;
-  if (!isNum(s.threat, 0, 1000000)) return null;
-  return s;
+  try {
+    if (!e || typeof e !== 'object' || Array.isArray(e)) return null;
+    let count = 0; for (const k in e) count += 1;
+    if (count !== 6) return null;
+    const id = descVal(e, 'id'); const hp = descVal(e, 'hp'); const maxHp = descVal(e, 'maxHp');
+    const x = descVal(e, 'x'); const y = descVal(e, 'y'); const threat = descVal(e, 'threat');
+    if (id === undefined || hp === undefined || maxHp === undefined ||
+        x === undefined || y === undefined || threat === undefined) return null;
+    if (!isId(id)) return null;
+    if (!isNum(maxHp, 1, MAX_HP) || !isNum(hp, 0, maxHp)) return null;
+    if (!isNum(x, -MAX_COORD, MAX_COORD) || !isNum(y, -MAX_COORD, MAX_COORD)) return null;
+    if (!isNum(threat, 0, 1000000)) return null;
+    const _h = idHash(id) ^ (hp * 1000 | 0) ^ Math.imul(maxHp * 1000 | 0, 31)
+      ^ Math.imul(x * 1000 | 0, 131) ^ Math.imul(y * 1000 | 0, 137) ^ Math.imul(threat * 1000 | 0, 139);
+    return { id, hp, maxHp, x, y, threat, _h };
+  } catch { return null; }
 }
-const SKILL_FIELDS = ['id', 'kind', 'range', 'power', 'ready'];
 function validSkill(k) {
-  const s = snap(k, SKILL_FIELDS);
-  if (!s || !isId(s.id) || !SKILL_KIND.includes(s.kind)) return null;
-  if (!isNum(s.range, 0, 1000) || !isNum(s.power, 0, 1000000) || typeof s.ready !== 'boolean') return null;
-  return s;
+  try {
+    if (!k || typeof k !== 'object' || Array.isArray(k)) return null;
+    let count = 0; for (const key in k) count += 1;
+    if (count !== 5) return null;
+    const id = descVal(k, 'id'); const kind = descVal(k, 'kind'); const range = descVal(k, 'range');
+    const power = descVal(k, 'power'); const ready = descVal(k, 'ready');
+    if (id === undefined || kind === undefined || range === undefined ||
+        power === undefined || ready === undefined) return null;
+    if (!isId(id) || !SKILL_KIND.includes(kind)) return null;
+    if (!isNum(range, 0, 1000) || !isNum(power, 0, 1000000) || typeof ready !== 'boolean') return null;
+    const _h = idHash(id) ^ (range * 1000 | 0) ^ Math.imul(power * 1000 | 0, 31) ^ (ready ? 7 : 0) ^ kind.length;
+    return { id, kind, range, power, ready, _h };
+  } catch { return null; }
 }
-function validEntityList(list) {
+const EMPTY_LIST = Object.freeze([]);
+const EMPTY_ENT_ENTRY = Object.freeze({ list: EMPTY_LIST, ids: EMPTY_LIST, idSet: new Set(), living: 0, dead: 0, h1: 2166136261, h2: 42424242 });
+const EMPTY_SKILL_ENTRY = Object.freeze({ list: EMPTY_LIST, ids: EMPTY_LIST, idSet: new Set(), h1: 2166136261, h2: 42424242 });
+function entityListEntry(list, ctx) {
+  const cacheable = ctx && list && typeof list === 'object';
+  if (cacheable) { const hit = ctx.entCache.get(list); if (hit) return hit; }
   const arr = snapArray(list, MAX_ENTITIES);
   if (!arr) return null;
-  const seen = new Set(); const out = [];
-  for (const e of arr) {
-    const v = validEntity(e);
-    if (!v || seen.has(v.id)) return null;
-    seen.add(v.id); out.push(v);
+  const idSet = new Set(); const out = []; const ids = [];
+  let living = 0; let dead = 0; let h1 = 2166136261; let h2 = 42424242;
+  for (const raw of arr) {
+    const e = validEntity(raw);
+    if (!e || idSet.has(e.id)) return null;
+    idSet.add(e.id); out.push(e); ids.push(e.id);
+    if (e.hp > 0) living += 1; else dead += 1;
+    h1 = mix1(h1, e._h); h2 = mix2(h2, e._h);
   }
-  return out;
+  const entry = { list: out, ids, idSet, living, dead, h1, h2 };
+  if (cacheable) ctx.entCache.set(list, entry);
+  return entry;
 }
-function validSkillList(list) {
+function skillListEntry(list, ctx) {
+  const cacheable = ctx && list && typeof list === 'object';
+  if (cacheable) { const hit = ctx.skillCache.get(list); if (hit) return hit; }
   const arr = snapArray(list, MAX_SKILLS);
   if (!arr) return null;
-  const seen = new Set(); const out = [];
-  for (const k of arr) {
-    const v = validSkill(k);
-    if (!v || seen.has(v.id)) return null;
-    seen.add(v.id); out.push(v);
+  const idSet = new Set(); const out = []; const ids = [];
+  let h1 = 2166136261; let h2 = 42424242;
+  for (const raw of arr) {
+    const k = validSkill(raw);
+    if (!k || idSet.has(k.id)) return null;
+    idSet.add(k.id); out.push(k); ids.push(k.id);
+    h1 = mix1(h1, k._h); h2 = mix2(h2, k._h);
   }
-  return out;
+  const entry = { list: out, ids, idSet, h1, h2 };
+  if (cacheable) ctx.skillCache.set(list, entry);
+  return entry;
 }
-const CHAR_FIELDS = ['id', 'hp', 'maxHp', 'x', 'y', 'hostiles', 'allies', 'skills', 'focusTargetId', 'loot'];
-function validCharacter(c) {
-  const s = snap(c, CHAR_FIELDS);
-  if (!s || !isId(s.id)) return null;
-  if (!isNum(s.maxHp, 1, MAX_HP) || !isNum(s.hp, 0, s.maxHp)) return null;
-  if (!isNum(s.x, -MAX_COORD, MAX_COORD) || !isNum(s.y, -MAX_COORD, MAX_COORD)) return null;
-  if (!(s.focusTargetId === null || isId(s.focusTargetId))) return null;
-  const hostiles = validEntityList(s.hostiles);
-  const allies = validEntityList(s.allies);
-  const skills = validSkillList(s.skills);
-  if (!hostiles || !allies || !skills) return null;
-  if (hostiles.some((h) => h.id === s.id) || allies.some((a) => a.id === s.id)) return null;
-  const allyIds = new Set(allies.map((a) => a.id));
-  if (hostiles.some((h) => allyIds.has(h.id))) return null; // same ID on both teams: ambiguous, fail closed
-  const loot = s.loot === null ? null : validEntity(s.loot);
-  if (s.loot !== null && !loot) return null;
-  return { ...s, hostiles, allies, skills, loot };
+function listsDisjoint(a, b, ctx) {
+  if (a === b) return a.ids.length === 0;
+  if (a.ids.length === 0 || b.ids.length === 0) return true;
+  if (ctx) {
+    let inner = ctx.pairCache.get(a);
+    if (inner) { const hit = inner.get(b); if (hit !== undefined) return hit; }
+    else { inner = new Map(); ctx.pairCache.set(a, inner); }
+    let ok = true;
+    const small = a.ids.length <= b.ids.length ? a : b;
+    const other = small === a ? b : a;
+    for (const id of small.ids) if (other.idSet.has(id)) { ok = false; break; }
+    inner.set(b, ok);
+    return ok;
+  }
+  for (const id of a.ids) if (b.idSet.has(id)) return false;
+  return true;
 }
-
-// ---------- core decision (pure) ----------
-
-// Class gate: personality decides, class identity vetoes. A ranger
-// never charges into melee, a mage never tanks the front line, a rogue
-// never duels the strongest healthy enemy head-on, a warrior does not
-// abandon the line while healthy (coward trait excepted).
+function validCharacter(c, ctx) {
+  try {
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+    let count = 0; for (const k in c) count += 1;
+    if (count === 5) { // minimal squad-member row
+      const id = descVal(c, 'id'); const hp = descVal(c, 'hp'); const maxHp = descVal(c, 'maxHp');
+      const x = descVal(c, 'x'); const y = descVal(c, 'y');
+      if (id === undefined || hp === undefined || maxHp === undefined || x === undefined || y === undefined) return null;
+      if (!ctx || !ctx.memberIds || !ctx.memberIds.has(id)) return null;
+      if (!isId(id) || !isNum(maxHp, 1, MAX_HP) || !isNum(hp, 0, maxHp)) return null;
+      if (!isNum(x, -MAX_COORD, MAX_COORD) || !isNum(y, -MAX_COORD, MAX_COORD)) return null;
+      const self = idHash(id) ^ (hp * 1000 | 0) ^ Math.imul(maxHp * 1000 | 0, 31)
+        ^ Math.imul(x * 1000 | 0, 131) ^ Math.imul(y * 1000 | 0, 137);
+      return { id, hp, maxHp, x, y, hostiles: EMPTY_LIST, allies: EMPTY_LIST, skills: EMPTY_LIST,
+        focusTargetId: null, loot: null, _lh: 0, _da: 0, _la: 0,
+        _h1: mix1(self, 0x51ab), _h2: mix2(self, -7) };
+    }
+    if (count !== 10) return null;
+    const id = descVal(c, 'id'); const hp = descVal(c, 'hp'); const maxHp = descVal(c, 'maxHp');
+    const x = descVal(c, 'x'); const y = descVal(c, 'y');
+    const hostilesRaw = descVal(c, 'hostiles'); const alliesRaw = descVal(c, 'allies');
+    const skillsRaw = descVal(c, 'skills'); const focusTargetId = descVal(c, 'focusTargetId');
+    const lootRaw = descVal(c, 'loot');
+    if (id === undefined || hp === undefined || maxHp === undefined || x === undefined || y === undefined ||
+        hostilesRaw === undefined || alliesRaw === undefined || skillsRaw === undefined ||
+        focusTargetId === undefined || lootRaw === undefined) return null;
+    if (!isId(id)) return null;
+    if (!isNum(maxHp, 1, MAX_HP) || !isNum(hp, 0, maxHp)) return null;
+    if (!isNum(x, -MAX_COORD, MAX_COORD) || !isNum(y, -MAX_COORD, MAX_COORD)) return null;
+    if (!(focusTargetId === null || isId(focusTargetId)) || focusTargetId === id) return null;
+    const hostiles = entityListEntry(hostilesRaw, ctx);
+    const allies = entityListEntry(alliesRaw, ctx);
+    const skills = skillListEntry(skillsRaw, ctx);
+    if (!hostiles || !allies || !skills) return null;
+    if (hostiles.idSet.has(id) || allies.idSet.has(id)) return null;
+    if (!listsDisjoint(hostiles, allies, ctx)) return null;
+    const loot = lootRaw === null ? null : validEntity(lootRaw);
+    if (lootRaw !== null && !loot) return null;
+    if (loot && (loot.id === id || allies.idSet.has(loot.id) || hostiles.idSet.has(loot.id))) return null;
+    const self = idHash(id) ^ (hp * 1000 | 0) ^ Math.imul(maxHp * 1000 | 0, 31)
+      ^ Math.imul(x * 1000 | 0, 131) ^ Math.imul(y * 1000 | 0, 137) ^ idHash(focusTargetId);
+    return { id, hp, maxHp, x, y, hostiles: hostiles.list, allies: allies.list, skills: skills.list,
+      focusTargetId, loot, _lh: hostiles.living, _da: allies.dead, _la: allies.living,
+      _h1: mix1(mix1(mix1(self, hostiles.h1), allies.h1), skills.h1) ^ (loot ? loot._h : 0x51ab),
+      _h2: mix2(mix2(mix2(self, hostiles.h2), allies.h2), skills.h2) ^ (loot ? loot._h : -7) };
+  } catch { return null; }
+}
+export const BASIC_RANGE = Object.freeze({ melee: 1.6, brute: 1.6, skirmisher: 1.6, ranger: 8, mage: 8, support: 8 });
+const basicRangeFor = (role) => BASIC_RANGE[role] || 1.6;
+function pick(arr, cmp) { let best = null; for (const v of arr) if (!best || cmp(v, best) < 0) best = v; return best; }
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 function decideOne(cfg, profile, ch, tick) {
   const intent = decideRaw(cfg, profile, ch, tick);
   const classId = profile.classId || null;
   if (!classId || ch.hp <= 0 || intent.state === 'ordered_retreat') return intent;
   const living = ch.hostiles.filter((h) => h.hp > 0);
   if (!living.length) return intent;
-  const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
-  const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
-  const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
+  const nearest = pick(living, (a, b) => dist(ch, a) - dist(ch, b) || byId(a, b));
+  const weakest = pick(living, (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || byId(a, b));
+  const strongest = pick(living, (a, b) => b.hp - a.hp || byId(a, b));
   const base = { characterId: ch.id, targetId: null, skillId: null, move: null };
   const hostileTarget = living.find((h) => h.id === intent.targetId) || null;
   if (classId === 'ranger' || classId === 'mage') {
@@ -600,9 +637,8 @@ function decideOne(cfg, profile, ch, tick) {
         targetId: nearest.id, move: dir(nearest, ch), score: 1 };
     }
     if (intent.action === 'chase' && hostileTarget) {
-      // No melee charge: stop at range and shoot/cast instead.
-      const dmg = bestSkill(ch.skills, 'damage');
-      if (dmg && dist(ch, hostileTarget) <= dmg.range) {
+      const dmg = bestSkill(ch.skills, 'damage', dist(ch, hostileTarget));
+      if (dmg && (dmg.power >= 80 || dmg.power >= hostileTarget.hp)) {
         return { ...base, action: 'skill', state: classId + '_hold_range', targetId: hostileTarget.id, skillId: dmg.id, score: 1 };
       }
       if (dist(ch, hostileTarget) <= 8) {
@@ -638,42 +674,43 @@ function decideRaw(cfg, profile, ch, tick) {
   const retreatAt = Math.min(0.95, Math.max(0, profile.retreatHpRatio + diff.retreatBonus - aggression * 0.05));
   const wantsRetreat = profile.trait === 'berserk' ? false
     : profile.tactic === 'retreat' || hpRatio <= retreatAt;
-
-  // Command priority: an explicit retreat order (and low-hp retreat)
-  // outranks every personality hard branch. Berserk is the one stated
-  // exception: it never retreats, and that is visible in its state.
-  if (living.length && profile.trait !== 'berserk' && (profile.tactic === 'retreat' || hpRatio <= retreatAt)) {
-    const threat = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
-    return { ...base, action: 'retreat', state: profile.tactic === 'retreat' ? 'ordered_retreat' : 'retreat',
+  if (profile.tactic === 'retreat' && profile.trait !== 'berserk') {
+    if (!living.length) return { ...base, action: 'hold', state: 'ordered_retreat', score: 0 };
+    const threat = pick(living, (a, b) => dist(ch, a) - dist(ch, b) || byId(a, b));
+    return { ...base, action: 'retreat', state: 'ordered_retreat',
       targetId: threat.id, move: dir(threat, ch), score: 1 };
   }
-
-  // --- extreme personality traits: hard branches, not weight nudges ---
+  if (living.length && profile.trait !== 'berserk' && hpRatio <= retreatAt) {
+    const threat = pick(living, (a, b) => dist(ch, a) - dist(ch, b) || byId(a, b));
+    return { ...base, action: 'retreat', state: 'retreat',
+      targetId: threat.id, move: dir(threat, ch), score: 1 };
+  }
   const trait = profile.trait;
   const ward = ch.allies.find((a) => a.id === ch.focusTargetId && a.hp > 0)
-    || [...ch.allies].filter((a) => a.hp > 0).sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0] || null;
-  const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || a.hp - b.hp || (a.id < b.id ? -1 : 1))[0] || null;
-  const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0] || null;
-  const basicRange = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
+    || pick(ch.allies.filter((a) => a.hp > 0), (a, b) => b.threat - a.threat || byId(a, b));
+  const weakest = pick(living, (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || a.hp - b.hp || byId(a, b));
+  const nearest = pick(living, (a, b) => dist(ch, a) - dist(ch, b) || byId(a, b));
+  const basicRange = basicRangeFor(profile.role);
   const strike = (t, state) => {
-    const dmg = bestSkill(ch.skills, 'damage');
     const d = dist(ch, t);
-    const skillWanted = dmg && d <= dmg.range && (trait === 'kill_stealer' || trait === 'heal_obsessed'
-      ? dmg.power >= t.hp // kill-shot only: MP miser / steal the last hit
-      : trait === 'berserk' ? hpRatio < 0.6 : dmg.power >= 80);
-    if (skillWanted) return { ...base, action: 'skill', state, targetId: t.id, skillId: dmg.id, score: 1 };
+    const dmg = (trait === 'kill_stealer' || trait === 'heal_obsessed')
+      ? pick(ch.skills.filter((k) => k.kind === 'damage' && k.ready && k.power >= t.hp && k.range >= d),
+          (a, b) => a.power - b.power || byId(a, b))
+      : (trait === 'berserk' && hpRatio >= 0.6) ? null
+      : pick(ch.skills.filter((k) => k.kind === 'damage' && k.ready && k.range >= d &&
+          (trait === 'berserk' || k.power >= 80)), (a, b) => b.power - a.power || byId(a, b));
+    if (dmg) return { ...base, action: 'skill', state, targetId: t.id, skillId: dmg.id, score: 1 };
     if (d > basicRange) return { ...base, action: 'chase', state, targetId: t.id, move: dir(ch, t), score: 1 };
     return { ...base, action: 'attack', state, targetId: t.id, score: 1 };
   };
   if (trait === 'greedy' && ch.loot && hpRatio > 0.3) {
-    // Loot first, combat later — even with a killable enemy beside it.
     if (dist(ch, ch.loot) > 0.8) return { ...base, action: 'chase', state: 'loot', targetId: ch.loot.id, move: dir(ch, ch.loot), score: 1 };
     return { ...base, action: 'hold', state: 'loot_pickup', targetId: ch.loot.id, score: 1 };
   }
   if (trait === 'shadow_guard' && ward) {
-    const threatToWard = [...living].sort((a, b) => dist(ward, a) - dist(ward, b) || (a.id < b.id ? -1 : 1))[0];
+    const threatToWard = pick(living, (a, b) => dist(ward, a) - dist(ward, b) || byId(a, b));
     if (dist(ch, ward) > 2) return { ...base, action: 'chase', state: 'shadow', targetId: ward.id, move: dir(ch, ward), score: 1 };
-    const shield = bestSkill(ch.skills, 'shield');
+    const shield = bestSkill(ch.skills, 'shield', dist(ch, ward));
     if (shield && threatToWard && dist(ward, threatToWard) <= 4) {
       return { ...base, action: 'protect', state: 'body_block', targetId: ward.id, skillId: shield.id, score: 1 };
     }
@@ -684,7 +721,7 @@ function decideRaw(cfg, profile, ch, tick) {
     if (dist(ch, ward) > 6) return { ...base, action: 'chase', state: 'return_to_radius', targetId: ward.id, move: dir(ch, ward), score: 1 };
     const inside = living.filter((h) => dist(ward, h) <= 6);
     if (!inside.length) return { ...base, action: 'hold', state: 'guard_radius', targetId: ward.id, score: 0 };
-    return strike(inside.sort((a, b) => dist(ward, a) - dist(ward, b))[0], 'guard_radius');
+    return strike(pick(inside, (a, b) => dist(ward, a) - dist(ward, b) || byId(a, b)), 'guard_radius');
   }
   if (trait === 'coward') {
     if (nearest && dist(ch, nearest) <= 6 && hpRatio < 0.85) {
@@ -708,21 +745,19 @@ function decideRaw(cfg, profile, ch, tick) {
     return strike(weakest, 'assassinate');
   }
   if (living.length && trait === 'duelist') {
-    const opponent = [...living].sort((a, b) => b.hp - a.hp || b.threat - a.threat || (a.id < b.id ? -1 : 1))[0];
-    return strike(opponent, 'duel'); // strongest only, ignores the weak
+    const opponent = pick(living, (a, b) => b.hp - a.hp || b.threat - a.threat || byId(a, b));
+    return strike(opponent, 'duel');
   }
   if (living.length && trait === 'berserk') {
     return strike(nearest, hpRatio < 0.35 ? 'rampage' : 'berserk');
   }
-
-  // --- mercenary roster traits: hard branches per personality ---
   if (living.length) {
-    const byThreat = [...living].sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0];
-    const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
-    const farthest = [...living].sort((a, b) => dist(ch, b) - dist(ch, a) || (a.id < b.id ? -1 : 1))[0];
+    const byThreat = pick(living, (a, b) => b.threat - a.threat || byId(a, b));
+    const strongest = pick(living, (a, b) => b.hp - a.hp || byId(a, b));
+    const farthest = pick(living, (a, b) => dist(ch, b) - dist(ch, a) || byId(a, b));
     const focusTarget = living.find((h) => h.id === ch.focusTargetId) || null;
-    const wardThreat = ward ? [...living].sort((a, b) => dist(ward, a) - dist(ward, b) || (a.id < b.id ? -1 : 1))[0] : null;
-    const weakAlly = [...ch.allies].filter((a) => a.hp > 0).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0] || null;
+    const wardThreat = ward ? pick(living, (a, b) => dist(ward, a) - dist(ward, b) || byId(a, b)) : null;
+    const weakAlly = pick(ch.allies.filter((a) => a.hp > 0), (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || byId(a, b));
     const kite = (t, state) => (nearest && dist(ch, nearest) < 3
       ? { ...base, action: 'retreat', state: 'keep_distance', targetId: nearest.id, move: dir(nearest, ch), score: 1 }
       : strike(t, state));
@@ -738,25 +773,26 @@ function decideRaw(cfg, profile, ch, tick) {
       case 'tactician': return strike(byThreat, 'tactical_removal');
       case 'bodyguard': case 'oathkeeper': {
         if (ward && dist(ch, ward) > 2.5) return { ...base, action: 'chase', state: 'guard_ward', targetId: ward.id, move: dir(ch, ward), score: 1 };
-        const shield = bestSkill(ch.skills, 'shield');
-        if (shield && ward && wardThreat && dist(ward, wardThreat) <= 4) return { ...base, action: 'protect', state: 'guard_ward', targetId: ward.id, skillId: shield.id, score: 1 };
+        const shield = ward ? bestSkill(ch.skills, 'shield', dist(ch, ward)) : null;
+        if (shield && wardThreat && dist(ward, wardThreat) <= 4) return { ...base, action: 'protect', state: 'guard_ward', targetId: ward.id, skillId: shield.id, score: 1 };
         return wardThreat ? strike(wardThreat, 'guard_ward') : { ...base, action: 'hold', state: 'guard_ward', targetId: ward ? ward.id : null, score: 0 };
       }
       case 'medic': {
-        const healSkill = bestSkill(ch.skills, 'heal');
-        const hurt = [...ch.allies].filter((a) => a.hp > 0 && a.hp / a.maxHp < 0.9).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
-        if (healSkill && hurt) {
-          return dist(ch, hurt) <= healSkill.range
+        const hurt = pick(ch.allies.filter((a) => a.hp > 0 && a.hp / a.maxHp < 0.9),
+          (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || byId(a, b));
+        if (hurt && hasSkill(ch.skills, 'heal')) {
+          const healSkill = bestSkill(ch.skills, 'heal', dist(ch, hurt));
+          return healSkill
             ? { ...base, action: 'heal', state: 'medic', targetId: hurt.id, skillId: healSkill.id, score: 1 }
             : { ...base, action: 'chase', state: 'medic', targetId: hurt.id, move: dir(ch, hurt), score: 0 };
         }
         return { ...base, action: 'hold', state: 'medic_wait', targetId: ward ? ward.id : null, score: 0 };
       }
       case 'shieldbearer': {
-        const shield = bestSkill(ch.skills, 'shield');
-        const threatened = [...ch.allies].filter((a) => a.hp > 0 && a.threat > 0).sort((a, b) => b.threat - a.threat)[0];
-        if (shield && threatened) {
-          return dist(ch, threatened) <= shield.range
+        const threatened = pick(ch.allies.filter((a) => a.hp > 0 && a.threat > 0), (a, b) => b.threat - a.threat || byId(a, b));
+        if (threatened && hasSkill(ch.skills, 'shield')) {
+          const shield = bestSkill(ch.skills, 'shield', dist(ch, threatened));
+          return shield
             ? { ...base, action: 'protect', state: 'shield_ally', targetId: threatened.id, skillId: shield.id, score: 1 }
             : { ...base, action: 'chase', state: 'shield_ally', targetId: threatened.id, move: dir(ch, threatened), score: 0 };
         }
@@ -787,11 +823,12 @@ function decideRaw(cfg, profile, ch, tick) {
       }
       case 'giant_slayer': return strike(strongest, 'giant_slay');
       case 'lone_wolf': {
-        const isolated = [...living].sort((a, b) => {
-          const da = Math.min(...living.filter((h) => h.id !== a.id).map((h) => dist(a, h)), 999);
-          const db = Math.min(...living.filter((h) => h.id !== b.id).map((h) => dist(b, h)), 999);
-          return db - da || (a.id < b.id ? -1 : 1);
-        })[0];
+        let isolated = null; let bestIso = -1;
+        for (const a of living) {
+          let iso = 999;
+          for (const h of living) if (h.id !== a.id) iso = Math.min(iso, dist(a, h));
+          if (iso > bestIso || (iso === bestIso && isolated && a.id < isolated.id)) { isolated = a; bestIso = iso; }
+        }
         return strike(isolated, 'lone_hunt');
       }
       case 'ambusher': return nearest && dist(ch, nearest) <= 3 ? strike(nearest, 'ambush') : { ...base, action: 'hold', state: 'ambush_wait', targetId: nearest ? nearest.id : null, score: 0 };
@@ -802,40 +839,31 @@ function decideRaw(cfg, profile, ch, tick) {
       case 'sentinel': {
         const inside = ward ? living.filter((h) => dist(ward, h) <= 6) : [];
         if (!inside.length) return { ...base, action: 'hold', state: 'sentinel_watch', targetId: ward ? ward.id : null, score: 0 };
-        return strike(inside.sort((a, b) => dist(ward, a) - dist(ward, b))[0], 'sentinel_watch');
+        return strike(pick(inside, (a, b) => dist(ward, a) - dist(ward, b) || byId(a, b)), 'sentinel_watch');
       }
       case 'duelist_weak': return strike(weakest, 'weak_duel');
       default: break;
     }
   }
-
-  // Companion support branches outrank offence unless retreating.
   if (profile.kind === 'companion' && !wantsRetreat) {
-    const healSkill = bestSkill(ch.skills, 'heal');
-    const hurt = ch.allies.filter((a) => a.hp > 0 && a.hp / a.maxHp < (trait === 'heal_obsessed' ? 0.85 : 0.55))
-      .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
+    const hurt = pick(ch.allies.filter((a) => a.hp > 0 && a.hp / a.maxHp < (trait === 'heal_obsessed' ? 0.85 : 0.55)),
+      (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || byId(a, b));
     const selfHurt = hpRatio < 0.4;
-    if (healSkill && (hurt || selfHurt) &&
+    if (hasSkill(ch.skills, 'heal') && (hurt || selfHurt) &&
         (profile.tactic === 'heal' || profile.weights.heal >= 1 || (hurt && hurt.hp / hurt.maxHp < 0.3))) {
       const target = hurt || { id: ch.id, x: ch.x, y: ch.y };
-      const d = dist(ch, target);
-      if (d <= healSkill.range) return { ...base, action: 'heal', state: 'support', targetId: target.id, skillId: healSkill.id, score: round(profile.weights.heal * (1 - (hurt ? hurt.hp / hurt.maxHp : hpRatio))) };
+      const healSkill = bestSkill(ch.skills, 'heal', dist(ch, target));
+      if (healSkill) return { ...base, action: 'heal', state: 'support', targetId: target.id, skillId: healSkill.id, score: round(profile.weights.heal * (1 - (hurt ? hurt.hp / hurt.maxHp : hpRatio))) };
       return { ...base, action: 'chase', state: 'support', targetId: target.id, move: dir(ch, target), score: 0 };
     }
-    const shieldSkill = bestSkill(ch.skills, 'shield');
-    const threatened = ch.allies.filter((a) => a.hp > 0 && a.threat > 0)
-      .sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0];
-    if (shieldSkill && threatened && (profile.tactic === 'protect' || profile.weights.protect >= 2)) {
-      const d = dist(ch, threatened);
-      if (d <= shieldSkill.range) return { ...base, action: 'protect', state: 'support', targetId: threatened.id, skillId: shieldSkill.id, score: round(profile.weights.protect) };
+    const threatened = pick(ch.allies.filter((a) => a.hp > 0 && a.threat > 0), (a, b) => b.threat - a.threat || byId(a, b));
+    if (hasSkill(ch.skills, 'shield') && threatened && (profile.tactic === 'protect' || profile.weights.protect >= 2)) {
+      const shieldSkill = bestSkill(ch.skills, 'shield', dist(ch, threatened));
+      if (shieldSkill) return { ...base, action: 'protect', state: 'support', targetId: threatened.id, skillId: shieldSkill.id, score: round(profile.weights.protect) };
       return { ...base, action: 'chase', state: 'support', targetId: threatened.id, move: dir(ch, threatened), score: 0 };
     }
   }
-
   if (!living.length) return { ...base, action: 'idle', state: 'idle', score: 0 };
-
-  // Utility target scoring (aggro): threat + low-hp finish + proximity
-  // + focus order, tiny deterministic jitter only breaks near-ties.
   const w = profile.weights;
   let best = null;
   for (const h of living) {
@@ -844,47 +872,54 @@ function decideRaw(cfg, profile, ch, tick) {
       + w.lowHp * (1 - h.hp / h.maxHp)
       + w.proximity * (1 / (1 + d / 10))
       + (profile.tactic === 'focus' && ch.focusTargetId === h.id ? w.focus + 2 : 0)
-      + jitter(cfg.seed, tick, ch.id, h.id) * 0.001;
+      + jitterHash(cfg.seed, tick, idHash(ch.id), idHash(h.id)) * 0.001;
     if (!best || score > best.score || (score === best.score && h.id < best.h.id)) best = { h, d, score };
   }
   const target = best.h;
-
   if (wantsRetreat && aggression < 0.95) {
     return { ...base, action: 'retreat', state: 'retreat', targetId: target.id, move: dir(target, ch), score: round(best.score) };
   }
-
-  const dmg = bestSkill(ch.skills, 'damage');
-  const basicRange2 = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
-  if (dmg && best.d <= dmg.range) {
-    const utility = clamp01(dmg.power / 200 + (1 - target.hp / target.maxHp) * 0.3 + aggression * 0.2);
-    if (utility >= diff.skillThreshold && (trait !== 'heal_obsessed' || dmg.power >= target.hp)) {
-      return { ...base, action: 'skill', state: 'attack', targetId: target.id, skillId: dmg.id, score: round(utility) };
-    }
+  const basicRange2 = basicRangeFor(profile.role);
+  let bestSkillPick = null;
+  for (const k of ch.skills) {
+    if (k.kind !== 'damage' || !k.ready || k.power <= 0 || k.range < best.d) continue;
+    if (trait === 'heal_obsessed' && k.power < target.hp) continue;
+    const utility = clamp01(k.power / 200 + (1 - target.hp / target.maxHp) * 0.3 + aggression * 0.2);
+    if (utility >= diff.skillThreshold && (!bestSkillPick || utility > bestSkillPick.utility ||
+        (utility === bestSkillPick.utility && k.id < bestSkillPick.k.id))) bestSkillPick = { k, utility };
+  }
+  if (bestSkillPick) {
+    return { ...base, action: 'skill', state: 'attack', targetId: target.id, skillId: bestSkillPick.k.id, score: round(bestSkillPick.utility) };
   }
   if (best.d > basicRange2) {
     return { ...base, action: 'chase', state: 'chase', targetId: target.id, move: dir(ch, target), score: round(best.score) };
   }
   return { ...base, action: 'attack', state: 'attack', targetId: target.id, score: round(best.score) };
 }
-function bestSkill(skills, kind) {
+function bestSkill(skills, kind, maxDist) {
   let best = null;
   for (const k of skills) {
-    if (k.kind !== kind || !k.ready) continue;
+    if (k.kind !== kind || !k.ready || k.power <= 0) continue;
+    if (maxDist !== undefined && k.range < maxDist) continue;
     if (!best || k.power > best.power || (k.power === best.power && k.id < best.id)) best = k;
   }
   return best;
 }
-const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+const hasSkill = (skills, kind) => skills.some((k) => k.kind === kind && k.ready && k.power > 0);
+const dist = (a, b) => { const dx = a.x - b.x; const dy = a.y - b.y; return Math.sqrt(dx * dx + dy * dy); };
 function dir(from, to) {
   const dx = to.x - from.x; const dy = to.y - from.y;
-  const len = Math.hypot(dx, dy);
+  const len = Math.sqrt(dx * dx + dy * dy);
   if (len === 0) return { x: 0, y: 0 };
   return { x: round(dx / len), y: round(dy / len) };
 }
 const round = (v) => Math.round(v * 1000000) / 1000000;
-const opsFor = (ch) => OPS_BASE + (ch.hostiles.length + ch.allies.length) * OPS_PER_ENTITY + ch.skills.length * OPS_PER_SKILL;
-
-// Dynamic difficulty: bounded step, hysteresis band so it cannot flap.
+const opsFor = (ch, profile) => {
+  const n = ch.hostiles.length + ch.allies.length;
+  return OPS_BASE + n * OPS_PER_ENTITY + ch.skills.length * OPS_PER_SKILL
+    + Math.floor(n * Math.log2(n + 1))
+    + (profile && profile.trait === 'lone_wolf' ? Math.floor(ch.hostiles.length * ch.hostiles.length / 8) : 0);
+};
 export function adjustDifficulty(input) {
   const s = snap(input, ['current', 'playerDeaths', 'clearTimeRatio', 'hpRemainingRatio', 'ticksSinceChange']);
   if (!s || !DIFFICULTY.includes(s.current)) return fail('INVALID_INPUT');
@@ -898,23 +933,12 @@ export function adjustDifficulty(input) {
   else if (pressure > 1.6 && idx > 0) { next = idx - 1; reason = 'too_hard'; }
   return freeze({ ok: true, current: s.current, next: DIFFICULTY[next], changed: next !== idx, reason, pressure: round(pressure), verified: false, applied: false });
 }
-
-
-// ---------- v2: memory / morale / squad / bark / boss / perf ----------
-// Lightweight first: features degrade before the budget breaks.
-// PERF_BUDGET is a contract, not a measurement: module size cap, ops
-// cap per tick (tickBudget), decisions cap per tick, and degradation
-// levels that switch features off in order (bark -> squad/morale
-// detail -> far actors keep their last intent). Real-device FPS is
-// NOT proven by any of this.
 export const PERF_BUDGET = Object.freeze({
-  maxModuleBytes: 98304,
-  defaultMaxThinkPerTick: 16,
-  maxThinkPerTickCap: 64,
-  nearDistance: 10, midDistance: 24,
-  farThinkMultiplier: 4, midThinkMultiplier: 2,
+  maxModuleBytes: 131072, defaultMaxThinkPerTick: 16, maxThinkPerTickCap: 64,
+  nearDistance: 10, midDistance: 24, farThinkMultiplier: 4, midThinkMultiplier: 2,
+  squadSize: 3,
   degradation: Object.freeze(['full', 'bark_off', 'squad_morale_simple', 'far_keep_intent']),
-  note: 'Budget contract only. Node bench ms/tick is not real-device FPS.',
+  note: 'Budget contract only; node bench is not device FPS. maxActors counts AI units (individuals + squads).',
 });
 export const MEMORY_EVENT = Object.freeze(['player_helped', 'player_healed', 'ally_died', 'witnessed_death',
   'order_followed', 'order_ignored', 'harmed_by', 'saved_by_player', 'loot_stolen']);
@@ -951,16 +975,20 @@ function applyMemoryEvent(mem, ev) {
   return true;
 }
 const EVENT_FIELDS = ['type', 'characterId', 'targetId', 'amount', 'tick'];
+const EVENT_FIELDS_ID = ['eventId', ...EVENT_FIELDS];
+const MAX_SEEN_EVENTS = 8192;
 function validEvent(e) {
-  const s = snap(e, EVENT_FIELDS);
+  const s = snap(e, EVENT_FIELDS_ID) || snap(e, EVENT_FIELDS);
   if (!s || !MEMORY_EVENT.includes(s.type) || !isId(s.characterId)) return null;
+  if (s.eventId !== undefined && !isId(s.eventId)) return null;
   if (!(s.targetId === null || isId(s.targetId))) return null;
-  if (s.type === 'harmed_by' && !s.targetId) return null;
+  if (s.type === 'harmed_by' && (!s.targetId || s.targetId === s.characterId)) return null;
   if (!isNum(s.amount, 0.01, 1) || !isInt(s.tick, 0, 1000000000)) return null;
-  return s;
+  return { eventId: s.eventId === undefined ? null : s.eventId, type: s.type,
+    characterId: s.characterId, targetId: s.targetId, amount: s.amount, tick: s.tick };
 }
-// Morale: ally deaths + being outnumbered shake everyone except the
-// fearless; personality decides who breaks first.
+const eventPayloadHash = (ev) => checksum(JSON.stringify([ev.type, ev.characterId, ev.targetId, ev.amount, ev.tick]));
+const eventKey = (ev) => ev.eventId || ('legacy_' + eventPayloadHash(ev));
 const FEARLESS = new Set(['berserk', 'zealot', 'reckless', 'stoic', 'disciplined', 'oathkeeper']);
 const FRAGILE = new Set(['coward', 'cautious', 'mercenary_pragmatist', 'greedy', 'looter']);
 export function moraleFor(profile, character, memory) {
@@ -971,22 +999,23 @@ export function moraleFor(profile, character, memory) {
   return freeze({ ok: true, morale: round(moraleScore(p, ch, mem)), verified: false, applied: false });
 }
 function moraleScore(profile, ch, mem) {
-  const deadAllies = ch.allies.filter((a) => a.hp <= 0).length;
-  const livingAllies = ch.allies.filter((a) => a.hp > 0).length;
-  const livingHostiles = ch.hostiles.filter((h) => h.hp > 0).length;
+  let deadAllies = ch._da; let livingAllies = ch._la; let livingHostiles = ch._lh;
+  if (deadAllies === undefined) {
+    deadAllies = 0; livingAllies = 0; livingHostiles = 0;
+    for (const a of ch.allies) { if (a.hp <= 0) deadAllies += 1; else livingAllies += 1; }
+    for (const h of ch.hostiles) if (h.hp > 0) livingHostiles += 1;
+  }
   let m = 0.75 - deadAllies * 0.22 - Math.max(0, livingHostiles - livingAllies - 1) * 0.08
     - mem.trauma * 0.3 + mem.trust * 0.15 + mem.affinity * 0.05;
   if (FEARLESS.has(profile.trait)) m += 0.35;
   if (FRAGILE.has(profile.trait)) m -= 0.2;
   return clamp01(m);
 }
-// Boss phases by hp band: pattern switches are deterministic.
 export function bossPhaseFor(hpRatio) {
   if (!isNum(hpRatio, 0, 1)) return fail('INVALID_INPUT');
   const phase = hpRatio > 0.66 ? 1 : hpRatio > 0.33 ? 2 : 3;
   return freeze({ ok: true, phase, enraged: phase === 3, verified: false, applied: false });
 }
-// Combat barks: short, funny, personality-first. Data only; host shows.
 const BARK = Object.freeze({
   berserk: ['더! 더 세게!', '피가 끓는다!'], coward: ['으악, 저쪽이다!', '살려줘, 아니 됐어!'],
   greedy: ['반짝이는 거 내 거!', '줍고 싸우자!'], kill_stealer: ['마지막은 내 거!', '그거 내 킬이야!'],
@@ -1014,6 +1043,7 @@ function validSquad(sq) {
   if (!s) return undefined;
   if (!(s.focusTargetId === null || isId(s.focusTargetId))) return undefined;
   if (!(s.healerId === null || isId(s.healerId))) return undefined;
+  if (s.focusTargetId !== null && s.focusTargetId === s.healerId) return undefined;
   if (!isNum(s.anchorX, -MAX_COORD, MAX_COORD) || !isNum(s.anchorY, -MAX_COORD, MAX_COORD)) return undefined;
   return s;
 }
@@ -1024,164 +1054,564 @@ function validBoss(b) {
   if (!s || !isId(s.characterId)) return undefined;
   return s;
 }
+function hashInput(tick, byId, events, squad, boss) {
+  let h1 = (2166136261 ^ tick) >>> 0; let h2 = (42424242 ^ Math.imul(tick + 1, 97)) >>> 0;
+  for (const c of byId.values()) { h1 = mix1(h1, c._h1); h2 = mix2(h2, c._h2); }
+  for (const ev of events) {
+    const v = idHash(ev.eventId) ^ idHash(ev.characterId) ^ idHash(ev.targetId)
+      ^ Math.round(ev.amount * 1000000) ^ ev.tick ^ ev.type.length;
+    h1 = mix1(h1, v); h2 = mix2(h2, v);
+  }
+  if (squad) { h1 = mix1(h1, idHash(squad.focusTargetId) ^ idHash(squad.healerId)
+    ^ Math.round(squad.anchorX * 1000) ^ Math.imul(Math.round(squad.anchorY * 1000), 31)); }
+  if (boss) h2 = mix2(h2, idHash(boss.characterId));
+  return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+}
 function checksum(text) {
   let h = 2166136261 >>> 0;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
   return ('00000000' + h.toString(16)).slice(-8);
 }
 
-// ---------- transplantable module ----------
-
+// --- squads: regular troops, 1 AI per 3 members (user-confirmed) ---
+export const SQUAD_SIZE = 3;
+export const SQUAD_OFFSETS = Object.freeze([
+  Object.freeze({ x: 0, y: 0 }), Object.freeze({ x: -1.2, y: 0.8 }), Object.freeze({ x: -1.2, y: -0.8 }),
+]);
+export const SQUAD_PRESETS = Object.freeze({
+  disciplined_line: preset('monster', 'melee', 'focus', 'disciplined', 0.6, 0.2, RW(2, 2, 2, 1, 2, 10)),
+  reckless_charge: preset('monster', 'brute', 'balanced', 'reckless', 1, 0, RW(1, 1, 8, 0, 0, 0)),
+  cautious_skirmish: preset('monster', 'skirmisher', 'balanced', 'cautious', 0.35, 0.45, RW(1, 6, 0, 2, 0, 0)),
+  loyal_guard: preset('monster', 'melee', 'protect', 'loyalist', 0.7, 0.15, RW(1, 1, 1, 0, 3, 10)),
+  coward_militia: preset('monster', 'melee', 'balanced', 'coward', 0.1, 0.55, RW(0, 1, 5, 1, 0, 0)),
+  zealot_cult: preset('monster', 'melee', 'focus', 'zealot', 1, 0, RW(8, 0, 2, 0, 0, 5)),
+  pack_raiders: preset('monster', 'skirmisher', 'focus', 'pack_hunter', 0.7, 0.25, RW(2, 3, 2, 0, 0, 10)),
+  sniper_squad: preset('monster', 'ranger', 'focus', 'sniper', 0.7, 0.4, RW(2, 2, 0, 0, 0, 5)),
+});
+export function planSquads(memberIds) {
+  const arr = snapArray(memberIds, 1536);
+  if (!arr) return fail('INVALID_INPUT');
+  const seen = new Set(); const groups = [];
+  for (const id of arr) {
+    if (!isId(id) || seen.has(id)) return fail('INVALID_INPUT');
+    seen.add(id);
+    if (groups.length === 0 || groups[groups.length - 1].length >= SQUAD_SIZE) groups.push([]);
+    groups[groups.length - 1].push(id);
+  }
+  return freeze({ ok: true, groups: freeze(groups.map((g) => freeze(g))), verified: false, applied: false });
+}
+function squadMoraleScore(profile, living, total, livingHostiles, livingAllies, mem) {
+  const deadFraction = total > 0 ? (total - living) / total : 1;
+  let m = 0.8 - deadFraction * 0.55
+    - Math.max(0, livingHostiles - living - livingAllies) * 0.06
+    - mem.trauma * 0.3 + mem.trust * 0.1 + mem.affinity * 0.05;
+  if (FEARLESS.has(profile.trait)) m += 0.35;
+  if (FRAGILE.has(profile.trait)) m -= 0.2;
+  return clamp01(m);
+}
+export function squadMoraleFor(profile, counts, memory) {
+  const p = validProfile(profile);
+  const c = snap(counts, ['livingMembers', 'totalMembers', 'livingHostiles', 'livingAllies']);
+  if (!p || !c) return fail('INVALID_INPUT');
+  if (!isInt(c.livingMembers, 0, SQUAD_SIZE) || !isInt(c.totalMembers, 1, SQUAD_SIZE) ||
+      c.livingMembers > c.totalMembers || !isInt(c.livingHostiles, 0, MAX_ENTITIES) ||
+      !isInt(c.livingAllies, 0, MAX_ENTITIES)) return fail('INVALID_INPUT');
+  const mem = memory === null || memory === undefined ? freshMemory() : validMemory(memory);
+  if (!mem) return fail('INVALID_MEMORY');
+  return freeze({ ok: true, morale: round(squadMoraleScore(p, c.livingMembers, c.totalMembers,
+    c.livingHostiles, c.livingAllies, mem)), verified: false, applied: false });
+}
+// Decision context: leader position/hp, hostiles/allies/skills/loot from the
+// first living member row that carries context (normally the leader row).
+function squadViewOf(squad, rows, leaderIdx) {
+  const leader = rows[leaderIdx];
+  let context = leader;
+  if (!leader.hostiles.length && !leader.skills.length && !leader.loot) {
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      if (r && r.hp > 0 && (r.hostiles.length || r.skills.length || r.loot)) { context = r; break; }
+    }
+  }
+  if (context === leader) return leader;
+  return { ...context, id: leader.id, hp: leader.hp, maxHp: leader.maxHp, x: leader.x, y: leader.y };
+}
+// One leader decision -> one raw intent per member. Members keep their
+// formation offset (chase the slot when far, chase target+offset otherwise,
+// attack the leader target in range); heal/protect stay leader-only;
+// retreat (incl. ordered/morale) mirrors to every living member.
+function deriveSquadRawIntents(squad, rows, leaderIntent, view) {
+  const leaderIdx = squad.memberIds.indexOf(squad.leaderId);
+  const leader = rows[leaderIdx];
+  const target = view.hostiles.find((h) => h.id === leaderIntent.targetId)
+    || view.allies.find((a) => a.id === leaderIntent.targetId)
+    || (view.loot && view.loot.id === leaderIntent.targetId ? view.loot : null);
+  return squad.memberIds.map((memberId, i) => {
+    const row = rows[i];
+    const base = { characterId: memberId, targetId: null, skillId: null, move: null };
+    if (!row) return { ...base, action: 'hold', state: 'hold', score: 0, reason: 'MISSING_STATE' };
+    if (row.hp <= 0) return { ...base, action: 'dead', state: 'dead', score: 0 };
+    if (i === leaderIdx) return leaderIntent;
+    const offset = SQUAD_OFFSETS[i];
+    const slotX = leader.x + offset.x; const slotY = leader.y + offset.y;
+    const farFromSlot = Math.hypot(row.x - slotX, row.y - slotY) > 2.5;
+    const L = leaderIntent;
+    if (L.action === 'retreat') {
+      return { ...base, action: 'retreat', state: L.state, targetId: L.targetId, move: L.move, score: L.score };
+    }
+    if (farFromSlot) {
+      return { ...base, action: 'chase', state: 'squad_formation', targetId: squad.leaderId,
+        move: dir(row, { x: slotX, y: slotY }), score: 0 };
+    }
+    if (L.action === 'attack' || L.action === 'skill') {
+      if (target && dist(row, target) <= basicRangeFor(squad.profile.role)) {
+        return { ...base, action: 'attack', state: L.state, targetId: L.targetId, score: L.score };
+      }
+      return { ...base, action: 'chase', state: L.state, targetId: L.targetId,
+        move: target ? dir(row, { x: target.x + offset.x, y: target.y + offset.y }) : L.move, score: L.score };
+    }
+    if (L.action === 'chase') {
+      return { ...base, action: 'chase', state: L.state, targetId: L.targetId,
+        move: target ? dir(row, { x: target.x + offset.x, y: target.y + offset.y }) : L.move, score: L.score };
+    }
+    if (L.action === 'heal' || L.action === 'protect') {
+      return { ...base, action: 'hold', state: 'squad_cover', targetId: squad.leaderId, score: 0 };
+    }
+    return { ...base, action: L.action, state: L.state, targetId: L.targetId, score: L.score };
+  });
+}
 const CONFIG_FIELDS = ['seed', 'difficulty', 'tickBudget', 'maxActors'];
 const CONFIG_FIELDS_PERF = ['seed', 'difficulty', 'tickBudget', 'maxActors', 'maxThinkPerTick'];
 export function createLightAiModule(config) {
   const cfg = snap(config, CONFIG_FIELDS_PERF) || snap(config, CONFIG_FIELDS);
   if (!cfg) return fail('INVALID_CONFIG');
   if (!isInt(cfg.seed, 0, 4294967295) || !DIFFICULTY.includes(cfg.difficulty) ||
-      !isInt(cfg.tickBudget, 16, 100000) || !isInt(cfg.maxActors, 1, 256)) return fail('INVALID_CONFIG');
+      !isInt(cfg.tickBudget, 16, 100000) || !isInt(cfg.maxActors, 1, 512)) return fail('INVALID_CONFIG');
   const maxThinkPerTick = cfg.maxThinkPerTick === undefined ? PERF_BUDGET.defaultMaxThinkPerTick : cfg.maxThinkPerTick;
   if (!isInt(maxThinkPerTick, 1, PERF_BUDGET.maxThinkPerTickCap)) return fail('INVALID_CONFIG');
-
-  let phase = 'created'; // created -> ready -> disposed
+  let phase = 'created';
   let ctx = null;
   let cursor = 0;
-  let busy = false; // reentry guard: whole update, incl. hostile snapshot
+  let busy = false;
   let pendingDispose = false;
+  let generation = 0;
   let revision = 0;
-  const attached = new Map(); // id -> { profile, thinkEvery, offset, memory, lastIntent, lastBarkTick }
-
+  let sortedIds = null;
+  let lastBatch = null;
+  let seenEvents = new Map();
+  const attached = new Map();
+  const squads = new Map();
+  const memberToSquad = new Map();
+  // Ids allowed to send minimal rows: active members plus dissolved rosters
+  // (host may keep sending minimal rows the tick after annihilation).
+  const minimalRowIds = new Set();
+  let activeSquads = 0;
+  const aiUnits = () => attached.size + activeSquads;
+  const slotFor = (id) => attached.get(id)
+    || (squads.has(id) && !squads.get(id).dissolved ? squads.get(id) : null)
+    || (memberToSquad.has(id) ? squads.get(memberToSquad.get(id)) : null);
   const guard = () => (phase === 'disposed' ? 'DISPOSED' : phase !== 'ready' ? 'NOT_INITIALIZED' : busy ? 'REENTRANT' : null);
-  const finishDispose = () => { phase = 'disposed'; attached.clear(); ctx = null; pendingDispose = false; };
-
+  const finishDispose = () => { phase = 'disposed'; generation += 1; attached.clear(); squads.clear(); memberToSquad.clear(); minimalRowIds.clear(); activeSquads = 0; sortedIds = null; lastBatch = null; seenEvents.clear(); ctx = null; pendingDispose = false; };
+  const ids = () => (sortedIds || (sortedIds = [...attached.keys()].sort()));
+  const newSlot = (profile, offset) => ({ profile, thinkEvery: DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks,
+    offset, memory: freshMemory(), lastIntent: null, lastBarkTick: -1000000,
+    lastDecidedTick: -1000000, elapsed: 0, pendingDue: false });
+  const withBusy = (fn) => {
+    busy = true;
+    try { return fn(); } finally { busy = false; if (pendingDispose) finishDispose(); }
+  };
+  const aborted = (gen) => pendingDispose || generation !== gen || phase === 'disposed';
+  function detachSquadInternal(squadId) {
+    const squad = squads.get(squadId);
+    if (!squad) return fail('NOT_ATTACHED');
+    if (!squad.dissolved) {
+      activeSquads -= 1;
+      for (const id of squad.memberIds) memberToSquad.delete(id);
+    }
+    for (const id of squad.memberIds) minimalRowIds.delete(id);
+    squads.delete(squadId);
+    lastBatch = null; revision += 1;
+    return freeze({ ok: true, squadId, kind: 'squad', dissolved: squad.dissolved,
+      aiUnits: aiUnits(), revision, verified: false, applied: false });
+  }
+  function removeMemberInternal(memberId) {
+    const squadId = memberToSquad.get(memberId);
+    const squad = squads.get(squadId);
+    if (!squad) return fail('NOT_ATTACHED');
+    squad.memberIds = squad.memberIds.filter((id) => id !== memberId);
+    memberToSquad.delete(memberId);
+    minimalRowIds.delete(memberId);
+    let squadRemoved = false;
+    if (squad.memberIds.length === 0) {
+      squads.delete(squadId); activeSquads -= 1; squadRemoved = true;
+    } else if (squad.leaderId === memberId) {
+      squad.leaderId = squad.memberIds[0]; // deterministic succession: roster order
+    }
+    lastBatch = null; revision += 1;
+    return freeze({ ok: true, characterId: memberId, kind: 'squad_member', squadId,
+      leaderId: squadRemoved ? null : squad.leaderId,
+      memberIds: freeze([...squad.memberIds]), squadRemoved,
+      aiUnits: aiUnits(), revision, verified: false, applied: false });
+  }
   const api = {
     meta: BLOCK_META,
     init(hostCtx) {
       if (phase === 'disposed') return fail('DISPOSED');
+      if (busy) return fail('REENTRANT');
       if (phase === 'ready') return freeze({ ok: true, alreadyInitialized: true, verified: false, applied: false });
-      let hostId = null; let emitIntent = null;
-      try {
-        if (!isPlainObject(hostCtx)) return fail('INVALID_CTX');
-        const keys = Reflect.ownKeys(hostCtx);
-        if (keys.some((k) => k !== 'hostId' && k !== 'emitIntent')) return fail('INVALID_CTX');
-        const dId = Object.getOwnPropertyDescriptor(hostCtx, 'hostId');
-        if (!dId || !('value' in dId) || !isId(dId.value)) return fail('INVALID_CTX');
-        hostId = dId.value;
-        const dEmit = Object.getOwnPropertyDescriptor(hostCtx, 'emitIntent');
-        if (dEmit) {
-          if (!('value' in dEmit) || typeof dEmit.value !== 'function') return fail('INVALID_CTX');
-          emitIntent = dEmit.value;
-        }
-      } catch { return fail('INVALID_CTX'); }
-      ctx = { hostId, emitIntent };
-      phase = 'ready';
-      return freeze({ ok: true, hostId, verified: false, applied: false });
+      const gen = generation;
+      return withBusy(() => {
+        let hostId = null; let emitIntent = null;
+        try {
+          if (!isPlainObject(hostCtx)) return fail('INVALID_CTX');
+          const keys = Reflect.ownKeys(hostCtx);
+          if (keys.some((k) => k !== 'hostId' && k !== 'emitIntent')) return fail('INVALID_CTX');
+          const dId = Object.getOwnPropertyDescriptor(hostCtx, 'hostId');
+          if (!dId || !('value' in dId) || !isId(dId.value)) return fail('INVALID_CTX');
+          hostId = dId.value;
+          const dEmit = Object.getOwnPropertyDescriptor(hostCtx, 'emitIntent');
+          if (dEmit) {
+            if (!('value' in dEmit) || typeof dEmit.value !== 'function') return fail('INVALID_CTX');
+            emitIntent = dEmit.value;
+          }
+        } catch { return fail('INVALID_CTX'); }
+        if (aborted(gen)) return fail('DISPOSED');
+        ctx = { hostId, emitIntent };
+        phase = 'ready';
+        return freeze({ ok: true, hostId, verified: false, applied: false });
+      });
     },
     attach(characterId, profile) {
       const g = guard(); if (g) return fail(g);
       if (!isId(characterId)) return fail('INVALID_CHARACTER_ID');
-      if (attached.has(characterId)) return fail('ALREADY_ATTACHED');
-      if (attached.size >= cfg.maxActors) return fail('MAX_ACTORS');
-      const p = validProfile(profile);
-      if (!p) return fail('INVALID_PROFILE');
-      const thinkEvery = DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks;
-      attached.set(characterId, { profile: p, thinkEvery, offset: attached.size % thinkEvery,
-        memory: freshMemory(), lastIntent: null, lastBarkTick: -1000000 });
-      revision += 1;
-      return freeze({ ok: true, characterId, attachedCount: attached.size, revision, verified: false, applied: false });
+      if (attached.has(characterId) || memberToSquad.has(characterId) || squads.has(characterId)) return fail('ALREADY_ATTACHED');
+      if (aiUnits() >= cfg.maxActors) return fail('MAX_ACTORS');
+      const gen = generation;
+      return withBusy(() => {
+        const p = validProfile(profile);
+        if (!p) return fail('INVALID_PROFILE');
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        if (attached.has(characterId) || memberToSquad.has(characterId) || squads.has(characterId)) return fail('ALREADY_ATTACHED');
+        attached.set(characterId, newSlot(p, aiUnits() % DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks));
+        sortedIds = null; lastBatch = null; revision += 1;
+        return freeze({ ok: true, characterId, attachedCount: attached.size, aiUnits: aiUnits(), revision, verified: false, applied: false });
+      });
+    },
+    attachSquad(squadId, profile, memberIds) {
+      const g = guard(); if (g) return fail(g);
+      if (!isId(squadId)) return fail('INVALID_SQUAD_ID');
+      if (attached.has(squadId) || memberToSquad.has(squadId) || squads.has(squadId)) return fail('ALREADY_ATTACHED');
+      if (aiUnits() >= cfg.maxActors) return fail('MAX_ACTORS');
+      const gen = generation;
+      return withBusy(() => {
+        const p = validProfile(profile);
+        if (!p) return fail('INVALID_PROFILE');
+        const members = snapArray(memberIds, SQUAD_SIZE);
+        if (!members || members.length < 1) return fail('INVALID_SQUAD_MEMBERS');
+        const seenMembers = new Set();
+        for (const id of members) {
+          if (!isId(id) || seenMembers.has(id) || id === squadId) return fail('INVALID_SQUAD_MEMBERS');
+          if (attached.has(id) || memberToSquad.has(id) || squads.has(id)) return fail('ALREADY_ATTACHED');
+          seenMembers.add(id);
+        }
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        if (attached.has(squadId) || memberToSquad.has(squadId) || squads.has(squadId)) return fail('ALREADY_ATTACHED');
+        if (aiUnits() >= cfg.maxActors) return fail('MAX_ACTORS');
+        const squad = { ...newSlot(p, aiUnits() % DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks),
+          squadId, memberIds: [...members], leaderId: members[0], dissolved: false, lastMorale: null };
+        squads.set(squadId, squad);
+        for (const id of members) { memberToSquad.set(id, squadId); minimalRowIds.add(id); }
+        activeSquads += 1;
+        lastBatch = null; revision += 1;
+        return freeze({ ok: true, squadId, leaderId: squad.leaderId, memberIds: [...members],
+          aiUnits: aiUnits(), revision, verified: false, applied: false });
+      });
     },
     detach(characterId) {
       const g = guard(); if (g) return fail(g);
-      if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
-      attached.delete(characterId);
-      revision += 1;
-      return freeze({ ok: true, characterId, attachedCount: attached.size, revision, verified: false, applied: false });
+      if (!isId(characterId)) return fail('NOT_ATTACHED');
+      if (attached.has(characterId)) {
+        attached.delete(characterId);
+        sortedIds = null; lastBatch = null; revision += 1;
+        return freeze({ ok: true, characterId, kind: 'individual', attachedCount: attached.size,
+          aiUnits: aiUnits(), revision, verified: false, applied: false });
+      }
+      if (squads.has(characterId)) return detachSquadInternal(characterId);
+      if (memberToSquad.has(characterId)) return removeMemberInternal(characterId);
+      return fail('NOT_ATTACHED');
+    },
+    detachSquad(squadId) {
+      const g = guard(); if (g) return fail(g);
+      if (!isId(squadId) || !squads.has(squadId)) return fail('NOT_ATTACHED');
+      return detachSquadInternal(squadId);
+    },
+    removeSquadMember(squadId, memberId) {
+      const g = guard(); if (g) return fail(g);
+      const squad = isId(squadId) ? squads.get(squadId) : null;
+      if (!squad) return fail('NOT_ATTACHED');
+      if (squad.dissolved) return fail('SQUAD_DISSOLVED');
+      if (!isId(memberId) || !squad.memberIds.includes(memberId)) return fail('NOT_ATTACHED');
+      return removeMemberInternal(memberId);
+    },
+    replaceSquadMember(squadId, oldMemberId, newMemberId) {
+      const g = guard(); if (g) return fail(g);
+      const squad = isId(squadId) ? squads.get(squadId) : null;
+      if (!squad) return fail('NOT_ATTACHED');
+      if (squad.dissolved) return fail('SQUAD_DISSOLVED');
+      const idx = isId(oldMemberId) ? squad.memberIds.indexOf(oldMemberId) : -1;
+      if (idx < 0) return fail('NOT_ATTACHED');
+      if (!isId(newMemberId) || newMemberId === squadId) return fail('INVALID_CHARACTER_ID');
+      if (attached.has(newMemberId) || memberToSquad.has(newMemberId) || squads.has(newMemberId)) return fail('ALREADY_ATTACHED');
+      squad.memberIds[idx] = newMemberId;
+      memberToSquad.delete(oldMemberId);
+      minimalRowIds.delete(oldMemberId);
+      memberToSquad.set(newMemberId, squadId);
+      minimalRowIds.add(newMemberId);
+      if (squad.leaderId === oldMemberId) squad.leaderId = newMemberId; // replacement inherits the slot
+      lastBatch = null; revision += 1;
+      return freeze({ ok: true, squadId, leaderId: squad.leaderId, memberIds: [...squad.memberIds],
+        aiUnits: aiUnits(), revision, verified: false, applied: false });
     },
     swapProfile(characterId, profile) {
       const g = guard(); if (g) return fail(g);
-      if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
-      const p = validProfile(profile); // validate fully before replacing: atomic
-      if (!p) return fail('INVALID_PROFILE');
-      // Class is host-fixed at attach: personality may swap, class may
-      // not (and a classed slot cannot drop its class). Class change
-      // needs detach + re-attach, an explicit host decision.
-      const cur = attached.get(characterId).profile;
-      if ((cur.classId || null) !== (p.classId || null)) return fail('CLASS_CHANGE_REQUIRES_REATTACH');
-      attached.get(characterId).profile = p;
-      revision += 1;
-      return freeze({ ok: true, characterId, revision, verified: false, applied: false });
+      if (!isId(characterId) || !attached.has(characterId)) {
+        return fail(isId(characterId) && (memberToSquad.has(characterId) || squads.has(characterId))
+          ? 'SQUAD_MEMBER' : 'NOT_ATTACHED');
+      }
+      const gen = generation;
+      return withBusy(() => {
+        const p = validProfile(profile);
+        if (!p) return fail('INVALID_PROFILE');
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        const slot = attached.get(characterId);
+        if (!slot) return fail('NOT_ATTACHED');
+        if ((slot.profile.classId || null) !== (p.classId || null)) return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+        slot.profile = p;
+        lastBatch = null; revision += 1;
+        return freeze({ ok: true, characterId, revision, verified: false, applied: false });
+      });
+    },
+    swapSquadProfile(squadId, profile) {
+      const g = guard(); if (g) return fail(g);
+      const squad = isId(squadId) ? squads.get(squadId) : null;
+      if (!squad) return fail('NOT_ATTACHED');
+      if (squad.dissolved) return fail('SQUAD_DISSOLVED');
+      const gen = generation;
+      return withBusy(() => {
+        const p = validProfile(profile);
+        if (!p) return fail('INVALID_PROFILE');
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        const cur = squads.get(squadId);
+        if (!cur || cur.dissolved) return fail('NOT_ATTACHED');
+        if ((cur.profile.classId || null) !== (p.classId || null)) return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+        cur.profile = p;
+        lastBatch = null; revision += 1;
+        return freeze({ ok: true, squadId, revision, verified: false, applied: false });
+      });
     },
     attachedIds() {
       if (phase === 'disposed') return fail('DISPOSED');
-      return freeze({ ok: true, ids: [...attached.keys()].sort(), revision, verified: false, applied: false });
+      return freeze({ ok: true, ids: [...ids()], revision, verified: false, applied: false });
+    },
+    attachedSquads() {
+      if (phase === 'disposed') return fail('DISPOSED');
+      const list = [...squads.values()].sort((a, b) => (a.squadId < b.squadId ? -1 : 1))
+        .map((sq) => freeze({ squadId: sq.squadId, leaderId: sq.leaderId,
+          memberIds: freeze([...sq.memberIds]), dissolved: sq.dissolved, lastMorale: sq.lastMorale }));
+      return freeze({ ok: true, squads: freeze(list), aiUnits: aiUnits(), revision, verified: false, applied: false });
+    },
+    squadInfo(squadId) {
+      const g = guard(); if (g) return fail(g);
+      const squad = isId(squadId) ? squads.get(squadId) : null;
+      if (!squad) return fail('NOT_ATTACHED');
+      return freeze({ ok: true, squadId, leaderId: squad.leaderId, memberIds: freeze([...squad.memberIds]),
+        dissolved: squad.dissolved, lastMorale: squad.lastMorale, profile: squad.profile,
+        memory: freeze({ ...squad.memory }), revision, verified: false, applied: false });
     },
     recordEvent(event) {
       const g = guard(); if (g) return fail(g);
-      const ev = validEvent(event);
-      if (!ev) return fail('INVALID_EVENT');
-      const slot = attached.get(ev.characterId);
-      if (!slot) return fail('NOT_ATTACHED');
-      if (!applyMemoryEvent(slot.memory, ev)) return fail('INVALID_EVENT');
-      revision += 1;
-      return freeze({ ok: true, characterId: ev.characterId, memory: freeze({ ...slot.memory }), revision, verified: false, applied: false });
+      const gen = generation;
+      return withBusy(() => {
+        const ev = validEvent(event);
+        if (!ev) return fail('INVALID_EVENT');
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        const key = eventKey(ev); const hash = eventPayloadHash(ev);
+        if (seenEvents.has(key)) {
+          if (seenEvents.get(key) !== hash) return fail('EVENT_ID_CONFLICT');
+          const slot0 = slotFor(ev.characterId);
+          return freeze({ ok: true, duplicate: true, eventId: key, characterId: ev.characterId,
+            memory: slot0 ? freeze({ ...slot0.memory }) : null, revision, verified: false, applied: false });
+        }
+        const slot = slotFor(ev.characterId);
+        if (!slot) return fail('NOT_ATTACHED');
+        if (seenEvents.size >= MAX_SEEN_EVENTS) return fail('EVENT_LEDGER_FULL');
+        if (!applyMemoryEvent(slot.memory, ev)) return fail('INVALID_EVENT');
+        seenEvents.set(key, hash);
+        lastBatch = null; revision += 1;
+        return freeze({ ok: true, duplicate: false, eventId: key, characterId: ev.characterId, memory: freeze({ ...slot.memory }), revision, verified: false, applied: false });
+      });
     },
     memoryOf(characterId) {
       const g = guard(); if (g) return fail(g);
-      if (!isId(characterId) || !attached.has(characterId)) return fail('NOT_ATTACHED');
-      return freeze({ ok: true, characterId, memory: freeze({ ...attached.get(characterId).memory }), verified: false, applied: false });
+      const slot = isId(characterId) ? slotFor(characterId) : null;
+      if (!slot) return fail('NOT_ATTACHED');
+      return freeze({ ok: true, characterId, memory: freeze({ ...slot.memory }), verified: false, applied: false });
     },
     serialize() {
       const g = guard(); if (g) return fail(g);
-      const slots = [...attached.keys()].sort().map((id) => {
+      const slots = ids().map((id) => {
         const slot = attached.get(id);
         return { characterId: id, profile: slot.profile, memory: { ...slot.memory } };
       });
-      const body = { version: '2.0.0', revision, cursor, slots };
+      const squadRows = [...squads.values()].sort((a, b) => (a.squadId < b.squadId ? -1 : 1))
+        .map((sq) => ({ squadId: sq.squadId, profile: sq.profile, memberIds: [...sq.memberIds],
+          leaderId: sq.leaderId, dissolved: sq.dissolved, memory: { ...sq.memory } }));
+      const body = { version: '2.2.0', revision, cursor, slots, squads: squadRows,
+        seenEvents: [...seenEvents.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+        config: { seed: cfg.seed, difficulty: cfg.difficulty, maxActors: cfg.maxActors } };
       const snapshot = freeze({ ...body, checksum: checksum(JSON.stringify(body)) });
       return freeze({ ok: true, snapshot, revision, verified: false, applied: false });
     },
     restore(input) {
       const g = guard(); if (g) return fail(g);
-      const s = snap(input, ['snapshot', 'expectedRevision']);
-      if (!s || !isInt(s.expectedRevision, 0, 1000000000)) return fail('INVALID_RESTORE');
-      if (s.expectedRevision !== revision) return fail('STALE_REVISION');
-      const snapBody = snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'checksum']);
-      if (!snapBody || snapBody.version !== '2.0.0' || !isInt(snapBody.revision, 0, 1000000000) ||
-          !isInt(snapBody.cursor, 0, 1000000) || typeof snapBody.checksum !== 'string') return fail('INVALID_SNAPSHOT');
-      const rows = snapArray(snapBody.slots, cfg.maxActors);
-      if (!rows) return fail('INVALID_SNAPSHOT');
-      const body = { version: snapBody.version, revision: snapBody.revision, cursor: snapBody.cursor, slots: rows };
-      if (checksum(JSON.stringify(body)) !== snapBody.checksum) return fail('SNAPSHOT_CHECKSUM_MISMATCH');
-      // Validate everything before replacing anything: atomic restore.
-      const next = new Map(); const thinkEvery = DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks;
-      for (const row of rows) {
-        const r = snap(row, ['characterId', 'profile', 'memory']);
-        if (!r || !isId(r.characterId) || next.has(r.characterId)) return fail('INVALID_SNAPSHOT');
-        const p = validProfile(r.profile); const mem = validMemory(r.memory);
-        if (!p || !mem) return fail('INVALID_SNAPSHOT');
-        next.set(r.characterId, { profile: p, thinkEvery, offset: next.size % thinkEvery,
-          memory: { ...mem }, lastIntent: null, lastBarkTick: -1000000 });
-      }
-      attached.clear();
-      for (const [id, slot] of next) attached.set(id, slot);
-      cursor = snapBody.cursor;
-      revision += 1;
-      return freeze({ ok: true, attachedCount: attached.size, revision, verified: false, applied: false });
+      const gen = generation;
+      return withBusy(() => {
+        const s = snap(input, ['snapshot', 'expectedRevision']);
+        if (!s || !isInt(s.expectedRevision, 0, 1000000000)) return fail('INVALID_RESTORE');
+        if (s.expectedRevision !== revision) return fail('STALE_REVISION');
+        const snapBody = snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'squads', 'seenEvents', 'config', 'checksum'])
+          || snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'seenEvents', 'config', 'checksum'])
+          || snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'checksum']);
+        if (!snapBody || !['2.2.0', '2.1.0', '2.0.0'].includes(snapBody.version) ||
+            (snapBody.version === '2.2.0') !== (snapBody.squads !== undefined) ||
+            !isInt(snapBody.revision, 0, 1000000000) ||
+            !isInt(snapBody.cursor, 0, 1000000) || typeof snapBody.checksum !== 'string') return fail('INVALID_SNAPSHOT');
+        const rows = snapArray(snapBody.slots, cfg.maxActors);
+        if (!rows) return fail('INVALID_SNAPSHOT');
+        const next = new Map(); const thinkEvery = DIFFICULTY_PROFILE[cfg.difficulty].reactionTicks;
+        const pSlots = [];
+        for (const row of rows) {
+          const r = snap(row, ['characterId', 'profile', 'memory']);
+          if (!r || !isId(r.characterId) || next.has(r.characterId)) return fail('INVALID_SNAPSHOT');
+          const p = validProfile(r.profile); const mem = validMemory(r.memory);
+          if (!p || !mem) return fail('INVALID_SNAPSHOT');
+          const slot = newSlot(p, next.size % thinkEvery);
+          slot.memory = { ...mem };
+          next.set(r.characterId, slot);
+          pSlots.push({ characterId: r.characterId, profile: p, memory: { ...mem } });
+        }
+        const nextSquads = new Map(); const pSquads = []; const memberOwner = new Map();
+        if (snapBody.squads !== undefined) {
+          const squadRows = snapArray(snapBody.squads, cfg.maxActors);
+          if (!squadRows) return fail('INVALID_SNAPSHOT');
+          for (const row of squadRows) {
+            const r = snap(row, ['squadId', 'profile', 'memberIds', 'leaderId', 'dissolved', 'memory']);
+            if (!r || !isId(r.squadId) || nextSquads.has(r.squadId) || next.has(r.squadId) ||
+                memberOwner.has(r.squadId) || typeof r.dissolved !== 'boolean') return fail('INVALID_SNAPSHOT');
+            const p = validProfile(r.profile); const mem = validMemory(r.memory);
+            const members = snapArray(r.memberIds, SQUAD_SIZE);
+            if (!p || !mem || !members || members.length < 1 || !isId(r.leaderId) ||
+                !members.includes(r.leaderId)) return fail('INVALID_SNAPSHOT');
+            const seenMembers = new Set();
+            for (const id of members) {
+              if (!isId(id) || seenMembers.has(id) || id === r.squadId || next.has(id) ||
+                  nextSquads.has(id) || (!r.dissolved && memberOwner.has(id))) return fail('INVALID_SNAPSHOT');
+              seenMembers.add(id);
+              if (!r.dissolved) memberOwner.set(id, r.squadId);
+            }
+            const squad = { ...newSlot(p, (next.size + nextSquads.size) % thinkEvery),
+              squadId: r.squadId, memberIds: [...members], leaderId: r.leaderId,
+              dissolved: r.dissolved, lastMorale: null };
+            squad.memory = { ...mem };
+            nextSquads.set(r.squadId, squad);
+            pSquads.push({ squadId: r.squadId, profile: p, memberIds: [...members],
+              leaderId: r.leaderId, dissolved: r.dissolved, memory: { ...mem } });
+          }
+          pSquads.sort((a, b) => (a.squadId < b.squadId ? -1 : 1));
+          const activeInSnap = pSquads.filter((q) => !q.dissolved).length;
+          if (next.size + activeInSnap > cfg.maxActors) return fail('INVALID_SNAPSHOT');
+        }
+        let pSeen = []; let pConfig = null;
+        if (snapBody.seenEvents !== undefined) {
+          const seenRows = snapArray(snapBody.seenEvents, MAX_SEEN_EVENTS);
+          const cfgSnap = snap(snapBody.config, ['seed', 'difficulty', 'maxActors']);
+          if (!seenRows || !cfgSnap) return fail('INVALID_SNAPSHOT');
+          const seenKeys = new Set();
+          for (const row of seenRows) {
+            const pair = snapArray(row, 2);
+            if (!pair || pair.length !== 2 || typeof pair[0] !== 'string' || typeof pair[1] !== 'string') return fail('INVALID_SNAPSHOT');
+            if (!/^(legacy_[0-9a-f]{8}|[A-Za-z0-9][A-Za-z0-9._:-]*)$/.test(pair[0]) || !/^[0-9a-f]{8}$/.test(pair[1])) return fail('INVALID_SNAPSHOT');
+            if (seenKeys.has(pair[0])) return fail('INVALID_SNAPSHOT');
+            seenKeys.add(pair[0]); pSeen.push([pair[0], pair[1]]);
+          }
+          pSeen.sort((a, b) => (a[0] < b[0] ? -1 : 1));
+          pConfig = { seed: cfgSnap.seed, difficulty: cfgSnap.difficulty, maxActors: cfgSnap.maxActors };
+          if (pConfig.seed !== cfg.seed || pConfig.difficulty !== cfg.difficulty ||
+              pConfig.maxActors !== cfg.maxActors) return fail('SNAPSHOT_CONFIG_MISMATCH');
+        }
+        const body = snapBody.squads !== undefined
+          ? { version: snapBody.version, revision: snapBody.revision, cursor: snapBody.cursor, slots: pSlots, squads: pSquads, seenEvents: pSeen, config: pConfig }
+          : snapBody.seenEvents !== undefined
+          ? { version: snapBody.version, revision: snapBody.revision, cursor: snapBody.cursor, slots: pSlots, seenEvents: pSeen, config: pConfig }
+          : { version: snapBody.version, revision: snapBody.revision, cursor: snapBody.cursor, slots: pSlots };
+        if (checksum(JSON.stringify(body)) !== snapBody.checksum) return fail('SNAPSHOT_CHECKSUM_MISMATCH');
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        if (s.expectedRevision !== revision) return fail('STALE_REVISION');
+        if ((attached.size > 0 || squads.size > 0) && snapBody.revision < revision) return fail('STALE_SNAPSHOT');
+        for (const [id, slot] of next) {
+          const cur = attached.get(id);
+          if (cur && (cur.profile.classId || null) !== (slot.profile.classId || null)) {
+            return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+          }
+          const curSquad = memberToSquad.has(id) ? squads.get(memberToSquad.get(id)) : null;
+          if (curSquad && (curSquad.profile.classId || null) !== (slot.profile.classId || null)) {
+            return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+          }
+        }
+        for (const [squadId, squad] of nextSquads) {
+          const cur = squads.get(squadId);
+          if (cur && (cur.profile.classId || null) !== (squad.profile.classId || null)) {
+            return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+          }
+          const curOne = attached.get(squadId);
+          if (curOne && (curOne.profile.classId || null) !== (squad.profile.classId || null)) {
+            return fail('CLASS_CHANGE_REQUIRES_REATTACH');
+          }
+        }
+        attached.clear();
+        for (const [id, slot] of next) attached.set(id, slot);
+        squads.clear(); memberToSquad.clear(); minimalRowIds.clear(); activeSquads = 0;
+        for (const [squadId, squad] of nextSquads) {
+          squads.set(squadId, squad);
+          for (const id of squad.memberIds) minimalRowIds.add(id);
+          if (!squad.dissolved) {
+            activeSquads += 1;
+            for (const id of squad.memberIds) memberToSquad.set(id, squadId);
+          }
+        }
+        seenEvents = new Map(pSeen);
+        sortedIds = null; lastBatch = null;
+        cursor = snapBody.cursor;
+        revision += 1;
+        return freeze({ ok: true, attachedCount: attached.size, aiUnits: aiUnits(), revision, verified: false, applied: false });
+      });
     },
-    // state: { tick, characters } or v2 { tick, characters, events, squad, boss }
     update(dt, state) {
       const g = guard(); if (g) return fail(g);
       if (!isNum(dt, 0.0001, 0.25)) return fail('INVALID_DT');
-      busy = true; // hostile snapshot may reenter (Proxy traps): guard all of it
-      try {
+      const gen = generation;
+      return withBusy(() => {
         const s = snap(state, ['tick', 'characters', 'events', 'squad', 'boss']) || snap(state, ['tick', 'characters']);
         if (!s || !isInt(s.tick, 0, 1000000000)) return fail('INVALID_STATE');
-        const rows = snapArray(s.characters, cfg.maxActors);
+        const rows = snapArray(s.characters, cfg.maxActors * 3);
         if (!rows) return fail('INVALID_STATE');
         const seen = new Set(); const byId = new Map();
+        const vctx = { entCache: new Map(), skillCache: new Map(), pairCache: new Map(), memberIds: minimalRowIds };
+        let snapshotOps = 0;
         for (const r of rows) {
-          const c = validCharacter(r);
+          const c = validCharacter(r, vctx);
           if (!c || seen.has(c.id)) return fail('INVALID_STATE');
           seen.add(c.id); byId.set(c.id, c);
+          snapshotOps += 8 + (c.hostiles.length + c.allies.length) * 2 + c.skills.length;
         }
         let events = [];
         if (s.events !== undefined) {
@@ -1193,77 +1623,264 @@ export function createLightAiModule(config) {
             events.push(ev);
           }
         }
-        const squad = s.squad === undefined ? null : validSquad(s.squad);
-        if (squad === undefined) return fail('INVALID_STATE');
+        const squadCtx = s.squad === undefined ? null : validSquad(s.squad);
+        if (squadCtx === undefined) return fail('INVALID_STATE');
         const boss = s.boss === undefined ? null : validBoss(s.boss);
         if (boss === undefined) return fail('INVALID_STATE');
-        if (phase !== 'ready') return fail('DISPOSED');
-        // Events apply atomically after full validation.
-        for (const ev of events) {
-          const slot = attached.get(ev.characterId);
-          if (slot) applyMemoryEvent(slot.memory, ev);
+        if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+        snapshotOps += events.length * 4 + (squadCtx ? 4 : 0) + (boss ? 2 : 0);
+        for (const sq of squads.values()) {
+          if (sq.dissolved) continue;
+          for (const mid of sq.memberIds) {
+            const row = byId.get(mid);
+            if (row && row.hostiles.some((h) => sq.memberIds.includes(h.id))) return fail('INVALID_STATE');
+          }
         }
-        if (events.length) revision += 1;
-
-        const ids = [...attached.keys()].sort();
-        // Degradation: budget first, features second.
-        const degradationLevel = ids.length > 128 ? 3 : ids.length > 64 ? 2 : ids.length > 32 ? 1 : 0;
+        const inputKey = hashInput(s.tick, byId, events, squadCtx, boss);
+        if (lastBatch && lastBatch.inputKey === inputKey && lastBatch.postRevision === revision) {
+          return Object.freeze({ ...lastBatch.result, replayed: true });
+        }
+        let duplicateEvents = 0; const freshEvents = []; const batchKeys = new Map();
+        for (const ev of events) {
+          const key = eventKey(ev); const hash = eventPayloadHash(ev);
+          const prior = seenEvents.has(key) ? seenEvents.get(key) : batchKeys.get(key);
+          if (prior !== undefined) {
+            if (prior !== hash) return fail('EVENT_ID_CONFLICT');
+            duplicateEvents += 1; continue;
+          }
+          batchKeys.set(key, hash); freshEvents.push({ ev, key, hash });
+        }
+        if (seenEvents.size + freshEvents.length > MAX_SEEN_EVENTS) return fail('EVENT_LEDGER_FULL');
+        let appliedEvents = 0;
+        for (const { ev, key, hash } of freshEvents) {
+          const slot = slotFor(ev.characterId);
+          if (slot && applyMemoryEvent(slot.memory, ev)) appliedEvents += 1;
+          seenEvents.set(key, hash);
+        }
+        if (appliedEvents) revision += 1;
+        // AI units: individuals + squads (1 unit per squad of up to 3 troops).
+        const units = [];
+        for (const id of ids()) units.push({ kind: 'one', id, slot: attached.get(id) });
+        let squadMembersTotal = 0;
+        for (const squad of squads.values()) {
+          if (squad.dissolved) continue;
+          units.push({ kind: 'squad', id: squad.squadId, slot: squad });
+          squadMembersTotal += squad.memberIds.length;
+        }
+        units.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const degradationLevel = units.length > 128 ? 3 : units.length > 64 ? 2 : units.length > 32 ? 1 : 0;
         const features = { bark: degradationLevel < 1, squad: degradationLevel < 2,
           morale: degradationLevel < 2, memory: true, boss: true };
-        const intents = [];
-        let opsUsed = 0; let deferred = 0; let decided = 0;
-        const start = ids.length ? cursor % ids.length : 0;
-        const ordered = ids.slice(start).concat(ids.slice(0, start));
-        for (const id of ordered) {
-          const slot = attached.get(id);
-          const ch = byId.get(id);
-          if (!ch) { intents.push(enrich({ characterId: id, action: 'hold', state: 'hold', targetId: null, skillId: null, move: null, score: 0, reason: 'MISSING_STATE' }, slot, null, s.tick, features)); continue; }
-          if (ch.hp <= 0) { // death is immediate, never budget-deferred
-            const dead = enrich(decideOne(cfg, slot.profile, ch, s.tick), slot, ch, s.tick, features);
-            slot.lastIntent = dead; intents.push(dead); continue;
-          }
-          // Distance-based think interval: near = often, far = rarely.
-          const living = ch.hostiles.filter((h) => h.hp > 0);
-          const nearestDist = living.length ? Math.min(...living.map((h) => dist(ch, h))) : Infinity;
-          const mult = nearestDist <= PERF_BUDGET.nearDistance ? 1
-            : nearestDist <= PERF_BUDGET.midDistance ? PERF_BUDGET.midThinkMultiplier : PERF_BUDGET.farThinkMultiplier;
-          const due = (s.tick + slot.offset) % (slot.thinkEvery * mult) === 0;
-          if (!due || decided >= maxThinkPerTick) {
-            if (degradationLevel >= 3 && slot.lastIntent && nearestDist > PERF_BUDGET.midDistance) {
-              intents.push({ ...slot.lastIntent, state: 'keep_intent' });
-            } else {
-              intents.push(enrich({ characterId: id, action: 'hold', state: due ? 'budget_deferred' : 'think_wait', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+        const intentByUnit = new Map();
+        let opsUsed = 0; let bypassOps = 0; let deferred = 0; let decided = 0; let bypassed = 0;
+        let overBudget = false; let squadDecisions = 0;
+        const dueList = [];
+        const rawHold = (memberId, state, reason) => ({ characterId: memberId, action: 'hold', state,
+          targetId: null, skillId: null, move: null, score: 0, ...(reason ? { reason } : {}) });
+        const rawDead = (memberId) => ({ characterId: memberId, action: 'dead', state: 'dead',
+          targetId: null, skillId: null, move: null, score: 0 });
+        const finishSquad = (squad, rows, rawIntents, morale, squadState) => rawIntents.map((raw, i) => {
+          const isLeader = squad.memberIds[i] === squad.leaderId;
+          const enriched = enrich(raw, squad, rows[i] || null, s.tick,
+            isLeader ? features : { ...features, bark: false });
+          return { ...enriched, morale: round(morale), squadId: squad.squadId, leaderId: squad.leaderId,
+            squadRole: isLeader ? 'leader' : 'member', offset: SQUAD_OFFSETS[i],
+            ...(squadState ? { squadState } : {}) };
+        });
+        const squadWaitIntents = (squad, rows, state, morale) => finishSquad(squad, rows,
+          rows.map((row, i) => !row ? rawHold(squad.memberIds[i], 'hold', 'MISSING_STATE')
+            : row.hp <= 0 ? rawDead(squad.memberIds[i]) : rawHold(squad.memberIds[i], state)), morale);
+        for (const unit of units) {
+          const { id, slot } = unit;
+          if (unit.kind === 'squad') {
+            const squad = slot;
+            const rows = squad.memberIds.map((mid) => byId.get(mid) || null);
+            let leaderIdx = squad.memberIds.indexOf(squad.leaderId);
+            let leaderRow = rows[leaderIdx];
+            if (!leaderRow) {
+              // Explicit retreat still wins for present members even without
+              // the leader row; direction from their own row when available.
+              if (squad.profile.tactic === 'retreat' && squad.profile.trait !== 'berserk') {
+                const raw = rows.map((row, i) => {
+                  if (!row) return rawHold(squad.memberIds[i], 'hold', 'MISSING_STATE');
+                  if (row.hp <= 0) return rawDead(squad.memberIds[i]);
+                  const threat = pick(row.hostiles.filter((h) => h.hp > 0),
+                    (a, b) => dist(row, a) - dist(row, b) || byId(a, b));
+                  return { characterId: squad.memberIds[i], action: 'retreat', state: 'ordered_retreat',
+                    targetId: threat ? threat.id : null, skillId: null,
+                    move: threat ? dir(threat, row) : null, score: 1 };
+                });
+                intentByUnit.set(id, finishSquad(squad, rows, raw, squad.lastMorale || 0));
+                bypassed += 1;
+              } else {
+                intentByUnit.set(id, squadWaitIntents(squad, rows, 'squad_missing_leader', squad.lastMorale || 0));
+              }
+              continue;
             }
-            if (due) deferred += 1;
+            if (rows.every((r) => r && r.hp <= 0)) {
+              squad.dissolved = true; squad.lastMorale = 0; activeSquads -= 1;
+              for (const mid of squad.memberIds) memberToSquad.delete(mid);
+              revision += 1;
+              intentByUnit.set(id, finishSquad(squad, rows,
+                squad.memberIds.map((mid) => rawDead(mid)), 0, 'dissolved'));
+              continue;
+            }
+            if (leaderRow.hp <= 0) {
+              const succ = rows.findIndex((r) => r && r.hp > 0);
+              if (succ < 0) { // rest missing: cannot dissolve or succeed yet
+                intentByUnit.set(id, squadWaitIntents(squad, rows, 'squad_missing_leader', squad.lastMorale || 0));
+                continue;
+              }
+              squad.leaderId = squad.memberIds[succ]; // deterministic succession, roster order
+              revision += 1;
+              leaderIdx = succ; leaderRow = rows[succ];
+            }
+            const view = squadViewOf(squad, rows, leaderIdx);
+            const livingMembers = rows.filter((r) => r && r.hp > 0).length;
+            const livingAllies = view.allies.filter((a) => a.hp > 0 && !squad.memberIds.includes(a.id)).length;
+            const morale = squadMoraleScore(squad.profile, livingMembers, squad.memberIds.length,
+              view._lh, livingAllies, squad.memory);
+            squad.lastMorale = round(morale);
+            squad.elapsed += dt;
+            const orderedRetreat = squad.profile.tactic === 'retreat' && squad.profile.trait !== 'berserk';
+            if (orderedRetreat) {
+              const leaderIntent = decideOne(cfg, squad.profile, view, s.tick);
+              intentByUnit.set(id, finishSquad(squad, rows,
+                deriveSquadRawIntents(squad, rows, leaderIntent, view), morale));
+              squad.lastIntent = leaderIntent; squad.lastDecidedTick = s.tick;
+              squad.elapsed = 0; squad.pendingDue = false;
+              bypassed += 1; bypassOps += opsFor(view, squad.profile) + squad.memberIds.length * 2;
+              continue;
+            }
+            let nearestSq = Infinity;
+            for (const h of view.hostiles) if (h.hp > 0) {
+              const dx = leaderRow.x - h.x; const dy = leaderRow.y - h.y; const d2 = dx * dx + dy * dy;
+              if (d2 < nearestSq) nearestSq = d2;
+            }
+            const mult = nearestSq <= PERF_BUDGET.nearDistance ** 2 ? 1
+              : nearestSq <= PERF_BUDGET.midDistance ** 2 ? PERF_BUDGET.midThinkMultiplier : PERF_BUDGET.farThinkMultiplier;
+            const interval = squad.thinkEvery * mult;
+            const due = squad.pendingDue || (s.tick + squad.offset) % interval === 0 || squad.elapsed >= interval / 60;
+            if (!due) {
+              intentByUnit.set(id, squadWaitIntents(squad, rows, 'think_wait', morale));
+              continue;
+            }
+            dueList.push({ kind: 'squad', id, slot: squad, rows, view, morale, leaderRow, nearestSq });
             continue;
           }
-          const ops = opsFor(ch) + events.length + (squad ? 4 : 0) + (boss ? 2 : 0);
-          if (opsUsed + ops > cfg.tickBudget) {
-            deferred += 1;
-            intents.push(enrich({ characterId: id, action: 'hold', state: 'budget_deferred', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+          const ch = byId.get(id);
+          if (!ch) { intentByUnit.set(id, enrich({ characterId: id, action: 'hold', state: 'hold', targetId: null, skillId: null, move: null, score: 0, reason: 'MISSING_STATE' }, slot, null, s.tick, features)); continue; }
+          slot.elapsed += dt;
+          const orderedRetreat = slot.profile.tactic === 'retreat' && slot.profile.trait !== 'berserk';
+          if (ch.hp <= 0 || orderedRetreat) {
+            const intent = enrich(decideOne(cfg, slot.profile, ch, s.tick), slot, ch, s.tick, features);
+            slot.lastIntent = intent; slot.lastDecidedTick = s.tick; slot.elapsed = 0; slot.pendingDue = false;
+            bypassed += 1; bypassOps += opsFor(ch, slot.profile);
+            intentByUnit.set(id, intent); continue;
+          }
+          let nearestSq = Infinity;
+          for (const h of ch.hostiles) if (h.hp > 0) {
+            const dx = ch.x - h.x; const dy = ch.y - h.y; const d2 = dx * dx + dy * dy;
+            if (d2 < nearestSq) nearestSq = d2;
+          }
+          const mult = nearestSq <= PERF_BUDGET.nearDistance ** 2 ? 1
+            : nearestSq <= PERF_BUDGET.midDistance ** 2 ? PERF_BUDGET.midThinkMultiplier : PERF_BUDGET.farThinkMultiplier;
+          const interval = slot.thinkEvery * mult;
+          const due = slot.pendingDue || (s.tick + slot.offset) % interval === 0 || slot.elapsed >= interval / 60;
+          if (!due) {
+            const kept = degradationLevel >= 3 && slot.lastIntent && nearestSq > PERF_BUDGET.midDistance ** 2
+              ? validateCachedIntent(slot, ch, s.tick, features) : null;
+            if (kept) {
+              intentByUnit.set(id, kept);
+            } else if (degradationLevel >= 3 && slot.lastIntent && nearestSq > PERF_BUDGET.midDistance ** 2) {
+              slot.lastIntent = null; slot.pendingDue = true;
+              intentByUnit.set(id, enrich({ characterId: id, action: 'hold', state: 'stale_intent', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            } else {
+              intentByUnit.set(id, enrich({ characterId: id, action: 'hold', state: 'think_wait', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            }
             continue;
           }
+          dueList.push({ kind: 'one', id, slot, ch, nearestSq });
+        }
+        dueList.sort((a, b) => a.slot.lastDecidedTick - b.slot.lastDecidedTick || (a.id < b.id ? -1 : 1));
+        for (const due of dueList) {
+          const { id, slot, nearestSq } = due;
+          const ops = (due.kind === 'squad'
+            ? opsFor(due.view, slot.profile) + slot.memberIds.length * 2
+            : opsFor(due.ch, slot.profile)) + events.length + (squadCtx ? 4 : 0) + (boss ? 2 : 0);
+          const oversizedSolo = decided === 0 && opsUsed === 0 && ops > cfg.tickBudget;
+          if (decided >= maxThinkPerTick || (opsUsed + ops > cfg.tickBudget && !oversizedSolo)) {
+            deferred += 1; slot.pendingDue = true;
+            if (due.kind === 'squad') {
+              intentByUnit.set(id, squadWaitIntents(slot, due.rows, 'budget_deferred', due.morale));
+              continue;
+            }
+            const ch = due.ch;
+            const kept = degradationLevel >= 3 && slot.lastIntent && nearestSq > PERF_BUDGET.midDistance ** 2
+              ? validateCachedIntent(slot, ch, s.tick, features) : null;
+            if (kept) {
+              intentByUnit.set(id, kept);
+            } else if (degradationLevel >= 3 && slot.lastIntent && nearestSq > PERF_BUDGET.midDistance ** 2) {
+              slot.lastIntent = null;
+              intentByUnit.set(id, enrich({ characterId: id, action: 'hold', state: 'stale_intent', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            } else {
+              intentByUnit.set(id, enrich({ characterId: id, action: 'hold', state: 'budget_deferred', targetId: null, skillId: null, move: null, score: 0 }, slot, ch, s.tick, features));
+            }
+            continue;
+          }
+          if (oversizedSolo) overBudget = true;
           opsUsed += ops; decided += 1;
-          let intent = decideV2(cfg, slot, ch, s.tick, features ? squad : null, boss, features);
-          intent = enrich(intent, slot, ch, s.tick, features);
-          slot.lastIntent = intent;
-          intents.push(intent);
+          if (due.kind === 'squad') {
+            squadDecisions += 1;
+            let leaderIntent;
+            if (due.morale < 0.25 && !FEARLESS.has(slot.profile.trait) && due.view._lh > 0) {
+              const threat = pick(due.view.hostiles.filter((h) => h.hp > 0),
+                (a, b) => dist(due.leaderRow, a) - dist(due.leaderRow, b) || byId(a, b));
+              leaderIntent = { characterId: slot.leaderId, action: 'retreat', state: 'squad_morale_break',
+                targetId: threat.id, skillId: null, move: dir(threat, due.leaderRow), score: round(1 - due.morale) };
+            } else {
+              leaderIntent = decideV2(cfg, slot, due.view, s.tick,
+                features.squad ? squadCtx : null, null, { ...features, morale: false });
+            }
+            intentByUnit.set(id, finishSquad(slot, due.rows,
+              deriveSquadRawIntents(slot, due.rows, leaderIntent, due.view), due.morale));
+            slot.lastIntent = leaderIntent;
+          } else {
+            let intent = decideV2(cfg, slot, due.ch, s.tick, features.squad ? squadCtx : null, boss, features);
+            intent = enrich(intent, slot, due.ch, s.tick, features);
+            slot.lastIntent = intent;
+            intentByUnit.set(id, intent);
+          }
+          slot.lastDecidedTick = s.tick; slot.elapsed = 0; slot.pendingDue = false;
         }
-        cursor = ids.length ? (start + Math.max(1, decided)) % ids.length : 0;
-        intents.sort((a, b) => (a.characterId < b.characterId ? -1 : 1));
-        const result = freeze({ ok: true, tick: s.tick, intents, opsUsed, tickBudget: cfg.tickBudget, deferred,
-          perf: freeze({ decided, maxThinkPerTick, degradationLevel, features: freeze(features) }),
-          revision, verified: false, applied: false });
+        cursor = units.length ? (cursor + Math.max(1, decided + bypassed)) % units.length : 0;
+        const intents = units.flatMap((u) => {
+          const v = intentByUnit.get(u.id);
+          return Array.isArray(v) ? v : [v];
+        });
+        const batchId = 'batch_' + s.tick + '_' + inputKey;
+        const perf = freeze({ decided, bypassed, maxThinkPerTick, degradationLevel, features: freeze(features),
+          aiUnits: units.length, squadDecisions, squadMembers: squadMembersTotal,
+          opsEstimated: true, snapshotOpsEstimate: snapshotOps, bypassOpsEstimate: bypassOps,
+          totalOpsEstimate: snapshotOps + opsUsed + bypassOps, overBudget });
+        for (const intent of intents) { if (intent.move) Object.freeze(intent.move); Object.freeze(intent); }
+        Object.freeze(intents);
+        const result = Object.freeze({ ok: true, tick: s.tick, batchId, emitStatus: ctx && ctx.emitIntent ? 'delivered' : 'none',
+          replayed: false, intents, opsUsed, opsEstimated: true, tickBudget: cfg.tickBudget, deferred,
+          duplicateEvents, perf, revision, verified: false, applied: false });
         if (ctx && ctx.emitIntent) {
-          // Single batch delivery: no partial per-intent emission.
           try { ctx.emitIntent(result); }
-          catch { return fail('HOST_EMIT_FAILED'); }
+          catch {
+            const failed = Object.freeze({ ok: false, reason: 'HOST_EMIT_FAILED', tick: s.tick, batchId,
+              emitStatus: 'indeterminate', replayed: false, intents, opsUsed, opsEstimated: true,
+              tickBudget: cfg.tickBudget, deferred, duplicateEvents, perf, revision, verified: false, applied: false });
+            lastBatch = { inputKey, postRevision: revision, result: failed };
+            return failed;
+          }
         }
+        lastBatch = { inputKey, postRevision: revision, result };
         return result;
-      } finally {
-        busy = false;
-        if (pendingDispose) finishDispose();
-      }
+      });
     },
     dispose() {
       if (phase === 'disposed') return freeze({ ok: true, alreadyDisposed: true, verified: false, applied: false });
@@ -1274,49 +1891,44 @@ export function createLightAiModule(config) {
   };
   return freeze({ ok: true, ai: Object.freeze(api), verified: false, applied: false });
 }
-
-// v2 decision wrapper: squad cooperation, morale break, boss phases,
-// memory (grudge/trust/trauma) layered over the v1 personality core.
 function decideV2(cfg, slot, ch, tick, squad, boss, features) {
   const profile = slot.profile; const mem = slot.memory;
   const living = ch.hostiles.filter((h) => h.hp > 0);
   const base = { characterId: ch.id, targetId: null, skillId: null, move: null };
-  // Boss phase patterns override normal monster behaviour.
+  if (profile.tactic === 'retreat' && profile.trait !== 'berserk') return decideOne(cfg, profile, ch, tick);
   if (boss && boss.characterId === ch.id && profile.kind === 'monster' && living.length) {
     const phase = bossPhaseFor(ch.hp / ch.maxHp).phase;
-    const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
-    const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
-    const dmg = bestSkill(ch.skills, 'damage');
+    const weakest = pick(living, (a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || byId(a, b));
+    const strongest = pick(living, (a, b) => b.hp - a.hp || byId(a, b));
     if (phase === 3) {
-      if (dmg && dist(ch, weakest) <= dmg.range) return { ...base, action: 'skill', state: 'boss_phase3_enrage', targetId: weakest.id, skillId: dmg.id, score: 1, bossPhase: 3 };
+      const dmg = bestSkill(ch.skills, 'damage', dist(ch, weakest));
+      if (dmg) return { ...base, action: 'skill', state: 'boss_phase3_enrage', targetId: weakest.id, skillId: dmg.id, score: 1, bossPhase: 3 };
       return { ...base, action: dist(ch, weakest) <= 1.6 ? 'attack' : 'chase', state: 'boss_phase3_enrage', targetId: weakest.id, move: dist(ch, weakest) <= 1.6 ? null : dir(ch, weakest), score: 1, bossPhase: 3 };
     }
     if (phase === 2) {
       const t = strongest;
-      if (dmg && dist(ch, t) <= dmg.range) return { ...base, action: 'skill', state: 'boss_phase2', targetId: t.id, skillId: dmg.id, score: 1, bossPhase: 2 };
+      const dmg = bestSkill(ch.skills, 'damage', dist(ch, t));
+      if (dmg) return { ...base, action: 'skill', state: 'boss_phase2', targetId: t.id, skillId: dmg.id, score: 1, bossPhase: 2 };
       return { ...base, action: dist(ch, t) <= 1.6 ? 'attack' : 'chase', state: 'boss_phase2', targetId: t.id, move: dist(ch, t) <= 1.6 ? null : dir(ch, t), score: 1, bossPhase: 2 };
     }
     const intent = decideOne(cfg, profile, ch, tick);
     return { ...intent, state: 'boss_phase1', bossPhase: 1 };
   }
-  // Morale break: shaken fragile personalities fall back; fearless hold.
   const morale = moraleScore(profile, ch, mem);
   if (features.morale && living.length && morale < 0.25 && !FEARLESS.has(profile.trait) &&
       profile.tactic !== 'retreat' && ch.hp / ch.maxHp > 0.3) {
-    const threat = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0];
+    const threat = pick(living, (a, b) => dist(ch, a) - dist(ch, b) || byId(a, b));
     return { ...base, action: 'retreat', state: 'morale_break', targetId: threat.id, move: dir(threat, ch), score: round(1 - morale) };
   }
-  // Grudge memory: hunt the remembered attacker when present.
   if (mem.grudgeTargetId && mem.grudge >= 0.4) {
     const t = living.find((h) => h.id === mem.grudgeTargetId);
     if (t && profile.tactic !== 'retreat') {
-      const dmg = bestSkill(ch.skills, 'damage');
-      const basicRange = (profile.role === 'ranger' || profile.role === 'mage' || profile.role === 'support') ? 8 : 1.6;
-      if (dmg && dist(ch, t) <= dmg.range && dmg.power >= 80) return { ...base, action: 'skill', state: 'grudge', targetId: t.id, skillId: dmg.id, score: round(mem.grudge) };
+      const dmg = bestSkill(ch.skills, 'damage', dist(ch, t));
+      const basicRange = basicRangeFor(profile.role);
+      if (dmg && dmg.power >= 80) return { ...base, action: 'skill', state: 'grudge', targetId: t.id, skillId: dmg.id, score: round(mem.grudge) };
       return { ...base, action: dist(ch, t) <= basicRange ? 'attack' : 'chase', state: 'grudge', targetId: t.id, move: dist(ch, t) <= basicRange ? null : dir(ch, t), score: round(mem.grudge) };
     }
   }
-  // Squad: shared focus target + healer protection + formation anchor.
   let effective = ch;
   if (features.squad && squad) {
     if (squad.focusTargetId && living.some((h) => h.id === squad.focusTargetId) &&
@@ -1326,11 +1938,11 @@ function decideV2(cfg, slot, ch, tick, squad, boss, features) {
     if (squad.healerId && squad.healerId !== ch.id && living.length &&
         (profile.role === 'melee' || profile.role === 'brute')) {
       const healer = ch.allies.find((a) => a.id === squad.healerId && a.hp > 0);
-      const threat = healer ? living.filter((h) => dist(healer, h) <= 4)
-        .sort((a, b) => dist(healer, a) - dist(healer, b) || (a.id < b.id ? -1 : 1))[0] : null;
+      const threat = healer ? pick(living.filter((h) => dist(healer, h) <= 4),
+        (a, b) => dist(healer, a) - dist(healer, b) || byId(a, b)) : null;
       if (healer && threat) {
-        const shield = bestSkill(ch.skills, 'shield');
-        if (shield && dist(ch, healer) <= shield.range) return { ...base, action: 'protect', state: 'protect_healer', targetId: healer.id, skillId: shield.id, score: 1 };
+        const shield = bestSkill(ch.skills, 'shield', dist(ch, healer));
+        if (shield) return { ...base, action: 'protect', state: 'protect_healer', targetId: healer.id, skillId: shield.id, score: 1 };
         return { ...base, action: dist(ch, threat) <= 1.6 ? 'attack' : 'chase', state: 'protect_healer', targetId: threat.id, move: dist(ch, threat) <= 1.6 ? null : dir(ch, threat), score: 1 };
       }
     }
@@ -1340,6 +1952,52 @@ function decideV2(cfg, slot, ch, tick, squad, boss, features) {
   }
   return decideOne(cfg, profile, effective, tick);
 }
+function validateCachedIntent(slot, ch, tick, features) {
+  const intent = slot.lastIntent;
+  if (!intent || ch.hp <= 0) return null;
+  const profile = slot.profile;
+  const hostile = ch.hostiles.find((h) => h.id === intent.targetId) || null;
+  const ally = ch.allies.find((a) => a.id === intent.targetId) || null;
+  const skillOk = (kind, target) => {
+    const k = ch.skills.find((x) => x.id === intent.skillId);
+    return k && k.kind === kind && k.ready && k.power > 0 && dist(ch, target) <= k.range;
+  };
+  let move = intent.move;
+  switch (intent.action) {
+    case 'attack':
+      if (!hostile || hostile.hp <= 0 || dist(ch, hostile) > basicRangeFor(profile.role)) return null;
+      move = null; break;
+    case 'skill':
+      if (!hostile || hostile.hp <= 0 || !skillOk('damage', hostile)) return null;
+      move = null; break;
+    case 'heal': {
+      const target = intent.targetId === ch.id ? ch : ally;
+      if (!target || target.hp <= 0 || target.hp >= target.maxHp || !skillOk('heal', target)) return null;
+      move = null; break;
+    }
+    case 'protect':
+      if (!ally || ally.hp <= 0 || !skillOk('shield', ally)) return null;
+      move = null; break;
+    case 'chase': {
+      const target = hostile && hostile.hp > 0 ? hostile : ally && ally.hp > 0 ? ally
+        : ch.loot && ch.loot.id === intent.targetId ? ch.loot : null;
+      if (!target) return null;
+      move = dir(ch, target); break;
+    }
+    case 'retreat':
+      if (!hostile || hostile.hp <= 0) return null;
+      move = dir(hostile, ch); break;
+    case 'hold':
+      if ((hostile && hostile.hp <= 0) || (ally && ally.hp <= 0)) return null;
+      if (intent.targetId !== null && !hostile && !ally && !(ch.loot && ch.loot.id === intent.targetId)) return null;
+      break;
+    case 'idle':
+      if (ch.hostiles.some((h) => h.hp > 0)) return null;
+      move = null; break;
+    default: return null;
+  }
+  return enrich({ ...intent, move, state: 'keep_intent' }, slot, ch, tick, { ...features, bark: false });
+}
 function enrich(intent, slot, ch, tick, features) {
   const morale = ch ? round(moraleScore(slot.profile, ch, slot.memory)) : null;
   let bark = null;
@@ -1348,5 +2006,6 @@ function enrich(intent, slot, ch, tick, features) {
     bark = barkFor(slot.profile, intent, morale === null ? 1 : morale, 0, tick);
     slot.lastBarkTick = tick;
   }
-  return { ...intent, morale, bark, bossPhase: intent.bossPhase === undefined ? null : intent.bossPhase };
+  const orderIgnored = slot.profile.tactic === 'retreat' && slot.profile.trait === 'berserk' ? 'berserk' : null;
+  return { ...intent, morale, bark, orderIgnored, bossPhase: intent.bossPhase === undefined ? null : intent.bossPhase };
 }
