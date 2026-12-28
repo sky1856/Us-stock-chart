@@ -13,5 +13,19 @@ check('close actual handles',p.close()&&p.inspect().active===0);check('close rep
 {const p=createDarkSaltPilot({build,requested:[ids[0]]}),e=createDarkSaltEngine(p.manifest,p.host);check('explicit selection',(await e.run()).rows.filter(x=>x.status==='applied-isolated').length===1);check('only selected',p.inspect().active===1);p.close();}
 {const p=createDarkSaltPilot({build,requested:[ids[0]]});const t=p.host.begin({id:ids[0],build,version:p.manifest.modules[0].version,scope:'isolated'});check('commit before verify blocked',!t.commit());check('pending close blocked',!p.close());check('rollback before stage',t.rollback()&&!p.inspect().pending);check('close clean',p.close());}
 for(const opts of [{build:'bad',requested:[]},{build,requested:[ids[0],ids[0]]},{build,requested:['unknown']}]){let rejected=false;try{createDarkSaltPilot(opts)}catch{rejected=true}check('invalid request',rejected);}
+for(const id of ids){
+ const p=createDarkSaltPilot({build,requested:[id]});
+ const spec={id,version:p.manifest.modules.find(m=>m.id===id).version,build,scope:'isolated'};
+ const t=p.host.begin(spec);
+ check('stage '+id,t.stage());
+ let refused=false;try{p.host.begin(spec);}catch{refused=true;}
+ check('exclusive pending '+id,refused&&!p.close());
+ check('abort staged '+id,t.rollback()&&t.rollback());
+ check('retired token '+id,!t.stage()&&!t.commit()&&!p.inspect().pending);
+ const retry=p.host.begin(spec);
+ check('old rollback cannot clear new token '+id,t.rollback()&&p.inspect().pending);
+ check('retry '+id,retry.stage()&&retry.verify().records[0].status==='pass'&&retry.commit());
+ check('clean shutdown '+id,p.close()&&p.inspect().active===0&&!p.inspect().pending);
+}
 return n;}
 console.log('Dark Salt Engine actual isolated pilot: '+await runQA()+' PASS');

@@ -5,9 +5,10 @@ import * as Scheduler from './astra_frame_work_scheduler_v49.js';
 const api='isolated_pilot_api', apiVersion='1.0.0';
 const ensure=(v,msg)=>{if(v!==true)throw Error(msg);};
 function lifecycle(){
- const core=Lifecycle.createLifecycleCore();let ticks=0,disposed=0;
- core.register({id:'pilot',init:()=>0,update:()=>{ticks++;},dispose:()=>{disposed++;}});
- return {probe(){ensure(core.start({}).blocks[0].active,'lifecycle start');ensure(core.update(.016,{}).ran[0]==='pilot'&&ticks===1,'lifecycle update');return true;},close(){const r=core.stop();return r.errors.length===0&&disposed===1;}};
+ // stage() registers the block. Only verify() starts it and requires disposal.
+ const core=Lifecycle.createLifecycleCore();let ticks=0,initialized=0,disposed=0;
+ core.register({id:'pilot',init:()=>{initialized++;return 0;},update:()=>{ticks++;},dispose:()=>{disposed++;}});
+ return {probe(){ensure(core.start({}).blocks[0].active,'lifecycle start');ensure(core.update(.016,{}).ran[0]==='pilot'&&ticks===1,'lifecycle update');return true;},close(){const r=core.stop();return r.errors.length===0&&disposed===initialized;}};
 }
 function resource(){
  const core=Resource.createResourceCore({gpuBudget:16,cpuBudget:16});let disposed=0;
