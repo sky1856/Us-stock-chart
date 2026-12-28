@@ -862,6 +862,53 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   }
 }
 
+{
+  let scans=0, submitted=0, polls=0, complete=false, nested;
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  const {hooks}=makeHooks({
+    getScene(){scans++;return scene;},getFloorMaterial:()=>null,prewarmNow:()=>0,
+    enqueuePrewarm(){
+      submitted++;
+      if(submitted===1)nested=opt.onFloorBuilt('nested');
+      return {ok:true,verify(){polls++;return complete?'done':'pending';}};
+    }
+  });
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  for(let i=0;i<100;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('stress');
+  }
+  console.log('prewarm stress', {scans,submitted,polls});
+  check('nested floor blocked',nested?.reason==='prewarm-busy');
+  check('pending bounded across floors',submitted===24&&opt.debug().prewarm.inflight===24);
+  check('saturation skips scans',scans===24&&polls<=2400);
+  const blocked=opt.onFloorBuilt('full');
+  check('capacity visible',blocked.reason==='inflight-limit'&&blocked.enqueued===0&&blocked.truncated);
+  complete=true;
+  const resumed=opt.onFloorBuilt('resume');
+  check('settlement frees capacity',resumed.enqueued===1&&resumed.confirmed===25&&resumed.inflight===0);
+  opt.dispose();
+}
+{
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,
+    prewarmNow:()=>0,enqueuePrewarm:()=>({ok:true})});
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  for(let i=0;i<23;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('pending');
+  }
+  mesh.material=new THREE.MeshBasicMaterial();
+  scene.add(new THREE.Mesh(mesh.geometry,new THREE.MeshStandardMaterial()));
+  const partial=opt.onFloorBuilt('partial');
+  check('one free slot admits one group',partial.enqueued===1&&partial.inflight===24&&partial.truncatedStage==='inflight-limit');
+  opt.dispose();
+  check('dispose releases unknown jobs',opt.debug().prewarm.inflight===0);
+}
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
   console.log(fails.map((f) => ' - ' + f).join('\n'));

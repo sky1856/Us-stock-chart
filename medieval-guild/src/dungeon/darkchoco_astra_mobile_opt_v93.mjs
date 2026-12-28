@@ -1146,9 +1146,18 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   /** 층 구축 직후 — 씬 재질을 변형 서명으로 묶어 «대표 1개»만 프리워밍 큐에 넣는다. */
   function onFloorBuilt(theme) {
     if (disposed || !flags.enabled || !flags.prewarm) return null;
+    if (prewarm.busy) return Object.freeze({ ok: false, reason: 'prewarm-busy', enqueued: 0 });
+    prewarm.busy = true;
     prewarm.runs += 1;
     try {
       reconcilePrewarm();
+      // Share one floor's candidate budget across pending compile groups.
+      // Do not evict unknown jobs: their compiles may still be running.
+      if (prewarm.inflight.length >= T.prewarmMaxCandidates) {
+        prewarm.last = Object.freeze({ ok: false, reason: 'inflight-limit', truncated: true,
+          inflight: prewarm.inflight.length, enqueued: 0, retryPolicy: 'no-auto-resume' });
+        return prewarm.last;
+      }
       const scene = call('getScene', null);
       if (!scene || typeof scene.traverse !== 'function') { prewarm.last = Object.freeze({ ok: false, reason: 'no-scene' }); return prewarm.last; }
       const budget = createPrewarmBudget();
@@ -1248,6 +1257,10 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       const reps = []; let enqueued = 0; let rejected = 0; let retried = 0;
       const enqueueFn = typeof H.enqueuePrewarm === 'function' ? H.enqueuePrewarm : null;
       for (const g of plan.groups) {
+        if (prewarm.inflight.length >= T.prewarmMaxCandidates) {
+          budget.stop('inflight-limit');
+          break;
+        }
         if (!budget.allow('enqueue')) break;
         const material = jobToMaterial.get(g.representative);
         if (!material) continue;
@@ -1287,6 +1300,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       prewarm.errors += 1; pushErr('prewarm:' + errText(e));
       prewarm.last = Object.freeze({ ok: false, reason: 'error:' + errText(e) });
       return prewarm.last;
+    } finally {
+      prewarm.busy = false;
     }
   }
 
