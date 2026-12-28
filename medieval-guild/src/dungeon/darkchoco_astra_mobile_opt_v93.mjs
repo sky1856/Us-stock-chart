@@ -1113,7 +1113,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         }
         continue;
       }
-      if (st === 'failed' || st === 'cancelled' || st === 'missing') {
+      if (st === 'stale' || st === 'failed' || st === 'cancelled' || st === 'missing') {
         prewarm.failed += 1;
         for (const mem of ent.members) {
           if (!mem || !mem.m || !mem.sig) continue;
@@ -1307,7 +1307,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         const members = [];
         for (const mid of g.members) {
           const m = jobToMaterial.get(mid);
-          if (m) members.push({ m, sig: sigByJobId.get(mid) || null });
+          if (m) members.push({ m, sig: sigByJobId.get(mid) || null, usage: usageByMat.get(m) || null });
         }
         // Reserve before dispatch: a host can submit work and then throw.
         const entry = { id, members, verify: null, receipt: null, ackUnknown: true };
@@ -1315,7 +1315,19 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         prewarm.inflight.push(entry);
         let res, ack;
         try {
-          res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority });
+          // The queue retains live materials. Validate every member at dispatch,
+          // using the planned scene usage. A warm mesh is not a full scene draw.
+          const beforeCompile = () => {
+            if (stale()) return false;
+            const activeBackend = renderer?.capabilities?.isWebGL2 === false ? 'webgl1' : 'webgl2';
+            if (backend !== activeBackend) return false;
+            for (const member of members) {
+              const current = materialJob(member.m, id, epoch, backend, member.usage, lightSig, traverseOk);
+              if (stale() || !current || !member.sig || current._sig !== member.sig) return false;
+            }
+            return true;
+          };
+          res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority, beforeCompile });
           checkCurrent();
           const value = typeof res === 'boolean' ? res : res?.ok;
           checkCurrent();
@@ -1441,6 +1453,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         fullFallbacks: upload.fullFallbacks, errors: upload.errors, last: upload.last, lastAck: upload.lastAck,
       }),
       prewarm: Object.freeze({
+        scope: 'warm-mesh', sceneVariantsVerified: false,
         runs: prewarm.runs, requested: prewarm.requested, planned: prewarm.planned, avoided: prewarm.avoided,
         enqueued: prewarm.enqueued, rejected: prewarm.rejected, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
         confirmed: prewarm.confirmed, failed: prewarm.failed, retried: prewarm.retried, inflight: prewarm.inflight.length,
