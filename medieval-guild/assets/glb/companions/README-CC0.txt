@@ -1,0 +1,1 @@
+Cedartrail Companions — Red Shiba Dog · Sable Shepherd Dog (.glb) — CC0 1.0 Universal (public domain, https://creativecommons.org/publicdomain/zero/1.0/) · Carve · 22 joints · 10 clips (Idle, Walk, Trot, Run, SitDown, SitIdle, StandUp, Sniff, TailWag, LookAround) · 출처 downloads/cedartrail/ (SHA-256 원본 일치)
