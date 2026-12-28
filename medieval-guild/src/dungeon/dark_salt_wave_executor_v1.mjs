@@ -47,6 +47,14 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
  }
  function clearDeadline(){if(timer!==null){clearTimeout(timer);timer=null;}}
  function checkpoint(){observeDeadline();if(stopReport)throw Error(stopReport.error);}
+ // Reading a host method may itself cancel the run or consume the deadline.
+ // Recheck after lookup and invoke that exact function with its original receiver.
+ // Rollback intentionally remains available after stopping.
+ function dispatch(tx,method){
+  const fn=tx[method];
+  checkpoint();
+  return Reflect.apply(fn,tx,[]);
+ }
  const coordinator=createDarkSaltEngine(m,{inventory:()=>current,begin(){throw Error('plan only')}});
  async function read(){
   const raw=await inventoryFn();
@@ -93,9 +101,9 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      try{
       checkpoint();r.tx=await beginFn(Object.freeze({build:m.build,id:r.id,version:mod.version,scope:'isolated'}));checkpoint();
       if(!r.tx||!['stage','verify','commit','rollback'].every(k=>typeof r.tx[k]==='function'))throw Error('transaction contract');
-      checkpoint();r.stage='stage';if(await r.tx.stage()!==true)throw Error('stage not acknowledged');checkpoint();
+      checkpoint();r.stage='stage';if(await dispatch(r.tx,'stage')!==true)throw Error('stage not acknowledged');checkpoint();
       r.stage='verify';const binding=createEngineReleaseBinding({build:m.build,id:r.id,requirements:[{id:'regression',target:'isolated',scenario:'module-regression',source:'host'}]});
-      checkpoint();const evidence=await r.tx.verify();checkpoint();if(binding.evaluate(evidence).status!=='reported-complete')throw Error('regression not passed');
+      checkpoint();const evidence=await dispatch(r.tx,'verify');checkpoint();if(binding.evaluate(evidence).status!=='reported-complete')throw Error('regression not passed');
       r.prepared=true;
      }catch(e){r.failure=err(e);}
     }
@@ -106,7 +114,7 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      try{
       checkpoint();await assertState(before);checkpoint();
       for(const r of recs){
-       checkpoint();committing=r;r.stage='commit';if(await r.tx.commit()!==true)throw Error('commit not acknowledged:'+r.id);
+       checkpoint();committing=r;r.stage='commit';if(await dispatch(r.tx,'commit')!==true)throw Error('commit not acknowledged:'+r.id);
        r.committed=true;working.set(r.id,modules.get(r.id).version);checkpoint();
        checkpoint();r.stage='confirm';await assertState(working);checkpoint();
       }
