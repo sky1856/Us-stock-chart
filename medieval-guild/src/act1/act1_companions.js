@@ -1,7 +1,8 @@
 /* ============================================================================
  * 《꺼져가는 등불의 순례》 1막 — act1_companions.js
  *   🤝 1막 1번 동료 합류(정찰대장 토벌 직후) · 실전 동행 AI · 좌상단 미니 파티 초상화 칩
- *   🏠 2막 2번 동료 데이터 · 용병 고용소 UI 패널(고용/해제 · 파티 슬롯 최대 3동료 · 골드 연동)
+ *   🏠 2막 2번 동료 데이터 · 용병 고용소 v2 UI 패널 — 상단 파티 슬롯 3칸·명패·골드 / 좌측 실제 .glb 3D 360° 쇼케이스
+ *      + 핵심 능력치 칩 4개·보조 스킬·가격·금장 버튼 / 우측 2×2 입체 포트레이트 카드 (고용·해제·골드·저장은 v1 그대로)
  *
  * 설계 원칙
  *  · 100% 로컬 · 0원 · 지연 0ms — 대사는 정본 상황별 짧은 로컬 대사 풀(전투·위기·보스·마을 휴식·사냥터 진입).
@@ -22,7 +23,7 @@
   if (window.Act1Companions) return;
 
   var MODULE_ID = 'act1_companions';
-  var MODULE_VERSION = '1.0.0';
+  var MODULE_VERSION = '2.0.0';
   var STORAGE_KEY = 'darksalt_act1.companions_v1';
   var MAX_SLOTS = 3;
 
@@ -42,15 +43,15 @@
    *   · 근접(전사) 전방 어그로 · 원거리(궁수/도적) 측면 지원 · 마법(광역) · 지원(플레이어 HP < 55% 회복)
    * ══════════════════════════════════════════════════════════════════════════ */
   var CLASS_INFO = {
-    warrior: { key: 'warrior', label: '전사', baseRange: 2.05, basicCd: 1.05, basicMul: 1.00, atkMul: 1.00, element: 'steel',
+    warrior: { key: 'warrior', label: '전사', baseRange: 2.05, basicCd: 1.05, basicMul: 1.00, atkMul: 1.00, element: 'steel', defBase: 6, defGrowth: 1.15,
       skillName: '방패 밀치기', skillDesc: '대상 주변 적을 1.7배로 후려치고 밀어낸다', skillKind: 'aoe', skillMul: 1.70, skillCd: 7.0, skillRange: 3.2 },
-    ranger: { key: 'ranger', label: '궁수', baseRange: 8.5, basicCd: 1.20, basicMul: 0.95, atkMul: 0.95, element: 'steel',
+    ranger: { key: 'ranger', label: '궁수', baseRange: 8.5, basicCd: 1.20, basicMul: 0.95, atkMul: 0.95, element: 'steel', defBase: 4, defGrowth: 0.85,
       skillName: '연속 사격', skillDesc: '가장 가까운 적에게 3연타(0.62배 ×3)를 꽂는다', skillKind: 'volley', skillMul: 0.62, skillHits: 3, skillCd: 6.5, skillRange: 10.0 },
-    mage: { key: 'mage', label: '마법사', baseRange: 8.0, basicCd: 1.35, basicMul: 1.00, atkMul: 1.05, element: 'flame',
+    mage: { key: 'mage', label: '마법사', baseRange: 8.0, basicCd: 1.35, basicMul: 1.00, atkMul: 1.05, element: 'flame', defBase: 3, defGrowth: 0.7,
       skillName: '불꽃 작렬', skillDesc: '대상 주변 2.6m에 1.6배 광역 불꽃을 터뜨린다', skillKind: 'blast', skillMul: 1.60, skillCd: 7.5, skillRange: 9.0 },
-    rogue: { key: 'rogue', label: '도적', baseRange: 1.90, basicCd: 0.72, basicMul: 0.72, atkMul: 0.92, element: 'steel',
+    rogue: { key: 'rogue', label: '도적', baseRange: 1.90, basicCd: 0.72, basicMul: 0.72, atkMul: 0.92, element: 'steel', defBase: 4, defGrowth: 0.85,
       skillName: '그림자 연격', skillDesc: '대상을 3연타(0.70배 ×3)로 파고든다', skillKind: 'volley', skillMul: 0.70, skillHits: 3, skillCd: 6.0, skillRange: 2.8 },
-    support: { key: 'support', label: '지원가', baseRange: 7.5, basicCd: 1.45, basicMul: 0.85, atkMul: 0.80, element: 'radiant',
+    support: { key: 'support', label: '지원가', baseRange: 7.5, basicCd: 1.45, basicMul: 0.85, atkMul: 0.80, element: 'radiant', defBase: 4, defGrowth: 0.85,
       skillName: '등불의 잔향', skillDesc: '플레이어 HP가 55% 아래일 때 최대 HP의 16%를 회복한다', skillKind: 'heal', skillMul: 0, skillCd: 8.0, skillRange: 8.0, healPct: 0.16 }
   };
 
@@ -82,17 +83,21 @@
   };
 
   var MERCS = [
-    { id: 'merc_warrior', name: '베르크', role: '방패 용병 · 전사', classId: 'warrior', cost: 280,
+    { id: 'merc_warrior', name: '베르크', short: '방패', role: '방패 용병 · 전사', classId: 'warrior', cost: 280,
       glb: './assets/glb/merc-shield-warrior.glb', icon: './assets/icons/glb/merc-shield-warrior.png', height: 1.86,
+      portrait: './assets/mercenaries/berk.png',
       desc: '아덴 외성의 오래된 방패를 메고 다니는 노련한 용병. 앞줄에서 적의 시선을 붙든다.' },
-    { id: 'merc_archer', name: '리브', role: '장궁 용병 · 궁수', classId: 'ranger', cost: 240,
+    { id: 'merc_archer', name: '리브', short: '장궁', role: '장궁 용병 · 궁수', classId: 'ranger', cost: 240,
       glb: './assets/glb/merc-longbow-archer.glb', icon: './assets/icons/glb/merc-longbow-archer.png', height: 1.80,
+      portrait: './assets/mercenaries/liv.png',
       desc: '운하 다리 위에서 이름을 날린 장궁 사수. 멀리서 정확히 약점을 노린다.' },
-    { id: 'merc_mage', name: '카일', role: '화염 용병 · 마법사', classId: 'mage', cost: 320,
+    { id: 'merc_mage', name: '카일', short: '화염', role: '화염 용병 · 마법사', classId: 'mage', cost: 320,
       glb: './assets/glb/merc-flame-mage.glb', icon: './assets/icons/glb/merc-flame-mage.png', height: 1.82,
+      portrait: './assets/mercenaries/kyle.png',
       desc: '붉은 로브의 화염술사. 무리 지은 적 한가운데에 불꽃을 떨어뜨린다.' },
-    { id: 'merc_healer', name: '마렌', role: '치유 용병 · 사제', classId: 'support', cost: 260,
+    { id: 'merc_healer', name: '마렌', short: '치유', role: '치유 용병 · 사제', classId: 'support', cost: 260,
       glb: './assets/glb/merc-healer-priest.glb', icon: './assets/icons/glb/merc-healer-priest.png', height: 1.79,
+      portrait: './assets/mercenaries/maren.png',
       desc: '성채 대성당에서 내려온 순례 사제. 위태로워진 이의 숨을 등불처럼 붙들어 준다.' }
   ];
 
@@ -242,7 +247,7 @@
     body.appendChild(dom.join);
 
     dom.hall = document.createElement('div');
-    dom.hall.id = 'cpHall'; dom.hall.className = 'cp-modal cp-hidden';
+    dom.hall.id = 'cpHall'; dom.hall.className = 'cp-modal cp-hall cp-hidden';
     body.appendChild(dom.hall);
 
     dom.party.addEventListener('click', function (ev) {
@@ -264,6 +269,7 @@
       if (!t) return;
       if (t === dom.hall) { closeHall(); return; }
       var closeBtn = t.closest ? t.closest('#cpHallClose') : null; if (closeBtn) { closeHall(); return; }
+      var pickBtn = t.closest ? t.closest('[data-pick]') : null; if (pickBtn) { selectMerc(pickBtn.getAttribute('data-pick')); return; }
       var hireBtn = t.closest ? t.closest('[data-hire]') : null; if (hireBtn) { hire(hireBtn.getAttribute('data-hire')); return; }
       var disBtn = t.closest ? t.closest('[data-dismiss]') : null; if (disBtn) { dismiss(disBtn.getAttribute('data-dismiss')); return; }
     });
@@ -1066,100 +1072,490 @@
     opts = opts || {};
     if (opts.previewUnlock != null) hallPreviewUnlock = !!opts.previewUnlock;
     if (opts.qaGold != null) { var S = S0(); if (S) { S.gold = Math.max(0, Math.floor(Number(opts.qaGold) || 0)); try { A1().updateHud(); } catch (e) {} } }
+    if (opts.select && mercById(opts.select)) hallSel = opts.select;
     hallNoteMsg = null; hallNoteKind = '';
     hallOpen = true;
-    renderHall(); layoutHall();
     if (dom.hall) dom.hall.classList.remove('cp-hidden');
+    renderHall();
     return true;
   }
   function closeHall() {
     hallOpen = false;
     if (dom.hall) dom.hall.classList.add('cp-hidden');
     hallNoteMsg = null; hallNoteKind = '';
+    stopShowcase();
     return true;
   }
-  function layoutHall() { /* CSS 가 중앙 정렬 · 모바일 max-height 스크롤 */ }
-  function renderHall() {
-    if (!dom.hall || !hallOpen) return;
-    var unlocked = hallUnlocked();
+
+  /* ── 핵심 능력치 칩 — 실제 동료 전투 공식(maxHpFor · atkFor) + 직업 기본 방어(Act1Config.CLASSES) ── */
+  function hallStats(merc) {
+    var cls = merc.classId;
+    var info = CLASS_INFO[cls] || CLASS_INFO.warrior;
+    var lvl = Math.max(1, (S0() && S0().level) || 1);
+    var hp = maxHpFor(lvl, cls);
+    var atk = Math.round(atkFor(lvl, cls, true));
+    var def = Math.round((info.defBase || 0) + (info.defGrowth || 0) * (lvl - 1));
+    try {
+      var C = window.Act1Config && window.Act1Config.CLASSES && window.Act1Config.CLASSES[cls];
+      if (C && C.base && C.growth) def = Math.round(C.base.def + C.growth.def * (lvl - 1));
+    } catch (e) {}
+    return { level: lvl, hp: hp, atk: atk, def: def, reach: (info.baseRange <= 3.0 ? '근접' : '원거리') };
+  }
+  function portraitOf(id) {
+    if (id === 'c2') return STORY.c2.portrait || STORY.c2.model.icon;
+    if (id === 'c1') { var d1 = STORY.c1; return (d1.models[resolveC1Class()] || d1.models.warrior).icon; }
+    var m = mercById(id); return m ? (m.portrait || m.icon) : '';
+  }
+  function hallActionState(merc) {
+    if (ST.hired.indexOf(merc.id) >= 0) return { label: '해제하기', cls: ' is-danger', attrs: ' data-dismiss="' + esc(merc.id) + '"', disabled: false };
+    if (!hallUnlocked()) return { label: '2막 개방 후', cls: '', attrs: '', disabled: true };
+    if (partyIds().length >= MAX_SLOTS) return { label: '슬롯 가득', cls: '', attrs: '', disabled: true };
+    if (goldNow() < merc.cost) return { label: '골드 부족', cls: '', attrs: '', disabled: true };
+    return { label: '고용하기', cls: ' is-primary', attrs: ' data-hire="' + esc(merc.id) + '"', disabled: false };
+  }
+
+  function hallInfoHtml() {
+    var merc = mercById(hallSel) || MERCS[0];
+    var info = CLASS_INFO[merc.classId] || CLASS_INFO.warrior;
+    var st = hallStats(merc);
+    var act = hallActionState(merc);
+    var note = '';
+    if (hallNoteMsg) {
+      note = '<div class="cp-h2-note' + (hallNoteKind === 'good' ? ' is-good' : (hallNoteKind === 'warn' ? ' is-warn' : '')) + '" id="cpHallNote" role="status" aria-live="polite">' + esc(hallNoteMsg) + '</div>';
+    } else if (!hallUnlocked()) {
+      note = '<div class="cp-h2-note is-locked" id="cpHallNote">' + (hallPreviewUnlock
+        ? '미리보기 — 2막 개방 전에는 고용할 수 없습니다.'
+        : '아덴 외성 여관 「잿빛 멧돼지」에서 개방 — 2막에서 고용할 수 있습니다.') + '</div>';
+    }
+    return '<div class="cp-h2-name"><b>' + esc(merc.name) + '</b><i aria-hidden="true">·</i><span>' + esc(merc.short) + '</span></div>' +
+      '<div class="cp-h2-chips" aria-label="핵심 능력치">' +
+        '<span class="cp-h2-chip"><em>체력</em><b>' + st.hp + '</b></span>' +
+        '<span class="cp-h2-chip"><em>공격</em><b>' + st.atk + '</b></span>' +
+        '<span class="cp-h2-chip"><em>방어</em><b>' + st.def + '</b></span>' +
+        '<span class="cp-h2-chip is-reach"><b>' + esc(st.reach) + '</b></span>' +
+      '</div>' +
+      '<div class="cp-h2-skill"><b>' + esc(info.skillName) + '</b><i aria-hidden="true">·</i><span>' + esc(info.skillDesc) + '</span></div>' +
+      '<div class="cp-h2-cost"><span class="cp-h2-coin" aria-hidden="true"></span><b>' + merc.cost + '</b><i>G</i></div>' +
+      '<div class="cp-h2-actwrap"><button type="button" class="cp-h2-act' + act.cls + '" id="cpHallAct"' + (act.disabled ? ' disabled' : '') + act.attrs + '>' + act.label + '</button></div>' +
+      note;
+  }
+
+  function hallHtml() {
     var g = goldNow();
-    var hired = ST.hired.slice();
     var ids = partyIds();
-    var slotsHtml = '';
+    var slots = '';
     for (var i = 0; i < MAX_SLOTS; i++) {
       var id = ids[i];
       if (id) {
-        var a = actors[id] || ensureActor(id);
-        var m = modelOf(id) || {};
-        slotsHtml += '<div class="cp-slot' + (a && a.down ? ' is-down' : '') + '" data-slot="' + i + '">' +
-          '<img class="cp-slot__pic" src="' + esc(m.icon || '') + '" alt="">' +
-          '<div class="cp-slot__info"><b>' + esc(nameOf(id)) + '</b><span>' + esc(roleOf(id)) + '</span>' +
-          '<div class="cp-slot__bar"><i style="width:' + (a ? (a.down ? 0 : Math.round(100 * a.hp / Math.max(1, a.maxHp))) : 100) + '%"></i></div></div></div>';
+        slots += '<span class="cp-h2-slot is-on" data-slot="' + i + '" title="' + esc(nameOf(id) + ' · ' + roleOf(id)) + '"><img src="' + esc(portraitOf(id)) + '" alt="" draggable="false"></span>';
       } else {
-        var hint = (i === 1 && !ST.joined.c2) ? '2막 동료 · 세린' : '빈 슬롯';
-        slotsHtml += '<div class="cp-slot is-empty" data-slot="' + i + '"><span class="cp-slot__ph" aria-hidden="true">＋</span>' +
-          '<div class="cp-slot__info"><b>' + (i === 1 && !ST.joined.c2 ? '2막 동료' : '빈 슬롯') + '</b><span>' + esc(hint) + '</span></div></div>';
+        slots += '<span class="cp-h2-slot is-empty" data-slot="' + i + '" aria-label="빈 슬롯"><i aria-hidden="true">＋</i></span>';
       }
     }
-    var c2 = STORY.c2, c2m = c2.model;
-    var c2Card = '<div class="cp-merc' + (ST.joined.c2 ? ' is-hired' : ' is-locked') + '">' +
-      '<div class="cp-merc__pic"><img src="' + esc(c2m.icon) + '" alt=""></div>' +
-      '<div class="cp-merc__info"><div class="cp-merc__top"><b>' + esc(c2.name) + '</b><span class="cp-merc__role">2막 2번 동료 · ' + esc(c2.role) + '</span>' +
-      '<span class="cp-merc__tag">' + (ST.joined.c2 ? '합류 중' : '2막 합류') + '</span></div>' +
-      '<p class="cp-merc__desc">' + esc(c2.joinScene) + ' <span style="color:#e2b56a">' + esc(c2.joinWhen) + '</span></p>' +
-      '<span class="cp-merc__skill">보조 스킬 · <b>' + esc(CLASS_INFO.support.skillName) + '</b> — ' + esc(CLASS_INFO.support.skillDesc) + '</span></div>' +
-      '<div class="cp-merc__side"><span class="cp-merc__cost">' + (ST.joined.c2 ? '동행 중' : '아덴 여관') + '</span></div></div>';
-
-    var rosterHtml = '';
+    var cards = '';
     for (var r = 0; r < MERCS.length; r++) {
-      var merc = MERCS[r];
-      var isHired = hired.indexOf(merc.id) >= 0;
-      var info = CLASS_INFO[merc.classId];
-      var short = g < merc.cost;
-      var full = ids.length >= MAX_SLOTS && !isHired;
-      var btn = '';
-      if (isHired) btn = '<button type="button" class="cp-btn danger" data-dismiss="' + merc.id + '">해제</button>';
-      else if (!unlocked) btn = '<button type="button" class="cp-btn" disabled>2막 개방 후</button>';
-      else if (full) btn = '<button type="button" class="cp-btn" disabled>슬롯 가득</button>';
-      else if (short) btn = '<button type="button" class="cp-btn" disabled>골드 부족</button>';
-      else btn = '<button type="button" class="cp-btn primary" data-hire="' + merc.id + '">고용</button>';
-      rosterHtml += '<div class="cp-merc' + (isHired ? ' is-hired' : '') + (unlocked ? '' : ' is-locked') + '" data-merc="' + merc.id + '">' +
-        '<div class="cp-merc__pic"><img src="' + esc(merc.icon) + '" alt=""></div>' +
-        '<div class="cp-merc__info"><div class="cp-merc__top"><b>' + esc(merc.name) + '</b><span class="cp-merc__role">' + esc(merc.role) + '</span>' +
-        (isHired ? '<span class="cp-merc__tag">고용 중</span>' : '') + '</div>' +
-        '<p class="cp-merc__desc">' + esc(merc.desc) + '</p>' +
-        '<span class="cp-merc__skill">보조 스킬 · <b>' + esc(info.skillName) + '</b> — ' + esc(info.skillDesc) + '</span></div>' +
-        '<div class="cp-merc__side"><span class="cp-merc__cost' + (short && !isHired ? ' is-short' : '') + '">' + merc.cost + ' G</span>' +
-        '<div class="cp-merc__btns">' + btn + '</div></div></div>';
+      var m = MERCS[r];
+      var sel = m.id === hallSel;
+      cards += '<button type="button" class="cp-h2-card' + (sel ? ' is-sel' : '') + '" data-pick="' + esc(m.id) + '" aria-pressed="' + (sel ? 'true' : 'false') + '" aria-label="' + esc(m.name + ' · ' + m.short + ' · ' + m.cost + ' G') + '">' +
+        '<img src="' + esc(m.portrait) + '" alt="" draggable="false">' +
+        '<span class="cp-h2-card__frame" aria-hidden="true"></span>' +
+        '<span class="cp-h2-card__tx"><b>' + esc(m.name) + '</b><em>' + esc(m.short) + '</em></span>' +
+        '<span class="cp-h2-card__cost">' + m.cost + ' G</span>' +
+        '</button>';
     }
-
-    var notice = '';
-    if (!unlocked) {
-      notice = hallPreviewUnlock
-        ? '<div class="cp-hall__notice is-locked"><i></i><span>미리보기 — 2막 개방 전에는 고용할 수 없습니다. <b>아덴 외성 여관 「잿빛 멧돼지」에서 개방</b>됩니다.</span></div>'
-        : '<div class="cp-hall__notice is-locked"><i></i><span><b>아덴 외성 여관 「잿빛 멧돼지」에서 개방</b> — 2막에서 여관 정보상을 만나면 용병 고용소가 열립니다. 1막에서는 명부만 살펴볼 수 있습니다.</span></div>';
-    } else if (hallNoteMsg) {
-      notice = '<div class="cp-hall__notice ' + (hallNoteKind === 'good' ? 'is-good' : (hallNoteKind === 'warn' ? 'is-warn' : '')) + '"><i></i><span>' + esc(hallNoteMsg) + '</span></div>';
-    } else if (hallPreviewUnlock && !isAct2Open()) {
-      notice = '<div class="cp-hall__notice is-locked"><i></i><span>미리보기 — 아덴 외성 여관 「잿빛 멧돼지」 용병 고용소. 실제 개방은 2막에서.</span></div>';
-    } else {
-      notice = '<div class="cp-hall__notice"><i></i><span>여관 정보상이 소개한 용병들입니다. 최대 <b>3동료</b>까지 함께할 수 있고, 자리를 비울 용병은 해제하면 됩니다.</span></div>';
-    }
-
-    dom.hall.innerHTML = '<div class="cp-card cp-hall-card" role="dialog" aria-modal="true" aria-label="용병 고용소">' +
-      '<div class="cp-hall__head"><div class="cp-hall__title"><div class="cp-kicker">아덴 외성 · 여관 「잿빛 멧돼지」</div><h2>용병 고용소</h2></div>' +
-      '<div class="cp-hall__gold" aria-label="보유 골드"><span class="cp-hall__coin" aria-hidden="true"></span><b>' + g + '</b><span>G</span></div>' +
-      '<button type="button" class="cp-x" id="cpHallClose" aria-label="닫기">✕</button></div>' +
-      notice +
-      '<div class="cp-hall__sec">파티 동료 슬롯 · 최대 ' + MAX_SLOTS + '명</div>' +
-      '<div class="cp-hall__slots">' + slotsHtml + '</div>' +
-      '<div class="cp-hall__sec">2막 동료</div>' +
-      '<div class="cp-hall__roster">' + c2Card + '</div>' +
-      '<div class="cp-hall__sec" style="margin-top:10px">용병 명부 · 4명</div>' +
-      '<div class="cp-hall__roster">' + rosterHtml + '</div>' +
-      '<div class="cp-hall__foot"><span>· 보유 골드 <b>' + g + ' G</b> · 고용은 1회 지불 · 해제해도 다른 동료는 그대로</span><span>· 아덴 외성 · 용병 고용소</span></div>' +
+    return '<div class="cp-card cp-hall2" role="dialog" aria-modal="true" aria-label="용병 고용소">' +
+      '<span class="cp-h2-corner tl" aria-hidden="true"></span><span class="cp-h2-corner tr" aria-hidden="true"></span>' +
+      '<span class="cp-h2-corner bl" aria-hidden="true"></span><span class="cp-h2-corner br" aria-hidden="true"></span>' +
+      '<div class="cp-h2-plaque"><span class="cp-h2-plaque__orn l" aria-hidden="true"></span><b>용병 고용소</b><span class="cp-h2-plaque__orn r" aria-hidden="true"></span></div>' +
+      '<div class="cp-h2-top">' +
+        '<div class="cp-h2-slots" aria-label="파티 동료 슬롯 최대 ' + MAX_SLOTS + '명">' + slots + '</div>' +
+        '<div class="cp-h2-gold" aria-label="보유 골드"><span class="cp-h2-coin" aria-hidden="true"></span><b>' + g + '</b><i>G</i></div>' +
+        '<button type="button" class="cp-h2-x" id="cpHallClose" aria-label="용병 고용소 닫기">✕</button>' +
+      '</div>' +
+      '<div class="cp-h2-body">' +
+        '<section class="cp-h2-left" aria-label="선택 용병 3D 미리보기와 정보">' +
+          '<div class="cp-h2-stage">' +
+            '<span class="cp-h2-fil tl" aria-hidden="true"></span><span class="cp-h2-fil tr" aria-hidden="true"></span>' +
+            '<span class="cp-h2-fil bl" aria-hidden="true"></span><span class="cp-h2-fil br" aria-hidden="true"></span>' +
+            '<div class="cp-h2-stage3d" id="cpHallStage3d"></div>' +
+            '<div class="cp-h2-load" id="cpHallLoad">3D 모델 불러오는 중…</div>' +
+            '<div class="cp-h2-360" aria-hidden="true"><i></i><span>360°</span><i></i></div>' +
+          '</div>' +
+          '<div class="cp-h2-info" id="cpHallInfo">' + hallInfoHtml() + '</div>' +
+        '</section>' +
+        '<section class="cp-h2-right" aria-label="용병 4명">' +
+          '<div class="cp-h2-grid" id="cpHallGrid">' + cards + '</div>' +
+        '</section>' +
+      '</div>' +
       '</div>';
   }
+
+  function renderHall() {
+    if (!dom.hall || !hallOpen) return;
+    if (!mercById(hallSel)) hallSel = MERCS[0].id;
+    dom.hall.innerHTML = hallHtml();
+    mountShowcase();
+    layoutHall();
+  }
+  function updateHallInfo() {
+    var box = document.getElementById('cpHallInfo');
+    if (box) box.innerHTML = hallInfoHtml();
+    var cards = dom.hall ? dom.hall.querySelectorAll('.cp-h2-card') : [];
+    for (var i = 0; i < cards.length; i++) {
+      var sel = cards[i].getAttribute('data-pick') === hallSel;
+      if (cards[i].classList.contains('is-sel') !== sel) { cards[i].classList.toggle('is-sel', sel); cards[i].setAttribute('aria-pressed', sel ? 'true' : 'false'); }
+    }
+  }
+  function selectMerc(id) {
+    if (!mercById(id)) return false;
+    if (hallSel === id && SH.currentId === id) return true;
+    hallSel = id; hallNoteMsg = null; hallNoteKind = '';
+    SH.yaw = 0.30; SH.lastDragAt = performance.now();
+    updateHallInfo();
+    if (hallOpen) { showcaseLoad(id); layoutHall(); }
+    return true;
+  }
+  /* 우측 2×2 카드는 정확한 2:3 비율 유지 — 본문 높이에 맞춰 카드 폭 계산 */
+  function layoutHall() {
+    var grid = document.getElementById('cpHallGrid');
+    if (!grid || !grid.parentNode) return;
+    var right = grid.parentNode;
+    var H = right.clientHeight;
+    if (!H || H < 20) return;
+    var compact = (window.innerHeight || 0) <= 480;
+    var gap = compact ? 7 : 12;
+    var w = Math.floor((H - gap) / 3);
+    if (w < 40) return;
+    grid.style.gap = gap + 'px';
+    grid.style.width = (w * 2 + gap) + 'px';
+    grid.style.height = H + 'px';
+    grid.style.gridTemplateColumns = w + 'px ' + w + 'px';
+    grid.style.gridTemplateRows = Math.floor(w * 1.5) + 'px ' + Math.floor(w * 1.5) + 'px';
+  }
+  function hallRects() {
+    var q = function (s) { return rectOf(dom.hall ? dom.hall.querySelector(s) : null); };
+    var cards = [];
+    if (dom.hall) { var list = dom.hall.querySelectorAll('.cp-h2-card'); for (var i = 0; i < list.length; i++) cards.push(rectOf(list[i])); }
+    return {
+      modal: q('.cp-hall2'), top: q('.cp-h2-top'), plaque: q('.cp-h2-plaque'), stage: q('.cp-h2-stage'), stage3d: q('#cpHallStage3d'),
+      info: q('#cpHallInfo'), name: q('.cp-h2-name'), chips: q('.cp-h2-chips'), skill: q('.cp-h2-skill'), act: q('#cpHallAct'), note: q('#cpHallNote'),
+      grid: q('#cpHallGrid'), cards: cards, slots: q('.cp-h2-slots'), gold: q('.cp-h2-gold'), close: q('.cp-h2-x')
+    };
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 3D 쇼케이스 — 선택 용병 merc-*.glb 를 금빛 룬 원반 위에서 드래그 360° 회전
+   *   · Three.js r147 전역(THREE) · WebGL 컨텍스트 1개만 만들어 고용소를 열 때마다 재사용
+   *   · 모델은 .glb 1회 로드 후 캐시 → 카드 전환 시 즉시 교체 · 고용소 닫으면 RAF 정지
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var hallSel = 'merc_warrior';
+  var SH = {
+    version: '2.0.0', state: 'idle', error: null,
+    renderer: null, scene: null, camera: null, canvas: null,
+    pivot: null, spin: null, model: null, currentId: null,
+    cache: {}, loadingId: null,
+    yaw: 0.30, dragging: false, dragId: null, lastX: 0, lastDragAt: 0,
+    running: false, rafId: 0, lastT: 0, frames: 0, w: 0, h: 0, camDist: 0, pedTop: 0.260, contexts: 0
+  };
+  function shThree() { return window.THREE || null; }
+
+  function runeDiscTextures(T) {
+    function drawRunes(g, c, emissiveOnly) {
+      function ring(r, w, a, dash) { g.beginPath(); g.arc(c, c, r, 0, Math.PI * 2); g.strokeStyle = emissiveOnly ? 'rgba(255,196,104,' + a + ')' : 'rgba(226,170,92,' + (a * 0.72) + ')'; g.lineWidth = w; g.setLineDash(dash || []); g.stroke(); g.setLineDash([]); }
+      g.shadowColor = emissiveOnly ? 'rgba(255,160,60,.95)' : 'rgba(255,170,70,.45)'; g.shadowBlur = emissiveOnly ? 18 : 6;
+      ring(232, 3.4, 0.98); ring(218, 1.2, 0.68, [9, 7]); ring(170, 2.6, 0.9); ring(156, 1.1, 0.55);
+      g.shadowBlur = emissiveOnly ? 10 : 3;
+      for (var i = 0; i < 48; i++) {
+        var a = i / 48 * Math.PI * 2, r0 = 173, r1 = (i % 4 === 0) ? 207 : 195;
+        g.beginPath(); g.moveTo(c + Math.cos(a) * r0, c + Math.sin(a) * r0); g.lineTo(c + Math.cos(a) * r1, c + Math.sin(a) * r1);
+        g.strokeStyle = 'rgba(255,206,124,' + (i % 4 === 0 ? 0.9 : 0.45) + ')'; g.lineWidth = (i % 4 === 0) ? 2.1 : 1.1; g.stroke();
+      }
+      for (var k = 0; k < 8; k++) {
+        var an = k / 8 * Math.PI * 2 + Math.PI / 8, px = c + Math.cos(an) * 201, py = c + Math.sin(an) * 201;
+        g.save(); g.translate(px, py); g.rotate(an);
+        g.fillStyle = emissiveOnly ? 'rgba(255,214,136,.95)' : 'rgba(214,164,90,.7)'; g.beginPath(); g.moveTo(9, 0); g.lineTo(0, 5); g.lineTo(-9, 0); g.lineTo(0, -5); g.closePath(); g.fill();
+        g.restore();
+      }
+      for (var s = 0; s < 8; s++) {
+        var sa = s / 8 * Math.PI * 2;
+        g.beginPath(); g.moveTo(c + Math.cos(sa) * 56, c + Math.sin(sa) * 56); g.lineTo(c + Math.cos(sa) * 150, c + Math.sin(sa) * 150);
+        g.strokeStyle = 'rgba(255,192,104,.32)'; g.lineWidth = 1.2; g.stroke();
+      }
+      ring(58, 1.8, 0.82);
+      g.fillStyle = emissiveOnly ? 'rgba(255,206,128,.6)' : 'rgba(214,164,90,.5)';
+      g.beginPath(); g.moveTo(c, c - 18); g.lineTo(c + 13, c); g.lineTo(c, c + 18); g.lineTo(c - 13, c); g.closePath(); g.fill();
+      g.shadowBlur = 0;
+    }
+    var cv = document.createElement('canvas'); cv.width = cv.height = 512;
+    var g = cv.getContext('2d'), c = 256;
+    var rg = g.createRadialGradient(c, c, 12, c, c, 252);
+    rg.addColorStop(0, '#2b251d'); rg.addColorStop(0.5, '#211c15'); rg.addColorStop(0.84, '#15110d'); rg.addColorStop(1, '#0a0806');
+    g.fillStyle = rg; g.beginPath(); g.arc(c, c, 252, 0, Math.PI * 2); g.fill();
+    // subtle stone grain (seeded)
+    var seed = 1234567; function rnd() { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; }
+    for (var n = 0; n < 520; n++) { var ra = rnd() * Math.PI * 2, rr = Math.sqrt(rnd()) * 248; g.fillStyle = 'rgba(' + (rnd() > 0.5 ? '255,225,180' : '0,0,0') + ',' + (0.02 + rnd() * 0.05).toFixed(3) + ')'; g.beginPath(); g.arc(c + Math.cos(ra) * rr, c + Math.sin(ra) * rr, 0.8 + rnd() * 2.2, 0, Math.PI * 2); g.fill(); }
+    drawRunes(g, c, false);
+    var mapTex = new T.CanvasTexture(cv); mapTex.encoding = T.sRGBEncoding; mapTex.anisotropy = 4; mapTex.needsUpdate = true;
+
+    var ce = document.createElement('canvas'); ce.width = ce.height = 512;
+    var ge = ce.getContext('2d');
+    ge.fillStyle = '#000'; ge.fillRect(0, 0, 512, 512);
+    drawRunes(ge, c, true);
+    var emisTex = new T.CanvasTexture(ce); emisTex.encoding = T.sRGBEncoding; emisTex.anisotropy = 4; emisTex.needsUpdate = true;
+    return { map: mapTex, emissive: emisTex };
+  }
+  function glowTexture(T) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var g = cv.getContext('2d'), rg = g.createRadialGradient(64, 64, 2, 64, 64, 62);
+    rg.addColorStop(0, 'rgba(255,196,110,.85)'); rg.addColorStop(0.4, 'rgba(255,170,80,.32)'); rg.addColorStop(1, 'rgba(255,150,60,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    var tex = new T.CanvasTexture(cv); tex.encoding = T.sRGBEncoding; tex.needsUpdate = true;
+    return tex;
+  }
+  function shadowTexture(T) {
+    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    var g = cv.getContext('2d'), rg = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+    rg.addColorStop(0, 'rgba(0,0,0,.72)'); rg.addColorStop(0.55, 'rgba(0,0,0,.38)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 128, 128);
+    var tex = new T.CanvasTexture(cv); tex.needsUpdate = true;
+    return tex;
+  }
+  function buildPedestal(T) {
+    var g = new T.Group();
+    var stone = new T.MeshLambertMaterial({ color: 0x040302 });
+    var stoneDark = new T.MeshLambertMaterial({ color: 0x020202 });
+    var brass = new T.MeshStandardMaterial({ color: 0x5e4119, roughness: 0.42, metalness: 0.76, emissive: 0x3a2206, emissiveIntensity: 0.55 });
+    var base = new T.Mesh(new T.CylinderGeometry(1.18, 1.25, 0.10, 64), stoneDark); base.position.y = 0.05; g.add(base);
+    var drum = new T.Mesh(new T.CylinderGeometry(0.92, 1.0, 0.16, 64), stone); drum.position.y = 0.175; g.add(drum);
+    var rim = new T.Mesh(new T.TorusGeometry(0.925, 0.026, 10, 80), brass); rim.rotation.x = Math.PI / 2; rim.position.y = 0.258; g.add(rim);
+    var tex = runeDiscTextures(T);
+    var disc = new T.Mesh(new T.CircleGeometry(0.905, 72),
+      new T.MeshStandardMaterial({ map: tex.map, roughness: 0.76, metalness: 0.25, emissive: 0xffb454, emissiveMap: tex.emissive, emissiveIntensity: 1.35 }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.2575; g.add(disc);
+    for (var i = 0; i < 4; i++) {
+      var a = i / 4 * Math.PI * 2 + Math.PI / 4;
+      var ft = new T.Mesh(new T.BoxGeometry(0.24, 0.20, 0.16), stoneDark);
+      ft.position.set(Math.cos(a) * 1.02, 0.10, Math.sin(a) * 1.02); ft.rotation.y = -a + Math.PI / 2; g.add(ft);
+      var stud = new T.Mesh(new T.BoxGeometry(0.10, 0.045, 0.18), brass);
+      stud.position.set(Math.cos(a) * 1.02, 0.185, Math.sin(a) * 1.02); stud.rotation.y = -a + Math.PI / 2; g.add(stud);
+    }
+    var glow = new T.Mesh(new T.PlaneGeometry(1.55, 1.55), new T.MeshBasicMaterial({ map: glowTexture(T), transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0.16 }));
+    glow.rotation.x = -Math.PI / 2; glow.position.y = 0.261; glow.renderOrder = 2; g.add(glow);
+    var sh = new T.Mesh(new T.PlaneGeometry(1.2, 1.2), new T.MeshBasicMaterial({ map: shadowTexture(T), transparent: true, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.y = 0.262; sh.renderOrder = 3; g.add(sh);
+    return g;
+  }
+
+  function ensureShowcase() {
+    if (SH.renderer) return true;
+    var T = shThree();
+    if (!T || !T.WebGLRenderer) { SH.state = 'error'; SH.error = 'three-r147-missing'; return false; }
+    try {
+      var scene = new T.Scene();
+      scene.add(new T.HemisphereLight(0xffe2c0, 0x3a2a1c, 0.68));
+      var key = new T.DirectionalLight(0xffd6a8, 1.9); key.position.set(2.0, 3.6, 3.8); scene.add(key);
+      var fill = new T.DirectionalLight(0xa9c0e4, 0.42); fill.position.set(-2.8, 1.6, 2.4); scene.add(fill);
+      var rim = new T.DirectionalLight(0xffb46a, 1.55); rim.position.set(-1.8, 2.6, -3.2); scene.add(rim);
+      var rim2 = new T.DirectionalLight(0xffc27a, 0.72); rim2.position.set(2.4, 1.8, -3.0); scene.add(rim2);
+      scene.add(new T.AmbientLight(0x6a5644, 0.42));
+      scene.add(buildPedestal(T));
+      SH.pivot = new T.Group(); SH.pivot.position.set(0, SH.pedTop, 0);
+      SH.spin = new T.Group(); SH.pivot.add(SH.spin);
+      scene.add(SH.pivot);
+      var camera = new T.PerspectiveCamera(26, 1, 0.1, 40);
+      var renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
+      renderer.setClearColor(0x000000, 0);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.outputEncoding = T.sRGBEncoding;
+      if (T.ACESFilmicToneMapping) { renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.18; }
+      var canvas = renderer.domElement;
+      canvas.className = 'cp-h2-canvas';
+      canvas.setAttribute('tabindex', '0');
+      canvas.setAttribute('aria-label', '3D 용병 미리보기 — 좌우로 드래그해 360도 돌려 보세요');
+      bindShowcaseDrag(canvas);
+      SH.scene = scene; SH.camera = camera; SH.renderer = renderer; SH.canvas = canvas; SH.contexts++;
+      return true;
+    } catch (e) { SH.state = 'error'; SH.error = String((e && e.message) || e); return false; }
+  }
+
+  function downscaleTexture(T, tex, maxSize) {
+    try {
+      var img = tex && (tex.image || (tex.source && tex.source.data));
+      if (!img || !img.width || img.width <= maxSize) return tex;
+      var s = maxSize / Math.max(img.width, img.height);
+      var cv = document.createElement('canvas'); cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+      var nt = new T.CanvasTexture(cv);
+      nt.encoding = tex.encoding; nt.flipY = tex.flipY; nt.wrapS = tex.wrapS; nt.wrapT = tex.wrapT;
+      nt.minFilter = tex.minFilter; nt.magFilter = tex.magFilter; nt.anisotropy = 4; nt.needsUpdate = true;
+      try { tex.dispose(); } catch (e1) {}
+      return nt;
+    } catch (e2) { return tex; }
+  }
+  function shrinkModelTextures(T, obj, maxSize) {
+    var keys = ['map', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap'];
+    obj.traverse(function (n) {
+      if (!n.isMesh || !n.material) return;
+      var mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (var i = 0; i < mats.length; i++) {
+        var m = mats[i]; if (!m) continue;
+        for (var k = 0; k < keys.length; k++) { if (m[keys[k]]) m[keys[k]] = downscaleTexture(T, m[keys[k]], maxSize); }
+        m.needsUpdate = true;
+      }
+    });
+  }
+
+  function normalizeMercModel(T, srcScene, height) {
+    var obj = srcScene.clone(true);
+    obj.rotation.y = Math.PI;   /* SF3D 정면(−Z) → 카메라(+Z) 정면 */
+    obj.updateMatrixWorld(true);
+    var bb = new T.Box3().setFromObject(obj), size = new T.Vector3(); bb.getSize(size);
+    var s = size.y > 1e-6 ? height / size.y : 1;
+    obj.scale.multiplyScalar(s); obj.updateMatrixWorld(true);
+    bb.setFromObject(obj); var c = new T.Vector3(); bb.getCenter(c);
+    obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= bb.min.y;
+    obj.updateMatrixWorld(true);
+    obj.traverse(function (n) { if (n.isMesh) { n.castShadow = false; n.receiveShadow = false; n.frustumCulled = true; } });
+    /* 2048² SF3D 텍스처 → 1024² 로 줄여 캐시 모델 4종의 GPU 메모리 절감 (무대에서 보이는 크기에선 차이 없음) */
+    try { shrinkModelTextures(T, obj, 1024); } catch (e) {}
+    return obj;
+  }
+
+  function bindShowcaseDrag(cv) {
+    if (!cv || cv.__cpDragBound) return; cv.__cpDragBound = true;
+    cv.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      SH.dragging = true; SH.dragId = e.pointerId; SH.lastX = e.clientX; SH.lastDragAt = performance.now();
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      e.preventDefault(); e.stopPropagation();
+    });
+    cv.addEventListener('pointermove', function (e) {
+      if (!SH.dragging || e.pointerId !== SH.dragId) return;
+      var dx = e.clientX - SH.lastX; SH.lastX = e.clientX;
+      SH.yaw -= dx * 0.014; SH.lastDragAt = performance.now();
+      if (SH.spin) SH.spin.rotation.y = SH.yaw;
+      e.preventDefault();
+    });
+    function end(e) {
+      if (SH.dragId === null) return;
+      if (e && e.pointerId !== undefined && e.pointerId !== SH.dragId) return;
+      SH.dragId = null; SH.dragging = false; SH.lastDragAt = performance.now();
+    }
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', end);
+    cv.addEventListener('lostpointercapture', end);
+    cv.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowLeft') { SH.yaw += 0.25; SH.lastDragAt = performance.now(); e.preventDefault(); }
+      else if (e.key === 'ArrowRight') { SH.yaw -= 0.25; SH.lastDragAt = performance.now(); e.preventDefault(); }
+    });
+  }
+
+  function fitShowcaseCamera() {
+    var T = shThree(); if (!T || !SH.camera || !SH.w || !SH.h) return;
+    var aspect = SH.w / SH.h;
+    var tf = Math.tan((26 * Math.PI / 180) / 2);
+    var halfH = 1.30, cy = 1.02;
+    var dist = Math.max(halfH / tf, 0.96 / (tf * aspect));
+    SH.camDist = dist;
+    SH.camera.aspect = aspect;
+    SH.camera.position.set(0, cy + 0.90 * (dist / 5.20), dist);
+    SH.camera.lookAt(0, cy - 0.02, 0);
+    SH.camera.updateProjectionMatrix();
+  }
+
+  function updateShowcaseUi() {
+    var st = document.getElementById('cpHallStage3d');
+    if (!st) return;
+    var merc = mercById(hallSel);
+    var ready = !!(merc && SH.cache[merc.id] && SH.currentId === merc.id && SH.state === 'ready');
+    st.setAttribute('data-model', merc ? merc.id : '');
+    st.setAttribute('data-state', ready ? 'ready' : (SH.state === 'error' ? 'error' : 'loading'));
+    st.classList.toggle('is-ready', ready);
+    var load = document.getElementById('cpHallLoad');
+    if (load) {
+      load.style.display = ready ? 'none' : 'flex';
+      load.textContent = (SH.state === 'error' && SH.loadingId === null) ? '3D 모델을 불러오지 못했습니다' : '3D 모델 불러오는 중…';
+    }
+  }
+
+  function attachShowcaseModel(id) {
+    var obj = SH.cache[id];
+    if (!obj || !SH.spin) return false;
+    while (SH.spin.children.length) SH.spin.remove(SH.spin.children[0]);
+    SH.spin.add(obj);
+    SH.model = obj; SH.currentId = id; SH.state = 'ready';
+    updateShowcaseUi();
+    return true;
+  }
+
+  function showcaseLoad(id) {
+    var T = shThree(); var merc = mercById(id);
+    if (!T || !merc) return false;
+    if (!ensureShowcase()) { updateShowcaseUi(); return false; }
+    if (SH.cache[id]) { if (SH.currentId !== id) attachShowcaseModel(id); updateShowcaseUi(); return true; }
+    if (SH.loadingId === id) { updateShowcaseUi(); return true; }
+    if (!T.GLTFLoader) { SH.state = 'error'; SH.error = 'gltf-loader-missing'; updateShowcaseUi(); return false; }
+    SH.loadingId = id; SH.loadingFailure = null;
+    if (SH.currentId !== id) { SH.state = 'loading'; }
+    updateShowcaseUi();
+    try {
+      new T.GLTFLoader().load(merc.glb, function (gltf) {
+        try {
+          var sc = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+          if (!sc) { SH.loadingId = null; SH.state = 'error'; SH.error = 'empty-glb'; updateShowcaseUi(); return; }
+          var obj = normalizeMercModel(T, sc, merc.height || 1.82);
+          SH.cache[id] = obj;
+          if (SH.loadingId === id) SH.loadingId = null;
+          if (hallOpen && hallSel === id) attachShowcaseModel(id);
+          updateShowcaseUi();
+        } catch (e) { if (SH.loadingId === id) SH.loadingId = null; SH.error = String((e && e.message) || e); if (hallSel === id) SH.state = 'error'; updateShowcaseUi(); }
+      }, undefined, function () {
+        if (SH.loadingId === id) SH.loadingId = null;
+        SH.error = 'glb-load-failed:' + id; if (hallSel === id) SH.state = 'error'; updateShowcaseUi();
+      });
+    } catch (e) {
+      SH.loadingId = null; SH.state = 'error'; SH.error = String((e && e.message) || e); updateShowcaseUi(); return false;
+    }
+    return true;
+  }
+
+  function showcaseStep(dt) {
+    var box = document.getElementById('cpHallStage3d'); if (!box || !SH.renderer) return;
+    var w = box.clientWidth, h = box.clientHeight;
+    if (w > 0 && h > 0 && (w !== SH.w || h !== SH.h)) { SH.w = w; SH.h = h; SH.renderer.setSize(w, h, false); fitShowcaseCamera(); }
+    if (!SH.spin) return;
+    if (!SH.dragging && (performance.now() - SH.lastDragAt > 2600)) SH.yaw += dt * 0.42;
+    SH.spin.rotation.y = SH.yaw;
+    SH.renderer.render(SH.scene, SH.camera);
+    SH.frames++;
+  }
+  function showcaseLoop(now) {
+    SH.rafId = 0;
+    if (!SH.running) return;
+    if (!hallOpen || !dom.hall || dom.hall.classList.contains('cp-hidden')) { SH.running = false; return; }
+    var dt = Math.min(0.05, Math.max(0.001, (now - SH.lastT) / 1000)); SH.lastT = now;
+    if (!document.hidden) {
+      try { showcaseStep(dt); } catch (e) { SH.error = String((e && e.message) || e); SH.state = 'error'; SH.running = false; return; }
+    }
+    if (SH.running) SH.rafId = requestAnimationFrame(showcaseLoop);
+  }
+  function stopShowcase() {
+    SH.running = false;
+    if (SH.rafId) { try { cancelAnimationFrame(SH.rafId); } catch (e) {} SH.rafId = 0; }
+    SH.dragging = false; SH.dragId = null;
+  }
+  function mountShowcase() {
+    if (!ensureShowcase()) { updateShowcaseUi(); return; }
+    var box = document.getElementById('cpHallStage3d');
+    if (!box) return;
+    if (SH.canvas.parentNode !== box) { box.innerHTML = ''; box.appendChild(SH.canvas); }
+    SH.w = 0; SH.h = 0; SH.lastDragAt = performance.now();
+    SH.running = true;
+    if (!SH.rafId) { SH.lastT = performance.now(); SH.rafId = requestAnimationFrame(showcaseLoop); }
+    showcaseLoad(hallSel);
+    updateShowcaseUi();
+  }
+
   function hire(id) {
     var merc = mercById(id);
     if (!merc) return { ok: false, reason: 'unknown' };
@@ -1204,8 +1600,8 @@
         return r;
       };
     }
-    try { window.addEventListener('resize', function () { try { layoutParty(); } catch (e) {} }); } catch (e2) {}
-    try { window.addEventListener('orientationchange', function () { try { layoutParty(); } catch (e) {} }); } catch (e3) {}
+    try { window.addEventListener('resize', function () { try { layoutParty(); } catch (e) {} try { if (hallOpen) layoutHall(); } catch (eH) {} }); } catch (e2) {}
+    try { window.addEventListener('orientationchange', function () { try { layoutParty(); } catch (e) {} try { if (hallOpen) layoutHall(); } catch (eH) {} }); } catch (e3) {}
   }
   function init() {
     if (inited) return;
@@ -1258,7 +1654,7 @@
       return {
         v: ST.v, joined: { c1: !!ST.joined.c1, c2: !!ST.joined.c2 }, c1Class: ST.c1Class, c2Class: ST.c2Class,
         hired: ST.hired.slice(), stance: ST.stance || 'focus', party: partyIds(),
-        hall: { open: hallOpen, unlocked: hallUnlocked(), previewUnlock: hallPreviewUnlock, act2Open: isAct2Open(), note: hallNoteMsg },
+        hall: { open: hallOpen, unlocked: hallUnlocked(), previewUnlock: hallPreviewUnlock, act2Open: isAct2Open(), note: hallNoteMsg, selected: hallSel },
         joinOpen: !!(dom.join && !dom.join.classList.contains('cp-hidden')),
         popOpenFor: popOpenFor, speechOn: !!(dom.speech && dom.speech.classList.contains('is-on')),
         inited: inited, error: ERR.last, errCount: ERR.count, stats: Object.assign({}, STATS)
@@ -1294,6 +1690,31 @@
         status: q('#a1HudV3 [data-hv3id="status"]'), minimap: q('#a1Minimap'), buff: q('#hv3Buff'), dogBadge: q('#dkBadge'), gold: q('#a1HudV3 [data-hv3id="gold"]'), quest: q('#a1QuestToggle') };
     },
     openHall: openHall, closeHall: closeHall, hire: hire, dismiss: dismiss, setStance: setStance, getStance: function () { return ST.stance || 'focus'; },
+    hallSelect: selectMerc,
+    hallState: function () {
+      var merc = mercById(hallSel);
+      var act = document.getElementById('cpHallAct');
+      var cards = [];
+      if (dom.hall) { var list = dom.hall.querySelectorAll('.cp-h2-card'); for (var i = 0; i < list.length; i++) cards.push({ id: list[i].getAttribute('data-pick'), sel: list[i].classList.contains('is-sel'), rect: rectOf(list[i]) }); }
+      var tk = function (sel) { var n = dom.hall ? dom.hall.querySelector(sel) : null; return n ? n.textContent.replace(/\s+/g, ' ').trim() : null; };
+      var slots = [];
+      if (dom.hall) { var sl = dom.hall.querySelectorAll('.cp-h2-slot'); for (var k = 0; k < sl.length; k++) { var im = sl[k].querySelector('img'); slots.push({ filled: sl[k].classList.contains('is-on'), img: im ? im.getAttribute('src') : null }); } }
+      var ctx = SH.renderer ? SH.renderer.getContext() : null;
+      return {
+        open: hallOpen, selected: hallSel, selectedName: merc ? merc.name : null, unlocked: hallUnlocked(), gold: goldNow(), note: hallNoteMsg,
+        cards: cards, slots: slots, name: tk('.cp-h2-name'), skill: tk('.cp-h2-skill'), cost: tk('.cp-h2-cost'),
+        chips: (function () { var out = [], l = dom.hall ? dom.hall.querySelectorAll('.cp-h2-chip') : []; for (var j = 0; j < l.length; j++) out.push(l[j].textContent.replace(/\s+/g, ' ').trim()); return out; })(),
+        action: act ? { label: act.textContent, disabled: !!act.disabled, hire: act.getAttribute('data-hire'), dismiss: act.getAttribute('data-dismiss') } : null,
+        showcase: { state: SH.state, error: SH.error, currentId: SH.currentId, loadingId: SH.loadingId, cached: Object.keys(SH.cache), yaw: Math.round(SH.yaw * 1000) / 1000, frames: SH.frames, running: SH.running, dragging: SH.dragging, w: SH.w, h: SH.h, camDist: Math.round(SH.camDist * 100) / 100, contexts: SH.contexts,
+          canvasInStage: !!(SH.canvas && SH.canvas.parentNode && SH.canvas.parentNode.id === 'cpHallStage3d'), contextLost: ctx ? !!(ctx.isContextLost && ctx.isContextLost()) : null },
+        rects: hallRects()
+      };
+    },
+    hallSetYaw: function (v) { SH.yaw = +v || 0; if (SH.spin) SH.spin.rotation.y = SH.yaw; SH.lastDragAt = performance.now(); return SH.yaw; },
+    /* QA·절전 — 3D 루프 잠시 멈춤/재개/한 프레임 (실제 화면에서는 고용소가 열린 동안 계속 돈다) */
+    hallPause3D: function () { stopShowcase(); return true; },
+    hallResume3D: function () { if (!hallOpen) return false; SH.running = true; if (!SH.rafId) { SH.lastT = performance.now(); SH.rafId = requestAnimationFrame(showcaseLoop); } return true; },
+    hallStepOnce: function (dt) { try { showcaseStep(Math.max(0.001, Math.min(0.05, Number(dt) || 0.016))); return { ok: true, frames: SH.frames, yaw: SH.yaw }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; } },
     openJoin: openJoin, confirmJoin: confirmJoin,
     showSpeech: function (cid, line) { var a = actors[cid]; if (a) showSpeech(a, line || '테스트'); return true; },
     setDialogueProvider: function (fn) { dialogueProvider = (typeof fn === 'function') ? fn : null; return !!dialogueProvider; },
@@ -1344,7 +1765,8 @@
       return { issues: issues, chips: chips, rects: rects, viewport: window.innerWidth + 'x' + window.innerHeight };
     },
     _actors: actors,
-    _dom: dom
+    _dom: dom,
+    _showcase: SH
   };
   window.Act1Companions = API;
   try { if (window.A1) window.A1.companions = API; } catch (e) {}
