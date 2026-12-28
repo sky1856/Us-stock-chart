@@ -3,19 +3,19 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  BLOCK_META, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
+  BLOCK_META, PROFILE_PRESETS, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
 } from '../src/muse/dark_salt_light_ai_v1.js';
 
 let passed = 0;
 function check(name, fn) { fn(); passed += 1; console.log('ok ' + passed + ' - ' + name); }
 
 const W = { threat: 2, lowHp: 2, proximity: 1, heal: 2, protect: 2, focus: 3 };
-const monsterProfile = { kind: 'monster', role: 'brute', tactic: 'balanced', aggression: 0.6, retreatHpRatio: 0.15, weights: { ...W } };
-const companionProfile = { kind: 'companion', role: 'support', tactic: 'heal', aggression: 0.4, retreatHpRatio: 0.25, weights: { ...W } };
+const monsterProfile = { kind: 'monster', role: 'brute', tactic: 'balanced', trait: 'none', aggression: 0.6, retreatHpRatio: 0.15, weights: { ...W } };
+const companionProfile = { kind: 'companion', role: 'support', tactic: 'heal', trait: 'none', aggression: 0.4, retreatHpRatio: 0.25, weights: { ...W } };
 const ent = (id, hp, maxHp, x, y, threat = 0) => ({ id, hp, maxHp, x, y, threat });
 const skill = (id, kind, range, power, ready = true) => ({ id, kind, range, power, ready });
-const char = (id, hp, maxHp, x, y, hostiles = [], allies = [], skills = [], focusTargetId = null) =>
-  ({ id, hp, maxHp, x, y, hostiles, allies, skills, focusTargetId });
+const char = (id, hp, maxHp, x, y, hostiles = [], allies = [], skills = [], focusTargetId = null, loot = null) =>
+  ({ id, hp, maxHp, x, y, hostiles, allies, skills, focusTargetId, loot });
 
 function makeAi(over = {}) {
   const r = createLightAiModule({ seed: 42, difficulty: 'normal', tickBudget: 4000, maxActors: 16, ...over });
@@ -244,6 +244,91 @@ check('difficulty profile + dynamic adjust with hysteresis/cooldown', () => {
   assert.equal(cap.next, 'nightmare');
   assert.equal(adjustDifficulty({ current: 'normal', playerDeaths: -1, clearTimeRatio: 1, hpRemainingRatio: 1, ticksSinceChange: 1 }).ok, false);
 });
+
+check('presets: all 9 attach cleanly, unknown trait rejected', () => {
+  const ai = readyAi({ maxActors: 16 });
+  Object.entries(PROFILE_PRESETS).forEach(([name, p], i) => {
+    assert.equal(ai.attach('preset' + i, p).ok, true, name);
+  });
+  assert.equal(Object.keys(PROFILE_PRESETS).length, 9);
+  assert.equal(ai.attach('bad', { ...monsterProfile, trait: 'godmode' }).ok, false);
+});
+check('preset shadow_guard: sticks to ward, body-blocks instead of chasing kills', () => {
+  const far = decide(PROFILE_PRESETS.shield_shadow, char('c1', 100, 100, 0, 0,
+    [ent('e1', 10, 100, 1, 0, 90)], [ent('hero', 100, 100, 8, 0, 50)], [skill('ward', 'shield', 6, 50)], 'hero'));
+  assert.equal(far.state, 'shadow'); assert.equal(far.targetId, 'hero');
+  const near = decide(PROFILE_PRESETS.shield_shadow, char('c1', 100, 100, 7, 0,
+    [ent('e1', 100, 100, 9, 0, 90)], [ent('hero', 100, 100, 8, 0, 50)], [skill('ward', 'shield', 6, 50)], 'hero'));
+  assert.equal(near.action, 'protect'); assert.equal(near.state, 'body_block');
+});
+check('preset kill_stealer: weakest only, distance obsession, kill-shot skill', () => {
+  const steal = decide(PROFILE_PRESETS.archer_kill_stealer, char('c1', 100, 100, 0, 0,
+    [ent('strong', 100, 100, 5, 0, 99), ent('weak', 20, 100, 6, 0, 0)], [], [skill('shot', 'damage', 10, 30)]));
+  assert.equal(steal.targetId, 'weak'); assert.equal(steal.action, 'skill');
+  const crowded = decide(PROFILE_PRESETS.archer_kill_stealer, char('c1', 100, 100, 0, 0,
+    [ent('e1', 100, 100, 1, 0, 50)], [], [skill('shot', 'damage', 10, 30)]));
+  assert.equal(crowded.action, 'retreat'); assert.equal(crowded.state, 'keep_distance');
+});
+check('preset heal_obsessed: heals scratches, MP miser on damage skills', () => {
+  const scratch = decide(PROFILE_PRESETS.mage_heal_obsessed, char('c1', 100, 100, 0, 0,
+    [ent('e1', 10, 100, 3, 0, 50)], [ent('ally', 80, 100, 2, 0)], [skill('mend', 'heal', 6, 80), skill('bolt', 'damage', 8, 90)]));
+  assert.equal(scratch.action, 'heal');
+  const miser = decide(PROFILE_PRESETS.mage_heal_obsessed, char('c1', 100, 100, 0, 0,
+    [ent('e1', 100, 100, 3, 0, 50)], [ent('ally', 100, 100, 2, 0)], [skill('mend', 'heal', 6, 80), skill('bolt', 'damage', 8, 90)]));
+  assert.equal(miser.action, 'attack'); // 90 power cannot kill 100hp: no MP spent
+});
+check('preset berserker: never retreats, rampages at low hp', () => {
+  const i = decide(PROFILE_PRESETS.berserker, char('c1', 5, 100, 0, 0,
+    [ent('e1', 100, 100, 1, 0, 50)], [], [skill('smash', 'damage', 2, 60)]));
+  assert.equal(i.action, 'skill'); assert.equal(i.state, 'rampage');
+});
+check('preset radius_guardian: refuses to leave ward radius', () => {
+  const bait = decide(PROFILE_PRESETS.radius_guardian, char('c1', 100, 100, 0, 0,
+    [ent('bait', 10, 100, 20, 0, 99)], [ent('hero', 100, 100, 1, 0, 50)], [], 'hero'));
+  assert.equal(bait.action, 'hold'); assert.equal(bait.state, 'guard_radius');
+  const strayed = decide(PROFILE_PRESETS.radius_guardian, char('c1', 100, 100, 10, 0,
+    [ent('e1', 100, 100, 11, 0, 50)], [ent('hero', 100, 100, 0, 0, 50)], [], 'hero'));
+  assert.equal(strayed.state, 'return_to_radius'); assert.equal(strayed.targetId, 'hero');
+});
+check('preset assassin: stalks healthy grouped targets, strikes weakest', () => {
+  const stalk = decide(PROFILE_PRESETS.assassin, char('c1', 100, 100, 0, 0,
+    [ent('a', 90, 100, 2, 0, 50), ent('b', 100, 100, 3, 0, 50)]));
+  assert.equal(stalk.action, 'hold'); assert.equal(stalk.state, 'stalk');
+  const strike = decide(PROFILE_PRESETS.assassin, char('c1', 100, 100, 0, 0,
+    [ent('a', 30, 100, 1, 0, 50), ent('b', 100, 100, 2, 0, 99)]));
+  assert.equal(strike.action, 'attack'); assert.equal(strike.targetId, 'a');
+});
+check('preset coward: flees, then returns to ward when safe', () => {
+  const flee = decide(PROFILE_PRESETS.coward_recruit, char('c1', 60, 100, 0, 0,
+    [ent('e1', 100, 100, 3, 0, 50)], [ent('hero', 100, 100, -5, 0, 50)], [], 'hero'));
+  assert.equal(flee.action, 'retreat'); assert.equal(flee.state, 'flee');
+  const back = decide(PROFILE_PRESETS.coward_recruit, char('c1', 60, 100, 0, 0,
+    [ent('e1', 100, 100, 30, 0, 50)], [ent('hero', 100, 100, 5, 0, 50)], [], 'hero'));
+  assert.equal(back.action, 'chase'); assert.equal(back.state, 'return'); assert.equal(back.targetId, 'hero');
+});
+check('preset greedy: loot before a free kill', () => {
+  const i = decide(PROFILE_PRESETS.greedy_mercenary, char('c1', 100, 100, 0, 0,
+    [ent('e1', 5, 100, 1, 0, 0)], [], [skill('stab', 'damage', 2, 50)], null, ent('loot-1', 1, 1, 4, 0)));
+  assert.equal(i.state, 'loot'); assert.equal(i.targetId, 'loot-1');
+});
+check('preset duelist: strongest opponent only, ignores weakling', () => {
+  const i = decide(PROFILE_PRESETS.honor_duelist, char('c1', 100, 100, 0, 0,
+    [ent('weak', 5, 100, 1, 0, 0), ent('champion', 200, 200, 1.5, 0, 50)]));
+  assert.equal(i.targetId, 'champion'); assert.equal(i.state, 'duel');
+});
+check('same scene, nine presets -> visibly different intents', () => {
+  const scene = () => char('c1', 45, 100, 0, 0,
+    [ent('weak', 15, 100, 4, 0, 10), ent('champion', 200, 200, 5, 0, 80)],
+    [ent('hero', 70, 100, 3, 0, 60)],
+    [skill('hit', 'damage', 10, 40), skill('mend', 'heal', 8, 60), skill('ward', 'shield', 8, 50)],
+    'hero', ent('loot-1', 1, 1, -4, 0));
+  const seen = new Set(Object.values(PROFILE_PRESETS).map((p) => {
+    const i = decide(p, scene());
+    return i.action + ':' + i.state + ':' + i.targetId;
+  }));
+  assert.ok(seen.size >= 7, [...seen].join(' | '));
+});
+
 check('perf smoke: 64 actors x 600 ticks stays bounded', () => {
   const ai = readyAi({ tickBudget: 2000, maxActors: 64 });
   const chars = [];

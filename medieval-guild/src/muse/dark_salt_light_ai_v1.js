@@ -43,6 +43,23 @@ export const ROLE = Object.freeze(['melee', 'ranger', 'mage', 'support', 'brute'
 export const TACTIC = Object.freeze(['balanced', 'focus', 'heal', 'protect', 'retreat']);
 export const SKILL_KIND = Object.freeze(['damage', 'heal', 'shield']);
 export const ACTION = Object.freeze(['idle', 'chase', 'attack', 'skill', 'heal', 'protect', 'retreat', 'hold', 'dead']);
+export const TRAIT = Object.freeze(['none', 'shadow_guard', 'kill_stealer', 'heal_obsessed', 'berserk', 'radius_guard', 'assassin', 'coward', 'greedy', 'duelist']);
+
+// Extreme personality presets: each trait visibly changes intent choice
+// (proven in QA), not just weight nudges.
+const preset = (kind, role, tactic, trait, aggression, retreatHpRatio, weights) =>
+  Object.freeze({ kind, role, tactic, trait, aggression, retreatHpRatio, weights: Object.freeze(weights) });
+export const PROFILE_PRESETS = Object.freeze({
+  shield_shadow: preset('companion', 'melee', 'protect', 'shadow_guard', 0.5, 0.1, { threat: 3, lowHp: 0, proximity: 1, heal: 0, protect: 10, focus: 10 }),
+  archer_kill_stealer: preset('companion', 'ranger', 'focus', 'kill_stealer', 0.9, 0.35, { threat: 0, lowHp: 10, proximity: 0, heal: 0, protect: 0, focus: 0 }),
+  mage_heal_obsessed: preset('companion', 'mage', 'heal', 'heal_obsessed', 0.2, 0.4, { threat: 0, lowHp: 1, proximity: 0, heal: 10, protect: 1, focus: 0 }),
+  berserker: preset('companion', 'brute', 'balanced', 'berserk', 1, 0, { threat: 1, lowHp: 3, proximity: 3, heal: 0, protect: 0, focus: 0 }),
+  radius_guardian: preset('companion', 'melee', 'protect', 'radius_guard', 0.4, 0.15, { threat: 2, lowHp: 0, proximity: 5, heal: 0, protect: 5, focus: 5 }),
+  assassin: preset('companion', 'skirmisher', 'focus', 'assassin', 0.8, 0.3, { threat: 0, lowHp: 10, proximity: 0, heal: 0, protect: 0, focus: 0 }),
+  coward_recruit: preset('companion', 'melee', 'balanced', 'coward', 0.1, 0.55, { threat: 0, lowHp: 1, proximity: 5, heal: 1, protect: 0, focus: 0 }),
+  greedy_mercenary: preset('companion', 'skirmisher', 'balanced', 'greedy', 0.6, 0.3, { threat: 1, lowHp: 2, proximity: 1, heal: 0, protect: 0, focus: 0 }),
+  honor_duelist: preset('companion', 'melee', 'focus', 'duelist', 0.85, 0.05, { threat: 5, lowHp: 0, proximity: 0, heal: 0, protect: 0, focus: 10 }),
+});
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const MAX_ID = 64;
@@ -142,12 +159,12 @@ export function createSeededRng(seed) {
 
 // ---------- schema validators ----------
 
-const PROFILE_FIELDS = ['kind', 'role', 'tactic', 'aggression', 'retreatHpRatio', 'weights'];
+const PROFILE_FIELDS = ['kind', 'role', 'tactic', 'trait', 'aggression', 'retreatHpRatio', 'weights'];
 const WEIGHT_FIELDS = ['threat', 'lowHp', 'proximity', 'heal', 'protect', 'focus'];
 function validProfile(p) {
   const s = snap(p, PROFILE_FIELDS);
   if (!s) return null;
-  if (!PROFILE_KIND.includes(s.kind) || !ROLE.includes(s.role) || !TACTIC.includes(s.tactic)) return null;
+  if (!PROFILE_KIND.includes(s.kind) || !ROLE.includes(s.role) || !TACTIC.includes(s.tactic) || !TRAIT.includes(s.trait)) return null;
   if (!isNum(s.aggression, 0, 1) || !isNum(s.retreatHpRatio, 0, 0.95)) return null;
   const w = snap(s.weights, WEIGHT_FIELDS);
   if (!w) return null;
@@ -192,7 +209,7 @@ function validSkillList(list) {
   }
   return out;
 }
-const CHAR_FIELDS = ['id', 'hp', 'maxHp', 'x', 'y', 'hostiles', 'allies', 'skills', 'focusTargetId'];
+const CHAR_FIELDS = ['id', 'hp', 'maxHp', 'x', 'y', 'hostiles', 'allies', 'skills', 'focusTargetId', 'loot'];
 function validCharacter(c) {
   const s = snap(c, CHAR_FIELDS);
   if (!s || !isId(s.id)) return null;
@@ -204,7 +221,9 @@ function validCharacter(c) {
   const skills = validSkillList(s.skills);
   if (!hostiles || !allies || !skills) return null;
   if (hostiles.some((h) => h.id === s.id) || allies.some((a) => a.id === s.id)) return null;
-  return { ...s, hostiles, allies, skills };
+  const loot = s.loot === null ? null : validEntity(s.loot);
+  if (s.loot !== null && !loot) return null;
+  return { ...s, hostiles, allies, skills, loot };
 }
 
 // ---------- core decision (pure) ----------
@@ -217,12 +236,81 @@ function decideOne(cfg, profile, ch, tick) {
   const living = ch.hostiles.filter((h) => h.hp > 0);
   const aggression = clamp01(profile.aggression + diff.aggressionBonus);
   const retreatAt = Math.min(0.95, Math.max(0, profile.retreatHpRatio + diff.retreatBonus - aggression * 0.05));
-  const wantsRetreat = profile.tactic === 'retreat' || hpRatio <= retreatAt;
+  const wantsRetreat = profile.trait === 'berserk' ? false
+    : profile.tactic === 'retreat' || hpRatio <= retreatAt;
+
+  // --- extreme personality traits: hard branches, not weight nudges ---
+  const trait = profile.trait;
+  const ward = ch.allies.find((a) => a.id === ch.focusTargetId && a.hp > 0)
+    || [...ch.allies].filter((a) => a.hp > 0).sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0] || null;
+  const weakest = [...living].sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || a.hp - b.hp || (a.id < b.id ? -1 : 1))[0] || null;
+  const nearest = [...living].sort((a, b) => dist(ch, a) - dist(ch, b) || (a.id < b.id ? -1 : 1))[0] || null;
+  const strike = (t, state) => {
+    const dmg = bestSkill(ch.skills, 'damage');
+    const d = dist(ch, t);
+    const reach = dmg && dmg.range > 2.2 ? dmg.range : 1.6;
+    if (d > reach) return { ...base, action: 'chase', state, targetId: t.id, move: dir(ch, t), score: 1 };
+    if (dmg && d <= dmg.range && (trait === 'kill_stealer' || trait === 'heal_obsessed'
+      ? dmg.power >= t.hp // kill-shot only: MP miser / steal the last hit
+      : trait === 'berserk' ? hpRatio < 0.6 : dmg.power >= 80)) {
+      return { ...base, action: 'skill', state, targetId: t.id, skillId: dmg.id, score: 1 };
+    }
+    return { ...base, action: 'attack', state, targetId: t.id, score: 1 };
+  };
+  if (trait === 'greedy' && ch.loot && hpRatio > 0.3) {
+    // Loot first, combat later — even with a killable enemy beside it.
+    if (dist(ch, ch.loot) > 0.8) return { ...base, action: 'chase', state: 'loot', targetId: ch.loot.id, move: dir(ch, ch.loot), score: 1 };
+    return { ...base, action: 'hold', state: 'loot_pickup', targetId: ch.loot.id, score: 1 };
+  }
+  if (trait === 'shadow_guard' && ward) {
+    const threatToWard = [...living].sort((a, b) => dist(ward, a) - dist(ward, b) || (a.id < b.id ? -1 : 1))[0];
+    if (dist(ch, ward) > 2) return { ...base, action: 'chase', state: 'shadow', targetId: ward.id, move: dir(ch, ward), score: 1 };
+    const shield = bestSkill(ch.skills, 'shield');
+    if (shield && threatToWard && dist(ward, threatToWard) <= 4) {
+      return { ...base, action: 'protect', state: 'body_block', targetId: ward.id, skillId: shield.id, score: 1 };
+    }
+    if (threatToWard) return strike(threatToWard, 'shadow');
+    return { ...base, action: 'hold', state: 'shadow', targetId: ward.id, score: 0 };
+  }
+  if (trait === 'radius_guard' && ward) {
+    if (dist(ch, ward) > 6) return { ...base, action: 'chase', state: 'return_to_radius', targetId: ward.id, move: dir(ch, ward), score: 1 };
+    const inside = living.filter((h) => dist(ward, h) <= 6);
+    if (!inside.length) return { ...base, action: 'hold', state: 'guard_radius', targetId: ward.id, score: 0 };
+    return strike(inside.sort((a, b) => dist(ward, a) - dist(ward, b))[0], 'guard_radius');
+  }
+  if (trait === 'coward') {
+    if (nearest && dist(ch, nearest) <= 6 && hpRatio < 0.85) {
+      return { ...base, action: 'retreat', state: 'flee', targetId: nearest.id, move: dir(nearest, ch), score: 1 };
+    }
+    if (ward && dist(ch, ward) > 2) return { ...base, action: 'chase', state: 'return', targetId: ward.id, move: dir(ch, ward), score: 0 };
+    if (nearest && hpRatio >= 0.85) return strike(nearest, 'brave_moment');
+    return { ...base, action: 'idle', state: 'return', score: 0 };
+  }
+  if (living.length && trait === 'kill_stealer') {
+    if (nearest && dist(ch, nearest) < 3) {
+      return { ...base, action: 'retreat', state: 'keep_distance', targetId: nearest.id, move: dir(nearest, ch), score: 1 };
+    }
+    return strike(weakest, 'kill_steal');
+  }
+  if (living.length && trait === 'assassin') {
+    const isolated = living.every((h) => h.id === weakest.id || dist(weakest, h) > 4);
+    if (weakest.hp / weakest.maxHp > 0.4 && !isolated) {
+      return { ...base, action: 'hold', state: 'stalk', targetId: weakest.id, move: dir(ch, weakest), score: 0 };
+    }
+    return strike(weakest, 'assassinate');
+  }
+  if (living.length && trait === 'duelist') {
+    const opponent = [...living].sort((a, b) => b.hp - a.hp || b.threat - a.threat || (a.id < b.id ? -1 : 1))[0];
+    return strike(opponent, 'duel'); // strongest only, ignores the weak
+  }
+  if (living.length && trait === 'berserk') {
+    return strike(nearest, hpRatio < 0.35 ? 'rampage' : 'berserk');
+  }
 
   // Companion support branches outrank offence unless retreating.
   if (profile.kind === 'companion' && !wantsRetreat) {
     const healSkill = bestSkill(ch.skills, 'heal');
-    const hurt = ch.allies.filter((a) => a.hp > 0 && a.hp / a.maxHp < 0.55)
+    const hurt = ch.allies.filter((a) => a.hp > 0 && a.hp / a.maxHp < (trait === 'heal_obsessed' ? 0.85 : 0.55))
       .sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0];
     const selfHurt = hpRatio < 0.4;
     if (healSkill && (hurt || selfHurt) &&
@@ -270,7 +358,7 @@ function decideOne(cfg, profile, ch, tick) {
   }
   if (dmg && best.d <= dmg.range) {
     const utility = clamp01(dmg.power / 200 + (1 - target.hp / target.maxHp) * 0.3 + aggression * 0.2);
-    if (utility >= diff.skillThreshold) {
+    if (utility >= diff.skillThreshold && (trait !== 'heal_obsessed' || dmg.power >= target.hp)) {
       return { ...base, action: 'skill', state: 'attack', targetId: target.id, skillId: dmg.id, score: round(utility) };
     }
   }
