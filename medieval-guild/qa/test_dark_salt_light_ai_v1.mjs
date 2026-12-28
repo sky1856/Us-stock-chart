@@ -647,7 +647,8 @@ check('v2 bark: personality line with cooldown, boss phases switch', () => {
   assert.equal(bossPhaseFor(0.9).phase, 1); assert.equal(bossPhaseFor(0.5).phase, 2);
   assert.equal(bossPhaseFor(0.2).phase, 3); assert.equal(bossPhaseFor(2).ok, false);
   const bossAi = readyAi(); bossAi.attach('boss', monsterProfile);
-  const mk = (hp) => bossAi.update(1 / 60, { tick: 0, characters: [char('boss', hp, 1000, 0, 0,
+  let bossTick = 0; // one execution per tick: variant scenes advance tick
+  const mk = (hp) => bossAi.update(1 / 60, { tick: (bossTick += 12) - 12, characters: [char('boss', hp, 1000, 0, 0,
     [ent('weak', 10, 100, 2, 0, 0), ent('strong', 300, 300, 3, 0, 90)], [], [skill('dmg', 'damage', 6, 90)])],
     events: [], squad: null, boss: { characterId: 'boss' } }).intents[0];
   assert.equal(mk(900).bossPhase, 1);
@@ -1284,7 +1285,7 @@ check('squad hostile inputs + event dedupe + serialize/restore roundtrip', () =>
   assert.equal(ai.memoryOf('sq1').memory.eventsSeen, 2);
   // serialize/restore keeps squad roster, leader, memory; tamper rejected
   const snap = ai.serialize().snapshot;
-  assert.equal(snap.version, '2.3.0');
+  assert.equal(snap.version, '2.4.0');
   const ai2 = readyAi();
   assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
   assert.deepEqual(ai2.squadInfo('sq1').memberIds, ['t1', 't2', 't3']);
@@ -1421,6 +1422,102 @@ check('hold8154230764c: tick regression cannot re-emit executed batch', () => {
   assert.equal(ai2.update(1 / 60, { tick: 0, characters: chars }).ok, false);
   assert.equal(emits2, 0);
   assert.equal(ai2.update(1 / 60, { tick: 2, characters: chars }).ok, true);
+});
+
+check('hold8155461862a: restore same tick (0 and 1) exact/variant never re-emits', () => {
+  for (const tick of [0, 1]) {
+    let emits = 0;
+    const ai = makeAi(); ai.init({ hostId: 'h', emitIntent: () => { emits += 1; } });
+    ai.attach('m1', monsterProfile);
+    const chars = [char('m1', 100, 100, 0, 0, [ent('p1', 50, 50, 1, 0)])];
+    if (tick === 1) assert.equal(ai.update(1 / 60, { tick: 0, characters: chars }).ok, true);
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    assert.equal(r.ok, true); if (tick === 0) assert.equal(r.intents[0].action, 'attack');
+    assert.ok(!r.batchId.includes('_e'), 'epoch-independent batchId: ' + r.batchId);
+    const snap = ai.serialize().snapshot;
+    // exact replay in the same instance: single result, no re-emit
+    const replay = ai.update(1 / 60, { tick, characters: chars });
+    assert.equal(replay.replayed, true); assert.equal(replay.batchId, r.batchId);
+    // variant in the same instance: blocked, no emit
+    const variant = [char('m1', 99, 100, 0, 0, [ent('p1', 50, 50, 1, 0)])];
+    assert.equal(ai.update(1 / 60, { tick, characters: variant }).reason, 'BATCH_ALREADY_EXECUTED');
+    // fresh instance + restore (epoch bump): exact and variant both blocked
+    let emits2 = 0;
+    const ai2 = makeAi(); ai2.init({ hostId: 'h', emitIntent: () => { emits2 += 1; } });
+    assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
+    assert.equal(ai2.update(1 / 60, { tick, characters: chars }).reason, 'BATCH_ALREADY_EXECUTED');
+    assert.equal(ai2.update(1 / 60, { tick, characters: variant }).reason, 'BATCH_ALREADY_EXECUTED');
+    assert.equal(emits2, 0);
+    assert.equal(ai2.update(1 / 60, { tick: tick + 12, characters: chars }).ok, true);
+    assert.equal(emits2, 1);
+    assert.equal(emits, tick + 1);
+  }
+  // legacy v2.3 snapshot: epoch-prefixed receipt normalizes, tick stays executed
+  const ai = readyAi(); ai.attach('m1', monsterProfile);
+  const chars = [char('m1', 100, 100, 0, 0, [ent('p1', 50, 50, 1, 0)])];
+  const r0 = ai.update(1 / 60, { tick: 0, characters: chars });
+  const snap = JSON.parse(JSON.stringify(ai.serialize().snapshot));
+  const fnv = (text) => { let h = 2166136261 >>> 0; for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0; return ('00000000' + h.toString(16)).slice(-8); };
+  const legacy = { version: '2.3.0', revision: snap.revision, cursor: snap.cursor, slots: snap.slots,
+    squads: snap.squads, seenEvents: snap.seenEvents, epoch: 0, lastTick: 0,
+    batchReceipts: ['0:0:' + r0.batchId.split('_')[2]], config: snap.config };
+  legacy.checksum = fnv(JSON.stringify(legacy));
+  let emits3 = 0;
+  const ai3 = makeAi(); ai3.init({ hostId: 'h', emitIntent: () => { emits3 += 1; } });
+  assert.equal(ai3.restore({ snapshot: legacy, expectedRevision: 0 }).ok, true);
+  assert.equal(ai3.update(1 / 60, { tick: 0, characters: chars }).ok, false);
+  assert.equal(emits3, 0);
+});
+check('hold8155461862b: canonical exact before cache; hash collisions never replay', () => {
+  let emits = 0;
+  const ai = makeAi(); ai.init({ hostId: 'h', emitIntent: () => { emits += 1; } });
+  ai.attach('c1', companionProfile); ai.attach('c2', companionProfile);
+  const ev = { eventId: 'e1', type: 'player_helped', characterId: 'c1', targetId: 'c2', amount: 0.5, tick: 0 };
+  const chars = [char('c1', 100, 100, 0, 0), char('c2', 100, 100, 1, 0)];
+  const st = { tick: 0, characters: chars, events: [ev], squad: null, boss: null };
+  assert.equal(ai.update(1 / 60, st).ok, true);
+  const memBefore = JSON.stringify(ai.memoryOf('c1').memory);
+  // XOR swap + amount rounding + same-length type: conflict, never replayed
+  for (const bad of [{ ...ev, characterId: 'c2', targetId: 'c1' },
+    { ...ev, amount: 0.5000001 }, { ...ev, type: 'player_healed' }]) {
+    const r = ai.update(1 / 60, { ...st, events: [bad] });
+    assert.equal(r.ok, false); assert.equal(r.reason, 'EVENT_ID_CONFLICT');
+    assert.notEqual(r.replayed, true);
+  }
+  // character/dt/context hash-rounding variants: blocked, never replayed
+  const hpVariant = { ...st, characters: [char('c1', 100.0001, 100.0001, 0, 0), chars[1]] };
+  assert.equal(ai.update(1 / 60, hpVariant).reason, 'BATCH_ALREADY_EXECUTED');
+  assert.equal(ai.update(1 / 30, st).reason, 'BATCH_ALREADY_EXECUTED'); // dt differs
+  const ctxVariant = { ...st, squad: { focusTargetId: null, healerId: null, anchorX: 0.0001, anchorY: 0 } };
+  assert.equal(ai.update(1 / 60, ctxVariant).ok, false);
+  assert.equal(emits, 1);
+  assert.equal(JSON.stringify(ai.memoryOf('c1').memory), memBefore);
+  // exact input still replays the single result without emitting
+  assert.equal(ai.update(1 / 60, st).replayed, true);
+  assert.equal(emits, 1);
+});
+check('hold8155461862c: failed restore is atomic (ledger full, state identical)', () => {
+  const big = (prefix, id) => {
+    const ai = readyAi(); ai.attach(id, companionProfile);
+    for (let i = 0; i < 4097; i++) {
+      assert.equal(ai.recordEvent({ eventId: prefix + i, type: 'player_helped',
+        characterId: id, targetId: null, amount: 0.5, tick: i }).ok, true);
+    }
+    return ai;
+  };
+  const host = big('a', 'm1'); const src = big('b', 'm2');
+  assert.equal(host.attachedIds().revision, 4098);
+  const before = JSON.stringify(host.serialize().snapshot);
+  const r = host.restore({ snapshot: src.serialize().snapshot, expectedRevision: 4098 });
+  assert.equal(r.ok, false); assert.equal(r.reason, 'EVENT_LEDGER_FULL');
+  assert.equal(JSON.stringify(host.serialize().snapshot), before);
+  assert.deepEqual(host.attachedIds().ids, ['m1']);
+  assert.equal(host.attachedIds().revision, 4098);
+  assert.equal(host.memoryOf('m1').ok, true);
+  assert.equal(host.memoryOf('m2').ok, false);
+  assert.equal(host.recordEvent({ eventId: 'a0', type: 'player_helped', characterId: 'm1',
+    targetId: null, amount: 0.5, tick: 0 }).duplicate, true);
+  assert.equal(host.update(1 / 60, { tick: 0, characters: [char('m1', 100, 100, 0, 0)] }).ok, true);
 });
 
 console.log('\n' + passed + '/' + passed + ' PASS');

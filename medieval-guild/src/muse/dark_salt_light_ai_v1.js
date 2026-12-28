@@ -1,8 +1,8 @@
-// dark_salt_light_ai_v1 v2.3.0 — lightweight character AI (not LLM, import 0).
+// dark_salt_light_ai_v1 v2.4.0 — lightweight character AI (not LLM, import 0).
 // Module decides, host executes. verified/applied=false.
 export const BLOCK_META = Object.freeze({
  blockId: 'dark-salt-light-ai-v1',
- version: '2.3.0',
+ version: '2.4.0',
  kind: 'lifecycle',
  deps: Object.freeze([]),
  isLlm: false,
@@ -1054,6 +1054,53 @@ function hashInput(tick, byId, events, squad, boss) {
  if (boss) h2 = mix2(h2, idHash(boss.characterId));
  return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
 }
+const exactNum = (a, b) => Object.is(a, b);
+function exactEntityList(a, b, skill) {
+ if (a.length !== b.length) return false;
+ for (let i = 0; i < a.length; i++) {
+  const x = a[i]; const y = b[i];
+  if (x.id !== y.id) return false;
+  if (skill) {
+   if (x.kind !== y.kind || x.ready !== y.ready ||
+     !exactNum(x.range, y.range) || !exactNum(x.power, y.power)) return false;
+  } else if (!exactNum(x.hp, y.hp) || !exactNum(x.maxHp, y.maxHp) ||
+     !exactNum(x.x, y.x) || !exactNum(x.y, y.y) || !exactNum(x.threat, y.threat)) return false;
+ }
+ return true;
+}
+// Exact canonical input identity (dt/tick/chars/events/context): hash
+// collisions never hit the replay cache.
+function exactInputMatches(stored, dt, tick, byId, events, squad, boss) {
+ if (!stored || !exactNum(stored.dt, dt) || stored.tick !== tick) return false;
+ const chars = [...byId.values()];
+ if (stored.chars.length !== chars.length) return false;
+ for (let i = 0; i < chars.length; i++) {
+  const x = stored.chars[i]; const y = chars[i];
+  if (x.id !== y.id || x.focusTargetId !== y.focusTargetId ||
+    !exactNum(x.hp, y.hp) || !exactNum(x.maxHp, y.maxHp) ||
+    !exactNum(x.x, y.x) || !exactNum(x.y, y.y)) return false;
+  if (!exactEntityList(x.hostiles, y.hostiles, false) ||
+    !exactEntityList(x.allies, y.allies, false) ||
+    !exactEntityList(x.skills, y.skills, true)) return false;
+  if ((x.loot === null) !== (y.loot === null)) return false;
+  if (x.loot && !exactEntityList([x.loot], [y.loot], false)) return false;
+ }
+ if (stored.events.length !== events.length) return false;
+ for (let i = 0; i < events.length; i++) {
+  const x = stored.events[i]; const y = events[i];
+  if (x.eventId !== y.eventId || x.type !== y.type ||
+    x.characterId !== y.characterId || x.targetId !== y.targetId ||
+    x.tick !== y.tick || !exactNum(x.amount, y.amount)) return false;
+ }
+ if ((stored.squad === null) !== (squad === null)) return false;
+ if (squad && (stored.squad.focusTargetId !== squad.focusTargetId ||
+   stored.squad.healerId !== squad.healerId ||
+   !exactNum(stored.squad.anchorX, squad.anchorX) ||
+   !exactNum(stored.squad.anchorY, squad.anchorY))) return false;
+ if ((stored.boss === null) !== (boss === null)) return false;
+ if (boss && stored.boss.characterId !== boss.characterId) return false;
+ return true;
+}
 function checksum(text) {
  let h = 2166136261 >>> 0;
  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
@@ -1446,7 +1493,7 @@ export function createLightAiModule(config) {
    const squadRows = [...squads.values()].sort((a, b) => (a.squadId < b.squadId ? -1 : 1))
     .map((sq) => ({ squadId: sq.squadId, profile: sq.profile, memberIds: [...sq.memberIds],
      leaderId: sq.leaderId, dissolved: sq.dissolved, memory: { ...sq.memory } }));
-   const body = { version: '2.3.0', revision, cursor, slots, squads: squadRows,
+   const body = { version: '2.4.0', revision, cursor, slots, squads: squadRows,
     seenEvents: [...seenEvents.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
     epoch, lastTick, batchReceipts: [...batchReceipts.keys()].sort(),
     config: { seed: cfg.seed, difficulty: cfg.difficulty, maxActors: cfg.maxActors } };
@@ -1464,9 +1511,9 @@ export function createLightAiModule(config) {
      || snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'squads', 'seenEvents', 'config', 'checksum'])
      || snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'seenEvents', 'config', 'checksum'])
      || snap(s.snapshot, ['version', 'revision', 'cursor', 'slots', 'checksum']);
-    if (!snapBody || !['2.3.0', '2.2.0', '2.1.0', '2.0.0'].includes(snapBody.version) ||
-      (snapBody.version === '2.3.0') !== (snapBody.epoch !== undefined) ||
-      (snapBody.version === '2.2.0' || snapBody.version === '2.3.0') !== (snapBody.squads !== undefined) ||
+    if (!snapBody || !['2.4.0', '2.3.0', '2.2.0', '2.1.0', '2.0.0'].includes(snapBody.version) ||
+      (snapBody.version === '2.4.0' || snapBody.version === '2.3.0') !== (snapBody.epoch !== undefined) ||
+      (snapBody.version === '2.2.0' || snapBody.version === '2.3.0' || snapBody.version === '2.4.0') !== (snapBody.squads !== undefined) ||
       !isInt(snapBody.revision, 0, 1000000000) ||
       !isInt(snapBody.cursor, 0, 1000000) || typeof snapBody.checksum !== 'string') return fail('INVALID_SNAPSHOT');
     const rows = snapArray(snapBody.slots, cfg.maxActors);
@@ -1533,7 +1580,7 @@ export function createLightAiModule(config) {
      if (pConfig.seed !== cfg.seed || pConfig.difficulty !== cfg.difficulty ||
        pConfig.maxActors !== cfg.maxActors) return fail('SNAPSHOT_CONFIG_MISMATCH');
     }
-    let pEpoch = 0; let pLastTick = -1; let pReceipts = [];
+    let pEpoch = 0; let pLastTick = -1; let pReceipts = []; const pReceiptTicks = [];
     if (snapBody.epoch !== undefined) {
      if (!isInt(snapBody.epoch, 0, 1000000) || !isInt(snapBody.lastTick, -1, 1000000000)) return fail('INVALID_SNAPSHOT');
      const receiptRows = snapArray(snapBody.batchReceipts, 4096);
@@ -1541,7 +1588,12 @@ export function createLightAiModule(config) {
      const receiptSeen = new Set();
      for (const r of receiptRows) {
       if (typeof r !== 'string' || r.length > 128 || receiptSeen.has(r)) return fail('INVALID_SNAPSHOT');
+      // Epoch-independent execution ID '<tick>:<inputKey>'; legacy v2.3
+      // '<epoch>:<tick>:<inputKey>' normalizes to it (no tick resurrection).
+      const m = /^(?:[0-9]{1,7}:)?([0-9]{1,10}):([0-9a-f]{16})$/.exec(r);
+      if (!m || Number(m[1]) > 1000000000) return fail('INVALID_SNAPSHOT');
       receiptSeen.add(r); pReceipts.push(r);
+      pReceiptTicks.push({ key: Number(m[1]) + ':' + m[2], tick: Number(m[1]) });
      }
      pReceipts.sort(); pEpoch = snapBody.epoch; pLastTick = snapBody.lastTick;
     }
@@ -1591,26 +1643,49 @@ export function createLightAiModule(config) {
      const cur = attached.get(id);
      if (cur) slot.memory.eventsSeen = Math.max(cur.memory.eventsSeen, slot.memory.eventsSeen);
     }
-    attached.clear();
-    for (const [id, slot] of next) attached.set(id, slot);
-    squads.clear(); memberToSquad.clear(); minimalRowIds.clear(); activeSquads = 0;
-    for (const [squadId, squad] of nextSquads) {
-     squads.set(squadId, squad);
-     for (const id of squad.memberIds) minimalRowIds.add(id);
-     if (!squad.dissolved) {
-      activeSquads += 1;
-      for (const id of squad.memberIds) memberToSquad.set(id, squadId);
-     }
-    }
+    // Atomicity: all union/capacity checks before any live change; commit
+    // below has no failure return (rejected restore = state identical).
     const mergedSeen = new Map(seenEvents);
     for (const [k, v] of pSeen) if (!mergedSeen.has(k)) mergedSeen.set(k, v);
     if (mergedSeen.size > MAX_SEEN_EVENTS) return fail('EVENT_LEDGER_FULL');
+    let mergedLastTick = Math.max(lastTick, pLastTick);
+    for (const r of pReceiptTicks) mergedLastTick = Math.max(mergedLastTick, r.tick);
+    const mergedReceipts = new Map();
+    for (const k of batchReceipts.keys()) {
+     const t = Number(k.split(':')[0]);
+     if (t >= mergedLastTick) mergedReceipts.set(k, true);
+    }
+    for (const r of pReceiptTicks) {
+     if (r.tick >= mergedLastTick) mergedReceipts.set(r.key, true);
+    }
+    if (mergedReceipts.size > 4096) return fail('RECEIPT_LEDGER_FULL');
+    const nextMemberToSquad = new Map(); const nextMinimalRowIds = new Set();
+    let nextActiveSquads = 0;
+    for (const [squadId, squad] of nextSquads) {
+     for (const id of squad.memberIds) nextMinimalRowIds.add(id);
+     if (!squad.dissolved) {
+      nextActiveSquads += 1;
+      for (const id of squad.memberIds) nextMemberToSquad.set(id, squadId);
+     }
+    }
+    if (aborted(gen) || phase !== 'ready') return fail('DISPOSED');
+    if (s.expectedRevision !== revision) return fail('STALE_REVISION');
+    // ---- single commit below ----
+    attached.clear();
+    for (const [id, slot] of next) attached.set(id, slot);
+    squads.clear();
+    for (const [squadId, squad] of nextSquads) squads.set(squadId, squad);
+    memberToSquad.clear();
+    for (const [id, squadId] of nextMemberToSquad) memberToSquad.set(id, squadId);
+    minimalRowIds.clear();
+    for (const id of nextMinimalRowIds) minimalRowIds.add(id);
+    activeSquads = nextActiveSquads;
     seenEvents = mergedSeen;
-    for (const r of pReceipts) if (!batchReceipts.has(r)) batchReceipts.set(r, true);
+    batchReceipts = mergedReceipts;
     sortedIds = null; lastBatch = null;
     cursor = snapBody.cursor;
     epoch = Math.max(epoch, pEpoch) + 1;
-    lastTick = Math.max(lastTick, pLastTick);
+    lastTick = mergedLastTick;
     authorityFloor = Math.max(authorityFloor, snapBody.revision);
     revision = Math.max(revision, snapBody.revision) + 1;
     return freeze({ ok: true, attachedCount: attached.size, aiUnits: aiUnits(), revision, verified: false, applied: false });
@@ -1658,12 +1733,7 @@ export function createLightAiModule(config) {
      }
     }
     const inputKey = hashInput(s.tick, byId, events, squadCtx, boss);
-    if (lastBatch && lastBatch.inputKey === inputKey && lastBatch.postRevision === revision) {
-     return Object.freeze({ ...lastBatch.result, replayed: true });
-    }
-    const receiptKey = epoch + ':' + s.tick + ':' + inputKey;
-    if (batchReceipts.has(receiptKey)) return fail('BATCH_ALREADY_EXECUTED');
-    if (s.tick < lastTick) return fail('TICK_REGRESSION');
+    // (2) Event conflict check BEFORE replay cache (hash collisions included).
     let duplicateEvents = 0; const freshEvents = []; const batchKeys = new Map();
     for (const ev of events) {
      const key = eventKey(ev); const hash = eventCanonical(ev);
@@ -1673,6 +1743,18 @@ export function createLightAiModule(config) {
       duplicateEvents += 1; continue;
      }
      batchKeys.set(key, hash); freshEvents.push({ ev, key, hash });
+    }
+    // Replay cache: hash prefilter only; exact identity decides.
+    if (lastBatch && lastBatch.inputKey === inputKey && lastBatch.postRevision === revision &&
+      exactInputMatches(lastBatch.input, dt, s.tick, byId, events, squadCtx, boss)) {
+     return Object.freeze({ ...lastBatch.result, replayed: true });
+    }
+    // (1) One execution per tick ever: lastTick/receipts survive restore
+    // and epoch bumps; same tick exact/variant never re-emits.
+    const receiptKey = s.tick + ':' + inputKey;
+    if (s.tick <= lastTick || batchReceipts.has(receiptKey)) {
+     return fail(s.tick < lastTick && !batchReceipts.has(receiptKey)
+       ? 'TICK_REGRESSION' : 'BATCH_ALREADY_EXECUTED');
     }
     if (seenEvents.size + freshEvents.length > MAX_SEEN_EVENTS) return fail('EVENT_LEDGER_FULL');
     let appliedEvents = 0;
@@ -1879,7 +1961,7 @@ export function createLightAiModule(config) {
      const v = intentByUnit.get(u.id);
      return Array.isArray(v) ? v : [v];
     });
-    const batchId = 'batch_e' + epoch + '_' + s.tick + '_' + inputKey;
+    const batchId = 'batch_' + s.tick + '_' + inputKey; // epoch-independent execution ID
     const perf = freeze({ decided, bypassed, maxThinkPerTick, degradationLevel, features: freeze(features),
      aiUnits: units.length, squadDecisions, squadMembers: squadMembersTotal,
      opsEstimated: true, snapshotOpsEstimate: snapshotOps, bypassOpsEstimate: bypassOps,
@@ -1895,16 +1977,18 @@ export function createLightAiModule(config) {
       const failed = Object.freeze({ ok: false, reason: 'HOST_EMIT_FAILED', tick: s.tick, batchId,
        emitStatus: 'indeterminate', replayed: false, intents, opsUsed, opsEstimated: true,
        tickBudget: cfg.tickBudget, deferred, duplicateEvents, perf, revision, verified: false, applied: false });
-      lastBatch = { inputKey, postRevision: revision, result: failed };
+      lastBatch = { inputKey, postRevision: revision, result: failed,
+       input: { dt, tick: s.tick, chars: [...byId.values()], events, squad: squadCtx, boss } };
       batchReceipts.set(receiptKey, true); lastTick = Math.max(lastTick, s.tick);
       return failed;
      }
     }
-    lastBatch = { inputKey, postRevision: revision, result };
+    lastBatch = { inputKey, postRevision: revision, result,
+     input: { dt, tick: s.tick, chars: [...byId.values()], events, squad: squadCtx, boss } };
     batchReceipts.set(receiptKey, true); lastTick = Math.max(lastTick, s.tick);
     if (batchReceipts.size > 4096) {
      for (const k of batchReceipts.keys()) {
-      if (Number(k.split(':')[1]) < lastTick) batchReceipts.delete(k);
+      if (Number(k.split(':')[0]) < lastTick) batchReceipts.delete(k);
       if (batchReceipts.size <= 4096) break;
      }
     }
