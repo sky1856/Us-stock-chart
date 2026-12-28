@@ -359,8 +359,11 @@
       return orig.setGait(speed, o);
     };
     rig.setStandIdle = function (on) {
-      /* 타 직업 팩의 대기 클립은 이미 자연스러운 직립 대기 — 전사 전용 절차 직립 덮어쓰기는 끈다 */
-      if (S.active !== 'knight') return orig.setStandIdle(false);
+      /* 타 직업 팩의 대기 클립은 이미 자연스러운 직립 대기 — 전사 전용 절차 직립 덮어쓰기는 끈다.
+       * 2026-12-28 (안전 구역 무기 수납 연동): 수납 중에는 빈손으로 활시위·지팡이·단검 전투 대기(Ax_Idle·Mg_Idle·Rg_Idle)를
+       *  하지 않고 전사와 같은 직립 대기(STAND)로 — 등 수납한 지팡이·활이 등 뒤로 넘어온 팔과 겹치지 않고 빈손 대기가 자연스럽다.
+       *  수납이 풀리면(전투 구역·전투 입력) 원래 직업 대기로 돌아간다. */
+      if (S.active !== 'knight') return orig.setStandIdle(on && !!(rig.isWeaponSheathed && rig.isWeaponSheathed()));
       return orig.setStandIdle(on);
     };
     rig.update = function (dt) {

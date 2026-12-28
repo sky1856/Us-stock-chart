@@ -32,7 +32,7 @@
   var THREE = window.THREE;
   if (!THREE) return;
 
-  var VERSION = '1.0.2-act1';
+  var VERSION = '1.1.0-act1';
   /* 경로 기준 — 본편은 act1.html 기준 './' · QA 뷰어(qa/*.html)는 window.Act1ClassGearVisualBase='../' 로 바꿔 쓴다 */
   var BASE = (typeof window !== 'undefined' && window.Act1ClassGearVisualBase) ? window.Act1ClassGearVisualBase : './';
 
@@ -216,6 +216,36 @@
   /* ══════════════════════════════════════════════════════════════════════════
    * 리그 인스턴스 1개 부착 — 본편 주인공 · 가방 미리보기 · 캐릭터 창 미리보기 공통
    * ══════════════════════════════════════════════════════════════════════════ */
+  /* ── 2026-12-28 (박지훈 님 "허리에차라" · "활은 등에") — 안전 구역 비전투 수납 규격 (rest 히어로 공간: +X 왼쪽 · +Y 위 · +Z 정면)
+   *  궁수 활 = 등(화살통 옆 사선 · 화살통과 같은 DEF-spine.003 기준이라 상대 위치 고정) · 마법사 지팡이·완드 = 등 사선 ·
+   *  도적 쌍단검 = 좌·우 허리 대칭(DEF-spine.001).  등 수납(cape:true)은 망토를 입으면 망토 시뮬을 따라 망토 바깥에 얹힌다.
+   *  실제 reparent·행렬 갱신은 act1_hero_mixamo.js updateSheath 가 하고, 여기서는 루트를 등록만 한다.
+   *  캐릭터 창·가방 3D 미리보기 리그는 A1.player.heroRig 가 아니므로 수납하지 않는다(장비 확인용 손 장착 유지). */
+  var SHEATH_SPECS = {};
+  function sheathDefs(rig) {
+    return {
+      bow:     { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.100, 0.300, 0.085), tip: [-0.2756, 0.9565, 0.096], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [-0.757, 0, 0.653], scale: MOUNTS.bow.scale },
+      staff:   { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.020, 0.260, 0.100), tip: [0.4226, 0.9018, 0.0905], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.staff.scale },
+      wand:    { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.020, 0.260, 0.100), tip: [0.4226, 0.9018, 0.0905], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.wand.scale },
+      daggerL: { bone: 'DEF-spine.001', cape: false, p: [0.222, 1.060, 0.120], tip: [0.30, -0.80, -0.52], nrm: [1.0, 0.0, 0.10],  uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.daggerL.scale },
+      daggerR: { bone: 'DEF-spine.001', cape: false, p: [-0.222, 1.060, 0.120], tip: [-0.30, -0.80, -0.52], nrm: [-1.0, 0.0, 0.10], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.daggerR.scale }
+    };
+  }
+  function ensureSheathSpecs(rig) {
+    if (typeof rig.sheathSpec !== 'function' || typeof rig.sheathBackPoint !== 'function') return;
+    if (!SHEATH_SPECS.__rig) { SHEATH_SPECS.__rig = rig; }
+    var defs = sheathDefs(rig);
+    Object.keys(defs).forEach(function (k) { if (!SHEATH_SPECS[k]) { var d = defs[k]; SHEATH_SPECS[k] = rig.sheathSpec(d, d.scale, d.uModel, d.nModel); } });
+  }
+  /** QA — 수납 규격 임시 변경(실측 튜닝용). key: bow|staff|wand|daggerL|daggerR */
+  function qaSheathSpec(key, def) {
+    var rig = SHEATH_SPECS.__rig; if (!rig || !def) return null;
+    var base = sheathDefs(rig)[key] || {};
+    var d = Object.assign({}, base, def);
+    SHEATH_SPECS[key] = rig.sheathSpec(d, d.scale, d.uModel, d.nModel);
+    return SHEATH_SPECS[key];
+  }
+
   var INSTANCES = [];
 
   function attach(rig) {
@@ -243,6 +273,12 @@
       setEquipment: rig.setEquipment, update: rig.update, weaponRoot: rig.weaponRoot
     };
 
+    ensureSheathSpecs(rig);
+    function sheathProvider(mountKey) {
+      if (!mountKey || !SHEATH_SPECS[mountKey]) return null;
+      return function () { return SHEATH_SPECS[mountKey]; };
+    }
+
     function ensureRoot(kind, modelKey, mountKey) {
       /* kind: 'main' | 'off' | 'quiver' */
       var id = kind + ':' + modelKey + ':' + mountKey;
@@ -267,6 +303,11 @@
         bone.add(root);
         G.roots[id] = root;
         G.attaches++;
+        /* 2026-12-28 안전 구역 수납 등록 — 활·지팡이·완드 = 등, 쌍단검 = 좌·우 허리 (발도 시 원래 손 그립 행렬 그대로 복원) */
+        var sp = sheathProvider(mountKey);
+        if (sp && typeof rig.registerSheathRoot === 'function') {
+          try { rig.registerSheathRoot(root, { key: mountKey, getSpec: sp }); } catch (e) {}
+        }
         applyNow(G, true);
       });
       var e = TPL[path];
@@ -347,6 +388,7 @@
       return orig.update.apply(this, arguments);
     };
     if (orig.weaponRoot) rig.weaponRoot = function () {
+      if (rig.isWeaponSheathed && rig.isWeaponSheathed()) return null;   /* 수납 중 = FX 대상 없음(발도하면 다시 부착) */
       if (G.activeClass !== 'warrior' && G.shownRoot) return G.shownRoot;
       if (G.activeClass !== 'warrior') return null;
       return orig.weaponRoot.call(rig);
@@ -365,6 +407,7 @@
         version: VERSION, attached: true, activeClass: G.activeClass, sig: G.sig, weaponKey: G.weaponKey, quiverOn: G.quiverOn,
         modeSet: G.modeSet, styleSet: G.styleSet, visibleRoots: vis, roots: list, attaches: G.attaches, applied: G.applied, frames: G.frames, pending: Object.keys(G.pending || {}).length,
         shownRoot: G.shownRoot ? { name: G.shownRoot.name, parent: G.shownRoot.parent ? G.shownRoot.parent.name : null, visible: !!G.shownRoot.visible } : null,
+        sheath: rig.sheathState ? rig.sheathState() : null,
         errors: G.errors.slice()
       };
     };
@@ -394,7 +437,7 @@
   hookCreate();
 
   window.Act1ClassGearVisual = {
-    VERSION: VERSION, MODELS: MODELS, MOUNTS: MOUNTS, STYLES: STYLES, HEIRLOOM_GLB: HEIRLOOM_GLB, QUIVER: QUIVER,
+    VERSION: VERSION, MODELS: MODELS, MOUNTS: MOUNTS, STYLES: STYLES, HEIRLOOM_GLB: HEIRLOOM_GLB, QUIVER: QUIVER, SHEATH_SPECS: SHEATH_SPECS, qaSheathSpec: qaSheathSpec,
     attach: attach, state: state, weaponModelFor: weaponModelFor, weaponSpdNow: function () { return weaponSpdNow(gameState()); }
   };
 })();
