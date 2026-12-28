@@ -140,6 +140,27 @@ function relicAsset(file) {
   try { return new URL('../../assets/icons/glb/' + file, import.meta.url).href; }
   catch (e) { return './assets/icons/glb/' + file; }
 }
+/* ── #84 안전 구역 상황 버튼 — 확정 시안(downloads/context-buttons-aaa-mockup.png)에서 직접 추출한
+ *  256×256 투명 RGBA 메달리온 PNG 5종(assets/icons/hud/ctx-*.png). CSS/SVG 흉내 금지! ── */
+function hudCtxAsset(file) {
+  try { return new URL('../../assets/icons/hud/' + file, import.meta.url).href; }
+  catch (e) { return './assets/icons/hud/' + file; }
+}
+const CTX_MEDAL = {
+  pray: hudCtxAsset('ctx-pray.png'),   /* 가호 — 빛줄기 아래 두 손 기도 */
+  rest: hudCtxAsset('ctx-rest.png'),   /* 쉬기 — 모닥불 */
+  talk: hudCtxAsset('ctx-talk.png'),   /* 대화 — 밀랍 봉인 양피지 · 깃펜 */
+  open: hudCtxAsset('ctx-open.png'),   /* 열기 — 보물상자 */
+  move: hudCtxAsset('ctx-move.png')    /* 이동 — 룬 포탈 */
+};
+/* 짧은 라벨(interactShortLabel) → 메달 PNG — 5종 확정 시안에 없는 문·읽기·요리·연마는 가장 가까운 의미로 */
+const CTX_MEDAL_BY_LABEL = {
+  '가호': 'pray',
+  '쉬기': 'rest', '요리': 'rest',
+  '대화': 'talk', '읽기': 'talk',
+  '열기': 'open', '연마': 'open',
+  '이동': 'move', '들어가기': 'move', '나가기': 'move'
+};
 const SKILL_ICON = {
   attack:   skillAsset('basic_attack.png'),   /* 기본 공격 — 교차 검 */
   heavy:    skillAsset('warrior_slam.png'),   /* 강공격 — 내려찍기 붉은·황금 균열 파동 (#61) */
@@ -1237,8 +1258,14 @@ export function mountHudV3(root, callbacks, options) {
       pngIcon(SKILL_ICON.potionMp, 'hv3-cbtn__img--pot') + '<i class="hv3-cbtn__cnt" id="pCntMp">1</i><span class="hv3-cbtn__thr" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     /* #70 안전 구역 상황별 원형 메달 버튼 — [대화]/[들어가기]/[나가기]/[열기]/[가호]/[이동] 짧은 라벨 */
-    '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" aria-label="행동">' +
-      lineSvg(INTERACT_ICON) + '<span class="hv3-cbtn__label" id="hv3ActLabel" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
+    '<button type="button" class="hv3-cbtn hv3-cbtn--act is-hidden" id="tAct" data-hv3="interact" data-ctx="pray" aria-label="행동">' +
+      lineSvg(INTERACT_ICON) +
+      '<img class="hv3-act-medal" data-ctx="pray" data-on src="' + CTX_MEDAL.pray + '" alt="" aria-hidden="true" draggable="false">' +
+      '<img class="hv3-act-medal" data-ctx="rest" src="' + CTX_MEDAL.rest + '" alt="" aria-hidden="true" draggable="false">' +
+      '<img class="hv3-act-medal" data-ctx="talk" src="' + CTX_MEDAL.talk + '" alt="" aria-hidden="true" draggable="false">' +
+      '<img class="hv3-act-medal" data-ctx="open" src="' + CTX_MEDAL.open + '" alt="" aria-hidden="true" draggable="false">' +
+      '<img class="hv3-act-medal" data-ctx="move" src="' + CTX_MEDAL.move + '" alt="" aria-hidden="true" draggable="false">' +
+      '<span class="hv3-cbtn__label" id="hv3ActLabel" aria-hidden="true"></span><span class="hv3-cbtn__cd" aria-hidden="true"></span>' +
     '</button>' +
     '<div class="hv3-joy" id="a1Stick" data-hv3id="joystick" aria-hidden="true"><div class="hv3-joy__knob" id="a1StickKnob"></div></div>' +
     '<div class="hv3-toast" id="hv3Toast" role="status" aria-live="polite"></div>' +
@@ -1308,7 +1335,7 @@ export function mountHudV3(root, callbacks, options) {
     autoHunt: $('hv3AutoHunt'),
     slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
-    atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'), act: $('tAct'), actLabel: $('hv3ActLabel'),
+    atk: $('tAtk'), dodge: $('tDodge'), potHp: $('pBtnHp'), potMp: $('pBtnMp'), act: $('tAct'), actLabel: $('hv3ActLabel'), actMedals: dom.querySelectorAll('#tAct .hv3-act-medal'),
     exp: $('a1ExpBar'), expFill: dom.querySelector('#barExp > i'), txtExp: $('txtExp'),
     stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast'),
     buff: $('hv3Buff'), buffFg: $('hv3BuffFg'), buffPop: $('hv3BuffPop'), buffTime: $('hv3BuffTime'), buffName: $('hv3BuffName')
@@ -2018,6 +2045,12 @@ export function mountHudV3(root, callbacks, options) {
     if (lab) lab.textContent = state.interactLabel || '';
     if (state.interact && state.interactLabel) act.setAttribute('aria-label', state.interactLabel);
     else act.setAttribute('aria-label', '행동');
+    /* #84 상황별 실사 투명 PNG 메달리온 — 짧은 라벨(가호·쉬기·대화·열기·이동)에 맞는 메달로 교체.
+     *  5종 img 를 한번에 로드해 두고 data-on 토글로 표시(live 중 src 교체 · 요청 끊김 0) */
+    var mk = CTX_MEDAL_BY_LABEL[state.interactLabel] || 'open';
+    if (act.getAttribute('data-ctx') !== mk) act.setAttribute('data-ctx', mk);
+    var meds = els.actMedals || [];
+    for (var mi = 0; mi < meds.length; mi++) meds[mi].toggleAttribute('data-on', meds[mi].getAttribute('data-ctx') === mk);
   }
 
   /* ── 조이스틱 (플로팅 · 평소 숨김 · 터치 지점에 떠오름) ── */

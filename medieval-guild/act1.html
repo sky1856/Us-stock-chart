@@ -540,7 +540,7 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=10">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=11">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=4">
 <!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
@@ -1042,7 +1042,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=9"></script>
-<script src="./src/act1/act1_world.js?v=12"></script>
+<script src="./src/act1/act1_world.js?v=13"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=11"></script>
 <!-- #16 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 동적 로더 · 의미 이름 번역 · 보폭 동기화 -->
 <script src="./src/act1/act1_class_motion.js?v=2"></script>
@@ -1337,7 +1337,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_village_growth.js?v=2"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=15';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=16';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
