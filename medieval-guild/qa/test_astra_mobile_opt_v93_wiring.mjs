@@ -1194,6 +1194,57 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     opt.dispose();
   }
 }
+for(const pump of ['tickFrame','drainAll']){
+  for(const phase of ['clock','guard','compile','after']){
+    for(const action of ['cancel','reset','dispose','tickFrame','drainAll']){
+      const label=[pump,phase,action].join('/');
+      let calls=0,times=0,fired=false,replacement,nested;
+      const mat=new THREE.MeshBasicMaterial();
+      function interrupt(point){
+        if(fired||phase!==point)return;
+        fired=true;
+        if(action==='cancel')queue.cancel('item');
+        else if(action==='reset'||action==='dispose')queue[action]();
+        else nested=queue[action]();
+        if(action==='cancel'||action==='reset')replacement=add();
+      }
+      const queue=createShaderPrewarm(THREE,{compile(){calls++;interrupt('compile');}},
+        {now(){interrupt(times++===0?'clock':'after');return times;},maxJobsPerFrame:4});
+      const add=()=>queue.enqueueMaterial('item',mat,{beforeCompile(){interrupt('guard');return true;}});
+      const receipt=add();
+      queue[pump]();
+      check(label+' fired',fired);
+      if(nested){
+        check(label+' no nested work',nested.ran===0&&!nested.complete&&calls===1&&receipt.verify()==='done');
+      }else{
+        check(label+' cancellation persists',receipt.verify()==='cancelled'&&queue.getStats().done===0);
+        check(label+' no late compile',calls===(phase==='compile'||phase==='after'?1:0));
+        if(action==='reset')check(label+' clean frame',queue.getStats().frames===0&&queue.getHistory().length===0);
+        if(action!=='dispose'){
+          check(label+' replacement untouched',replacement.ok&&replacement.verify()==='pending'&&queue.remaining()===1);
+          queue.drainAll();
+          check(label+' replacement completes once',replacement.verify()==='done'&&queue.getStats().done===1);
+        }
+      }
+      queue.dispose();
+    }
+  }
+}
+for(const pump of ['tickFrame','drainAll']){
+  for(const action of ['reset','cancel']){
+    const queue=createShaderPrewarm(THREE,{compile(){}},{maxJobsPerFrame:4,budgetMs:4});
+    const mat=new THREE.MeshBasicMaterial();
+    const first=queue.enqueueMaterial('first',mat,{beforeCompile:()=>true});
+    const second=queue.enqueueMaterial('second',mat,{beforeCompile(){
+      if(action==='reset')queue.reset();else queue.cancel('second');
+      return true;
+    }});
+    const report=queue[pump]();
+    check(pump+' '+action+' prior receipt',first.verify()==='done'&&second.verify()==='cancelled');
+    check(pump+' '+action+' batch counts',report.ran===(action==='reset'?0:1)&&report.done===report.ran);
+    queue.dispose();
+  }
+}
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
   console.log(fails.map((f) => ' - ' + f).join('\n'));
