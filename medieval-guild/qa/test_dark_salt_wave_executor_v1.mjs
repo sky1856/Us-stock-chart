@@ -261,6 +261,38 @@ export async function runQA(){
    check('reject invalid alias',rejected);
   }
  }
+ // A transaction accessor can cancel after contract validation, before dispatch.
+ for(const method of ['stage','verify','commit']){
+  for(const mode of ['cancel','timeout']){
+   const f=fixture(),begin=f.host.begin;
+   let tick=0,receiver=null,triggered=false;
+   const options={partitions,timeoutMs:30000,now:()=>tick};
+   f.host.begin=async request=>{
+    const tx=await begin(request);
+    if(request.id==='base'){
+     const fn=tx[method];let reads=0;
+     Object.defineProperty(tx,method,{get(){
+      if(++reads===2){
+       triggered=true;
+       if(mode==='cancel')executor.cancel();else tick=30000;
+      }
+      return fn;
+     }});
+     const rollback=tx.rollback;
+     tx.rollback=function(){receiver=this;return rollback.call(this);};
+    }
+    return tx;
+   };
+   const executor=createIntegrationWaveExecutor(manifest,f.host,options);
+   const result=await executor.run(),drained=await executor.drain();
+   check(method+' '+mode+' observed',triggered&&result.stopKind===mode);
+   check(method+' '+mode+' skips dispatch',!f.events.includes(method+':base'));
+   check('no later commits',!f.events.some(x=>x.startsWith('commit:')));
+   check('both transactions cleaned',receiver?.rollback&&drained.status==='replan-required'&&
+     f.events.filter(x=>x.startsWith('rollback:')).join(',')==='rollback:peer,rollback:base');
+   check('no dependent work',!f.events.includes('begin:child')&&!f.installed.size);
+  }
+ }
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');
