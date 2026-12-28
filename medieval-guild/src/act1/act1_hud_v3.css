@@ -255,22 +255,68 @@
   border:1px solid rgba(30,20,8,.9); box-shadow:0 2px 4px rgba(0,0,0,.55);
 }
 
-/* ═══ ③ 아래: 1줄 퀘스트 스트립 (우측 끝까지) ════════════════════════════ */
+/* ═══ ③ 아래: 퀘스트 스트립 — 반투명 스모크 다크 글래스 + 앤틱 골드 세공 헤어라인 ═══════
+ *   2026-12-28 확정 시안(downloads/questbar-mockup-translucent.png · questbar-compare.png)
+ *   · 왼쪽은 투명으로 부드럽게 사라지고(초원·마을이 은은히 비침 · backdrop blur 4px)
+ *   · 오른쪽 끝에만 얇은 앤틱 골드 세공 헤어라인 + 다이아 필리그리, 위·아래는 은은한 헤어라인 페이드
+ *   · 좌측 골드 다이아 ◈ + 또렷한 흰색 한글 퀘스트 문구 + 작은 골드 '진행 중' / '완료' 서브 라벨
+ *   · 두꺼운 사각 박스 테두리·단색 갈색 배경 제거. 클릭/터치는 #a1QuestToggle 그대로(퀘스트 창). */
 .hv3-quest{
-  position:absolute; z-index:31; display:flex; align-items:center; pointer-events:auto; cursor:pointer;
-  color:#f5efe3; font-weight:700; letter-spacing:.01em; white-space:nowrap; overflow:hidden;
-  background:linear-gradient(90deg, rgba(82,28,21,.93) 0%, rgba(116,39,29,.86) 46%, rgba(74,25,18,.72) 100%);
-  border-top:1px solid rgba(224,152,106,.55);
-  border-bottom:1px solid rgba(32,10,7,.9);
-  border-left:1px solid rgba(214,140,96,.5);
-  border-radius:3px 0 0 3px;
-  box-shadow:0 3px 10px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,205,165,.14), inset 0 -6px 12px rgba(0,0,0,.22);
-  text-shadow:0 1px 2px rgba(0,0,0,.9);
+  position:absolute; z-index:31; pointer-events:auto; cursor:pointer;
+  display:flex; flex-direction:column; align-items:stretch; justify-content:center;
+  color:#fffdf1; font-weight:500; letter-spacing:.005em; white-space:nowrap;
+  background:transparent; border:0; border-radius:0; box-shadow:none; overflow:visible;
+  text-shadow:0 1px 2px rgba(0,0,0,.88), 0 0 8px rgba(8,6,4,.5);
   max-width:52vw;
+  -webkit-appearance:none; appearance:none;
 }
-.hv3-quest b{color:#e8b668; font-weight:800; flex:none; font-variant-numeric:tabular-nums;}
-.hv3-quest span{overflow:hidden; text-overflow:ellipsis; min-width:0;}
-.hv3-quest:active{filter:brightness(1.14);}
+.hv3-quest::before{         /* 스모크 다크 글래스 레이어 — 왼쪽 투명 페이드 + blur 마스크 */
+  content:''; position:absolute; inset:0; z-index:0; pointer-events:none;
+  background:
+    linear-gradient(to left, rgba(244,224,176,.40) 0%, rgba(244,224,176,.13) 42%, rgba(244,224,176,0) 80%) left top / 100% 1px no-repeat,
+    linear-gradient(to left, rgba(224,198,142,.28) 0%, rgba(224,198,142,.09) 42%, rgba(224,198,142,0) 80%) left bottom / 100% 1px no-repeat,
+    linear-gradient(180deg, rgba(236,210,152,0) 0%, rgba(240,218,166,.72) 14%, rgba(255,238,192,.96) 50%, rgba(240,218,166,.72) 86%, rgba(236,210,152,0) 100%) right top / 1px 100% no-repeat,
+    linear-gradient(180deg, rgba(214,186,128,0) 0%, rgba(214,186,128,.36) 18%, rgba(230,202,146,.52) 50%, rgba(214,186,128,.36) 82%, rgba(214,186,128,0) 100%) right 3px top / 1px 100% no-repeat,
+    linear-gradient(to left, rgba(22,18,14,.68), rgba(22,18,14,.34) 68%, rgba(22,18,14,0) 100%) left top / 100% 100% no-repeat;
+  -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);
+  -webkit-mask-image:linear-gradient(to left, #000 0%, #000 50%, rgba(0,0,0,.62) 80%, rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to left, #000 0%, #000 50%, rgba(0,0,0,.62) 80%, rgba(0,0,0,0) 100%);
+}
+.hv3-quest__row{
+  position:relative; z-index:1; display:flex; align-items:center; min-width:0;
+  gap:var(--qgap, 7px); line-height:1;
+}
+.hv3-quest__mark{
+  flex:none; display:flex; align-items:center; justify-content:center;
+  width:.86em; height:.86em;
+  filter:drop-shadow(0 0 4px rgba(255,214,130,.34)) drop-shadow(0 1px 1px rgba(0,0,0,.8));
+}
+.hv3-quest__mark svg{display:block; width:100%; height:100%;}
+.hv3-quest b{
+  color:#f3dba6; font-weight:800; flex:none; font-variant-numeric:tabular-nums; letter-spacing:.01em;
+  text-shadow:0 1px 2px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.5);
+}
+.hv3-quest__title{
+  color:#fffdf1; font-weight:500; overflow:hidden; text-overflow:ellipsis; min-width:0;
+  text-shadow:0 1px 2px rgba(0,0,0,.9), 0 0 9px rgba(6,5,3,.6);
+}
+.hv3-quest__sub{
+  position:relative; z-index:1; align-self:flex-end; flex:none;
+  margin-top:.16em; font-style:normal; font-weight:500; line-height:1;
+  font-size:var(--qsub, 14px); letter-spacing:.03em;
+  color:rgba(198,190,160,.94);
+  text-shadow:0 1px 2px rgba(0,0,0,.85);
+}
+.hv3-quest.is-done .hv3-quest__sub{color:#f0d79c;}
+.hv3-quest__orn{
+  position:absolute; z-index:2; top:50%; right:0; pointer-events:none;
+  width:var(--qornw, 16px); height:var(--qornh, 26px);
+  transform:translateY(-50%); display:block;
+  filter:drop-shadow(0 0 5px rgba(255,214,130,.34)) drop-shadow(0 1px 1px rgba(0,0,0,.8));
+}
+.hv3-quest__orn svg{display:block; width:100%; height:100%;}
+.hv3-quest:active{filter:brightness(1.16);}
+.hv3-quest:focus-visible{outline:1px solid rgba(246,224,170,.85); outline-offset:-2px;}
 
 /* ═══ ⑤ 하단 중앙: 퀵슬롯 — 용도별 3그룹 × 2칸 (요리 · 비약 · 탐험) ══════════
  *   그룹 사이 앤틱 골드 세로 헤어라인 · 작은 1줄 한글 라벨 · 빈 칸 실루엣 워터마크
