@@ -47,167 +47,92 @@
 }
 .hv3-defs{position:absolute; width:0; height:0; overflow:hidden; pointer-events:none;}
 
-/* ═══ ① 좌상단: #72 원형 앤틱 골드 초상화 메달 + Lv.1 배지 + 슬림 루비/사파이어 HP/MP 바
- *              + #71 반투명 둥근 네모 미니맵(얇은 경계선 · 누르면 전체 지도) ═══
- *   · 초상화 메달은 우상단 메달리온(#63)과 같은 앤틱 골드 금속 화법 — 원형 링 + 4방향 다이아몬드 징.
- *   · 기존 팔각 53u/40k 보다 +17% 키워 얼굴이 프레임에 꽉 차게 확대(object-position 50% 22% · scale 1.22).
- *   · Lv.1 배지는 메달 하단에 걸치는 작은 둥근 사각 배지(얼굴 가림 최소). */
-.hv3-status{position:absolute; display:flex; align-items:center; z-index:31; filter:drop-shadow(0 4px 6px rgba(0,0,0,.62));}
-
-/* ── 원형 앤틱 골드 초상화 메달리온 ── */
-.hv3-lv{
-  --lvb:9px; --lvbh:15px; --lvbf:11px;
-  position:relative; flex:none; display:flex; align-items:center; justify-content:center; z-index:2;
-  background:transparent; border:0; border-radius:50%;
-  filter:drop-shadow(0 3px 6px rgba(0,0,0,.78)) drop-shadow(0 0 10px rgba(242,214,150,.16));
-}
-/* 바깥 베벨 링 — 브러시드 브론즈/앤틱 골드 금속광 */
-.hv3-lv__frame{
-  position:absolute; inset:0; z-index:0; pointer-events:none; border-radius:50%;
-  background:
-    linear-gradient(135deg, rgba(255,242,206,.62) 0%, rgba(255,242,206,0) 30%),
-    conic-gradient(from 205deg, #f8e4b6 0deg, #c89850 52deg, #6c4c26 106deg, #e8c887 168deg, #916c39 226deg, #f6dda4 292deg, #7e5a2e 336deg, #f8e4b6 360deg);
-  box-shadow:inset 0 0 0 1px rgba(30,18,8,.85);
-}
-.hv3-lv__frame::before{   /* 안쪽 밝은 립(2차 베벨) — 앤틱 골드 */
-  content:''; position:absolute; inset:2px; border-radius:50%;
-  background:linear-gradient(180deg, #ffe9b4 0%, #e0ad55 30%, #9a6b2c 62%, #3d2910 100%);
-}
-.hv3-lv__frame::after{    /* 안쪽 다크 베드 */
-  content:''; position:absolute; inset:4px; border-radius:50%;
-  background:radial-gradient(circle at 50% 36%, #2c2419 0%, #120e0a 70%, #070605 100%);
-  box-shadow:inset 0 0 8px rgba(0,0,0,.9);
-}
+/* ═══ ① 좌상단: 확정 시안(topleft-hud-closeup-mockup.png)에서 그대로 추출한 투명 PNG 앤틱 브론즈 금속 프레임
+ *    + 실시간 초상화 · 루비/사파이어 게이지 · 숫자 · Lv 명패 (2026-12-29 · 매끈한 CSS/SVG 테두리 전부 제거)
+ *    assets/icons/hud/hud-topleft-frame.png  980×323 RGBA — 메달 링(세공·징)·Lv 명패·뾰족 HP/MP 바 프레임, 초상화 원·게이지 내부는 투명 구멍
+ *    assets/icons/hud/hud-topleft-fill-hp.png / -mp.png — 시안 채색 게이지 텍스처(숫자 인페인트)
+ *    · 상자 비율 980:323 고정 · 안쪽 요소는 전부 % 좌표(프레임 구멍과 1:1) · 크기는 layout() 이 px 로 지정
+ *    · 초상화 = 실제 주인공 초상화(원형 크롭) · 게이지 = 빈 트랙 + 실시간 clip-path 채우기 · 숫자/Lv = 실시간 텍스트 */
+.hv3-status{position:absolute; z-index:31; filter:drop-shadow(0 4px 6px rgba(0,0,0,.62));}
+.hv3-lv{position:absolute; inset:0; display:block; background:transparent; border:0; border-radius:0; filter:none;}
+.hv3-lv__frame{position:absolute; inset:0; z-index:6; display:block; width:100%; height:100%; pointer-events:none; -webkit-user-drag:none; user-select:none;}
 .hv3-lv__portrait{
-  position:absolute; inset:5px; width:calc(100% - 10px); height:calc(100% - 10px);
-  border-radius:50%; object-fit:cover; object-position:50% 22%; z-index:1; display:none; pointer-events:none;
-  transform:scale(1.22) translateY(1.5%);   /* 얼굴이 프레임에 꽉 차게 확대 크롭 */
-  filter:saturate(1.06) contrast(1.05) brightness(1.03);
+  position:absolute; left:4.969%; top:14.396%; width:22.714%; height:68.916%;
+  border-radius:50%; object-fit:cover; object-position:50% 16%; z-index:1; display:none; pointer-events:none;
+  transform:scale(1.12) translateY(-0.4%);
+  filter:saturate(.86) contrast(1.07) brightness(.84);
 }
 .hv3-lv.has-portrait .hv3-lv__portrait{display:block;}
-/* 안쪽 비네팅 + 상단 유리광 */
-.hv3-lv__gloss{
-  position:absolute; inset:4.2px; z-index:2; pointer-events:none; border-radius:50%;
-  background:
-    radial-gradient(circle at 50% 54%, rgba(0,0,0,0) 58%, rgba(0,0,0,.42) 100%),
-    radial-gradient(86% 50% at 50% 2%, rgba(255,244,214,.22), rgba(255,255,255,0) 58%),
-    linear-gradient(160deg, rgba(255,246,220,.14) 0%, rgba(255,255,255,0) 34%);
-  box-shadow:inset 0 0 0 1px rgba(255,236,190,.32), inset 0 0 7px rgba(0,0,0,.55);
+.hv3-lv__vig{
+  position:absolute; left:4.969%; top:14.396%; width:22.714%; height:68.916%;
+  border-radius:50%; z-index:2; display:none; pointer-events:none;
+  background:radial-gradient(circle at 50% 42%, rgba(0,0,0,0) 40%, rgba(10,6,3,.52) 78%, rgba(6,3,1,.74) 100%);
+  box-shadow:inset 0 0 8px rgba(0,0,0,.6);
 }
-/* 4방향 다이아몬드 징(리벳) — 링 위 N/E/S/W */
-.hv3-lv__rivet{
-  position:absolute; z-index:4; width:7px; height:7px; pointer-events:none;
-  transform:rotate(45deg);
-  background:linear-gradient(135deg, #fff0c8 0%, #d3a55a 46%, #6e4d24 100%);
-  border:1px solid rgba(24,16,8,.92);
-  box-shadow:0 1px 2px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,244,210,.7);
-}
-.hv3-lv__rivet--n{top:-3px; left:50%; margin-left:-3.5px;}
-.hv3-lv__rivet--s{bottom:-3px; left:50%; margin-left:-3.5px;}
-.hv3-lv__rivet--w{left:-3px; top:50%; margin-top:-3.5px;}
-.hv3-lv__rivet--e{right:-3px; top:50%; margin-top:-3.5px;}
+.hv3-lv.has-portrait .hv3-lv__vig{display:block;}
 .hv3-lv__text{
-  position:relative; z-index:5; font-family:var(--hv3-serif); font-weight:800; letter-spacing:.04em;
-  color:#f7f2e5; line-height:1; white-space:nowrap;
-  text-shadow:0 1px 0 rgba(0,0,0,.95), 0 2px 5px rgba(0,0,0,.85);
+  position:absolute; left:16.276%; top:91.75%; transform:translate(-50%,-50%) scaleY(.85); z-index:8; pointer-events:none;
+  font-family:var(--hv3-serif); font-weight:800; font-size:var(--lvbf, 11px); line-height:1; letter-spacing:.01em; white-space:nowrap;
+  color:#e2c68c;
+  background:linear-gradient(180deg, #f0dba6 0%, #dcc08a 48%, #b5935d 100%);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+  filter:drop-shadow(0 1px 0 rgba(8,5,2,.96)) drop-shadow(0 0 2px rgba(0,0,0,.8));
 }
-/* Lv.1 배지 — 원형 메달 하단에 걸치는 작은 둥근 사각 배지(다크 에스프레소 + 금선) */
-.hv3-lv.has-portrait .hv3-lv__text{
-  position:absolute; left:50%; bottom:calc(-1 * var(--lvb)); transform:translateX(-50%); z-index:6;
-  height:var(--lvbh); padding:0 8px; display:flex; align-items:center; justify-content:center;
-  font-family:var(--hv3-serif); font-weight:800; font-size:var(--lvbf); line-height:1; letter-spacing:.06em; white-space:nowrap;
-  color:#ffe9b4; text-shadow:0 1px 1px rgba(0,0,0,.95);
-  background:linear-gradient(180deg, #4a341d 0%, #25180d 55%, #0e0a07 100%);
-  border:1px solid rgba(236,200,128,.88); border-radius:calc(var(--lvbh) * .5);
-  box-shadow:0 2px 5px rgba(0,0,0,.85), inset 0 1px 0 rgba(255,236,190,.28), 0 0 7px rgba(242,214,150,.22);
-}
-.hv3-lv.has-portrait .hv3-lv__text::before,
-.hv3-lv.has-portrait .hv3-lv__text::after{ display:none; content:none; }
-
-/* ── 테이퍼드 금속 HP/MP 바 — 루비(HP) · 사파이어(MP) 우측 뾰족 베벨 ── */
-.hv3-bars{position:relative; z-index:1; display:flex; flex-direction:column; margin-left:-4px;}
-.hv3-bar{position:relative; width:100%; filter:drop-shadow(0 2px 3px rgba(0,0,0,.72));}
-.hv3-bar__ico{
-  position:absolute; left:5px; top:50%; transform:translateY(-50%); z-index:6; display:flex; align-items:center; justify-content:center;
-  pointer-events:none; filter:drop-shadow(0 1px 2px rgba(0,0,0,.85));
-}
-.hv3-bar__ico svg{width:100%; height:100%; display:block;}
-/* 베벨 금속 프레임 (끝이 뾰족한 페넌트) */
-.hv3-bar__track{
-  position:absolute; inset:0; overflow:hidden;
-  clip-path:polygon(0 0, calc(100% - var(--tip, 7px)) 0, 100% 50%, calc(100% - var(--tip, 7px)) 100%, 0 100%);
-  background:linear-gradient(180deg, #fbecc4 0%, #c59a5c 16%, #6b4f2a 44%, #2e2113 68%, #87693a 100%);
-}
+/* ── HP/MP 게이지 — 프레임 구멍 뒤: 빈 트랙(짙은 흑홍/흑청) + 시안 채색 텍스처(실시간 clip-path 로 왼쪽부터) ── */
+.hv3-bars{position:absolute; inset:0; z-index:3;}
+.hv3-bar{position:absolute; pointer-events:none;}
+.hv3-bar--hp{left:27.449%; top:26.006%; width:69.796%; height:19.195%;}
+.hv3-bar--mp{left:27.449%; top:54.489%; width:64.388%; height:19.195%;}
 .hv3-bar__inner{
-  position:absolute; inset:2px; overflow:hidden;
-  clip-path:polygon(0 0, calc(100% - var(--tip2, 5px)) 0, 100% 50%, calc(100% - var(--tip2, 5px)) 100%, 0 100%);
-  background:linear-gradient(180deg, #0a0806 0%, #14100c 48%, #080605 100%);
-  box-shadow:inset 0 1px 3px rgba(0,0,0,.9), inset 0 -1px 2px rgba(255,240,205,.10);
+  position:absolute; inset:0; overflow:hidden; border-radius:2px;
+  background:linear-gradient(180deg, #1a0808 0%, #2c0d0b 46%, #140606 100%);
+  box-shadow:inset 0 2px 5px rgba(0,0,0,.85);
 }
-.hv3-bar__inner::after{   /* 유리광 — 위 투명 반사 + 아래 이중 음영 */
-  content:''; position:absolute; inset:0; z-index:3; pointer-events:none;
-  background:linear-gradient(180deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.05) 40%, rgba(255,255,255,0) 54%, rgba(0,0,0,.24) 100%);
-}
+.hv3-bar--mp .hv3-bar__inner{background:linear-gradient(180deg, #06111c 0%, #0b2238 46%, #050e18 100%);}
 .hv3-bar__inner > i{
-  position:absolute; inset:0; transform-origin:left center; transform:scaleX(0);
-  transition:transform .18s ease-out; border-radius:1px;
+  position:absolute; inset:0; display:block;
+  -webkit-clip-path:inset(0 0 0 0); clip-path:inset(0 0 0 0);
+  transition:-webkit-clip-path .18s ease-out, clip-path .18s ease-out;
+  background-repeat:no-repeat; background-size:100% 100%; background-position:center;
 }
-.hv3-bar__inner > i::after{
-  content:''; position:absolute; inset:0; pointer-events:none;
-  background:linear-gradient(180deg, rgba(255,255,255,.46) 0%, rgba(255,255,255,.10) 36%, rgba(255,255,255,0) 54%, rgba(0,0,0,.22) 100%);
-}
-/* 얇은 세로 눈금(tick notches) */
-.hv3-bar__ticks{
-  position:absolute; inset:0; z-index:4; pointer-events:none; opacity:.9;
-  background:repeating-linear-gradient(90deg,
-    rgba(200,180,140,0) 0, rgba(200,180,140,0) calc(12.5% - 1.2px),
-    rgba(22,14,8,.62) calc(12.5% - 1.2px), rgba(22,14,8,.62) calc(12.5% - 0.4px),
-    rgba(255,236,190,.34) calc(12.5% - 0.4px), rgba(255,236,190,.34) 12.5%);
-}
-/* HP — 딥 크림슨 → 루비 */
+/* 시안 채색 텍스처 1:1 (JS 가 --hv3-fill-* 변수에 모듈 경로를 꽂는다) + 로드 전 폴백 그라데이션(묵직한 다크 루비/사파이어) */
 .hv3-bar--hp .hv3-bar__inner > i{
-  background:linear-gradient(180deg, #ffa391 0%, #e63533 26%, #b21421 62%, #640b13 100%);
-  box-shadow:inset 0 1px 0 rgba(255,214,198,.7), inset 0 0 8px rgba(255,120,100,.3);
+  background-color:#8E1B1B;
+  background-image:var(--hv3-fill-hp, none), linear-gradient(180deg, #c4322b 0%, #8e1b1b 58%, #4a0b10 100%);
 }
-/* MP — 딥 사파이어 → 코발트 */
 .hv3-bar--mp .hv3-bar__inner > i{
-  background:linear-gradient(180deg, #9cdcff 0%, #3288ee 26%, #164ab0 62%, #0a2559 100%);
-  box-shadow:inset 0 1px 0 rgba(200,232,255,.7), inset 0 0 8px rgba(110,180,255,.3);
+  background-color:#1A4B7C;
+  background-image:var(--hv3-fill-mp, none), linear-gradient(180deg, #2b77b5 0%, #1a4b7c 58%, #0a2440 100%);
 }
-/* 우측 끝 선명한 수치 (120/120 · 60/60) */
+/* 중앙 정렬 세리프 수치 (128 / 128 · 40 / 40) — 구멍 폭 기준 가운데, 시안처럼 바 높이를 꽉 채우는 굵은 세리프 */
 .hv3-bar__val{
-  position:absolute; right:13px; top:50%; transform:translateY(-50%); z-index:7; pointer-events:none;
-  font-family:var(--hv3-sans); font-weight:800; letter-spacing:.02em; line-height:1; white-space:nowrap;
-  color:#fff7e6; text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.7); font-variant-numeric:tabular-nums;
+  position:absolute; top:50%; transform:translateY(-50%) scaleX(.85); transform-origin:50% 50%; z-index:7; pointer-events:none;
+  text-align:center; font-family:"Times New Roman", "Noto Serif KR", Georgia, serif; font-weight:600; letter-spacing:.01em; line-height:1; white-space:nowrap;
+  color:#fff6e6; text-shadow:0 1px 1px rgba(20,4,2,.95), 0 0 5px rgba(0,0,0,.72), 0 1px 3px rgba(0,0,0,.9); font-variant-numeric:tabular-nums lining-nums;
 }
+.hv3-bar__val--hp{left:27.449%; width:69.796%; top:38.2%;}
+.hv3-bar__val--mp{left:27.449%; width:64.388%; top:65.5%;}
 
 /* ── #71 반투명 미니맵 — 아주 얇고 은은한 둥근 네모 경계선 + 반투명 지도(누르면 전체 지도) ── */
 .hv3-minimap{
   position:absolute; z-index:30; padding:0; overflow:hidden; pointer-events:auto; cursor:pointer;
-  border-radius:16%;
-  background:linear-gradient(180deg, rgba(16,13,10,.32) 0%, rgba(10,9,8,.44) 100%);
-  border:1px solid rgba(244,226,184,.30);
+  border-radius:10%;
+  background:linear-gradient(180deg, rgba(16,13,10,.42) 0%, rgba(10,9,8,.55) 100%);
+  border:1px solid rgba(242,224,182,.42);
   box-shadow:
-    0 0 0 1px rgba(6,5,4,.40),
-    0 6px 16px rgba(0,0,0,.40),
-    inset 0 0 0 1px rgba(255,242,210,.07),
-    inset 0 0 18px rgba(0,0,0,.26);
+    0 0 0 1px rgba(6,5,4,.55),
+    0 6px 16px rgba(0,0,0,.46),
+    inset 0 0 0 1px rgba(255,242,210,.09),
+    inset 0 0 18px rgba(0,0,0,.28);
   -webkit-appearance:none; appearance:none; -webkit-tap-highlight-color:transparent; touch-action:manipulation;
   transition:border-color .18s ease, box-shadow .18s ease, transform .12s ease;
 }
-.hv3-minimap:active{transform:scale(.97); border-color:rgba(255,236,196,.6);}
-.hv3-minimap canvas{display:block; width:100%; height:100%; border-radius:16%;}
+.hv3-minimap:active{transform:scale(.97); border-color:rgba(255,236,196,.65);}
+.hv3-minimap canvas{display:block; width:100%; height:100%; border-radius:10%;}
 .hv3-minimap::after{   /* 은은한 유리광 — 얇은 안쪽 하이라이트만 */
-  content:''; position:absolute; inset:0; pointer-events:none; border-radius:16%; z-index:2;
-  background:linear-gradient(155deg, rgba(255,246,220,.10) 0%, rgba(255,246,220,.02) 24%, rgba(255,255,255,0) 42%, rgba(0,0,0,.10) 100%);
-  box-shadow:inset 0 0 0 1px rgba(255,236,190,.08);
-}
-@media (max-width:560px){
-  .hv3-lv__rivet{width:5.5px; height:5.5px;}
-  .hv3-lv__rivet--n, .hv3-lv__rivet--s{margin-left:-2.75px;}
-  .hv3-lv__rivet--w, .hv3-lv__rivet--e{margin-top:-2.75px;}
-  .hv3-lv__rivet--n{top:-2.5px;} .hv3-lv__rivet--s{bottom:-2.5px;}
-  .hv3-lv__rivet--w{left:-2.5px;} .hv3-lv__rivet--e{right:-2.5px;}
+  content:''; position:absolute; inset:0; pointer-events:none; border-radius:10%; z-index:2;
+  background:linear-gradient(155deg, rgba(255,246,220,.10) 0%, rgba(255,246,220,.02) 22%, rgba(255,255,255,0) 40%, rgba(0,0,0,.12) 100%);
+  box-shadow:inset 0 0 0 1px rgba(255,236,190,.10);
 }
 
 /* ═══ ② 상단 중앙: 골드 뱃지 (다크 비네트 · 테두리 0) ════════════════════ */
@@ -328,12 +253,21 @@
 .hv3-slotgrp{position:relative; display:flex; align-items:flex-end; flex:none;}
 .hv3-slotgrp__cells{position:relative; display:flex; align-items:center; justify-content:center;}
 .hv3-slotgrp__label{
-  position:absolute; left:0; right:0; bottom:100%; text-align:center; white-space:nowrap;
-  font-family:var(--hv3-serif); font-weight:700; font-size:10px; line-height:1; letter-spacing:.16em;
-  color:rgba(236,212,160,.92); text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 6px rgba(0,0,0,.85);
-  pointer-events:none;
+  position:absolute; left:0; right:0; bottom:100%; margin-bottom:2px; display:flex; justify-content:center;
+  text-align:center; white-space:nowrap; pointer-events:none;
+  font-family:var(--hv3-serif); font-weight:700; font-size:10px; line-height:1; letter-spacing:.12em;
+  color:#f5e6c2; text-shadow:0 1px 2px rgba(0,0,0,.95), 0 0 5px rgba(0,0,0,.8);
 }
-.hv3-slotgrp__arrow{display:inline-block; font-style:normal; font-size:.8em; line-height:1; margin-right:2px; transform:translateY(-1px); opacity:.72;}
+/* 2026-12-28 — 밝은 오두막 러그 위에서도 또렷이 읽히는 은은한 반투명 다크 알약 */
+.hv3-slotgrp__pill{
+  display:inline-flex; align-items:center; justify-content:center;
+  padding:.32em .68em .38em .58em; border-radius:999px;
+  background:linear-gradient(180deg, rgba(18,14,10,.62) 0%, rgba(8,7,6,.78) 100%);
+  border:1px solid rgba(236,212,160,.22);
+  box-shadow:0 1px 4px rgba(0,0,0,.62), inset 0 1px 0 rgba(255,236,190,.14);
+  -webkit-backdrop-filter:blur(2px); backdrop-filter:blur(2px);
+}
+.hv3-slotgrp__arrow{display:inline-block; font-style:normal; font-size:.82em; line-height:1; margin-right:2px; transform:translateY(-1px); opacity:.86; color:#f3dba6;}
 .hv3-slotsep{
   display:block; width:1px; align-self:stretch; flex:none;
   background:linear-gradient(180deg, rgba(242,220,166,0) 0%, rgba(242,220,166,.72) 22%, rgba(242,220,166,.52) 78%, rgba(242,220,166,0) 100%);

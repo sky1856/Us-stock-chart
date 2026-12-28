@@ -24,7 +24,13 @@
  * ========================================================================== */
 
 export const MODULE_ID = 'act1_hud_v3';
-export const MODULE_VERSION = '1.6.0';
+export const MODULE_VERSION = '1.7.0';
+/* 1.7.0 (2026-12-28) — 좌상단 HUD 확정 시안 1:1 (topleft-hud-closeup-mockup.png):
+ *   · 초상화 메달리온 확대(60k/74u) + 앤틱 골드 4방향 다이아 세공 링(LV_ORN_SVG) + 하단 Lv.1 명패
+ *   · HP/MP 바 두께감·우측 화살촉 베벨 확대 · 내부 방패/물방울 아이콘·눈금 제거 · 중앙 정렬 '128 / 128' 수치
+ *   · 미니맵: Lv.1 명패 아래 6~10px 여백 · 반투명 다크 스톤 바탕+등고선(paintMinimapBackdrop)
+ *     + 실제 방/마을/사냥터 지형·벽선·길·문·오브젝트 윤곽(paintMinimapTerrain · drawMinimapTerrain)
+ *   · 하단 퀵바 라벨(↓ 요리·비약·탐험) 반투명 다크 알약 배경 · 미니맵 테두리 10% 둥근 네모 */
 /* 1.5.0 (2026-12-28) — #68 등불 필살기 전용 프레임 · #69 AUTO 앤틱 브론즈 메달리온 · #70 안전 구역 전투 버튼 자동 숨김
  *   · #71 반투명 둥근 네모 미니맵 + 전체 지도 모달 · #72 원형 앤틱 골드 초상화 메달(확대) + 루비/사파이어 슬림 바
  * 1.6.0 (2026-12-28) — #73 스킬 선택창: 좌측 직업 스킬 격자(탭 직업/공통 오라 · 65종 잠긴 미리보기) + 우측 상세 + [슬롯 장착]
@@ -111,6 +117,16 @@ const MENU_ICON_SRC = {
 function menuIcon(key) {
   return '<img class="hv3-mbtn__img" src="' + MENU_ICON_SRC[key] + '" alt="" aria-hidden="true" draggable="false">';
 }
+
+/* 좌상단 HUD — 확정 시안(downloads/topleft-hud-closeup-mockup.png)에서 그대로 추출한 투명 PNG 앤틱 브론즈 프레임 세트 (2026-12-29)
+ *  · hud-topleft-frame.png  980×323 RGBA : 메달 링(세공·징) + Lv 명패 + 뾰족 HP/MP 바 프레임 (초상화 원·게이지 내부는 투명 구멍)
+ *  · hud-topleft-fill-hp/-mp.png        : 시안 채색 루비/사파이어 게이지 텍스처(숫자 인페인트)
+ *  · 기하 상수 = 프레임 PNG 픽셀 실측 — 메달 원 중심 (160.0, 157.8) · 반지름 143.0(지름 286.0 = lvD) · 우측 화살촉 끝 976.5 */
+const HUD_TL = { W: 980, H: 323, CX: 160.0, CY: 157.8, R: 143.0, TIP_X: 976.5 };
+const HUD_TL_TIPK = (HUD_TL.TIP_X - (HUD_TL.CX - HUD_TL.R)) / (2 * HUD_TL.R);   /* 메달 원 왼쪽 → 화살촉 끝 = 3.355 lvD */
+const HUD_TL_FRAME_SRC = menuAsset('hud-topleft-frame.png?v=1');
+const HUD_TL_FILL_HP = menuAsset('hud-topleft-fill-hp.png?v=1');
+const HUD_TL_FILL_MP = menuAsset('hud-topleft-fill-mp.png?v=1');
 
 /* ── 컬러 스킬/물약 아이콘 — 저장소 최신 PNG (medieval-guild/assets/skills/*.png) ──
  *  단색 라인 SVG 대신 이미 저장소에 있는 컬러 아이콘을 원형 버튼 안에 꽉 차게(object-fit:cover) 넣는다.
@@ -228,18 +244,40 @@ const MAP_PIN = {
 };
 const MAP_FALLBACK = 'village';
 
-/* 좌상단 HP/MP 바 왼쪽 시작점 아이콘 힌트 — 방패(HP) · 물방울(MP) */
-const SHIELD_ICON =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
-  '<path d="M8 .9 13.8 2.7v4.9c0 3.7-2.3 6.4-5.8 7.9C4.5 14 2.2 11.3 2.2 7.6V2.7z" fill="#e6bf76" stroke="#2e1c0d" stroke-width="1.1" stroke-linejoin="round"/>' +
-  '<path d="M8 2.5 12.3 3.9v3.7c0 2.9-1.7 5-4.3 6.2C5.4 12.6 3.7 10.5 3.7 7.6V3.9z" fill="#9b2c26" stroke="#4a1512" stroke-width=".7"/>' +
-  '<path d="M8 4.1v7.6" stroke="rgba(255,226,186,.55)" stroke-width=".8"/>' +
-  '</svg>';
-const DROP_ICON =
-  '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">' +
-  '<path d="M8 1.1C8 1.1 3.3 6.5 3.3 10a4.7 4.7 0 0 0 9.4 0C12.7 6.5 8 1.1 8 1.1z" fill="#4f9be8" stroke="#0c2544" stroke-width="1.1"/>' +
-  '<path d="M6 10.4c.2 1.5 1.1 2.4 2.4 2.6" fill="none" stroke="rgba(224,244,255,.75)" stroke-width="1.1" stroke-linecap="round"/>' +
-  '</svg>';
+/* 좌상단 초상화 메달리온 세공 오버레이 — 앤틱 골드 4방향 다이아몬드 징 + 각인 테 + 대각선 작은 징
+ *  2026-12-28 확정 시안(downloads/topleft-hud-closeup-mockup.png) 1:1 — 방패/물방울 아이콘은 제거(시안에 없음) */
+const LV_ORN_SVG =
+  '<defs>' +
+    '<linearGradient id="hv3-orn-rim" x1="0" y1="0" x2=".65" y2="1">' +
+      '<stop offset="0" stop-color="#fff9e3"/><stop offset=".24" stop-color="#f7dc9a"/>' +
+      '<stop offset=".52" stop-color="#d5a355"/><stop offset=".78" stop-color="#95662c"/><stop offset="1" stop-color="#583715"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="hv3-orn-hi" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="#fffbe9"/><stop offset=".5" stop-color="#f6d793"/><stop offset="1" stop-color="#b68238"/>' +
+    '</linearGradient>' +
+    '<radialGradient id="hv3-orn-stud" cx=".36" cy=".3" r=".82">' +
+      '<stop offset="0" stop-color="#fffbe8"/><stop offset=".42" stop-color="#f4d18a"/>' +
+      '<stop offset=".8" stop-color="#b98134"/><stop offset="1" stop-color="#6a4519"/>' +
+    '</radialGradient>' +
+  '</defs>' +
+  '<circle cx="60" cy="60" r="59" fill="none" stroke="rgba(12,7,4,.92)" stroke-width="1.9"/>' +
+  '<circle cx="60" cy="60" r="57.2" fill="none" stroke="url(#hv3-orn-rim)" stroke-width="2.1"/>' +
+  '<circle cx="60" cy="60" r="50.4" fill="none" stroke="rgba(16,10,6,.9)" stroke-width="1.8"/>' +
+  '<circle cx="60" cy="60" r="49" fill="none" stroke="url(#hv3-orn-hi)" stroke-width="1" stroke-opacity=".85"/>' +
+  /* 4방향 다이아몬드 세공 N·E·S·W — 링 가장자리에 걸쳐 바깥으로 솟는다 */
+  '<path d="M60 0.4 L66.6 7 L60 13.6 L53.4 7 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1.4" stroke-linejoin="round"/>' +
+  '<path d="M60 3.4 L63.6 7 L60 10.6 L56.4 7 Z" fill="#fff3c9" fill-opacity=".92"/>' +
+  '<path d="M119.6 60 L113 66.6 L106.4 60 L113 53.4 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1.4" stroke-linejoin="round"/>' +
+  '<path d="M116.6 60 L113 63.6 L109.4 60 L113 56.4 Z" fill="#fff3c9" fill-opacity=".92"/>' +
+  '<path d="M60 119.6 L53.4 113 L60 106.4 L66.6 113 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1.4" stroke-linejoin="round"/>' +
+  '<path d="M60 116.6 L56.4 113 L60 109.4 L63.6 113 Z" fill="#fff3c9" fill-opacity=".92"/>' +
+  '<path d="M0.4 60 L7 53.4 L13.6 60 L7 66.6 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1.4" stroke-linejoin="round"/>' +
+  '<path d="M3.4 60 L7 56.4 L10.6 60 L7 63.6 Z" fill="#fff3c9" fill-opacity=".92"/>' +
+  /* 대각선 작은 징 4개 — 링 위 45° 지점 */
+  '<path d="M21.8 18.4 L25.2 21.8 L21.8 25.2 L18.4 21.8 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1"/>' +
+  '<path d="M98.2 18.4 L101.6 21.8 L98.2 25.2 L95.2 21.8 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1"/>' +
+  '<path d="M21.8 94.8 L25.2 98.2 L21.8 101.6 L18.4 98.2 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1"/>' +
+  '<path d="M98.2 94.8 L101.6 98.2 L98.2 101.6 L95.2 98.2 Z" fill="url(#hv3-orn-stud)" stroke="#1a1008" stroke-width="1"/>';
 
 /* ── 퀘스트 스트립(반투명 다크 글래스 + 골드 세공) — 2026-12-28 확정 시안 ──
  *  · QUEST_MARK_SVG  : 문구 왼쪽 작은 골드 다이아 ◈ (겹선 마름모 + 밝은 속 다이아)
@@ -345,131 +383,714 @@ function seeded(seed) {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
- * 미니맵 지형 배경 — 지도를 가로지르는 X·+ 보조선(방사형 길·십자·대각선·격자) 0개.
- *  · 마커(paintMinimap)보다 먼저 깔리는 불투명 정적 배경 — 가장자리 수관 숲 · 남서 시냇물 ·
- *    조약돌 광장 원 · 광장을 돌아앉은 지붕들만 그린다(직선 도로·십자·대각선 없음).
- *  · overlay 블렌드로 마커를 덮지 않아 대비·선명도를 그대로 살린다.
- *  · S = 캔버스 실측 픽셀(HiDPI) → 치수를 전부 S 비율로 계산해 어떤 배율에서도 동일.
- *  · mode: 'outdoor' 마을 / 'indoor'·'chief' 오두막·촌장집 실내 / 그 외 존(사냥터·던전·여관·우물)
+ * 미니맵 — 2026-12-28 좌상단 HUD v2 (확정 시안 topleft-hud-closeup-mockup.png 1:1)
+ *   1) paintMinimapBackdrop — 반투명 다크 스톤 지도 바탕 + 옅은 등고선 음각 + 비네트
+ *   2) paintMinimapTerrain  — 실제 방/마을/사냥터 지형: 석조 벽선·길·물길·문·건물·오브젝트 윤곽
+ *      (본편 paintMinimap 이 월드 좌표 변환 c·u·cx·cy·sc 와 geo 를 넘겨 호출 → 마커와 1:1 정합)
+ *   3) minimapPainter       — 본편 실시간 점 · 금빛 다이아 목표 마커 · 금빛 플레이어 화살촉
  * ────────────────────────────────────────────────────────────────────────── */
+const MM_PAL = {
+  wallDark: 'rgba(6,5,4,.88)', wallStone: 'rgba(210,198,170,.90)', wallHi: 'rgba(255,248,228,.46)', wallJoint: 'rgba(24,18,12,.72)'
+};
+
+/* 둥근 사각 경로 (구형 Safari 호환 — ctx.roundRect 미사용) */
+function mmRoundRect(ctx, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+/* 반투명 다크 스톤 지도 바탕 — 게임 화면이 은은히 비치는 석판 + 등고선 음각 (모드별 색온도만 다르다) */
 function paintMinimapBackdrop(ctx, S, mode) {
   var U = S / 134;
-  var cx = S * 0.5, cy = S * 0.515;
-  var i, a, r, x, y;
+  var i, x, y, r;
   ctx.save();
   ctx.clearRect(0, 0, S, S);
-  /* #71 반투명 지도 — 지형 실루엣만 62% 불투명으로 깔아 게임 화면이 비쳐 보인다(마커는 painter 가 불투명하게) */
-  ctx.globalAlpha = 0.52;
-  if (!mode || mode === 'outdoor' || mode === 'village') {
-    /* ── 야외 마을 ── */
-    var base = ctx.createRadialGradient(cx, cy, S * 0.04, cx, cy, S * 0.78);
-    base.addColorStop(0, '#6c6d48'); base.addColorStop(0.5, '#4c5235'); base.addColorStop(0.82, '#333a26'); base.addColorStop(1, '#20261a');
-    ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
-    /* 부드러운 흙/풀 얼룩 (직선 없음) */
-    var rnd = seeded(20261227);
-    for (i = 0; i < 46; i++) {
-      x = rnd() * S; y = rnd() * S; r = (5 + rnd() * 10) * U;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(126,116,70,.14)' : (i % 3 === 1 ? 'rgba(66,82,48,.16)' : 'rgba(150,136,92,.09)');
-      ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.6), r, rnd() * 3, 0, Math.PI * 2); ctx.fill();
-    }
-    /* 남서 시냇물 — 굽이치는 곡선(대각선 직선 아님) */
-    ctx.save();
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    var stream = function (w, col) {
-      ctx.beginPath();
-      ctx.moveTo(S * 0.00, S * 0.70);
-      ctx.bezierCurveTo(S * 0.14, S * 0.78, S * 0.22, S * 0.86, S * 0.32, S * 0.90);
-      ctx.bezierCurveTo(S * 0.40, S * 0.93, S * 0.44, S * 0.98, S * 0.49, S * 1.03);
-      ctx.lineWidth = w; ctx.strokeStyle = col; ctx.stroke();
-    };
-    stream(7.2 * U, '#1f3f5c');
-    stream(4.6 * U, '#3d7cae');
-    stream(1.5 * U, 'rgba(178,226,250,.78)');
-    ctx.restore();
-    /* 외곽 숲 — 가장자리 둘레 짙은 수관(원형) · 가운데는 비워 둔다 */
-    var fr = seeded(771);
-    for (i = 0; i < 300; i++) {
-      a = fr() * Math.PI * 2;
-      var rad = (0.385 + fr() * 0.16) * S;
-      x = cx + Math.cos(a) * rad; y = cy + Math.sin(a) * rad;
-      if (x < -4 || x > S + 4 || y < -4 || y > S + 4) continue;
-      r = (2.6 + fr() * 2.6) * U;
-      ctx.fillStyle = fr() < 0.34 ? '#3f5a33' : '#2a3f24';
-      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(120,158,88,.28)';
-      ctx.beginPath(); ctx.arc(x - r * 0.28, y - r * 0.3, r * 0.46, 0, Math.PI * 2); ctx.fill();
-    }
-    /* 광장 — 조약돌 원반(동심 고리) */
-    var py = cy, pr = S * 0.155;
-    ctx.beginPath(); ctx.arc(cx, py, pr, 0, Math.PI * 2);
-    var pg = ctx.createRadialGradient(cx - pr * 0.3, py - pr * 0.32, pr * 0.1, cx, py, pr);
-    pg.addColorStop(0, '#cbba92'); pg.addColorStop(0.62, '#9a8a64'); pg.addColorStop(1, '#6c6044');
-    ctx.fillStyle = pg; ctx.fill();
-    ctx.lineWidth = 1.5 * U; ctx.strokeStyle = '#2c2113'; ctx.stroke();
-    ctx.lineWidth = 0.9 * U; ctx.strokeStyle = 'rgba(255,240,204,.5)';
-    ctx.beginPath(); ctx.arc(cx, py, pr * 0.66, 0, Math.PI * 2); ctx.stroke();
-    var sr = seeded(404);
-    for (i = 0; i < 46; i++) {
-      a = sr() * Math.PI * 2; r = Math.sqrt(sr()) * pr * 0.88;
-      x = cx + Math.cos(a) * r; y = py + Math.sin(a) * r;
-      ctx.fillStyle = (i % 4 === 0) ? 'rgba(255,244,216,.36)' : 'rgba(38,28,14,.30)';
-      ctx.beginPath(); ctx.arc(x, y, (0.7 + sr() * 1.1) * U, 0, Math.PI * 2); ctx.fill();
-    }
-    /* 지붕들 — 광장을 돌아앉은 11채 (직선 도로 없음) */
-    var roofs = [
-      [-0.36, -0.94, 0], [0.02, -0.98, 6], [0.40, -0.92, -10],
-      [0.86, -0.26, -78], [0.86, 0.30, -102], [-0.86, -0.28, 74], [-0.86, 0.28, 106],
-      [0.30, 0.94, 14], [-0.20, 0.98, -12], [0.68, 0.72, -40], [-0.66, 0.72, 40]
-    ];
-    for (i = 0; i < roofs.length; i++) {
-      var hx = cx + roofs[i][0] * S * 0.5, hy = py + roofs[i][1] * S * 0.5;
-      var hw = 8.4 * U, hh = 6.4 * U;
-      ctx.save(); ctx.translate(hx, hy); ctx.rotate(roofs[i][2] * Math.PI / 180);
-      ctx.fillStyle = 'rgba(8,6,4,.5)'; ctx.fillRect(-hw / 2 + 1.2 * U, -hh / 2 + 1.6 * U, hw, hh);
-      var rg = ctx.createLinearGradient(0, -hh / 2, 0, hh / 2);
-      rg.addColorStop(0, i % 2 ? '#b87a48' : '#a86e42'); rg.addColorStop(0.55, i % 2 ? '#8c5630' : '#7e4c2c'); rg.addColorStop(1, '#40251a');
-      ctx.fillStyle = rg;
-      ctx.beginPath(); ctx.moveTo(-hw / 2, -hh / 2); ctx.lineTo(hw / 2, -hh / 2); ctx.lineTo(hw / 2 + 1 * U, hh / 2); ctx.lineTo(-hw / 2 - 1 * U, hh / 2); ctx.closePath(); ctx.fill();
-      ctx.lineWidth = 0.9 * U; ctx.strokeStyle = '#23140c'; ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, -hh / 2); ctx.lineTo(0, hh / 2); ctx.lineWidth = 0.8 * U; ctx.strokeStyle = 'rgba(255,226,186,.40)'; ctx.stroke();
-      ctx.restore();
-    }
-    /* 우물 점 (광장 북동) */
-    ctx.beginPath(); ctx.arc(cx + S * 0.085, py - S * 0.085, 2.8 * U, 0, Math.PI * 2);
-    ctx.fillStyle = '#6aa6d8'; ctx.fill(); ctx.lineWidth = 0.9 * U; ctx.strokeStyle = '#12202e'; ctx.stroke();
-    /* 가장자리 비네트 */
-    var vg = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
-    vg.addColorStop(0, 'rgba(6,8,5,0)'); vg.addColorStop(1, 'rgba(6,8,5,.52)');
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, S, S);
-  } else if (mode === 'indoor' || mode === 'chief') {
-    /* ── 오두막 · 촌장집 실내: 따뜻한 마루 배경 ── */
-    var fg = ctx.createRadialGradient(cx, cy, S * 0.06, cx, cy, S * 0.8);
-    fg.addColorStop(0, '#4a3726'); fg.addColorStop(0.6, '#33261a'); fg.addColorStop(1, '#1a130c');
-    ctx.fillStyle = fg; ctx.fillRect(0, 0, S, S);
-    var fr2 = seeded(91);
-    for (i = 0; i < 30; i++) {
-      x = fr2() * S; y = fr2() * S; r = (7 + fr2() * 12) * U;
-      ctx.fillStyle = i % 2 ? 'rgba(120,88,56,.10)' : 'rgba(14,10,6,.16)';
-      ctx.beginPath(); ctx.ellipse(x, y, r * 1.5, r * 0.5, 0.5, 0, Math.PI * 2); ctx.fill();
-    }
-    var vg2 = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
-    vg2.addColorStop(0, 'rgba(6,4,3,0)'); vg2.addColorStop(1, 'rgba(6,4,3,.55)');
-    ctx.fillStyle = vg2; ctx.fillRect(0, 0, S, S);
-  } else {
-    /* ── 새 존(사냥터 · 던전 · 여관 · 우물): 차가운 석판 배경 ── */
-    var zg = ctx.createRadialGradient(cx, cy, S * 0.06, cx, cy, S * 0.8);
-    zg.addColorStop(0, '#2f3a48'); zg.addColorStop(0.6, '#1e2733'); zg.addColorStop(1, '#0f141c');
-    ctx.fillStyle = zg; ctx.fillRect(0, 0, S, S);
-    var zr2 = seeded(317);
-    for (i = 0; i < 26; i++) {
-      x = zr2() * S; y = zr2() * S; r = (6 + zr2() * 10) * U;
-      ctx.fillStyle = i % 2 ? 'rgba(110,138,170,.09)' : 'rgba(6,9,14,.18)';
-      ctx.beginPath(); ctx.ellipse(x, y, r * 1.4, r * 0.6, zr2() * 3, 0, Math.PI * 2); ctx.fill();
-    }
-    var vg3 = ctx.createRadialGradient(cx, cy, S * 0.34, cx, cy, S * 0.78);
-    vg3.addColorStop(0, 'rgba(4,6,10,0)'); vg3.addColorStop(1, 'rgba(4,6,10,.5)');
-    ctx.fillStyle = vg3; ctx.fillRect(0, 0, S, S);
+  var indoorM = (mode === 'indoor' || mode === 'chief');
+  var wild = (mode === 'outdoor' || mode === 'village');
+  var frontier = (mode === 'east' || mode === 'road' || mode === 'dungeon');
+  var c0, c1, c2;
+  if (indoorM) { c0 = '#3b3229'; c1 = '#241d17'; c2 = '#100d0a'; }
+  else if (wild) { c0 = '#3b3d2f'; c1 = '#22251c'; c2 = '#0d0f0b'; }
+  else if (frontier) { c0 = '#343c46'; c1 = '#1d232b'; c2 = '#0a0d12'; }
+  else { c0 = '#353a40'; c1 = '#1d2228'; c2 = '#0b0e11'; }
+  /* 반투명 0.80 — 뒤의 3D 오두막·마을이 20% 비쳐 보인다 */
+  ctx.globalAlpha = 0.80;
+  var base = ctx.createRadialGradient(S * 0.5, S * 0.46, S * 0.04, S * 0.5, S * 0.5, S * 0.80);
+  base.addColorStop(0, c0); base.addColorStop(0.58, c1); base.addColorStop(1, c2);
+  ctx.fillStyle = base; ctx.fillRect(0, 0, S, S);
+  /* 석판 결 — 큰 얼룩 + 미세 석영 점 (고정 시드) */
+  var rnd = seeded(20261228);
+  for (i = 0; i < 70; i++) {
+    x = rnd() * S; y = rnd() * S; r = (4 + rnd() * 13) * U;
+    ctx.fillStyle = (i % 3 === 0) ? 'rgba(214,204,184,.055)' : (i % 3 === 1 ? 'rgba(4,4,6,.17)' : 'rgba(128,118,100,.045)');
+    ctx.beginPath(); ctx.ellipse(x, y, r * (1 + rnd() * 0.9), r * 0.62, rnd() * Math.PI, 0, Math.PI * 2); ctx.fill();
   }
+  for (i = 0; i < 110; i++) {
+    ctx.fillStyle = (i % 2) ? 'rgba(238,226,198,.075)' : 'rgba(0,0,0,.17)';
+    ctx.fillRect(rnd() * S, rnd() * S, Math.max(1, 0.8 * U), Math.max(1, 0.8 * U));
+  }
+  /* 지도 등고선 — 가로지르는 아주 옅은 곡선 7줄 (모형 시안의 지형 음각 화법) */
+  var cr = seeded(indoorM ? 4401 : (frontier ? 4403 : 4402));
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 1.6 * U; ctx.shadowOffsetY = 0.8 * U;
+  for (i = 0; i < 7; i++) {
+    var y0 = (0.08 + i * 0.142 + (cr() - 0.5) * 0.045) * S;
+    var px = -S * 0.04, py = y0;
+    ctx.beginPath(); ctx.moveTo(px, py);
+    for (var k = 0; k < 5; k++) {
+      var nx = px + S * 0.215, ny2 = y0 + (cr() - 0.5) * S * 0.15;
+      ctx.quadraticCurveTo(px + S * 0.11, py + (cr() - 0.5) * S * 0.13, nx, ny2);
+      px = nx; py = ny2;
+    }
+    ctx.lineWidth = Math.max(0.8, 0.95 * U);
+    ctx.strokeStyle = 'rgba(228,214,180,' + (0.06 + (i % 3) * 0.02).toFixed(3) + ')';
+    ctx.stroke();
+  }
+  ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  /* 가장자리 비네트 */
+  var vg = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.30, S * 0.5, S * 0.5, S * 0.74);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.56)');
+  ctx.fillStyle = vg; ctx.fillRect(0, 0, S, S);
+  ctx.restore();
+}
+
+/* ── 지형 그리기 헬퍼 (월드 좌표 → 캔버스 X()/Z() 변환은 scene 이 준다) ── */
+function mmTracePath(ctx, pts, X, Z, smooth) {
+  if (!pts || pts.length < 0) return;
+  ctx.beginPath();
+  ctx.moveTo(X(pts[0][0]), Z(pts[0][1]));
+  if (smooth && pts.length > 2) {
+    for (var i = 1; i < pts.length - 1; i++) {
+      var mx = (pts[i][0] + pts[i + 1][0]) / 2, mz = (pts[i][1] + pts[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(X(pts[i][0]), Z(pts[i][1]), X(mx), Z(mz));
+    }
+    ctx.lineTo(X(pts[pts.length - 1][0]), Z(pts[pts.length - 1][1]));
+  } else {
+    for (var j = 1; j < pts.length; j++) ctx.lineTo(X(pts[j][0]), Z(pts[j][1]));
+  }
+}
+
+function mmRoad(ctx, pts, widthM, X, Z, sc, u, opt) {
+  if (!pts || pts.length < 2) return;
+  opt = opt || {};
+  var w = Math.max(opt.min || 2.3 * u, widthM * sc);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = w + Math.max(1.7, 2.3 * u); ctx.strokeStyle = 'rgba(8,7,5,.60)'; ctx.stroke();
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = w; ctx.strokeStyle = opt.col || 'rgba(184,166,130,.80)'; ctx.stroke();
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = Math.max(0.7, w * 0.30); ctx.strokeStyle = opt.hi || 'rgba(246,234,206,.42)'; ctx.stroke();
+  ctx.restore();
+}
+
+function mmWater(ctx, pts, widthM, X, Z, sc, u) {
+  if (!pts || pts.length < 2) return;
+  var w = Math.max(2.0 * u, widthM * sc);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = w + Math.max(1.8, 2.4 * u); ctx.strokeStyle = 'rgba(5,10,16,.74)'; ctx.stroke();
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = w; ctx.strokeStyle = 'rgba(70,118,158,.86)'; ctx.stroke();
+  mmTracePath(ctx, pts, X, Z, true);
+  ctx.lineWidth = Math.max(0.7, w * 0.34); ctx.strokeStyle = 'rgba(172,218,246,.50)'; ctx.stroke();
+  ctx.restore();
+}
+
+/* 석조 벽 한 줄 — 어두운 외곽선 + 따뜻한 석재 베벨 + 석재 이음매 절개선 */
+function mmWallLine(ctx, ax, az, bx, bz, X, Z, u, wpx, opt) {
+  opt = opt || {};
+  var x0 = X(ax), y0 = Z(az), x1 = X(bx), y1 = Z(bz);
+  var dx = x1 - x0, dy = y1 - y0, len = Math.sqrt(dx * dx + dy * dy);
+  if (len < 0.4) return;
+  ctx.save();
+  ctx.lineCap = opt.cap || 'square';
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  ctx.lineWidth = wpx + Math.max(1.5, 2.1 * u); ctx.strokeStyle = opt.dark || MM_PAL.wallDark; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  ctx.lineWidth = wpx; ctx.strokeStyle = opt.stone || MM_PAL.wallStone; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  ctx.lineWidth = Math.max(0.7, wpx * 0.30); ctx.strokeStyle = opt.hi || MM_PAL.wallHi; ctx.stroke();
+  if (opt.joints !== false && len > 15 * u) {
+    var nx = -dy / len, ny = dx / len, step = opt.step || 13 * u;
+    ctx.beginPath();
+    for (var t = step * 0.6; t < len - 2 * u; t += step) {
+      var px = x0 + dx * (t / len), py = y0 + dy * (t / len);
+      ctx.moveTo(px + nx * wpx * 0.46, py + ny * wpx * 0.46);
+      ctx.lineTo(px - nx * wpx * 0.46, py - ny * wpx * 0.46);
+    }
+    ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = MM_PAL.wallJoint; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* 방 벽 사각형 — edges 별 gap([from,to] 월드 좌표)을 비워 문·창을 만든다 */
+function mmWallRect(ctx, x0, z0, x1, z1, X, Z, u, opt) {
+  opt = opt || {};
+  var wpx = opt.w || Math.max(3.0, 3.6 * u);
+  var gaps = opt.gaps || {};
+  function run(a, b, list, horiz, fixed) {
+    var segs = [[a, b]];
+    (list || []).slice().sort(function (p, q) { return p[0] - q[0]; }).forEach(function (g) {
+      var next = [];
+      segs.forEach(function (s) {
+        if (g[1] <= s[0] || g[0] >= s[1]) { next.push(s); return; }
+        if (g[0] > s[0]) next.push([s[0], g[0]]);
+        if (g[1] < s[1]) next.push([g[1], s[1]]);
+      });
+      segs = next;
+    });
+    segs.forEach(function (s) {
+      if (s[1] - s[0] < 0.02) return;
+      if (horiz) mmWallLine(ctx, s[0], fixed, s[1], fixed, X, Z, u, wpx, opt);
+      else mmWallLine(ctx, fixed, s[0], fixed, s[1], X, Z, u, wpx, opt);
+    });
+  }
+  run(x0, x1, gaps.n, true, z0);
+  run(x0, x1, gaps.s, true, z1);
+  run(z0, z1, gaps.w, false, x0);
+  run(z0, z1, gaps.e, false, x1);
+}
+
+/* 지붕 건물(마을) — 따뜻한 목조 지붕 + 석재 테두리 + 용마루 */
+function mmBuilding(ctx, x, z, w, d, X, Z, u, opt) {
+  opt = opt || {};
+  var x0 = X(x - w / 2), x1 = X(x + w / 2), z0 = Z(z - d / 2), z1 = Z(z + d / 2);
+  var ww = x1 - x0, hh = z1 - z0, rr = Math.max(1.5, 2.4 * u);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.38)';
+  mmRoundRect(ctx, x0 + 1.6 * u, z0 + 2.4 * u, ww, hh, rr); ctx.fill();
+  var g = ctx.createLinearGradient(x0, z0, x0, z1);
+  g.addColorStop(0, opt.c0 || 'rgba(156,108,66,.90)');
+  g.addColorStop(0.52, opt.c1 || 'rgba(112,76,46,.90)');
+  g.addColorStop(1, opt.c2 || 'rgba(60,40,26,.92)');
+  ctx.fillStyle = g; mmRoundRect(ctx, x0, z0, ww, hh, rr); ctx.fill();
+  ctx.lineWidth = Math.max(1.3, 1.7 * u); ctx.strokeStyle = 'rgba(8,6,4,.90)'; mmRoundRect(ctx, x0, z0, ww, hh, rr); ctx.stroke();
+  ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(226,208,168,.72)'; mmRoundRect(ctx, x0, z0, ww, hh, rr); ctx.stroke();
+  /* 지붕 기왓골(세로) + 용마루 */
+  ctx.beginPath();
+  for (var t = 0.28; t < 0.92; t += 0.24) { ctx.moveTo(x0 + ww * t, z0 + 1.3 * u); ctx.lineTo(x0 + ww * t, z1 - 1.3 * u); }
+  ctx.lineWidth = Math.max(0.7, 0.85 * u); ctx.strokeStyle = 'rgba(28,16,9,.42)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x0 + ww / 2, z0 + 1.1 * u); ctx.lineTo(x0 + ww / 2, z1 - 1.1 * u);
+  ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(255,232,190,.36)'; ctx.stroke();
+  ctx.restore();
+}
+
+function mmTree(ctx, x, z, rWorld, X, Z, sc, u, kind) {
+  var px = X(x), pz = Z(z);
+  var r = Math.max(1.7 * u, rWorld * sc);
+  if (px < -r || pz < -r || px > 1e9) return;
+  ctx.save();
+  ctx.beginPath(); ctx.arc(px + 0.7 * u, pz + 0.9 * u, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,.38)'; ctx.fill();
+  ctx.beginPath(); ctx.arc(px, pz, r + Math.max(0.7, 0.9 * u), 0, Math.PI * 2); ctx.fillStyle = 'rgba(6,12,7,.80)'; ctx.fill();
+  var g = ctx.createRadialGradient(px - r * 0.30, pz - r * 0.34, r * 0.12, px, pz, r);
+  if (kind === 'oak') { g.addColorStop(0, '#9aae68'); g.addColorStop(0.55, '#5f7d4a'); g.addColorStop(1, '#2a3f26'); }
+  else { g.addColorStop(0, '#86a270'); g.addColorStop(0.55, '#47664b'); g.addColorStop(1, '#1d3327'); }
+  ctx.beginPath(); ctx.arc(px, pz, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
+  if (r > 3.4 * u) {
+    ctx.beginPath(); ctx.arc(px - r * 0.28, pz - r * 0.30, r * 0.42, 0, Math.PI * 2); ctx.fillStyle = 'rgba(214,232,178,.30)'; ctx.fill();
+  }
+  ctx.restore();
+}
+
+function mmFlame(ctx, px, pz, r, u) {
+  ctx.save();
+  var g = ctx.createRadialGradient(px, pz, r * 0.1, px, pz, r * 2.6);
+  g.addColorStop(0, 'rgba(255,196,96,.62)'); g.addColorStop(0.5, 'rgba(255,150,60,.20)'); g.addColorStop(1, 'rgba(255,140,50,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, pz, r * 2.6, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(px, pz - r * 1.35);
+  ctx.quadraticCurveTo(px + r * 0.95, pz - r * 0.1, px + r * 0.52, pz + r * 0.62);
+  ctx.quadraticCurveTo(px, pz + r * 1.05, px - r * 0.52, pz + r * 0.62);
+  ctx.quadraticCurveTo(px - r * 0.95, pz - r * 0.1, px, pz - r * 1.35);
+  var fg = ctx.createLinearGradient(px, pz - r * 1.4, px, pz + r);
+  fg.addColorStop(0, '#fff0b0'); fg.addColorStop(0.45, '#ffb347'); fg.addColorStop(1, '#d2541e');
+  ctx.fillStyle = fg; ctx.fill();
+  ctx.lineWidth = Math.max(0.8, 0.9 * u); ctx.strokeStyle = 'rgba(40,16,6,.85)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(px, pz - r * 0.55);
+  ctx.quadraticCurveTo(px + r * 0.42, pz + r * 0.1, px, pz + r * 0.66);
+  ctx.quadraticCurveTo(px - r * 0.42, pz + r * 0.1, px, pz - r * 0.55);
+  ctx.fillStyle = 'rgba(255,246,204,.82)'; ctx.fill();
+  ctx.restore();
+}
+
+/* 오두막 실내 기준표 — act1_cabin_interior_darkengine.ROOM · ANCHORS · BED (6.5×5.5m)
+ *  · 내벽 6.12×5.14 · 창(서벽) z −0.50..0.95 · 문(동벽) z 0.92..1.98 · 벽난로 (−1.95,−2.15) · 상자 (−0.15,−1.35)
+ *  · 침대 x 1.645..3.005 · z −2.56..−0.04 · 식탁 (−1.98,1.58) · 러그 (0.18,0.44) 2.92×2.06 */
+function mmCabinPlan(ctx, X, Z, sc, u, geo) {
+  var rx0 = -3.06, rx1 = 3.06, rz0 = -2.57, rz1 = 2.57;
+  var wallW = Math.max(3.1, 3.8 * u);
+  /* 1) 바깥 흙마당 힌트 — 문 앞 흙길 + 풀숲 포인트 */
+  mmRoad(ctx, [[3.1, 1.45], [4.6, 1.45], [5.3, 1.1]], 0.9, X, Z, sc, u, { min: 2.0 * u });
+  var gr = seeded(5150), gi, gx, gz;
+  for (gi = 0; gi < 36; gi++) {
+    gx = -4.3 + gr() * 8.6; gz = -3.4 + gr() * 7.0;
+    if (gx > rx0 - 0.28 && gx < rx1 + 0.28 && gz > rz0 - 0.28 && gz < rz1 + 0.28) continue;
+    var px = X(gx), pz = Z(gz);
+    /* 잔디 두돌 — 작은 풀숲 점(예전 큰 원 얼룩 제거) */
+    ctx.beginPath(); ctx.ellipse(px, pz, (0.15 + gr() * 0.12) * sc, (0.07 + gr() * 0.05) * sc, gr() * 3.14, 0, Math.PI * 2);
+    ctx.fillStyle = (gi % 3 === 0) ? 'rgba(108,132,82,.50)' : 'rgba(84,110,70,.36)'; ctx.fill();
+  }
+  /* 2) 마루 — 따뜻한 목판 + 판자 이음매 */
+  var fx0 = X(rx0), fx1 = X(rx1), fz0 = Z(rz0), fz1 = Z(rz1);
+  var fg = ctx.createLinearGradient(fx0, fz0, fx1, fz1);
+  fg.addColorStop(0, 'rgba(126,96,64,.44)'); fg.addColorStop(0.55, 'rgba(94,70,48,.40)'); fg.addColorStop(1, 'rgba(62,45,30,.44)');
+  ctx.fillStyle = fg; ctx.fillRect(fx0, fz0, fx1 - fx0, fz1 - fz0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(fx0, fz0, fx1 - fx0, fz1 - fz0); ctx.clip();
+  ctx.beginPath();
+  for (var bz = rz0 + 0.52; bz < rz1; bz += 0.52) { ctx.moveTo(fx0, Z(bz)); ctx.lineTo(fx1, Z(bz)); }
+  ctx.lineWidth = Math.max(0.7, 0.8 * u); ctx.strokeStyle = 'rgba(22,14,8,.34)'; ctx.stroke();
+  ctx.restore();
+  /* 3) 러그 — 붉은 직조 윤곽 + 마름모 문양 */
+  var rg = geo.rug || { x: 0.18, z: 0.44, w: 2.92, h: 2.06 };
+  var gx0 = X(rg.x - rg.w / 2), gz0 = Z(rg.z - rg.h / 2), gw = rg.w * sc, gh = rg.h * sc;
+  ctx.save();
+  ctx.fillStyle = 'rgba(132,44,34,.34)'; mmRoundRect(ctx, gx0, gz0, gw, gh, 1.6 * u); ctx.fill();
+  ctx.lineWidth = Math.max(0.8, 0.9 * u); ctx.strokeStyle = 'rgba(232,196,128,.46)'; mmRoundRect(ctx, gx0 + 1.4 * u, gz0 + 1.4 * u, gw - 2.8 * u, gh - 2.8 * u, 1.2 * u); ctx.stroke();
+  var rcx = X(rg.x), rcz = Z(rg.z), dw = gw * 0.21, dh = gh * 0.26;
+  ctx.beginPath(); ctx.moveTo(rcx, rcz - dh); ctx.lineTo(rcx + dw, rcz); ctx.lineTo(rcx, rcz + dh); ctx.lineTo(rcx - dw, rcz); ctx.closePath();
+  ctx.strokeStyle = 'rgba(240,208,140,.50)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(rcx, rcz - dh * 0.45); ctx.lineTo(rcx + dw * 0.45, rcz); ctx.lineTo(rcx, rcz + dh * 0.45); ctx.lineTo(rcx - dw * 0.45, rcz); ctx.closePath();
+  ctx.fillStyle = 'rgba(240,208,140,.36)'; ctx.fill();
+  ctx.restore();
+  /* 4) 벽난로 — 북벽 돌출 화덕 + 화염 글로우 */
+  var hx = geo.hearthX != null ? geo.hearthX : -1.95, hz = geo.hearthZ != null ? geo.hearthZ : -2.15;
+  var hw = 1.34, hd = 0.62;
+  var hpx0 = X(hx - hw / 2), hpz0 = Z(-2.57), hpx1 = X(hx + hw / 2), hpz1 = Z(-2.57 + hd);
+  ctx.save();
+  var hg = ctx.createLinearGradient(hpx0, hpz0, hpx0, hpz1);
+  hg.addColorStop(0, 'rgba(150,138,120,.88)'); hg.addColorStop(1, 'rgba(84,74,62,.90)');
+  ctx.fillStyle = hg; mmRoundRect(ctx, hpx0, hpz0, hpx1 - hpx0, hpz1 - hpz0, 1.4 * u); ctx.fill();
+  ctx.lineWidth = Math.max(1.1, 1.4 * u); ctx.strokeStyle = 'rgba(8,6,4,.88)'; ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, 0.8 * u); ctx.strokeStyle = 'rgba(240,226,192,.5)'; mmRoundRect(ctx, hpx0 + 1.2 * u, hpz0 + 1.2 * u, hpx1 - hpx0 - 2.4 * u, hpz1 - hpz0 - 2.4 * u, 1 * u); ctx.stroke();
+  mmFlame(ctx, X(hx), Z(hz - 0.18), Math.max(2.4 * u, 0.34 * sc), u);
+  ctx.restore();
+  /* 5) 침대 — 머리판·베개·붉은 이불(대각 해칭) */
+  var bx0 = X(1.645), bx1 = X(3.005), bz0 = Z(-2.56), bz1 = Z(-0.04);
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; mmRoundRect(ctx, bx0 + 1.2 * u, bz0 + 2 * u, bx1 - bx0, bz1 - bz0, 2 * u); ctx.fill();
+  var bg = ctx.createLinearGradient(bx0, bz0, bx1, bz1);
+  bg.addColorStop(0, 'rgba(196,180,150,.62)'); bg.addColorStop(0.3, 'rgba(150,132,104,.58)'); bg.addColorStop(1, 'rgba(104,80,58,.62)');
+  ctx.fillStyle = bg; mmRoundRect(ctx, bx0, bz0, bx1 - bx0, bz1 - bz0, 2 * u); ctx.fill();
+  ctx.lineWidth = Math.max(1.1, 1.35 * u); ctx.strokeStyle = 'rgba(8,6,4,.88)'; mmRoundRect(ctx, bx0, bz0, bx1 - bx0, bz1 - bz0, 2 * u); ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, 0.8 * u); ctx.strokeStyle = 'rgba(244,226,188,.60)'; mmRoundRect(ctx, bx0 + 1.1 * u, bz0 + 1.1 * u, bx1 - bx0 - 2.2 * u, bz1 - bz0 - 2.2 * u, 1.4 * u); ctx.stroke();
+  /* 머리판 + 베개 */
+  ctx.fillStyle = 'rgba(86,56,34,.86)'; ctx.fillRect(bx0, bz0, bx1 - bx0, Math.max(1.8 * u, 0.2 * sc));
+  ctx.fillStyle = 'rgba(238,226,200,.66)'; mmRoundRect(ctx, X(2.325 - 0.48), Z(-2.28), 0.96 * sc, 0.5 * sc, 2.4 * u); ctx.fill();
+  ctx.lineWidth = Math.max(0.7, 0.85 * u); ctx.strokeStyle = 'rgba(44,30,18,.72)'; mmRoundRect(ctx, X(2.325 - 0.48), Z(-2.28), 0.96 * sc, 0.5 * sc, 2.4 * u); ctx.stroke();
+  /* 붉은 이불 — 대각 해칭 + 금선 두 줄 */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(X(1.645), Z(-1.78), (3.005 - 1.645) * sc, (1.74) * sc); ctx.clip();
+  ctx.beginPath();
+  for (var dg = -4; dg < 8; dg++) { ctx.moveTo(bx0 + dg * 4 * u, Z(-1.78)); ctx.lineTo(bx0 + dg * 4 * u + 14 * u, Z(-0.04)); }
+  ctx.lineWidth = Math.max(0.7, 0.8 * u); ctx.strokeStyle = 'rgba(146,40,32,.42)'; ctx.stroke();
+  ctx.restore();
+  ctx.beginPath(); ctx.moveTo(bx0 + 1.4 * u, Z(-1.4)); ctx.lineTo(bx1 - 1.4 * u, Z(-1.4)); ctx.moveTo(bx0 + 1.4 * u, Z(-0.72)); ctx.lineTo(bx1 - 1.4 * u, Z(-0.72));
+  ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(228,190,110,.55)'; ctx.stroke();
+  ctx.restore();
+  /* 6) 상자(유품) — 따뜻한 목판 + 금속 띠 + 자물쇠 (목표 다이아는 painter 가 그 위에) */
+  var ch = geo.chest || { x: -0.15, z: -1.35 };
+  var cx0 = X(ch.x - 0.5), cz0 = Z(ch.z - 0.31), cw = 1.0 * sc, chh = 0.62 * sc;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.36)'; mmRoundRect(ctx, cx0 + 1.2 * u, cz0 + 1.8 * u, cw, chh, 1.6 * u); ctx.fill();
+  var cg = ctx.createLinearGradient(cx0, cz0, cx0, cz0 + chh);
+  cg.addColorStop(0, 'rgba(178,128,72,.95)'); cg.addColorStop(0.55, 'rgba(130,88,48,.95)'); cg.addColorStop(1, 'rgba(76,50,28,.95)');
+  ctx.fillStyle = cg; mmRoundRect(ctx, cx0, cz0, cw, chh, 1.6 * u); ctx.fill();
+  ctx.lineWidth = Math.max(1.1, 1.35 * u); ctx.strokeStyle = 'rgba(8,6,4,.92)'; mmRoundRect(ctx, cx0, cz0, cw, chh, 1.6 * u); ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, 0.8 * u); ctx.strokeStyle = 'rgba(246,214,142,.78)'; mmRoundRect(ctx, cx0 + 1.1 * u, cz0 + 1.1 * u, cw - 2.2 * u, chh - 2.2 * u, 1.1 * u); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(cx0 + cw * 0.30, cz0); ctx.lineTo(cx0 + cw * 0.30, cz0 + chh); ctx.moveTo(cx0 + cw * 0.70, cz0); ctx.lineTo(cx0 + cw * 0.70, cz0 + chh);
+  ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(250,220,150,.55)'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(cx0 + cw / 2, cz0 + chh * 0.56, Math.max(1.2 * u, 1.5 * u), 0, Math.PI * 2); ctx.fillStyle = '#f2d27e'; ctx.fill();
+  ctx.restore();
+  /* 7) 식탁 + 의자 + 촛불 */
+  var tx = geo.tableX != null ? geo.tableX : -1.98, tz = geo.tableZ != null ? geo.tableZ : 1.58;
+  var tw = 1.68 * sc, td = 0.78 * sc;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.34)'; mmRoundRect(ctx, X(tx - 0.84) + 1.2 * u, Z(tz - 0.39) + 1.8 * u, tw, td, 2.2 * u); ctx.fill();
+  var tg = ctx.createLinearGradient(X(tx - 0.84), Z(tz - 0.39), X(tx - 0.84), Z(tz + 0.39));
+  tg.addColorStop(0, 'rgba(160,118,74,.92)'); tg.addColorStop(1, 'rgba(92,64,40,.94)');
+  ctx.fillStyle = tg; mmRoundRect(ctx, X(tx - 0.84), Z(tz - 0.39), tw, td, 2.2 * u); ctx.fill();
+  ctx.lineWidth = Math.max(1.1, 1.3 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; mmRoundRect(ctx, X(tx - 0.84), Z(tz - 0.39), tw, td, 2.2 * u); ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, 0.8 * u); ctx.strokeStyle = 'rgba(244,222,176,.56)'; mmRoundRect(ctx, X(tx - 0.84) + 1.1 * u, Z(tz - 0.39) + 1.1 * u, tw - 2.2 * u, td - 2.2 * u, 1.4 * u); ctx.stroke();
+  /* 접시·양초 작은 점 */
+  ctx.beginPath(); ctx.arc(X(tx - 0.3), Z(tz - 0.1), Math.max(1.1 * u, 1.3 * u), 0, Math.PI * 2); ctx.fillStyle = 'rgba(236,224,196,.8)'; ctx.fill();
+  var px2 = X(tx + 0.04), pz2 = Z(tz + 0.06);
+  var cgl = ctx.createRadialGradient(px2, pz2, 0.3, px2, pz2, 4.5 * u);
+  cgl.addColorStop(0, 'rgba(255,224,140,.75)'); cgl.addColorStop(1, 'rgba(255,200,100,0)');
+  ctx.fillStyle = cgl; ctx.beginPath(); ctx.arc(px2, pz2, 4.5 * u, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(px2, pz2, Math.max(1.0 * u, 1.2 * u), 0, Math.PI * 2); ctx.fillStyle = '#ffe9a8'; ctx.fill();
+  /* 의자 2개 (남/북) */
+  [tz - 0.86, tz + 0.86].forEach(function (szz) {
+    ctx.beginPath(); ctx.arc(X(tx - 0.08), Z(szz), Math.max(2.0 * u, 0.27 * sc), 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(120,86,54,.9)'; ctx.fill();
+    ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.stroke();
+  });
+  ctx.restore();
+  /* 8) 방 벽 — 동벽 문(0.92..1.98) · 서벽 창(−0.50..0.95) */
+  var dSpan = (geo.door && geo.door.span) ? geo.door.span : 0.53;
+  var dz = (geo.door && geo.door.z != null) ? geo.door.z : 1.45;
+  mmWallRect(ctx, rx0, rz0, rx1, rz1, X, Z, u, { w: wallW, gaps: { e: [[dz - dSpan, dz + dSpan]], w: [[-0.50, 0.95]] }, step: 12 * u });
+  /* 창 — 서벽 유리(하늘빛) + 창살 3개 */
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(X(rx0), Z(-0.50)); ctx.lineTo(X(rx0), Z(0.95));
+  ctx.lineWidth = Math.max(1.8, 2.2 * u); ctx.strokeStyle = 'rgba(8,12,18,.85)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(X(rx0), Z(-0.50)); ctx.lineTo(X(rx0), Z(0.95));
+  ctx.lineWidth = Math.max(1.1, 1.4 * u); ctx.strokeStyle = 'rgba(150,196,226,.86)'; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(X(rx0), Z(0.0)); ctx.lineTo(X(rx0), Z(0.0));
+  for (var wz = -0.5 + 0.36; wz < 0.95; wz += 0.36) { ctx.moveTo(X(rx0) - 1.6 * u, Z(wz)); ctx.lineTo(X(rx0) + 1.6 * u, Z(wz)); }
+  ctx.lineWidth = Math.max(0.7, 0.85 * u); ctx.strokeStyle = 'rgba(30,44,58,.85)'; ctx.stroke();
+  ctx.restore();
+  /* 문 — 문틀 기둥 + 안쪽으로 열린 문짝 + 여닫이 호 */
+  ctx.save();
+  var dpx = X(rx1), dpz0 = Z(dz - dSpan), dpz1 = Z(dz + dSpan);
+  ctx.fillStyle = 'rgba(226,196,134,.92)';
+  ctx.fillRect(dpx - 1.9 * u, dpz0 - 1.9 * u, 3.8 * u, 3.8 * u);
+  ctx.fillRect(dpx - 1.9 * u, dpz1 - 1.9 * u, 3.8 * u, 3.8 * u);
+  ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(0.8, 0.9 * u);
+  ctx.strokeRect(dpx - 1.9 * u, dpz0 - 1.9 * u, 3.8 * u, 3.8 * u); ctx.strokeRect(dpx - 1.9 * u, dpz1 - 1.9 * u, 3.8 * u, 3.8 * u);
+  /* 문짝(안쪽으로 90° 열림) — 경첩은 남쪽(dpz1) */
+  var leafLen = (dpz1 - dpz0) * 0.96;
+  ctx.beginPath(); ctx.moveTo(dpx, dpz1); ctx.lineTo(dpx - leafLen, dpz1);
+  ctx.lineWidth = Math.max(1.6, 1.9 * u); ctx.strokeStyle = 'rgba(8,6,4,.88)'; ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(dpx, dpz1); ctx.lineTo(dpx - leafLen, dpz1);
+  ctx.lineWidth = Math.max(0.9, 1.1 * u); ctx.strokeStyle = 'rgba(226,190,120,.92)'; ctx.stroke();
+  ctx.beginPath(); ctx.arc(dpx, dpz1, leafLen, Math.PI, Math.PI * 1.5);
+  ctx.setLineDash([3 * u, 2.4 * u]); ctx.lineWidth = Math.max(0.7, 0.85 * u); ctx.strokeStyle = 'rgba(240,220,170,.6)'; ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
+/* 촌장집 실내 — 8.0×6.8m(±3.74 × ±3.14) · 촌장 책상 · 동벽 문 */
+function mmChiefPlan(ctx, X, Z, sc, u, geo) {
+  var rx0 = -3.74, rx1 = 3.74, rz0 = -3.14, rz1 = 3.14;
+  var wallW = Math.max(3.1, 3.8 * u);
+  var fx0 = X(rx0), fx1 = X(rx1), fz0 = Z(rz0), fz1 = Z(rz1);
+  var fg = ctx.createLinearGradient(fx0, fz0, fx1, fz1);
+  fg.addColorStop(0, 'rgba(120,94,64,.42)'); fg.addColorStop(0.55, 'rgba(92,70,48,.38)'); fg.addColorStop(1, 'rgba(58,43,30,.42)');
+  ctx.fillStyle = fg; ctx.fillRect(fx0, fz0, fx1 - fx0, fz1 - fz0);
+  ctx.save();
+  ctx.beginPath(); ctx.rect(fx0, fz0, fx1 - fx0, fz1 - fz0); ctx.clip();
+  ctx.beginPath();
+  for (var bz = rz0 + 0.55; bz < rz1; bz += 0.55) { ctx.moveTo(fx0, Z(bz)); ctx.lineTo(fx1, Z(bz)); }
+  ctx.lineWidth = Math.max(0.7, 0.8 * u); ctx.strokeStyle = 'rgba(22,14,8,.32)'; ctx.stroke();
+  ctx.restore();
+  /* 책상(촌장 자리) + 의자 + 책·촛불 */
+  var c = geo.chief || { x: 0.62, z: -2.60 };
+  var dx0 = X(c.x - 1.05), dz0 = Z(c.z - 0.42), dw = 2.1 * sc, dh = 0.84 * sc;
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,.34)'; mmRoundRect(ctx, dx0 + 1.2 * u, dz0 + 1.8 * u, dw, dh, 2 * u); ctx.fill();
+  var dg = ctx.createLinearGradient(dx0, dz0, dx0, dz0 + dh);
+  dg.addColorStop(0, 'rgba(160,116,70,.94)'); dg.addColorStop(1, 'rgba(88,60,36,.95)');
+  ctx.fillStyle = dg; mmRoundRect(ctx, dx0, dz0, dw, dh, 2 * u); ctx.fill();
+  ctx.lineWidth = Math.max(1.1, 1.3 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; mmRoundRect(ctx, dx0, dz0, dw, dh, 2 * u); ctx.stroke();
+  ctx.lineWidth = Math.max(0.6, 0.8 * u); ctx.strokeStyle = 'rgba(246,224,178,.58)'; mmRoundRect(ctx, dx0 + 1.1 * u, dz0 + 1.1 * u, dw - 2.2 * u, dh - 2.2 * u, 1.3 * u); ctx.stroke();
+  /* 책 · 편지 봉랍 */
+  ctx.fillStyle = 'rgba(214,196,160,.86)'; ctx.fillRect(X(c.x + 0.18), Z(c.z - 0.16), 0.46 * sc, 0.30 * sc);
+  ctx.strokeStyle = 'rgba(30,20,12,.8)'; ctx.lineWidth = Math.max(0.6, 0.7 * u); ctx.strokeRect(X(c.x + 0.18), Z(c.z - 0.16), 0.46 * sc, 0.30 * sc);
+  var spx = X(c.x - 0.55), spz = Z(c.z - 0.05);
+  ctx.beginPath(); ctx.arc(spx, spz, Math.max(1.1 * u, 1.4 * u), 0, Math.PI * 2); ctx.fillStyle = '#ffe9a8'; ctx.fill();
+  ctx.beginPath(); ctx.arc(X(c.x), Z(c.z + 0.72), Math.max(2.2 * u, 0.3 * sc), 0, Math.PI * 2); ctx.fillStyle = 'rgba(120,86,54,.9)'; ctx.fill();
+  ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.stroke();
+  /* 북벽 책장 2개 */
+  [[-3.05, -1.75], [-1.45, -0.25]].forEach(function (r) {
+    var sx = X(r[0]), sz = Z(-3.10), sw = (r[1] - r[0]) * sc, sh = 0.44 * sc;
+    ctx.fillStyle = 'rgba(102,70,42,.9)'; mmRoundRect(ctx, sx, sz, sw, sh, 1.2 * u); ctx.fill();
+    ctx.lineWidth = Math.max(0.9, 1.1 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; mmRoundRect(ctx, sx, sz, sw, sh, 1.2 * u); ctx.stroke();
+    ctx.beginPath(); for (var bx = sx + sw * 0.2; bx < sx + sw - 1.5 * u; bx += Math.max(2.2 * u, sw * 0.12)) { ctx.moveTo(bx, sz + 1.2 * u); ctx.lineTo(bx, sz + sh - 1.2 * u); }
+    ctx.lineWidth = Math.max(0.6, 0.75 * u); ctx.strokeStyle = 'rgba(232,208,160,.42)'; ctx.stroke();
+  });
+  ctx.restore();
+  /* 벽 + 동벽 문(1.515 ±0.55) */
+  var dz = (geo.door && geo.door.z != null) ? geo.door.z : 1.515;
+  mmWallRect(ctx, rx0, rz0, rx1, rz1, X, Z, u, { w: wallW, gaps: { e: [[dz - 0.56, dz + 0.56]] }, step: 12 * u });
+  ctx.save();
+  var dpx = X(rx1), dpz0 = Z(dz - 0.56), dpz1 = Z(dz + 0.56);
+  ctx.fillStyle = 'rgba(226,196,134,.92)';
+  ctx.fillRect(dpx - 1.9 * u, dpz0 - 1.9 * u, 3.8 * u, 3.8 * u); ctx.fillRect(dpx - 1.9 * u, dpz1 - 1.9 * u, 3.8 * u, 3.8 * u);
+  ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(0.8, 0.9 * u);
+  ctx.strokeRect(dpx - 1.9 * u, dpz0 - 1.9 * u, 3.8 * u, 3.8 * u); ctx.strokeRect(dpx - 1.9 * u, dpz1 - 1.9 * u, 3.8 * u, 3.8 * u);
+  ctx.restore();
+}
+
+/* 마을 야외 — 조약돌 광장 · 흙길 · 개울 · 오두막/대장간/촌장집 · 우물 · 모닥불 · 동쪽 성문 · 나무 */
+function mmVillagePlan(ctx, X, Z, sc, u, geo) {
+  var S = 1e9;
+  /* 1) 개울 (남서쪽) */
+  mmWater(ctx, [[-35, 21], [-27, 24], [-18, 27], [-11, 33], [-5, 43], [-1, 52]], 3.1, X, Z, sc, u);
+  /* 2) 광장 — 조약돌 원반 + 동심 고리 + 자갈 점 */
+  var pl = geo.plaza || { x: 0, z: 0.5, r: 12.5 };
+  var pcx = X(pl.x), pcz = Z(pl.z), pr = pl.r * sc;
+  if (pr > 2) {
+    ctx.save();
+    ctx.beginPath(); ctx.arc(pcx, pcz, pr, 0, Math.PI * 2);
+    var pg = ctx.createRadialGradient(pcx - pr * 0.3, pcz - pr * 0.34, pr * 0.08, pcx, pcz, pr);
+    pg.addColorStop(0, 'rgba(208,190,150,.80)'); pg.addColorStop(0.62, 'rgba(156,138,102,.74)'); pg.addColorStop(1, 'rgba(104,90,66,.72)');
+    ctx.fillStyle = pg; ctx.fill();
+    ctx.lineWidth = Math.max(1.4, 2.0 * u); ctx.strokeStyle = 'rgba(8,6,4,.86)'; ctx.stroke();
+    ctx.lineWidth = Math.max(0.7, 0.95 * u); ctx.strokeStyle = 'rgba(250,232,190,.55)'; ctx.beginPath(); ctx.arc(pcx, pcz, pr - 1.4 * u, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(pcx, pcz, pr * 0.68, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(40,28,14,.42)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(pcx, pcz, pr * 0.38, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(250,232,190,.36)'; ctx.stroke();
+    var sr = seeded(404);
+    for (var i = 0; i < 54; i++) {
+      var a = sr() * Math.PI * 2, rr = Math.sqrt(sr()) * pr * 0.9;
+      ctx.beginPath(); ctx.arc(pcx + Math.cos(a) * rr, pcz + Math.sin(a) * rr, (0.6 + sr() * 1.0) * u, 0, Math.PI * 2);
+      ctx.fillStyle = (i % 4 === 0) ? 'rgba(255,244,214,.36)' : 'rgba(28,20,10,.34)'; ctx.fill();
+    }
+    ctx.restore();
+  }
+  /* 3) 흙길 — 오두막 문 → 광장 → 동쪽 문, 갈래(대장간·촌장집·우물) */
+  if (geo.road) mmRoad(ctx, geo.road, 2.9, X, Z, sc, u);
+  if (geo.toForge) mmRoad(ctx, geo.toForge, 1.9, X, Z, sc, u);
+  if (geo.toChief) mmRoad(ctx, geo.toChief, 1.9, X, Z, sc, u);
+  if (geo.toWell) mmRoad(ctx, geo.toWell, 1.5, X, Z, sc, u);
+  /* 4) 건물들 */
+  if (geo.cabin) mmBuilding(ctx, geo.cabin.x, geo.cabin.z, 6.6, 5.8, X, Z, u);
+  if (geo.forge) {
+    mmBuilding(ctx, geo.forge.x, geo.forge.z, 5.8, 4.8, X, Z, u, { c0: 'rgba(130,104,84,.92)', c1: 'rgba(92,70,56,.92)', c2: 'rgba(48,34,28,.94)' });
+    mmFlame(ctx, X(geo.forge.x + 0.4), Z(geo.forge.z - 1.2), Math.max(2.2 * u, 0.42 * sc), u);
+  }
+  if (geo.chief) mmBuilding(ctx, geo.chief.x, geo.chief.z, 5.4, 4.3, X, Z, u, { c0: 'rgba(150,112,72,.92)', c1: 'rgba(106,76,48,.92)', c2: 'rgba(56,38,26,.94)' });
+  /* 5) 우물 — 원형 돌테 + 물빛 */
+  if (geo.well) {
+    var wx = X(geo.well.x), wz = Z(geo.well.z), wr = Math.max(3.2 * u, 1.5 * sc);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(wx, wz, wr + Math.max(1.4, 1.8 * u), 0, Math.PI * 2); ctx.fillStyle = 'rgba(8,6,4,.88)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(wx, wz, wr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(206,196,172,.92)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(wx, wz, wr * 0.62, 0, Math.PI * 2);
+    var wg = ctx.createRadialGradient(wx - wr * 0.2, wz - wr * 0.2, 0.4, wx, wz, wr * 0.62);
+    wg.addColorStop(0, '#9ad2f0'); wg.addColorStop(1, '#2e6a94');
+    ctx.fillStyle = wg; ctx.fill();
+    ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(8,14,20,.85)'; ctx.stroke();
+    ctx.restore();
+  }
+  /* 6) 모닥불(여신 성소 곁) */
+  if (geo.campfire) mmFlame(ctx, X(geo.campfire.x), Z(geo.campfire.z), Math.max(2.6 * u, 0.45 * sc), u);
+  /* 7) 동쪽 성문 — 문주 2개 + 바깥 울타리 */
+  if (geo.eastGate) {
+    var g = geo.eastGate, gx = X(g.x), gz = Z(g.z), nx = -g.dirZ, nz = g.dirX;
+    var hw = (g.halfW || 2.15);
+    ctx.save();
+    for (var sg = -1; sg <= 1; sg += 2) {
+      var postX = X(g.x + nx * hw * sg), postZ = Z(g.z + nz * hw * sg);
+      var esX = X(g.x + nx * (hw + 2.6) * sg), esZ = Z(g.z + nz * (hw + 2.6) * sg);
+      mmWallLine(ctx, g.x + nx * hw * sg, g.z + nz * hw * sg, g.x + nx * (hw + 2.4) * sg, g.z + nz * (hw + 2.4) * sg, X, Z, u, Math.max(2.4, 2.8 * u), { joints: false });
+      ctx.fillStyle = 'rgba(242,214,150,.95)';
+      var ps = Math.max(2.6, 3.0 * u);
+      ctx.fillRect(postX - ps, postZ - ps, ps * 2, ps * 2);
+      ctx.strokeStyle = 'rgba(8,6,4,.92)'; ctx.lineWidth = Math.max(0.8, 0.9 * u); ctx.strokeRect(postX - ps, postZ - ps, ps * 2, ps * 2);
+    }
+    /* 문 앞 통과선 (점선) */
+    ctx.beginPath(); ctx.moveTo(X(g.x + nx * hw), Z(g.z + nz * hw)); ctx.lineTo(X(g.x - nx * hw), Z(g.z - nz * hw));
+    ctx.setLineDash([3 * u, 2.6 * u]); ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(246,224,166,.55)'; ctx.stroke(); ctx.setLineDash([]);
+    ctx.restore();
+  }
+  /* 8) 마을 나무 — 시드 고정, 광장·길·건물 자리를 비운다 */
+  var tr = seeded(771), placed = [];
+  function nearXZ(x, z, list, r) {
+    for (var i = 0; i < list.length; i++) if (Math.hypot(x - list[i], z - list[i + 1]) < r) return true;
+    return false;
+  }
+  var avoid = [[pl.x, pl.z, pl.r + 4.5]];
+  if (geo.cabin) avoid.push([geo.cabin.x, geo.cabin.z, 6.0]);
+  if (geo.forge) avoid.push([geo.forge.x, geo.forge.z, 5.4]);
+  if (geo.chief) avoid.push([geo.chief.x, geo.chief.z, 5.2]);
+  if (geo.well) avoid.push([geo.well.x, geo.well.z, 3.2]);
+  var roadPts = geo.road || [];
+  for (var n = 0; n < 120 && placed.length < 46; n++) {
+    var tx = -32 + tr() * 64, tz = -30 + tr() * 56;
+    var ok = true;
+    for (var a2 = 0; a2 < avoid.length; a2++) if (Math.hypot(tx - avoid[a2][0], tz - avoid[a2][1]) < avoid[a2][2]) { ok = false; break; }
+    if (!ok) continue;
+    if (nearXZ(tx, tz, roadPts, 4.4)) continue;
+    if (placed.length && nearXZ(tx, tz, placed, 3.6)) continue;
+    placed.push(tx, tz);
+    mmTree(ctx, tx, tz, 1.25 + tr() * 0.7, X, Z, sc, u, tr() > 0.5 ? 'pine' : 'oak');
+  }
+}
+
+/* 동쪽 초보 사냥터 — 초원 입구 · 소나무 숲 언덕 · 낡은 망루 폐허 (2.6..133 × −30..28) */
+function mmEastPlan(ctx, X, Z, sc, u, geo) {
+  /* 구역 띠 — 은은한 초원·숲·폐허 바탕 톤 */
+  var b = geo.bounds || { minX: 2.6, maxX: 133, minZ: -30, maxZ: 28 };
+  var splits = geo.zoneSplit || [46, 92];
+  var band = [['rgba(108,128,84,.16)', b.minX, splits[0]], ['rgba(72,102,82,.18)', splits[0], splits[1]], ['rgba(120,116,108,.16)', splits[1], b.maxX]];
+  band.forEach(function (bd) {
+    ctx.fillStyle = bd[0]; ctx.fillRect(X(bd[1]), Z(b.minZ + 4), (bd[2] - bd[1]) * sc, (b.maxZ - b.minZ - 8) * sc);
+  });
+  /* 구역 경계 점선 */
+  ctx.save(); ctx.setLineDash([4 * u, 4 * u]); ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(236,222,190,.38)';
+  splits.forEach(function (sx) { ctx.beginPath(); ctx.moveTo(X(sx), Z(b.minZ + 4)); ctx.lineTo(X(sx), Z(b.maxZ - 4)); ctx.stroke(); });
+  ctx.restore();
+  /* 구역 외곽 울타리(초원 능선) — 둥근 점선 경계 */
+  ctx.save(); ctx.setLineDash([5 * u, 4 * u]); ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(232,218,186,.34)';
+  mmRoundRect(ctx, X(b.minX + 0.6), Z(b.minZ + 3.5), (b.maxX - b.minX - 1.2) * sc, (b.maxZ - b.minZ - 7) * sc, 7 * u); ctx.stroke(); ctx.restore();
+  /* 개울 + 나무다리 */
+  if (geo.stream) mmWater(ctx, geo.stream, 3.2, X, Z, sc, u);
+  if (geo.bridge) {
+    var br = geo.bridge, bx0 = X(br.x - br.len / 2), bx1 = X(br.x + br.len / 2), bz0 = Z(br.z - br.width / 2), bz1 = Z(br.z + br.width / 2);
+    ctx.fillStyle = 'rgba(176,132,84,.95)'; ctx.fillRect(bx0, bz0, bx1 - bx0, bz1 - bz0);
+    ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(1.0, 1.2 * u); ctx.strokeRect(bx0, bz0, bx1 - bx0, bz1 - bz0);
+    ctx.beginPath(); for (var px = bx0 + 2 * u; px < bx1; px += Math.max(2.4 * u, 0.6 * sc)) { ctx.moveTo(px, bz0); ctx.lineTo(px, bz1); }
+    ctx.lineWidth = Math.max(0.6, 0.7 * u); ctx.strokeStyle = 'rgba(40,24,12,.6)'; ctx.stroke();
+  }
+  /* 순례길 + 야영지 갈래길 */
+  if (geo.path) mmRoad(ctx, geo.path, 2.9, X, Z, sc, u);
+  if (geo.spur) mmRoad(ctx, geo.spur, 1.8, X, Z, sc, u);
+  /* 나무들 — LAYOUT.trees (소나무·참나무) */
+  if (geo.trees) for (var i = 0; i < geo.trees.length; i++) { var t = geo.trees[i]; mmTree(ctx, t.x, t.z, t.species === 'oak' ? 2.0 : 1.6, X, Z, sc, u, t.species); }
+  /* 야영지 — 안전지대 링 + 모닥불 + 천막 */
+  if (geo.camp) {
+    ctx.save(); ctx.beginPath(); ctx.arc(X(geo.camp.x), Z(geo.camp.z), 7.4 * sc, 0, Math.PI * 2);
+    ctx.setLineDash([3.4 * u, 3.2 * u]); ctx.lineWidth = Math.max(0.8, 0.95 * u); ctx.strokeStyle = 'rgba(246,220,150,.46)'; ctx.stroke(); ctx.restore();
+    mmFlame(ctx, X(geo.camp.x), Z(geo.camp.z), Math.max(2.6 * u, 0.9 * sc), u);
+  }
+  if (geo.tent) {
+    var tx = X(geo.tent.x), tz = Z(geo.tent.z), ts = Math.max(3 * u, 2.2 * sc);
+    ctx.save(); ctx.beginPath(); ctx.moveTo(tx, tz - ts); ctx.lineTo(tx + ts, tz + ts * 0.8); ctx.lineTo(tx - ts, tz + ts * 0.8); ctx.closePath();
+    ctx.fillStyle = 'rgba(140,96,60,.86)'; ctx.fill(); ctx.lineWidth = Math.max(0.9, 1.1 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.stroke(); ctx.restore();
+  }
+  /* 망루 폐허 — 원형 석조 탑 + 성벽 아치 + 기둥·화로 */
+  if (geo.tower) {
+    var twx = X(geo.tower.x), twz = Z(geo.tower.z), twr = Math.max(5 * u, geo.tower.r * sc);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(twx, twz, twr + Math.max(1.6, 2.2 * u), 0, Math.PI * 2); ctx.fillStyle = 'rgba(8,6,4,.88)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(twx, twz, twr, 0, Math.PI * 2); ctx.fillStyle = 'rgba(198,188,166,.92)'; ctx.fill();
+    ctx.beginPath(); ctx.arc(twx, twz, twr * 0.58, 0, Math.PI * 2); ctx.fillStyle = 'rgba(70,62,54,.92)'; ctx.fill();
+    ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(250,238,208,.55)'; ctx.stroke();
+    /* 흉벽 눈금 8개 */
+    ctx.beginPath();
+    for (var k = 0; k < 8; k++) { var a = k * Math.PI / 4; ctx.moveTo(twx + Math.cos(a) * twr * 0.66, twz + Math.sin(a) * twr * 0.66); ctx.lineTo(twx + Math.cos(a) * twr * 0.98, twz + Math.sin(a) * twr * 0.98); }
+    ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeStyle = 'rgba(24,18,12,.72)'; ctx.stroke();
+    ctx.restore();
+  }
+  if (geo.arch) {
+    var ax = X(geo.arch.x), az0 = Z(geo.arch.z - (geo.arch.half || 2.2)), az1 = Z(geo.arch.z + (geo.arch.half || 2.2));
+    var ps2 = Math.max(2.2, 2.6 * u);
+    [az0, az1].forEach(function (az) {
+      ctx.fillStyle = 'rgba(208,198,174,.95)'; ctx.fillRect(ax - ps2, az - ps2, ps2 * 2, ps2 * 2);
+      ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(0.8, 1.0 * u); ctx.strokeRect(ax - ps2, az - ps2, ps2 * 2, ps2 * 2);
+    });
+  }
+  if (geo.circles) {
+    for (var ci = 0; ci < geo.circles.length; ci++) {
+      var cc = geo.circles[ci], id = String(cc.id || '');
+      if (id.indexOf('tower') === 0 || id.indexOf('arch') === 0 || id.indexOf('bridge') === 0 || id.indexOf('gate') === 0) continue;
+      var qx = X(cc.x), qz = Z(cc.z), qr = Math.max(1.2 * u, (cc.r || 0.6) * sc * 0.8);
+      var fire = id.indexOf('campfire') === 0 || id.indexOf('brazier') === 0;
+      ctx.beginPath(); ctx.arc(qx, qz, qr + 0.8 * u, 0, Math.PI * 2); ctx.fillStyle = 'rgba(8,6,4,.82)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(qx, qz, qr, 0, Math.PI * 2); ctx.fillStyle = fire ? 'rgba(255,168,84,.95)' : 'rgba(196,186,164,.88)'; ctx.fill();
+    }
+  }
+  /* 서쪽 성문·포탈 · 동쪽 망루 출구 */
+  if (geo.gate) {
+    var gx = X(geo.gate.x), gz = Z(geo.gate.z), gs = Math.max(2.4, 2.8 * u);
+    ctx.save(); ctx.strokeStyle = 'rgba(246,224,166,.9)'; ctx.lineWidth = Math.max(1.0, 1.2 * u);
+    ctx.beginPath(); ctx.moveTo(gx - gs, gz - gs); ctx.lineTo(gx + gs, gz - gs); ctx.moveTo(gx - gs, gz + gs); ctx.lineTo(gx + gs, gz + gs); ctx.stroke(); ctx.restore();
+  }
+  if (geo.portal) {
+    var ptx = X(geo.portal.x), ptz = Z(geo.portal.z), prs = Math.max(1.8, 2.2 * u);
+    ctx.save(); ctx.beginPath(); ctx.arc(ptx, ptz, prs, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(130,190,246,.92)'; ctx.lineWidth = Math.max(1.0, 1.2 * u); ctx.stroke();
+    ctx.beginPath(); ctx.arc(ptx, ptz, prs * 0.45, 0, Math.PI * 2); ctx.fillStyle = 'rgba(150,204,250,.9)'; ctx.fill(); ctx.restore();
+  }
+}
+
+/* 노을 가도 · 성문 언덕길 — 굽이치는 길 + 강줄기 + 야영지 + 성문 */
+function mmRoadPlan(ctx, X, Z, sc, u, geo) {
+  var b = geo.bounds || { minX: 2.6, maxX: 173, minZ: -30, maxZ: 30 };
+  ctx.fillStyle = 'rgba(112,104,86,.14)'; ctx.fillRect(X(b.minX + 1), Z(b.minZ + 8), (b.maxX - b.minX - 2) * sc, (b.maxZ - b.minZ - 16) * sc);
+  if (geo.river) mmWater(ctx, geo.river, 4.6, X, Z, sc, u);
+  if (geo.path) mmRoad(ctx, geo.path, 3.2, X, Z, sc, u);
+  (geo.camps || []).forEach(function (c) {
+    ctx.save(); ctx.beginPath(); ctx.arc(X(c.x), Z(c.z), c.r * sc, 0, Math.PI * 2);
+    ctx.setLineDash([3.4 * u, 3.2 * u]); ctx.lineWidth = Math.max(0.8, 0.95 * u); ctx.strokeStyle = 'rgba(246,220,150,.42)'; ctx.stroke(); ctx.restore();
+    mmFlame(ctx, X(c.x), Z(c.z), Math.max(2.4 * u, 0.8 * sc), u);
+  });
+  if (geo.waypoint) {
+    var wx = X(geo.waypoint.x), wz = Z(geo.waypoint.z), wr = Math.max(2.6, 3.0 * u);
+    ctx.save(); ctx.translate(wx, wz); ctx.rotate(Math.PI / 4);
+    ctx.strokeStyle = 'rgba(140,196,250,.95)'; ctx.lineWidth = Math.max(1.0, 1.2 * u); ctx.strokeRect(-wr, -wr, wr * 2, wr * 2); ctx.restore();
+  }
+  if (geo.gate) {
+    var gx = X(geo.gate.x), gz = Z(geo.gate.z), gs = Math.max(3.2, 3.6 * u);
+    ctx.save(); ctx.fillStyle = 'rgba(222,196,132,.94)';
+    ctx.fillRect(gx - gs, gz - gs * 2.2, gs * 0.7, gs * 4.4); ctx.fillRect(gx + gs * 0.3, gz - gs * 2.2, gs * 0.7, gs * 4.4);
+    ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(0.8, 1.0 * u);
+    ctx.strokeRect(gx - gs, gz - gs * 2.2, gs * 0.7, gs * 4.4); ctx.strokeRect(gx + gs * 0.3, gz - gs * 2.2, gs * 0.7, gs * 4.4); ctx.restore();
+  }
+  /* 길가 수목 — 시드 고정 */
+  var tr = seeded(881), placed = [], path = geo.path || [];
+  function nearP(x, z, list, r) { for (var i = 0; i < list.length; i++) if (Math.hypot(x - list[i][0], z - list[i][1]) < r) return true; return false; }
+  for (var n = 0; n < 70 && placed.length < 26; n++) {
+    var tx = b.minX + 4 + tr() * (b.maxX - b.minX - 8), tz = b.minZ + 4 + tr() * (b.maxZ - b.minZ - 8);
+    if (nearP(tx, tz, path, 6.0)) continue;
+    if (geo.river && nearP(tx, tz, geo.river, 5.0)) continue;
+    if (placed.length && nearP(tx, tz, placed, 9.0)) continue;
+    placed.push([tx, tz]);
+    mmTree(ctx, tx, tz, 1.3 + tr() * 0.8, X, Z, sc, u, tr() > 0.5 ? 'pine' : 'oak');
+  }
+}
+
+/* 여관 · 우물 지하 · 던전 — 석조 방 경계 + 계단·사물 윤곽 */
+function mmRoomPlan(ctx, X, Z, sc, u, geo, kind) {
+  var b = geo.bounds || { minX: -5, maxX: 5, minZ: -4, maxZ: 4 };
+  var wallW = Math.max(3.0, 3.6 * u);
+  ctx.fillStyle = 'rgba(78,86,96,.30)'; ctx.fillRect(X(b.minX), Z(b.minZ), (b.maxX - b.minX) * sc, (b.maxZ - b.minZ) * sc);
+  /* 바닥 석판 격자 */
+  ctx.save();
+  ctx.beginPath(); ctx.rect(X(b.minX), Z(b.minZ), (b.maxX - b.minX) * sc, (b.maxZ - b.minZ) * sc); ctx.clip();
+  ctx.beginPath();
+  var step = 1.6;
+  for (var gx = Math.ceil(b.minX / step) * step; gx < b.maxX; gx += step) { ctx.moveTo(X(gx), Z(b.minZ)); ctx.lineTo(X(gx), Z(b.maxZ)); }
+  for (var gz = Math.ceil(b.minZ / step) * step; gz < b.maxZ; gz += step) { ctx.moveTo(X(b.minX), Z(gz)); ctx.lineTo(X(b.maxX), Z(gz)); }
+  ctx.lineWidth = Math.max(0.6, 0.75 * u); ctx.strokeStyle = 'rgba(206,196,170,.16)'; ctx.stroke();
+  ctx.restore();
+  mmWallRect(ctx, b.minX + 0.15, b.minZ + 0.15, b.maxX - 0.15, b.maxZ - 0.15, X, Z, u, { w: wallW, step: 12 * u });
+  function stairs(px, pz, wpx, hpx) { /* 계단 글리프 */
+    var x0 = X(px), y0 = Z(pz), n = 5;
+    ctx.save(); ctx.fillStyle = 'rgba(214,198,160,.86)';
+    for (var i = 0; i < n; i++) ctx.fillRect(x0 - wpx / 2 + i * (wpx / n), y0 - hpx / 2 + i * (hpx / n), wpx / n * 0.86, hpx / n * 0.86);
+    ctx.restore();
+  }
+  var g = geo.anchors || {};
+  if (kind === 'inn') {
+    if (geo.hatch) stairs(geo.hatch.x, geo.hatch.z, 7 * u, 7 * u);
+    if (geo.exit) { var ex = X(geo.exit.x), ez = Z(geo.exit.z); ctx.fillStyle = 'rgba(242,214,150,.95)'; ctx.fillRect(ex - 2 * u, ez - 2 * u, 4 * u, 4 * u); }
+  } else if (kind === 'well') {
+    if (g.ladder) stairs(g.ladder.x, g.ladder.z, 6 * u, 6 * u);
+    if (g.innStairs) stairs(g.innStairs.x, g.innStairs.z, 6 * u, 6 * u);
+    if (g.chest) { var cx2 = X(g.chest.x), cz2 = Z(g.chest.z); ctx.fillStyle = 'rgba(176,128,72,.94)'; ctx.fillRect(cx2 - 2.6 * u, cz2 - 2.0 * u, 5.2 * u, 4.0 * u); ctx.strokeStyle = 'rgba(8,6,4,.9)'; ctx.lineWidth = Math.max(0.8, 0.9 * u); ctx.strokeRect(cx2 - 2.6 * u, cz2 - 2.0 * u, 5.2 * u, 4.0 * u); }
+    if (g.ironDoor) { var ix = X(g.ironDoor.x), iz = Z(g.ironDoor.z); ctx.strokeStyle = 'rgba(150,196,250,.95)'; ctx.lineWidth = Math.max(1.2, 1.5 * u); ctx.strokeRect(ix - 2.4 * u, iz - 2.4 * u, 4.8 * u, 4.8 * u); }
+  } else if (kind === 'dungeon' && geo.door) {
+    var dx = X(geo.door.x), dz = Z(geo.door.z); ctx.fillStyle = 'rgba(150,196,250,.95)'; ctx.fillRect(dx - 2.4 * u, dz - 2.4 * u, 4.8 * u, 4.8 * u);
+  }
+}
+
+/* 미니맵 지형 오버레이 진입점 — 본편 paintMinimap 이 scene 을 넘겨 호출 */
+export function paintMinimapTerrain(ctx, S, scene) {
+  if (!ctx || !scene || !scene.sc || !scene.geo) return;
+  var c = scene.c, u = scene.u, sc = scene.sc, cx = scene.cx, cy = scene.cy;
+  function X(x) { return c + (x - cx) * sc; }
+  function Z(z) { return c + (z - cy) * sc; }
+  var kind = scene.geo.kind || scene.mode;
+  ctx.save();
+  try {
+    if (kind === 'cabin' || scene.mode === 'indoor') mmCabinPlan(ctx, X, Z, sc, u, scene.geo);
+    else if (kind === 'chief' || scene.mode === 'chief') mmChiefPlan(ctx, X, Z, sc, u, scene.geo);
+    else if (kind === 'village' || scene.mode === 'outdoor') mmVillagePlan(ctx, X, Z, sc, u, scene.geo);
+    else if (kind === 'east' || scene.mode === 'east') mmEastPlan(ctx, X, Z, sc, u, scene.geo);
+    else if (kind === 'road' || scene.mode === 'road') mmRoadPlan(ctx, X, Z, sc, u, scene.geo);
+    else mmRoomPlan(ctx, X, Z, sc, u, scene.geo, scene.mode);
+  } catch (e) {}
   ctx.restore();
 }
 
@@ -517,28 +1138,25 @@ export function mountHudV3(root, callbacks, options) {
   dom.setAttribute('data-hv3-root', '');
   dom.innerHTML =
     SVG_DEFS +
+    /* 2026-12-29 — 좌상단: 시안에서 추출한 투명 PNG 금속 프레임(hud-topleft-frame.png) 한 장을 맨 위에 씌우고,
+     *  그 구멍 뒤에 초상화(실제 주인공)·게이지 트랙/채색 텍스처를, 위에 숫자·Lv.1 텍스트를 % 좌표로 얹는다. */
     '<div class="hv3-status" data-hv3id="status">' +
       '<div class="hv3-lv" id="a1Emblem" aria-label="레벨">' +
-        '<span class="hv3-lv__frame" aria-hidden="true"></span>' +
         '<img class="hv3-lv__portrait" id="a1PortraitImg" alt="" draggable="false">' +
-        '<span class="hv3-lv__gloss" aria-hidden="true"></span>' +
-        '<i class="hv3-lv__rivet hv3-lv__rivet--n" aria-hidden="true"></i>' +
-        '<i class="hv3-lv__rivet hv3-lv__rivet--e" aria-hidden="true"></i>' +
-        '<i class="hv3-lv__rivet hv3-lv__rivet--s" aria-hidden="true"></i>' +
-        '<i class="hv3-lv__rivet hv3-lv__rivet--w" aria-hidden="true"></i>' +
+        '<span class="hv3-lv__vig" aria-hidden="true"></span>' +
+        '<div class="hv3-bars">' +
+          '<div class="hv3-bar hv3-bar--hp" id="barHp" role="progressbar" aria-label="체력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
+            '<div class="hv3-bar__inner"><i></i></div>' +
+          '</div>' +
+          '<div class="hv3-bar hv3-bar--mp" id="barMp" role="progressbar" aria-label="마나" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
+            '<div class="hv3-bar__inner"><i></i></div>' +
+          '</div>' +
+        '</div>' +
+        '<img class="hv3-lv__frame" id="a1LvFrame" src="' + HUD_TL_FRAME_SRC + '" alt="" aria-hidden="true" draggable="false">' +
+        '<b class="hv3-bar__val hv3-bar__val--hp" id="hv3HpVal">100 / 100</b>' +
+        '<b class="hv3-bar__val hv3-bar__val--mp" id="hv3MpVal">60 / 60</b>' +
+        '<em id="txtHp" class="hv3-sr"></em><em id="txtMp" class="hv3-sr"></em>' +
         '<span class="hv3-lv__text" id="a1LvBadge">Lv.1</span>' +
-      '</div>' +
-      '<div class="hv3-bars">' +
-        '<div class="hv3-bar hv3-bar--hp" id="barHp" role="progressbar" aria-label="체력" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<span class="hv3-bar__ico" aria-hidden="true">' + SHIELD_ICON + '</span>' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i><span class="hv3-bar__ticks" aria-hidden="true"></span></div>' +
-          '<b class="hv3-bar__val" id="hv3HpVal">100/100</b><em id="txtHp" class="hv3-sr"></em>' +
-        '</div>' +
-        '<div class="hv3-bar hv3-bar--mp" id="barMp" role="progressbar" aria-label="마나" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">' +
-          '<span class="hv3-bar__ico" aria-hidden="true">' + DROP_ICON + '</span>' +
-          '<div class="hv3-bar__track"></div><div class="hv3-bar__inner"><i></i><span class="hv3-bar__ticks" aria-hidden="true"></span></div>' +
-          '<b class="hv3-bar__val" id="hv3MpVal">60/60</b><em id="txtMp" class="hv3-sr"></em>' +
-        '</div>' +
       '</div>' +
     '</div>' +
     /* #54 좌상단 HP/MP 바 바로 오른쪽 — 《등불의 가호》 원형 링 (평소 숫자 없음 · 누르면 남은 분 팝오버) */
@@ -670,6 +1288,9 @@ export function mountHudV3(root, callbacks, options) {
     '</div>';
   host.appendChild(dom);
   dom.setAttribute('data-combat', 'combat');
+  /* 좌상단 게이지 채색 텍스처 — 모듈 상대 경로(import.meta.url) 로 CSS 변수에 꽂는다 */
+  dom.style.setProperty('--hv3-fill-hp', 'url("' + HUD_TL_FILL_HP + '")');
+  dom.style.setProperty('--hv3-fill-mp', 'url("' + HUD_TL_FILL_MP + '")');
 
   function $(id) { return dom.querySelector('#' + id); }
   var els = {
@@ -692,7 +1313,10 @@ export function mountHudV3(root, callbacks, options) {
     stick: $('a1Stick'), knob: $('a1StickKnob'), toast: $('hv3Toast'),
     buff: $('hv3Buff'), buffFg: $('hv3BuffFg'), buffPop: $('hv3BuffPop'), buffTime: $('hv3BuffTime'), buffName: $('hv3BuffName')
   };
-  ['barHp', 'barMp', 'barExp'].forEach(function (id) {
+  ['barHp', 'barMp'].forEach(function (id) {
+    var n = $(id); n.querySelector('i').style.clipPath = 'inset(0 100% 0 0)';
+  });
+  ['barExp'].forEach(function (id) {
     var n = $(id); n.querySelector('i').style.transform = 'scaleX(0)';
   });
 
@@ -726,7 +1350,7 @@ export function mountHudV3(root, callbacks, options) {
     var gEl = document.createElement('div');
     gEl.className = 'hv3-slotgrp';
     gEl.setAttribute('data-group', g.key);
-    gEl.innerHTML = '<span class="hv3-slotgrp__label" aria-hidden="true"><i class="hv3-slotgrp__arrow">↓</i>' + g.label + '</span>' +
+    gEl.innerHTML = '<span class="hv3-slotgrp__label" aria-hidden="true"><span class="hv3-slotgrp__pill"><i class="hv3-slotgrp__arrow">↓</i>' + g.label + '</span></span>' +
       '<span class="hv3-slotgrp__auto" aria-hidden="true">자동</span>' +
       '<div class="hv3-slotgrp__cells"><span class="hv3-slotgrp__ring" aria-hidden="true"></span></div>';
     els.slotRow.appendChild(gEl);
@@ -920,21 +1544,23 @@ export function mountHudV3(root, callbacks, options) {
     if (desk) {
       var u = Math.max(0.72, Math.min(1.25, Math.min(vw / 1344, vh / 756)));
       m.u = u;
-      /* #72 원형 앤틱 골드 초상화 메달 — 기존 팔각 53u 보다 +17% 큰 62u(얼굴이 프레임에 꽉 차게 확대 크롭) */
-      m.lvD = Math.round(62 * u);
-      m.lvFont = Math.round(22 * u);
-      m.lvBadgeH = Math.max(13, Math.round(m.lvD * 0.25));
-      m.lvBadgeFont = Math.max(10, Math.round(m.lvD * 0.185));
-      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);   /* 메달 하단에 걸치는 Lv.1 배지 돌출 */
+      /* #72+v2 원형 앤틱 골드 초상화 메달 — 2026-12-28 확정 시안 1:1 (74u · 4방향 다이아 세공 링 · 하단 Lv.1 명패) */
+      m.lvD = Math.round(74 * u);
+      m.lvBadgeH = Math.max(15, Math.round(m.lvD * 0.26));
+      m.lvBadgeFont = Math.max(8, Math.round(m.lvD * 0.138 * 10) / 10);   /* Lv.1 명패 세리프 — 시안 실측 0.138D */
+      m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);   /* 미니맵 상단 여백 계산용(시안 명패 돌출부) */
+      m.barValFont = Math.max(11, Math.round(m.lvD * 0.194));    /* HP/MP 수치 세리프 — 시안 실측 0.194D */
+      m.lvFont = m.barValFont;
       m.stLeft = Math.round(s.left + 24 * u);
       m.stTop = Math.round(s.top + 18 * u);
-      m.barW = Math.round(178 * u);
-      m.hpH = Math.max(12, Math.round(15 * u));
-      m.mpH = Math.max(11, Math.round(14 * u));
-      m.barGap = Math.max(3, Math.round(4 * u));
-      m.mmSize = Math.round(144 * u);
+      m.barW = Math.round(m.lvD * (HUD_TL_TIPK - 1) + Math.round(m.lvD * 0.10));   /* 화살촉 끝까지 = 3.355 lvD (시안 실측) */
+      m.hpH = Math.max(15, Math.round(m.lvD * 0.285)); /* 두께감 있는 루비 바 */
+      m.mpH = Math.max(14, Math.round(m.lvD * 0.265));
+      m.barGap = Math.max(3, Math.round(m.lvD * 0.085));
+      m.mmSize = Math.round(160 * u);
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.round(10 * u);      m.goldTop = Math.round(s.top + 23 * u);
+      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.max(6, Math.min(10, Math.round(9 * u)));   /* Lv.1 명패 아래 6~10px 여백 */
+      m.goldTop = Math.round(s.top + 23 * u);
       m.goldH = Math.round(29 * u);
       m.goldFont = Math.round(20 * u);
       m.goldIcon = Math.round(22 * u);
@@ -983,21 +1609,22 @@ export function mountHudV3(root, callbacks, options) {
     } else {
       var k = Math.max(0.88, Math.min(1.18, short / 390));
       m.u = k;
-      /* #72 원형 앤틱 골드 초상화 메달 — 기존 40k 보다 +17.5% 큰 47k */
-      m.lvD = Math.round(47 * k);
-      m.lvFont = Math.round(17 * k);
-      m.lvBadgeH = Math.max(12, Math.round(m.lvD * 0.25));
-      m.lvBadgeFont = Math.max(9, Math.round(m.lvD * 0.185));
+      /* #72+v2 원형 앤틱 골드 초상화 메달 — 2026-12-28 확정 시안 1:1 (47k→60k, 얼굴 꽉 차게 + 링·징 확대) */
+      m.lvD = Math.round(60 * k);
+      m.lvBadgeH = Math.max(14, Math.round(m.lvD * 0.26));
+      m.lvBadgeFont = Math.max(8, Math.round(m.lvD * 0.138 * 10) / 10);
       m.lvBadgeOver = Math.round(m.lvBadgeH * 0.42);
+      m.barValFont = Math.max(10, Math.round(m.lvD * 0.194));
+      m.lvFont = m.barValFont;
       m.stLeft = Math.round(s.left + 8 * k);
       m.stTop = Math.round(s.top + 8 * k);
-      m.barW = Math.round(Math.max(110, Math.min(150, 132 * k)));
-      m.hpH = Math.round(Math.max(13, 14 * k));
-      m.mpH = Math.round(Math.max(13, 14 * k));
-      m.barGap = Math.max(2, Math.round(3 * k));
-      m.mmSize = Math.round(98 * k);   /* 88 → 98 — 얇은 둥근 네모 경계선·실루엣이 읽히게 소폭 상향 */
+      m.barW = Math.round(m.lvD * (HUD_TL_TIPK - 1) + Math.round(m.lvD * 0.10));   /* 화살촉 끝까지 = 3.355 lvD (시안 실측) */
+      m.hpH = Math.round(Math.max(15, m.lvD * 0.285)); /* 60 → 17 — 두께감 있는 루비 바 */
+      m.mpH = Math.round(Math.max(14, m.lvD * 0.265)); /* 60 → 16 */
+      m.barGap = Math.max(3, Math.round(m.lvD * 0.085));
+      m.mmSize = Math.round(102 * k);   /* 98 → 102 — 지형·벽선·문 윤곽이 읽히는 크기 */
       m.mmLeft = m.stLeft;
-      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.round(8 * k);
+      m.mmTop = m.stTop + m.lvD + m.lvBadgeOver + Math.max(6, Math.min(10, Math.round(9 * k)));   /* Lv.1 명패 아래 6~10px 여백 */
       m.goldTop = Math.round(s.top + 4 * k);
       m.goldH = Math.round(25 * k);
       m.goldFont = Math.round(16 * k);
@@ -1040,7 +1667,7 @@ export function mountHudV3(root, callbacks, options) {
       m.potGap = Math.round(12 * k);
       m.potInner = Math.round(10 * k);
       m.slotSep = Math.round(8 * k);
-      m.slotLabelFont = Math.max(8, Math.round(8 * k));
+      m.slotLabelFont = Math.max(9, Math.round(9 * k));
       m.joyBase = Math.round(92 * k);
       m.buffSize = Math.round(Math.max(30, 30 * k));
       m.buffGap = Math.round(10 * k);
@@ -1093,32 +1720,19 @@ export function mountHudV3(root, callbacks, options) {
     m.atkCy = Math.round(vh - s.bottom - m.atkMarginB - m.atk / 2);
     metrics = m;
 
-    /* ① 좌상단 — 원형 앤틱 골드 초상화 메달 + 하단 작은 Lv.1 배지 + 슬림 루비/사파이어 HP/MP 바 (#72) */
-    els.status.style.left = m.stLeft + 'px';
-    els.status.style.top = m.stTop + 'px';
-    els.lv.style.width = m.lvD + 'px';
-    els.lv.style.height = m.lvD + 'px';
-    els.lv.style.fontSize = m.lvFont + 'px';
-    els.lv.style.setProperty('--lvb', m.lvBadgeOver + 'px');
-    els.lv.style.setProperty('--lvbh', m.lvBadgeH + 'px');
+    /* ① 좌상단 — 확정 시안 추출 투명 PNG 금속 프레임(980×323) + 실시간 초상화·게이지·숫자·Lv.1 (2026-12-29)
+     *    · stLeft/stTop = 메달 원(지름 lvD)의 좌상단 → 🐾 배지·가호 링 공식(getMetrics) 호환 유지.
+     *    · 프레임 상자는 원 좌상단보다 (CX−R, CY−R) 시안px 만큼 왼쪽·위로 걸쳐 있다(장식 끝 여백). */
+    var fsc = m.lvD / (2 * HUD_TL.R);
+    m.stW = m.lvD * (HUD_TL.W / (2 * HUD_TL.R));
+    m.stH = m.lvD * (HUD_TL.H / (2 * HUD_TL.R));
+    els.status.style.left = (m.stLeft - (HUD_TL.CX - HUD_TL.R) * fsc).toFixed(2) + 'px';
+    els.status.style.top = (m.stTop - (HUD_TL.CY - HUD_TL.R) * fsc).toFixed(2) + 'px';
+    els.status.style.width = m.stW.toFixed(2) + 'px';
+    els.status.style.height = m.stH.toFixed(2) + 'px';
     els.lv.style.setProperty('--lvbf', m.lvBadgeFont + 'px');
-    els.bars.style.width = m.barW + 'px';
-    els.bars.style.gap = m.barGap + 'px';
-    els.bars.style.marginLeft = (-Math.round(m.lvD * 0.10)) + 'px';
-    els.barHp.style.height = m.hpH + 'px';
-    els.barMp.style.height = m.mpH + 'px';
-    var tipHp = Math.round(m.hpH * 0.58), tipMp = Math.round(m.mpH * 0.58);
-    els.barHp.style.setProperty('--tip', tipHp + 'px');
-    els.barHp.style.setProperty('--tip2', Math.max(2, tipHp - 2) + 'px');
-    els.barMp.style.setProperty('--tip', tipMp + 'px');
-    els.barMp.style.setProperty('--tip2', Math.max(2, tipMp - 2) + 'px');
-    if (els.hpVal) els.hpVal.style.fontSize = Math.max(8, Math.round(m.hpH * 0.72)) + 'px';
-    if (els.mpVal) els.mpVal.style.fontSize = Math.max(8, Math.round(m.mpH * 0.72)) + 'px';
-    [els.barHp, els.barMp].forEach(function (bn, bi) {
-      if (!bn) return;
-      var ic = bn.querySelector('.hv3-bar__ico');
-      if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
-    });
+    if (els.hpVal) els.hpVal.style.fontSize = m.barValFont + 'px';
+    if (els.mpVal) els.mpVal.style.fontSize = m.barValFont + 'px';
 
     /* ① 오른쪽 — #54 《등불의 가호》 원형 링 (HP/MP 바 끝에서 ~14px · 팝오버는 링 아래)
      *  2026-12-28 — 🐾 강아지 배지(48px · 바 끝 +14px)가 보이면 가호 링은 그 오른쪽으로 비켜 앉는다(겹침 0). */
@@ -1126,7 +1740,10 @@ export function mountHudV3(root, callbacks, options) {
       var bsz = m.buffSize;
       var dkBadgeOn = false;
       try { var dkEl = document.getElementById('dkBadge'); dkBadgeOn = !!(dkEl && !dkEl.classList.contains('dk-hidden')); } catch (eDk) {}
-      var bl = Math.round(m.stLeft + m.lvD - 3 + m.barW + m.buffGap + (dkBadgeOn ? 48 + 10 : 0));
+      var barsRightT = m.stLeft + m.lvD - Math.round(m.lvD * 0.10) + m.barW;
+      var bl = dkBadgeOn
+        ? Math.round(barsRightT + 14 + 48 + 10)          /* 🐾 배지(바 끝 +14 · 48px) 오른쪽 10px */
+        : Math.round(barsRightT + Math.max(10, m.buffGap));
       var bt = Math.round(m.stTop + (m.lvD - bsz) / 2);
       m.buffLeft = bl; m.buffTop = bt; m.buffSize = bsz;
       els.buff.style.left = bl + 'px'; els.buff.style.top = bt + 'px';
@@ -1343,17 +1960,17 @@ export function mountHudV3(root, callbacks, options) {
   /* ── 상태 반영 ── */
   function renderHp() {
     var f = state.maxHp > 0 ? clamp(state.hp / state.maxHp, 0, 1) : 0;
-    els.barHp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
+    els.barHp.querySelector('i').style.clipPath = 'inset(0 ' + ((1 - f) * 100).toFixed(2) + '% 0 0)';
     els.barHp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtHp.textContent = 'HP ' + Math.ceil(state.hp) + ' / ' + Math.ceil(state.maxHp);
-    if (els.hpVal) els.hpVal.textContent = Math.ceil(state.hp) + '/' + Math.ceil(state.maxHp);
+    if (els.hpVal) els.hpVal.textContent = Math.ceil(state.hp) + ' / ' + Math.ceil(state.maxHp);
   }
   function renderMp() {
     var f = state.maxMp > 0 ? clamp(state.mp / state.maxMp, 0, 1) : 0;
-    els.barMp.querySelector('i').style.transform = 'scaleX(' + f.toFixed(3) + ')';
+    els.barMp.querySelector('i').style.clipPath = 'inset(0 ' + ((1 - f) * 100).toFixed(2) + '% 0 0)';
     els.barMp.setAttribute('aria-valuenow', String(Math.round(f * 100)));
     els.txtMp.textContent = 'MP ' + Math.floor(state.mp) + ' / ' + Math.ceil(state.maxMp);
-    if (els.mpVal) els.mpVal.textContent = Math.floor(state.mp) + '/' + Math.ceil(state.maxMp);
+    if (els.mpVal) els.mpVal.textContent = Math.floor(state.mp) + ' / ' + Math.ceil(state.maxMp);
   }
   function renderLevel() {
     els.lvText.textContent = 'Lv.' + state.level;
@@ -2262,6 +2879,8 @@ export function mountHudV3(root, callbacks, options) {
     setSlots: setSlots,
     setMinimapPainter: setMinimapPainter,
     setMinimapMode: setMinimapMode,
+    /* 지형 오버레이 — 본편 paintMinimap 이 실제 월드 좌표 변환·지형 데이터(scene)를 넘겨 호출 */
+    drawMinimapTerrain: function (ctx, S, scene) { try { paintMinimapTerrain(ctx, S, scene); } catch (e) {} return api; },
     setSkillIcons: setSkillIcons,
     drawMinimap: drawMinimap,
     getMinimapCanvas: function () { return els.minimapCv; },

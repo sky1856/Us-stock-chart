@@ -195,8 +195,21 @@ function totalDone() {
 /* ═══════════════════════════════════════════════════════════════════════════
    토스트 · 사운드 (기존 HUD 톤 재사용)
    ═══════════════════════════════════════════════════════════════════════════ */
+/* 2026-12-28 — 수령(획득) 팝업이 화면에 떠 있는 동안에는 토스트 가로줄을 겹쳐 띄우지 않는다.
+   (광장 여신 《여신의 등불》 수령 팝업 위로 「마을 복구 — 우물 · 가로등」 가로줄이 쌓이던 중복 알림 차단) */
+function receivePopupOpen() {
+  try {
+    var ids = ['a1ItemPop', 'a1RelicPop', 'a1SkillBookPop', 'a1LetterPop'];
+    for (var i = 0; i < ids.length; i++) {
+      var p = doc && doc.getElementById(ids[i]);
+      if (p && !p.classList.contains('a1-hidden')) return true;
+    }
+  } catch (e) { /* noop */ }
+  return false;
+}
 function toast(text) {
   try {
+    if (receivePopupOpen()) return;
     var host = doc && doc.getElementById('a1Toast');
     if (!host) return;
     var d = doc.createElement('div');

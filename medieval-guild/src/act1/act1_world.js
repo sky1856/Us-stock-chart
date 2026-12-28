@@ -1731,20 +1731,66 @@
   }
 
   function makeMarkTexture(ch) {
-    var cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    /* 2026-12-28 — 오두막 상자 등 목표 위 부유 마크: 주변 3D 퀄리티에 어울리는 앤틱 골드 세공 '!' 엠블럼.
+     *  · 다크 에스프레소 로젠지(마름모꼬리) 판 + 앤틱 골드 베벨 테 + 상하 다이아 핀 + 금빛 세공 글리프
+     *  · 미묘한 금빛 글로우(베이크) — 스프라이트 자체의 상하 부유·명멸은 updateQuestGuide 가 담당 */
+    var cv = document.createElement('canvas'); cv.width = cv.height = 192;
     var c2 = cv.getContext('2d');
-    var g = c2.createRadialGradient(64, 62, 6, 64, 62, 60);
-    g.addColorStop(0, 'rgba(255,214,120,0.42)');
-    g.addColorStop(0.6, 'rgba(255,190,90,0.14)');
-    g.addColorStop(1, 'rgba(255,170,60,0)');
-    c2.fillStyle = g; c2.fillRect(0, 0, 128, 128);
-    c2.font = '900 86px "Noto Serif KR", Georgia, "Times New Roman", serif';
-    c2.textAlign = 'center'; c2.textBaseline = 'middle';
-    c2.lineJoin = 'round';
-    c2.lineWidth = 12; c2.strokeStyle = 'rgba(24,14,6,0.92)'; c2.strokeText(ch, 64, 68);
-    var lg = c2.createLinearGradient(0, 18, 0, 112);
-    lg.addColorStop(0, '#fff3c8'); lg.addColorStop(0.55, '#f2cf7a'); lg.addColorStop(1, '#d69a3a');
-    c2.fillStyle = lg; c2.fillText(ch, 64, 68);
+    var cx = 96, cy = 96;
+    /* 1) 은은한 금빛 글로우 */
+    var gl = c2.createRadialGradient(cx, cy, 8, cx, cy, 94);
+    gl.addColorStop(0, 'rgba(255,206,112,0.46)'); gl.addColorStop(0.55, 'rgba(250,186,86,0.16)'); gl.addColorStop(1, 'rgba(240,170,60,0)');
+    c2.fillStyle = gl; c2.fillRect(0, 0, 192, 192);
+    /* 2) 로젠지 판(위아래 뾰족한 8각 카르투슈) — 다크 에스프레소 + 앤틱 골드 베벨 테 */
+    function lozenge(r, w, h) {
+      c2.beginPath(); c2.moveTo(cx, cy - h); c2.lineTo(cx + w, cy - h + r); c2.lineTo(cx + w, cy + h - r);
+      c2.lineTo(cx, cy + h); c2.lineTo(cx - w, cy + h - r); c2.lineTo(cx - w, cy - h + r); c2.closePath();
+    }
+    var goldGrad = c2.createLinearGradient(0, 14, 0, 178);
+    goldGrad.addColorStop(0, '#ffeab4'); goldGrad.addColorStop(0.24, '#f1c56a'); goldGrad.addColorStop(0.52, '#c88f37');
+    goldGrad.addColorStop(0.80, '#8a571c'); goldGrad.addColorStop(1, '#472a0c');
+    lozenge(22, 50, 85); c2.fillStyle = 'rgba(6,4,2,0.72)'; c2.fill();
+    lozenge(22, 46, 80); c2.fillStyle = goldGrad; c2.fill();
+    c2.lineWidth = 3; c2.strokeStyle = 'rgba(14,8,4,0.96)'; c2.stroke();
+    lozenge(18, 38, 72);
+    var bed = c2.createLinearGradient(0, 24, 0, 168);
+    bed.addColorStop(0, '#2a1a0d'); bed.addColorStop(0.5, '#170e07'); bed.addColorStop(1, '#080504');
+    c2.fillStyle = bed; c2.fill(); c2.lineWidth = 1.8; c2.strokeStyle = 'rgba(10,6,3,0.98)'; c2.stroke();
+    lozenge(16, 32, 62); c2.lineWidth = 1.3; c2.strokeStyle = 'rgba(255,218,146,0.70)'; c2.stroke();
+    /* 3) 상하 다이아 핀 + 좌우 작은 징 */
+    function stud(x, y, r) {
+      c2.save(); c2.translate(x, y); c2.rotate(Math.PI / 4);
+      c2.fillStyle = 'rgba(10,6,3,0.9)'; c2.fillRect(-r - 1.6, -r - 1.6, (r + 1.6) * 2, (r + 1.6) * 2);
+      var sg = c2.createLinearGradient(-r, -r, r, r); sg.addColorStop(0, '#fff7dc'); sg.addColorStop(0.5, '#ecc172'); sg.addColorStop(1, '#8a5c24');
+      c2.fillStyle = sg; c2.fillRect(-r, -r, r * 2, r * 2);
+      c2.fillStyle = 'rgba(255,248,220,0.85)'; c2.fillRect(-r * 0.42, -r * 0.42, r * 0.84, r * 0.84);
+      c2.restore();
+    }
+    stud(cx, cy - 82, 5.6); stud(cx, cy + 82, 5.6); stud(cx - 47, cy, 3.6); stud(cx + 47, cy, 3.6);
+    /* 4) 글리프 — '!' 는 도형(원뿔대 + 다이아 점), '?' 는 세리프 글꼴 */
+    var glyphGrad = c2.createLinearGradient(0, 34, 0, 166);
+    glyphGrad.addColorStop(0, '#fff1bc'); glyphGrad.addColorStop(0.34, '#f4cb6e'); glyphGrad.addColorStop(0.68, '#cd933b'); glyphGrad.addColorStop(1, '#87561f');
+    c2.lineJoin = 'round'; c2.lineCap = 'round';
+    if (ch === '!') {
+      c2.beginPath();
+      c2.moveTo(84, 48); c2.quadraticCurveTo(84, 36, 96, 36); c2.quadraticCurveTo(108, 36, 108, 48);
+      c2.lineTo(102.5, 114); c2.quadraticCurveTo(102, 122, 96, 122); c2.quadraticCurveTo(90, 122, 89.5, 114);
+      c2.closePath();
+      c2.lineWidth = 8; c2.strokeStyle = 'rgba(12,7,3,0.95)'; c2.stroke();
+      c2.fillStyle = glyphGrad; c2.fill();
+      c2.lineWidth = 2.2; c2.strokeStyle = 'rgba(255,244,206,0.60)'; c2.stroke();
+      c2.beginPath(); c2.moveTo(89.5, 48); c2.lineTo(93.5, 111); c2.lineWidth = 2.4; c2.strokeStyle = 'rgba(255,252,236,0.72)'; c2.stroke();
+      c2.save(); c2.translate(cx, 144); c2.rotate(Math.PI / 4);
+      c2.fillStyle = 'rgba(12,7,3,0.95)'; c2.fillRect(-13.2, -13.2, 26.4, 26.4);
+      c2.fillStyle = glyphGrad; c2.fillRect(-10.8, -10.8, 21.6, 21.6);
+      c2.fillStyle = 'rgba(255,252,236,0.8)'; c2.fillRect(-5.6, -5.6, 8.2, 8.2);
+      c2.restore();
+    } else {
+      c2.font = '900 100px "Noto Serif KR", Georgia, "Times New Roman", serif';
+      c2.textAlign = 'center'; c2.textBaseline = 'middle';
+      c2.lineWidth = 10; c2.strokeStyle = 'rgba(12,7,3,0.95)'; c2.strokeText(ch, cx, cy + 4);
+      c2.fillStyle = glyphGrad; c2.fillText(ch, cx, cy + 4);
+    }
     var t = new THREE.CanvasTexture(cv); t.needsUpdate = true; return t;
   }
 
@@ -1920,12 +1966,12 @@
       var spr = active.sprites[m], item = mk[m];
       if (!item) { spr.visible = false; continue; }
       var gy = indoor ? 0 : groundFn(item.x, item.z);
-      spr.position.set(item.x, gy + item.y + Math.sin(t * 2.4 + m * 1.7) * 0.07, item.z);
+      spr.position.set(item.x, gy + item.y + Math.sin(t * 2.4 + m * 1.7) * 0.085, item.z);   /* 상하 부유 — 앤틱 골드 엠블럼 */
       var tex = GUIDE.tex[item.tex === 'ask' ? 'ask' : 'bang'];
       if (spr.material.map !== tex) { spr.material.map = tex; spr.material.needsUpdate = true; }
-      var sc = item.tex === 'ask' ? 0.8 : 0.6;
+      var sc = item.tex === 'ask' ? 0.82 : 0.68;
       spr.scale.set(sc, sc, 1);
-      spr.material.opacity = 0.86 + 0.14 * Math.sin(t * 2.8 + m);
+      spr.material.opacity = 0.93 + 0.07 * Math.sin(t * 2.8 + m);
       spr.visible = true; shown++;
     }
     GUIDE.debug = {

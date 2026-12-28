@@ -175,7 +175,7 @@ def hero_pos(pg):
 
 def shot(pg, name):
     path = os.path.join(SHOT_DIR, name + '.png')
-    pg.screenshot(path=path)
+    pg.screenshot(path=path, timeout=90000)
     return path
 
 
@@ -254,6 +254,12 @@ def run_class(browser, base, cls, do_greatsword=False):
         pg.wait_for_function("() => window.A1.debugState().mode === 'outdoor'", timeout=20000, polling=200)
     except Exception:
         pass
+    try:
+        pg.wait_for_function("() => { const v = window.Act1World && window.Act1World.villageInfo ? window.Act1World.villageInfo() : null; return !!(v && v.ready); }", timeout=45000, polling=400)
+    except Exception:
+        pass
+    pg.wait_for_timeout(600)
+    close_popups(pg)
     goto_plaza(pg, dx=-5.5, dz=1.5)
     pg.wait_for_timeout(1300)
     s_v = snap(pg)
@@ -262,7 +268,7 @@ def run_class(browser, base, cls, do_greatsword=False):
     ent_v = [e for e in (s_v.get('sheath') or {}).get('entries', []) if e.get('on')]
     add('[%s] 고향 마을 정지 — 수납 유지 · clip %s · combatUiWant %s' % (cls, s_v['clip'], s_v['combatUiWant']),
         s_v['mode'] == 'outdoor' and s_v['sheath']['on'] and len(ent_v) >= 1 and s_v['combatUiWant'] is False,
-        json.dumps({'clip': s_v['clip'], 'stand': s_v['stand'], 'entries': ent_v, 'switches': s_v['sheath']['switches']}, ensure_ascii=False))
+        json.dumps({'mode': s_v['mode'], 'combatUiWant': s_v['combatUiWant'], 'on': s_v['sheath']['on'], 'clip': s_v['clip'], 'stand': s_v['stand'], 'entries': ent_v}, ensure_ascii=False))
 
     # 이동 중 수납 유지 (마을 달리기)
     pg.evaluate("() => window.A1.setMoveVector(1, 0)")

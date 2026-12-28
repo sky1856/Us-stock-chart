@@ -967,7 +967,27 @@
     return S.mats.rustIron >= c.mats.rustIron && S.mats.roughLeather >= c.mats.roughLeather && S.gold >= c.gold;
   };
 
+  /* ------------------------------------------------------ 토스트 — 2026-12-28 수령 팝업 단일 고지
+   *  박지훈 님: "유물 얻고나서 뒤에 유물얻었습니다 하면서 가로줄 여러게 뜨던데" · "그거 촌스러워" · "유품 팝업하면 끝이지"
+   *  · 1회 획득 = 모던 수령 팝업(#a1ItemPop · #a1RelicPop · #a1SkillBookPop · #a1LetterPop) 1회만.
+   *  · 수령 팝업이 열리는 순간 이미 떠 있던 획득 잡음 토스트(촌장 대사·여신 강림 안내)는 회수하고,
+   *    팝업이 떠 있는 동안 발생하는 레거시 토스트(유품 받음·퀘스트 완료·점화 해금·기본 공격 활성화 등)는
+   *    팝업이 이미 같은 내용을 알리므로 띄우지 않는다 → 가로줄 중복 0건. */
+  var RECEIVE_POP_IDS = ['a1ItemPop', 'a1RelicPop', 'a1SkillBookPop', 'a1LetterPop'];
+  function receivePopupOpen() {
+    for (var i = 0; i < RECEIVE_POP_IDS.length; i++) {
+      var p = el(RECEIVE_POP_IDS[i]);
+      if (p && !p.classList.contains('a1-hidden')) return true;
+    }
+    return false;
+  }
+  function clearToasts() {
+    var host = el('a1Toast');
+    if (!host) return;
+    while (host.firstChild) host.removeChild(host.firstChild);
+  }
   function toast(html) {
+    if (receivePopupOpen()) return;   /* 수령 팝업이 획득을 알리는 중 — 중복 가로줄 금지 */
     var d = document.createElement('div');
     d.className = 'a1-toast a1-glass';
     d.innerHTML = html;   /* 미니멀 SVG 아이콘 + 한글 — OS 이모지 0 */
@@ -1247,13 +1267,14 @@
 
   /* ------------------------------------------------------ 퀘스트 (#55 1막 메인 10단계)
    *  idx 0 상자 → 1 편지 → 2 빛기둥 → 3 들짐승 → 4 화덕 길 → 5 고블린 → 6 유품 연마 → 7 망루 실종 → 8 정찰대장 → 9 최종 보고 */
-  function questProgress(idx, n) {
+  function questProgress(idx, n, silent) {
     var q = S.quest[idx], cfg = CFG.QUESTS[idx];
     if (!q || !cfg || q.done) return;
     q.count += (n || 1);
     if (q.count >= cfg.target) {
       q.done = true;
-      toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.title);
+      /* silent=true — 수령 팝업이 획득을 이미 알렸으므로 「퀘스트 완료」 가로줄을 겹쳐 띄우지 않는다 */
+      if (!silent) toast(icoSvg('scroll') + ' 퀘스트 완료 — ' + cfg.title);
       if (idx === 0) { gainExp(12); }
       if (idx === 1) { gainExp(20); }
       if (idx === 2) { gainExp(30); }
@@ -1516,6 +1537,7 @@
     el('popDesc').textContent = h.desc;
     var pop = el('a1ItemPop');
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 팝업이 열리면 남아 있던 토스트 가로줄은 즉시 회수 — 모던 팝업 1회만 */
     var ok = el('popOk');
     var handler = function () {
       ok.removeEventListener('click', handler);
@@ -1649,13 +1671,13 @@
     grantGear(heirloomItem());   // 무기 슬롯이 비어 있으면 자동 장착(가방·스탯·3D 손 반영), 이미 차 있으면 가방 보관
     /* 2026-12-27 — 싼 단발 전자음(pickup 660→990Hz) → 다크 판타지 획득 사운드(heirloom: 저음 드론 + 5도·옥타브 하프 아르페지오 + 종 + 고역 잔향) */
     sfx('heirloom');
-    questProgress(0, 1);
-    toast(icoSvg(classIco()) + ' 아버지의 유품을 받아 들었다 — ' + CFG.HEIRLOOM[S.classId][0].name);
-    /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 */
+    /* 2026-12-28 — 모던 유품 팝업이 이미 획득을 알린다. 뒤따르던 레거시 토스트 3줄
+     *  (아버지의 유품을 받아 들었다 · 기본 공격 활성화 · 퀘스트 완료 — 오두막의 참나무 상자) 삭제 → "유품 팝업하면 끝" */
+    questProgress(0, 1, true);
+    /* ① 오두막 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화 (HUD 반영만, 토스트 없음) */
     if (!S.unlocked.attack) {
       S.unlocked.attack = true;
       syncSkillHud();
-      toast(icoSvg('sword') + ' 기본 공격 활성화 — 큰 원을 누르면 아버지의 유품으로 벤다');
     }
     INDOOR_STATE.chestDone = true;
     /* 다크엔진 실내 유품 상자 — setChestOpen(1) 로 뚜껑이 활짝 열리고 유품 빛기둥이 쏟아진다 */
@@ -2266,6 +2288,7 @@
     if (el('letterTier')) el('letterTier').textContent = L.tier;
     if (el('letterDesc')) el('letterDesc').textContent = L.desc;
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 편지 수령 팝업이 열리면 직전 촌장 대사 토스트 가로줄 회수 — 팝업 1회만 */
     LETTER_POP.open = true;
     if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
     A1.letterOpen = true;
@@ -2280,10 +2303,10 @@
     if (CHIEF_STATE.letterDone) return;
     CHIEF_STATE.letterDone = true;
     S.letter = true;
-    questProgress(1, 1);   /* #55 2단계 「촌장님께 온 편지」 완료 */
+    /* 2026-12-28 — 편지 수령 팝업이 알렸다 → 퀘스트 완료·편지 받음 토스트 2줄 삭제(팝업 1회로 끝) */
+    questProgress(1, 1, true);   /* #55 2단계 「촌장님께 온 편지」 완료 */
     if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
     sfx('level');
-    toast(icoSvg('lantern') + ' 「아버지의 편지」를 받았다 — 촌장님의 말씀을 더 들어 보자');
     A1.updateHud();
     /* ② 이어서 촌장님: “아버지가 너에게 남긴 마지막 기술서다” → 기본 기술서 수령 → 9시 주력 스킬 해금·등록 */
     if (!S.unlocked.skillBook) openSkillBookPopup();
@@ -2420,7 +2443,9 @@
    *    assets/video/goddess-descent.mp4 를 재생한다. */
   var GODDESS_FX = {
     active: false, source: null, hookError: null, blessings: 0, lastBlessingAt: 0,
-    autoPlayed: false, autoSeen: false, autoSkipped: false, descents: 0, lastDescentSrc: null
+    autoPlayed: false, autoSeen: false, autoSkipped: false, descents: 0, lastDescentSrc: null,
+    /* 2026-12-28 — 강림 영상 시작 직전 플레이어 자리(광장 성소 앞). 영상 종료 후 이 자리에 그대로 선다 */
+    startPos: null, pinned: null
   };
   function goddessAwakened() { return !!(S.goddess && S.goddess.awakened); }
   function goddessBuffRemainMs() {
@@ -2478,9 +2503,44 @@
       return true;
     } catch (err) { fallback(err); return false; }
   }
+  /* 2026-12-28 — 초코여신 강림 영상 종료 직후 자리 고정.
+   *  버그: 영상이 끝나면 오두막 침대(기상 시퀀스)로 되돌아갔다 — 원인은 영상 종료 직후 페이지가 다시 로드(실기기 재로드)됐을 때
+   *        부트가 저장된 위치를 무시하고 오두막 침대 기상(mode=new 는 저장까지 삭제)으로 떨어지던 것.
+   *  이 함수는 강림 완료 시점에 한 번 더 자리를 보장한다:
+   *    · 이미 마을(outdoor)에 서 있으면 위치를 건드리지 않는다 — "영상 시작 직전 위치 그대로".
+   *    · 어떤 이유로든 실내·다른 존·기상 상태로 떨어져 있으면 광장 성소 앞 안전 좌표로 되돌린다(오두막 침대로는 절대 귀환 0). */
+  function pinShrineStandAfterDescent() {
+    var fromMode = A1.mode;
+    var P = CFG.PILLAR || { x: 0, z: 0.5 };
+    var sp = GODDESS_FX.startPos;
+    var hasSp = !!(sp && isFinite(sp.x) && isFinite(sp.z));
+    var tx = hasSp ? sp.x : (P.x + 1.2), tz = hasSp ? sp.z : (P.z + 1.7);
+    var ty = (sp && isFinite(sp.yaw)) ? sp.yaw : Math.PI;
+    if (A1.mode === 'outdoor' && !WAKE.active) return { pinned: false, x: player.x, z: player.z, yaw: player.yaw };
+    if (WAKE.active) { try { finishWake('goddess'); } catch (e0) {} }
+    if (isNewZoneMode(A1.mode)) {
+      try { enterZoneDirect('village', { x: tx, z: tz, yaw: ty, spawnTag: 'goddess_descent_end' }, { zoneName: '작은 고향 마을', zoneSub: '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전' }); } catch (e1) {}
+    } else {
+      try { WORLD.exitToOutdoor(player.group); } catch (e2) {}
+      if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.scene); } catch (e3) {} }
+      A1.mode = 'outdoor'; A1.doorOpening = false;
+      var zm = zoneMetaForRestore('village');
+      setZone('village', zm.name, zm.sub);
+    }
+    player.x = tx; player.z = tz; player.yaw = ty;
+    try {
+      player.group.rotation.order = 'YXZ';
+      player.group.rotation.set(0, ty, 0);
+      player.group.position.set(tx, (A1.mode === 'outdoor' && WORLD.groundY) ? WORLD.groundY(tx, tz) : 0, tz);
+      player.group.rotation.order = 'XYZ';
+    } catch (e4) {}
+    GODDESS_FX.pinned = { at: nowMs(), x: Math.round(tx * 100) / 100, z: Math.round(tz * 100) / 100, fromMode: fromMode };
+    return { pinned: true, x: tx, z: tz, yaw: ty, fromMode: fromMode };
+  }
   function finishGoddessDescent(ok) {
     if (goddessAwakened()) return;
     S.goddess.awakened = true;
+    pinShrineStandAfterDescent();   /* 2026-12-28 — 영상이 끝나도 광장 성소 앞 그 자리 (오두막 침대 귀환 0) */
     syncGoddessWorld();
     if (ok) toast(icoSvg('lantern') + ' 여신 초코가 광장 성소에 내려섰다 — 이제 여신에게 말을 걸 수 있다');
     else toast(icoSvg('lantern') + ' 광장에 빛이 내려앉았다 — 여신 초코가 성소에 모습을 드러냈다');
@@ -2493,6 +2553,10 @@
   function startPillarDescent(source) {
     if (GODDESS_FX.active || goddessAwakened() || !pillarActive()) return false;
     GODDESS_FX.autoPlayed = true; GODDESS_FX.autoSeen = true; GODDESS_FX.autoSkipped = false;
+    /* 2026-12-28 — 영상 시작 직전 위치를 기억하고 지금 자리를 저장한다.
+     *  영상 재생 중/직후 페이지가 다시 로드돼도 저장된 위치(광장 성소 앞)로 되살아나고, 빛기둥이 남아 있으면 강림이 다시 이어진다 */
+    GODDESS_FX.startPos = (A1.mode === 'outdoor') ? { x: player.x, z: player.z, yaw: player.yaw } : null;
+    autosave('zone');
     syncGoddessWorld();   /* 강림 동안 빛기둥은 잦아든다 */
     var played = playGoddessDescentCinema(source || 'pillar', function (ok) { finishGoddessDescent(!!ok); });
     return played || goddessAwakened();
@@ -2562,6 +2626,13 @@
     return Math.round(goddessBuffRemainMs());
   };
   A1.qaStartPillarDescent = function () { return startPillarDescent('qa'); };
+  /* QA — 강림 종료 후 자리 고정 상태(어디서 왔든 마을 광장 성소 앞인지) */
+  A1.goddessDescentStand = function () {
+    return { mode: A1.mode, x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100, yaw: Math.round(player.yaw * 100) / 100,
+      wakeActive: !!WAKE.active, startPos: GODDESS_FX.startPos ? { x: Math.round(GODDESS_FX.startPos.x * 100) / 100, z: Math.round(GODDESS_FX.startPos.z * 100) / 100 } : null,
+      pinned: GODDESS_FX.pinned };
+  };
+  A1.qaPinShrineStand = function () { return pinShrineStandAfterDescent(); };
   /* ══════════════════════════════════════════════════════════════════════════
    * 2026-12-26 1막 3단계 스토리 ↔ 스킬 해금 + 《여신의 등불》 성물
    *  · 촌장집: 촌장님 「아버지가 너에게 남긴 마지막 기술서다」 → 기본 기술서 수령 → 9시 주력 스킬 해금·등록
@@ -2629,6 +2700,7 @@
     (function () { var sbi = el('skillBookIcon'); if (!sbi) return; var g = (BAG_ICONS && BAG_ICONS.SKILLBOOK_GLB && BAG_ICONS.SKILLBOOK_GLB[S.classId]) || 'con-skill-book'; sbi.src = glbPath(g); })();
     if (el('skillBookDesc')) el('skillBookDesc').textContent = '“아버지가 너에게 남긴 마지막 기술서다. 검을 쥐었다면, 이제 몸이 기억할 차례다.” — 기술서를 펼치면 9시 자리의 주력 스킬 「' + sd.name + '」이 손에 익는다.';
     pop.classList.remove('a1-hidden');
+    clearToasts();   /* 기술서 수령 팝업이 열리면 남아 있던 토스트 가로줄 회수 */
     SKILLBOOK_POP.open = true;
     sfx('pickup');
     A1.updateHud();
@@ -2643,10 +2715,9 @@
   function receiveSkillBook() {
     if (S.unlocked.skillBook) return;
     S.unlocked.skillBook = true;
-    var sd = skillDef(1);
     sfx('level');
     layeredSfx('ult_ignite');
-    toast(icoSvg('scroll') + ' 아버지의 기본 기술서를 익혔다 — 9시 주력 스킬 「' + (sd ? sd.name : '회전 베기') + '」 해금!');
+    /* 2026-12-28 — 기술서 수령 팝업이 이미 해금을 알린다 → 뒤따르던 토스트 가로줄 삭제 */
     syncSkillHud();
     A1.updateHud();
   }
@@ -2658,6 +2729,9 @@
     if (el('relicTier')) el('relicTier').textContent = '1단계 · ' + RELIC_DEF.stageName;
     if (el('relicDesc')) el('relicDesc').textContent = RELIC_DEF.desc;
     pop.classList.remove('a1-hidden');
+    /* 2026-12-28 — 《여신의 등불》 수령 팝업이 열리면 직전 여신 강림 안내 토스트 회수,
+     *  팝업이 떠 있는 동안의 점화 해금·퀘스트 완료 토스트는 toast() 가드가 막는다 → 팝업 1회만 */
+    clearToasts();
     RELIC_POP.open = true;
     sfx('chest');
     A1.updateHud();
@@ -6206,6 +6280,79 @@
   /* ------------------------------------------------------ 미니맵 — HUD v3 사각 미니맵 페인터 (hud.setMinimapPainter)
    * 플레이어 점 · 오두막 · 대장간 · 모닥불 · 우물 · 몬스터 · 퀘스트 마커(밖이면 가장자리 화살표) */
   var mmLastT = -1;
+  /* ── 2026-12-28 좌상단 HUD v2 — 미니맵 지형 scene (HUD 모듈 paintMinimapTerrain 으로 전달)
+   *  · 방/마을/사냥터의 실제 월드 기준표(act1_config · act1_east_field_darkengine · act1_arden_road_darkengine)를
+   *    그대로 담는다 — 지형 그리기는 act1_hud_v3.js 가 담당, 데이터·좌표 변환은 본편이 단일 기준. */
+  function minimapTerrainScene(mode, c, u, cx, cy, sc, bounds) {
+    var scn = { mode: mode, zoneId: EXT.zoneId || '', c: c, u: u, cx: cx, cy: cy, sc: sc, bounds: bounds, geo: { kind: mode, bounds: bounds } };
+    var g = scn.geo;
+    if (mode === 'indoor') {
+      g.kind = 'cabin';
+      g.chest = { x: W.cabin.chest.x, z: W.cabin.chest.z };
+      g.door = { x: W.cabin.door.x, z: W.cabin.door.z, span: 0.53 };
+    } else if (mode === 'chief') {
+      var CHC = CFG.CHIEF_HOUSE || {};
+      g.kind = 'chief';
+      g.chief = CHC.chief ? { x: CHC.chief.x, z: CHC.chief.z } : { x: 0.62, z: -2.60 };
+      g.door = CHC.doorIn ? { x: CHC.doorIn.x, z: CHC.doorIn.z } : { x: 4.0, z: 1.515 };
+    } else if (mode === 'outdoor') {
+      var CHM = CFG.CHIEF_HOUSE || {};
+      g.kind = 'village';
+      g.plaza = { x: W.plaza.x, z: W.plaza.z, r: 12.5 };
+      g.cabin = { x: W.cabinExterior.x, z: W.cabinExterior.z };
+      g.forge = { x: W.forge.x, z: W.forge.z };
+      g.well = { x: W.well.x, z: W.well.z };
+      g.chief = CHM.building ? { x: CHM.building.x, z: CHM.building.z } : null;
+      g.campfire = WORLD.campfirePos || { x: 0.9, z: 1.2 };
+      g.eastGate = { x: EAST_GATE.x, z: EAST_GATE.z, dirX: EAST_GATE.dirX, dirZ: EAST_GATE.dirZ, halfW: EAST_GATE.halfW };
+      g.road = [[W.cabinExterior.doorX != null ? W.cabinExterior.doorX : W.cabinExterior.x, W.cabinExterior.doorZ != null ? W.cabinExterior.doorZ : W.cabinExterior.z], [-14.0, 10.2], [-9.2, 6.2], [-6.2, 3.2], [W.plaza.x, W.plaza.z + 2.5], [6.0, 1.5], [9.6, 0.2], [12.2, -0.6], [14.6, 0.6], [17.4, 2.0], [EAST_GATE.x, EAST_GATE.z]];
+      g.toForge = [[0.5, 3.0], [3.3, 2.2], [4.3, -1.6], [W.forge.x - 0.4, W.forge.z + 1.6]];
+      g.toChief = [[0.4, 3.4], [0.1, -1.2], [1.0, -6.9], [1.6, -10.4], [CHM.door ? CHM.door.x : 2.113, CHM.door ? CHM.door.z : -12.068]];
+      g.toWell = [[0.5, 3.0], [-2.4, 1.8], [W.well.x + 0.4, W.well.z + 0.4]];
+    } else if (mode === 'east' && EXT.eastMod) {
+      var EF = EXT.eastMod, L = EF.LAYOUT || {};
+      g.kind = 'east';
+      g.bounds = (EF.COLLISION && EF.COLLISION.bounds) ? EF.COLLISION.bounds : bounds;
+      g.path = (L.paths && L.paths[0] && L.paths[0].pts) || null;
+      g.spur = (L.paths && L.paths[1] && L.paths[1].pts) || null;
+      g.stream = EF.STREAM_PTS || null;
+      g.bridge = L.bridge || null;
+      g.camp = L.camp || null;
+      g.tower = L.tower || null;
+      g.arch = L.arch || null;
+      g.gate = L.gate || null;
+      g.portal = L.portal || null;
+      g.tent = L.tent || null;
+      g.trees = L.trees || null;
+      g.circles = (EF.COLLISION && EF.COLLISION.circles) || null;
+      g.zoneSplit = (EF.ZONES && EF.ZONES.pinehill && EF.ZONES.watchtower) ? [EF.ZONES.meadow.xMax, EF.ZONES.pinehill.xMax] : [46, 92];
+    } else if (mode === 'road' && EXT.roadMod) {
+      var RM = EXT.roadMod, fid = EXT.zoneId || 'sunset_road';
+      var rxMax = fid === 'gate_hill_road' ? 164 : 171;
+      var rpath = [], rriver = [];
+      for (var rx = 3; rx <= rxMax; rx += 6) {
+        rpath.push([rx, RM.pathZ ? RM.pathZ(fid, rx) : 1.5]);
+        if (RM.riverCenterZ) rriver.push([rx, RM.riverCenterZ(fid, rx)]);
+      }
+      g.kind = 'road';
+      g.path = rpath; g.river = rriver.length ? rriver : null;
+      g.camps = (ROAD_SAFE[fid] && ROAD_SAFE[fid].camps) || [];
+      var wpR = RM.WAYPOINTS_RESERVED && RM.WAYPOINTS_RESERVED[fid];
+      g.waypoint = wpR ? { x: wpR.x, z: wpR.z } : null;
+      g.gate = fid === 'gate_hill_road' ? { x: 166.4, z: 1.2 } : null;
+    } else if (mode === 'inn') {
+      g.kind = 'room';
+      g.hatch = INN_HATCH ? { x: INN_HATCH.x, z: INN_HATCH.z } : null;
+      g.exit = INN_EXIT ? { x: INN_EXIT.x, z: INN_EXIT.z } : null;
+    } else if (mode === 'well') {
+      g.kind = 'room';
+      g.anchors = wellAnchors ? wellAnchors() : null;
+    } else if (mode === 'dungeon') {
+      g.kind = 'room';
+      g.door = { x: 0, z: -11.4 };
+    }
+    return scn;
+  }
   function paintMinimap(ctx, SZ) {
     if (!ctx) return;
     SZ = SZ || 192;
@@ -6218,9 +6365,15 @@
     var zr = zmode ? zoneBoundsNow() : null;
     var rminX = chiefMode ? -4.0 : (zmode ? zr.minX : W.cabin.minX - 0.5), rmaxX = chiefMode ? 4.0 : (zmode ? zr.maxX : W.cabin.maxX + 0.9), rminZ = chiefMode ? -3.4 : (zmode ? zr.minZ : W.cabin.minZ - 0.5), rmaxZ = chiefMode ? 3.4 : (zmode ? zr.maxZ : W.cabin.maxZ + 0.5);
     if (indoor || chiefMode || zmode) {
-      sc = (R * 1.72) / Math.max(rmaxX - rminX, rmaxZ - rminZ);
+      sc = (R * 1.95) / Math.max(rmaxX - rminX, rmaxZ - rminZ);   /* 1.72→1.95 — 지형 윤곽이 미니맵을 75% 이상 채워 읽힌다 */
       cx = (rminX + rmaxX) / 2; cy = (rminZ + rmaxZ) / 2;
     } else { cx = player.x; cy = player.z; sc = R / 17; }   /* 반경 17m 시야 */
+    /* 2026-12-28 좌상단 HUD v2 — 지형(벽선·길·문·건물·오브젝트 윤곽)은 HUD 모듈이 그린다.
+     *  좌표 변환(c·u·cx·cy·sc)과 실제 월드 지형 데이터(scene)를 넘겨 마커·플레이어 화살촉과 1:1 정합. */
+    try {
+      var hudMM = hudApi();
+      if (hudMM && hudMM.drawMinimapTerrain) hudMM.drawMinimapTerrain(ctx, SZ, minimapTerrainScene(A1.mode || 'outdoor', c, u, cx, cy, sc, { minX: rminX, maxX: rmaxX, minZ: rminZ, maxZ: rmaxZ }));
+    } catch (eMM) {}
     function X(x) { return c + (x - cx) * sc; }
     function Z(z) { return c + (z - cy) * sc; }
     function dot(x, y, r, fill, stroke) {
@@ -6234,62 +6387,46 @@
       ctx.fillStyle = 'rgba(255,255,255,.38)'; ctx.fill();
     }
     function questMark(x, z) {
+      /* 금빛 다이아 목표 마커 — 은은한 금광 헤일로 + 앤틱 골드 베벨 다이아 + 밝은 금핵 (확정 시안 1:1) */
       var qx = X(x), qz = Z(z), dx = qx - c, dy = qz - c, d = Math.sqrt(dx * dx + dy * dy) || 0.001;
       var out = d > R - 12 * u;
       if (out) { var k = (R - 9 * u) / d; qx = c + dx * k; qz = c + dy * k; }
-      var s = (out ? 7.6 : 7) * u;
-      ctx.save(); ctx.translate(qx, qz); ctx.rotate(Math.PI / 4);
-      ctx.shadowColor = 'rgba(255,214,120,.85)'; ctx.shadowBlur = 8 * u;
-      ctx.fillStyle = '#ffe9ad'; ctx.strokeStyle = '#17120b'; ctx.lineWidth = 1.5 * u;
+      var s = (out ? 7.8 : 7.2) * u;
+      ctx.save(); ctx.translate(qx, qz);
+      var halo = ctx.createRadialGradient(0, 0, s * 0.2, 0, 0, s * 3.1);
+      halo.addColorStop(0, 'rgba(255,210,110,.40)'); halo.addColorStop(0.55, 'rgba(255,190,84,.15)'); halo.addColorStop(1, 'rgba(255,180,70,0)');
+      ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(0, 0, s * 3.1, 0, Math.PI * 2); ctx.fill();
+      ctx.rotate(Math.PI / 4);
+      var dg = ctx.createLinearGradient(-s, -s, s, s);
+      dg.addColorStop(0, '#fff6d2'); dg.addColorStop(0.45, '#f4cc7c'); dg.addColorStop(1, '#b07a30');
+      ctx.shadowColor = 'rgba(255,206,110,.9)'; ctx.shadowBlur = 7 * u;
+      ctx.fillStyle = dg; ctx.strokeStyle = '#17100a'; ctx.lineWidth = 1.6 * u; ctx.lineJoin = 'miter';
       ctx.fillRect(-s, -s, s * 2, s * 2); ctx.strokeRect(-s, -s, s * 2, s * 2);
       ctx.shadowBlur = 0;
-      ctx.fillStyle = 'rgba(255,255,255,.55)';
-      ctx.fillRect(-s + 2 * u, -s + 2 * u, s * 0.9, s * 0.9);
-      ctx.restore();
-    }
-    function zoneFrame(x0, z0, x1, z1) {
-      /* #71 벽 실루엣 — 두꺼운 금색 상자·코너 브래킷 제거 → 아주 얇고 은은한 벽 선 + 옅은 내부 틴트 */
-      var px = X(x0), pz = Z(z0), pw = (x1 - x0) * sc, ph = (z1 - z0) * sc;
-      ctx.save();
-      ctx.fillStyle = 'rgba(242,214,150,.06)'; ctx.fillRect(px, pz, pw, ph);
-      ctx.lineWidth = Math.max(2.2, 2.4 * u); ctx.strokeStyle = 'rgba(10,8,5,.34)'; ctx.strokeRect(px, pz, pw, ph);
-      ctx.lineWidth = Math.max(0.9, 1.05 * u); ctx.strokeStyle = 'rgba(255,236,190,.62)'; ctx.strokeRect(px, pz, pw, ph);
+      ctx.fillStyle = '#fff1bd'; ctx.strokeStyle = 'rgba(64,40,14,.78)'; ctx.lineWidth = Math.max(0.8, 0.95 * u);
+      ctx.fillRect(-s * 0.46, -s * 0.46, s * 0.92, s * 0.92); ctx.strokeRect(-s * 0.46, -s * 0.46, s * 0.92, s * 0.92);
+      ctx.fillStyle = 'rgba(255,252,236,.95)';
+      ctx.fillRect(-s * 0.17, -s * 0.17, s * 0.34, s * 0.34);
       ctx.restore();
     }
 
     if (indoor) {
-      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
-      dot(X(-2.4), Z(-2.2), 5.2 * u, '#ff9a3c', '#3a1a08');
+      /* 벽·문·창·벽난로·침대·상자·식탁·러그 윤곽은 지형 오버레이(mmCabinPlan)가 그린다 — 여기서는 상호작용 마커만 */
       dot(X(W.cabin.chest.x), Z(W.cabin.chest.z), 5.8 * u, INDOOR_STATE.chestDone ? '#7c7264' : '#ffd97a', '#17120b');
       dot(X(W.cabin.door.x), Z(W.cabin.door.z), 5.2 * u, WORLD.INDOOR.doorOpen ? '#9ad08e' : '#e2b65a', '#17120b');
       if (!S.quest[0].done) questMark(W.cabin.chest.x, W.cabin.chest.z);
       else questMark(W.cabin.door.x, W.cabin.door.z);
     } else if (chiefMode) {
-      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
-      dot(X(-2.55), Z(-2.8), 5.2 * u, '#ff9a3c', '#3a1a08');
-      dot(X(0.85), Z(-1.75), 5.4 * u, '#e2b65a', '#17120b');
+      /* 촌장집 벽·책상·책장·문 윤곽은 지형 오버레이(mmChiefPlan)가 그린다 — 여기서는 상호작용 마커만 */
       dot(X(0.62), Z(-2.60), 5.6 * u, CHIEF_STATE.letterDone ? '#9ad08e' : '#ffd97a', '#17120b');
       dot(X(4.0), Z(1.515), 5.2 * u, '#e2b65a', '#17120b');
       if (!CHIEF_STATE.letterDone) questMark(0.62, -2.60);
       else if (S.quest[1].done && (!S.quest[4].done || !S.quest[7].done || !S.quest[9].done)) questMark(0.62, -2.60);
     } else if (zmode) {
-      zoneFrame(rminX, rminZ, rmaxX, rmaxZ);
       zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ);
     } else {
-      /* 야외 — 길(흙길 곡선) · 광장 · 오두막 · 대장간 · 모닥불 · 우물 · 촌장집 · 몬스터 · 퀘스트 마커 */
-      /* #71 길 실루엣 — 오두막 문 → 광장 → 동쪽 문으로 굽이치는 가늘고 은은한 흙길 */
-      ctx.save();
-      ctx.strokeStyle = 'rgba(244,228,190,.36)'; ctx.lineWidth = Math.max(1.4, 1.9 * u); ctx.lineCap = 'round'; ctx.setLineDash([5 * u, 3.5 * u]);
-      ctx.beginPath();
-      ctx.moveTo(X(W.cabinExterior.doorX != null ? W.cabinExterior.doorX : W.cabinExterior.x), Z(W.cabinExterior.doorZ != null ? W.cabinExterior.doorZ : W.cabinExterior.z));
-      ctx.quadraticCurveTo(X(-9), Z(7), X(W.plaza.x), Z(W.plaza.z));
-      ctx.quadraticCurveTo(X(11), Z(2.2), X(19.2), Z(2.56));
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-      ctx.strokeStyle = 'rgba(246,222,164,.30)'; ctx.lineWidth = Math.max(1.0, 1.1 * u); ctx.setLineDash([3.5 * u, 3 * u]);
-      ctx.beginPath(); ctx.arc(X(W.plaza.x), Z(W.plaza.z), 12.5 * sc, 0, Math.PI * 2); ctx.stroke();
-      ctx.setLineDash([]);
+      /* 야외 — 길·광장·개울·건물·우물·성문 윤곽은 지형 오버레이(mmVillagePlan)가 그린다.
+       *  여기서는 랜드마크·몬스터·퀘스트 마커만. */
       var cf = WORLD.campfirePos || { x: 0, z: 0 };
       dot(X(W.cabinExterior.x), Z(W.cabinExterior.z), 6.4 * u, '#e8b658', '#17120b');
       dot(X(W.forge.x), Z(W.forge.z), 6 * u, '#f08a3e', '#17120b');
@@ -6335,20 +6472,22 @@
     }
     /* #58 발견한 숨은 비밀상자 · #18 동행 강아지 마커 */
     var dkmm = dogKit(); if (dkmm && dkmm.paintMinimap) { try { dkmm.paintMinimap(ctx, X, Z, sc, u, dot, A1.mode, EXT.zoneId); } catch (e) {} }
-    /* #71 플레이어 — 흰금색 방향 화살표(은은한 발광 + 어두운 외곽선) + 작은 중심 점 */
+    /* #71+v2 플레이어 — 금빛 화살촉(앤틱 골드 그라데이션 + 은은한 금광 + 어두운 외곽선) + 작은 중심 점 */
     var ppx = Math.max(9 * u, Math.min(SZ - 9 * u, X(player.x)));
     var ppz = Math.max(9 * u, Math.min(SZ - 9 * u, Z(player.z)));
     ctx.save();
     ctx.translate(ppx, ppz); ctx.rotate(Math.atan2(Math.cos(player.yaw), Math.sin(player.yaw)));
-    ctx.shadowColor = 'rgba(255,226,150,.85)'; ctx.shadowBlur = 6 * u;
-    ctx.beginPath(); ctx.moveTo(17 * u, 0); ctx.lineTo(4.6 * u, -7.2 * u); ctx.lineTo(7.4 * u, 0); ctx.lineTo(4.6 * u, 7.2 * u); ctx.closePath();
-    var arrowGrad = ctx.createLinearGradient(-6 * u, 0, 17 * u, 0);
-    arrowGrad.addColorStop(0, '#ffe7ad'); arrowGrad.addColorStop(0.55, '#fff7df'); arrowGrad.addColorStop(1, '#ffffff');
+    ctx.shadowColor = 'rgba(255,206,108,.90)'; ctx.shadowBlur = 7 * u;
+    ctx.beginPath(); ctx.moveTo(18 * u, 0); ctx.lineTo(4.8 * u, -7.6 * u); ctx.lineTo(8.0 * u, 0); ctx.lineTo(4.8 * u, 7.6 * u); ctx.closePath();
+    var arrowGrad = ctx.createLinearGradient(-7 * u, 0, 18 * u, 0);
+    arrowGrad.addColorStop(0, '#b9873f'); arrowGrad.addColorStop(0.42, '#f0c877'); arrowGrad.addColorStop(0.8, '#ffe9b0'); arrowGrad.addColorStop(1, '#fff8dc');
     ctx.fillStyle = arrowGrad; ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.lineWidth = Math.max(1.2, 1.45 * u); ctx.strokeStyle = 'rgba(26,18,10,.92)'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.lineWidth = Math.max(1.2, 1.5 * u); ctx.strokeStyle = 'rgba(24,15,7,.95)'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(15 * u, 0); ctx.lineTo(6.4 * u, -3.6 * u);
+    ctx.lineWidth = Math.max(0.7, 0.9 * u); ctx.strokeStyle = 'rgba(255,250,230,.75)'; ctx.stroke();
     ctx.restore();
-    dot(ppx, ppz, 3.4 * u, '#fffbe8', '#2a1c0c');
+    dot(ppx, ppz, 3.2 * u, '#ffe9b0', '#2a1c0c');
     ctx.restore();
   }
   function mapPinKeyNow() {
@@ -6862,7 +7001,7 @@
     var st = null; try { st = W && W.save ? W.save.getState() : null; } catch (e) {}
     return { last: SAVE_UI.last, count: SAVE_UI.count, resumed: SAVE_UI.resumed, resumedAt: SAVE_UI.resumedAt, error: SAVE_UI.error, save: st,
       bootMode: BOOT_MODE, location: SAVE_UI.location, restored: BOOT_SAVE_META.restored === true,
-      restoredZone: BOOT_SAVE_META.zoneId || null, restoredPos: BOOT_SAVE_META.restored ? { x: BOOT_SAVE_META.x, z: BOOT_SAVE_META.z } : null, restoreReason: BOOT_SAVE_META.reason || null };
+      restoredZone: BOOT_SAVE_META.zoneId || null, restoredPos: BOOT_SAVE_META.restored ? { x: BOOT_SAVE_META.x, z: BOOT_SAVE_META.z } : null, restoreReason: BOOT_SAVE_META.reason || null, keptSave: BOOT_SAVE_META.keptSave || null };
   };
   A1.respawnState = function () {
     var W = wired(); var st = null; try { st = W && W.respawn ? W.respawn.getState() : null; } catch (e) {}
@@ -10414,7 +10553,7 @@
 
   /* ── 새 존 미니맵 — 존 경계 윤곽 + 주요 닻 + 활성 몬스터 ── */
   function zoneMinimap(ctx, X, Z, sc, u, dot, rminX, rmaxX, rminZ, rmaxZ) {
-    /* 경계 사각 프레임은 paintMinimap.zoneFrame 이 고대비로 그린다(중복 제거) */
+    /* 방 경계 벽·문 윤곽은 지형 오버레이(paintMinimapTerrain · mmRoomPlan)가 그린다 — 여기서는 실시간 마커만 */
     if (A1.mode === 'inn') {
       dot(X(INN_HATCH.x), Z(INN_HATCH.z), 5.4 * u, '#ffb765', '#17120b');
       dot(X(INN_EXIT.x), Z(INN_EXIT.z), 5.0 * u, '#c9a44c', '#17120b');
@@ -10428,10 +10567,7 @@
         dot(X(A.ironDoor.x), Z(A.ironDoor.z), 5.2 * u, '#7fb6ff', '#17120b');
       }
     } else if (A1.mode === 'east') {
-      /* #71 길 실루엣 — 사냥터를 가로지르는 순례길(서쪽 문 → 초원 → 소나무 숲 언덕 → 망루) */
-      ctx.save(); ctx.strokeStyle = 'rgba(244,228,190,.34)'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.lineCap = 'round'; ctx.setLineDash([6 * u, 4.5 * u]);
-      ctx.beginPath(); ctx.moveTo(X(2.6), Z(1.4)); ctx.bezierCurveTo(X(40), Z(3.4), X(84), Z(-2.6), X(122.4), Z(-2.4)); ctx.stroke();
-      ctx.setLineDash([]); ctx.restore();
+      /* 길·개울·나무다리·나무·망루 폐허 윤곽은 지형 오버레이(mmEastPlan)가 그린다 — 여기서는 실시간 마커만 */
       for (var i = 0; i < EAST_CAVES.length; i++) dot(X(EAST_CAVES[i].x), Z(EAST_CAVES[i].z), 5.2 * u, '#7b6bd0', '#17120b');
       mobs.forEach(function (m) {
         if (m.state === 'dead' || !mobInActiveZone(m)) return;
@@ -10440,17 +10576,9 @@
         dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
       });
     } else if (A1.mode === 'road') {
-      /* 2026-12-28 — 노을 가도 · 성문 언덕길 미니맵: 길 실루엣 + 강줄기 + 웨이포인트 예약 표식 + 성문 + 몹 */
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길: 길·강줄기·야영지·성문 윤곽은 지형 오버레이(mmRoadPlan)가 그린다 — 여기서는 마커만 */
       var RF = EXT.roadMod, rfid = EXT.zoneId || 'sunset_road';
-      var rxMax = rfid === 'gate_hill_road' ? 160 : 170;
-      ctx.save(); ctx.strokeStyle = 'rgba(244,228,190,.34)'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.lineCap = 'round'; ctx.setLineDash([6 * u, 4.5 * u]);
-      ctx.beginPath();
-      for (var rx = 4; rx <= rxMax; rx += 8) { var rz = RF ? RF.pathZ(rfid, rx) : 1.5; if (rx === 4) ctx.moveTo(X(rx), Z(rz)); else ctx.lineTo(X(rx), Z(rz)); }
-      ctx.stroke(); ctx.setLineDash([]); ctx.restore();
       if (RF) {
-        ctx.save(); ctx.strokeStyle = 'rgba(110,170,220,.55)'; ctx.lineWidth = Math.max(2.0, 2.4 * u); ctx.lineCap = 'round'; ctx.beginPath();
-        for (var wx = 4; wx <= rxMax + 8; wx += 8) { var wz = RF.riverCenterZ(rfid, wx); if (wx === 4) ctx.moveTo(X(wx), Z(wz)); else ctx.lineTo(X(wx), Z(wz)); }
-        ctx.stroke(); ctx.restore();
         var wp = RF.WAYPOINTS_RESERVED[rfid]; if (wp) dot(X(wp.x), Z(wp.z), 5.4 * u, '#6fb8ff', '#17120b');
         if (rfid === 'gate_hill_road') dot(X(166.6), Z(1.2), 6.4 * u, '#d9b063', '#17120b');
       }
@@ -10794,11 +10922,11 @@
   /* ══════════════════════════════════════════════════════════════════════════
    * #67 첫 화면 [이어하기] / [새로 시작하기] — ?mode=continue / ?mode=new 분기
    *  · mode=continue : 저장본을 실제 위치·레벨·장비·퀘스트 그대로 복원(기상 컷신 Skip → 마지막 저장 위치 복귀)
-   *  · mode=new      : 기존 저장 초기화 후 새 여정 — 오두막 침대 기상부터
-   *  · mode 없음(기존 링크·QA) : 기존 동작 그대로(저장본 적용 후 침대 기상)
-   * ══════════════════════════════════════════════════════════════════════════ */
+   *  · mode=new      : 기존 저장 초기화 후 새 여정 — 오두막 침대 기상부터 (저장본이 남은 재로드면 초기화하지 않고 위치 복원)
+   *  · mode 없음(기존 링크·QA) : 저장본의 location 이 있으면 그 자리로 복원, 없을 때만 침대 기상
+   *  (2026-12-28 — 페이지 재로드·링크 재열기 때 오두막 침대로 되돌아가던 문제 수정) */
   var BOOT_MODE = null;
-  var BOOT_SAVE_META = { mode: null, active: false, restored: false, zoneId: null, x: null, z: null, yaw: null, reason: null };
+  var BOOT_SAVE_META = { mode: null, active: false, restored: false, zoneId: null, x: null, z: null, yaw: null, reason: null, keptSave: null };
   var ZONE_RESTORE_META = {
     cabin: { name: '외진 오두막', sub: '아버지가 남긴 집 — 등불 하나가 켜져 있다' },
     village: { name: '작은 고향 마을', sub: '여관 · 대장간 · 우물 · 모닥불 — 언젠가 성채가 될 내 터전' },
@@ -10901,6 +11029,11 @@
     toast(icoSvg('lantern') + ' 이어하기 — 저장된 여정을 이어갑니다 (Lv ' + S.level + ')');
     A1.continueRestore = { done: true, zoneId: zoneId, x: BOOT_SAVE_META.x, z: BOOT_SAVE_META.z, yaw: BOOT_SAVE_META.yaw };
   }
+  /** 저장 payload.location 으로 실제 위치 복원이 가능한가 (마을·사냥터·가도·여관·던전·오두막·촌장집) */
+  function saveLocationRestorable() {
+    var loc = SAVE_UI.location;
+    return !!(loc && typeof loc === 'object' && typeof loc.zoneId === 'string' && CONTINUE_ZONE_ORDER.indexOf(loc.zoneId) !== -1);
+  }
   /** ?mode=continue — 기상 컷신 없이 마지막 저장 위치(존·좌표)로 복귀. 완료 후 done() 호출 */
   function restoreContinueJourney(done) {
     var tgt = resolveContinueTarget();
@@ -10912,6 +11045,7 @@
       A1.mode = 'outdoor'; A1.doorOpening = false;
       var vm = zoneMetaForRestore('village');
       setZone('village', vm.name, vm.sub);
+      try { syncGoddessWorld(); } catch (e9) {}
       finishContinueUi('village', 0.0, 4.2, Math.PI);
       done();
     }
@@ -10938,6 +11072,8 @@
       if (player.heroRig && player.heroRig.setScene) { try { player.heroRig.setScene(WORLD.scene); } catch (e6) {} }
       A1.mode = 'outdoor'; A1.doorOpening = false;
       setZone('village', meta.name, meta.sub);
+      /* 2026-12-28 — 복원 직후 여신(각성)·빛기둥(강림 전) 존재 상태를 outdoor 기준으로 다시 맞춘다 */
+      try { syncGoddessWorld(); } catch (e7) {}
       finishContinueUi('village', tgt.x, tgt.z, tgt.yaw);
       done();
       return;
@@ -10958,9 +11094,19 @@
       var modeParam = (params.get('mode') || '').toLowerCase();
       BOOT_MODE = (modeParam === 'continue' || modeParam === 'new') ? modeParam : null;
       BOOT_SAVE_META.mode = BOOT_MODE;
-      if (BOOT_MODE === 'new') clearSaveForNewStart();   /* [새로 시작하기] — 이전 기록 초기화 후 침대 기상 */
-      var savedHint = null;
-      if (BOOT_MODE === 'continue') {
+      /* 2026-12-28 — [새로 시작하기] 초기화는 '저장본이 없을 때'만.
+       *  여정을 시작한 뒤 실기기에서 페이지가 다시 로드되면(메모리 부족·크래시·탭 재열기) URL 은 여전히 ?mode=new —
+       *  예전에는 이때 저장본을 지우고 오두막 침대 기상으로 되돌렸다(“초코여신 영상 끝나니 오두막 침대로 돌아가던” 원인).
+       *  정상 [새로 시작하기]는 index.html startNewJourney() 가 먼저 clearAct1Save() 로 저장본을 지운 뒤 넘어온다 —
+       *  그래서 여기서 저장본이 남아 있다는 건 '이미 시작한 여정의 재로드'다. 지우지 않고 그 자리를 복원한다. */
+      var existingSave = null;
+      try { var rsN = wired() && wired().save ? wired().save.resume() : null; if (rsN && rsN.canResume && rsN.payload) existingSave = rsN.payload; } catch (eN) {}
+      if (BOOT_MODE === 'new') {
+        if (existingSave) BOOT_SAVE_META.keptSave = 'existing-save';
+        else clearSaveForNewStart();   /* [새로 시작하기] — 이전 기록 초기화 후 침대 기상 */
+      }
+      var savedHint = existingSave;
+      if (!savedHint && BOOT_MODE === 'continue') {
         try { var rs0 = wired() && wired().save ? wired().save.resume() : null; if (rs0 && rs0.canResume && rs0.payload) savedHint = rs0.payload; } catch (e0) {}
       }
       var cls = (params.get('class') || (savedHint && savedHint.classId) || 'warrior').toLowerCase();
@@ -11141,8 +11287,12 @@
     clearInterval(BOOTWAIT.timer); BOOTWAIT.timer = 0;
     A1.booted = true;
     A1.bootReadyAt = nowMs();
-    if (BOOT_MODE === 'continue' && SAVE_UI.resumed) {
+    /* 2026-12-28 — 이어하기 복원 조건: mode=continue 뿐 아니라, 저장본에 마지막 위치(location)가 남아 있으면
+     *  어떤 URL 로 다시 부팅됐든(?mode=new 재로드 · 링크 직접 열기 포함) 오두막 침대 기상 대신 그 자리로 복원한다.
+     *  저장본이 없는 첫 여정(여정 시작하기 → 오프닝 트레일러 → 오두막)만 기존처럼 침대 기상으로 시작한다. */
+    if (SAVE_UI.resumed && saveLocationRestorable()) {
       /* #67 이어하기 — 저장 위치 복귀가 끝날 때까지 부트 화면을 유지한 뒤 HUD 표시 */
+      if (!BOOT_SAVE_META.reason) BOOT_SAVE_META.reason = (BOOT_MODE === 'continue') ? 'continue' : 'saved-location';
       var subEl = document.querySelector('#a1Boot .boot-card span');
       if (subEl) subEl.textContent = '저장된 여정을 불러오는 중…';
       BOOT_SAVE_META.active = true;
