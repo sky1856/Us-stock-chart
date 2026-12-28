@@ -1540,19 +1540,26 @@ export function createV49Bridge(THREE, renderer, hooks) {
       }
       let scheduled = false;
       let jid = null;
-      if (astra.frameBudget && typeof astra.frameBudget.submitPrewarm === 'function') {
+      const budget = astra.frameBudget;
+      const submit = budget && budget.submitPrewarm;
+      let definitelyNotSubmitted = typeof submit !== 'function';
+      if (!definitelyNotSubmitted) {
         try {
           jid = 'v93pre_' + qid;
-          const sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: jid, estimateMs: costMs, priority: 0 });
-          if (sub && sub.ok) { scheduled = true; prewarmV93Jobs.push({ jid, qid }); }
+          const sub = Reflect.apply(submit, budget, [m.prewarm, { id: jid, estimateMs: costMs, priority: 0 }]);
+          const accepted = sub && sub.ok;
+          definitelyNotSubmitted = accepted === false;
+          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, qid }); }
         } catch (e) { mark('prewarm.v93.submit', e); }
       }
       if (!scheduled) {
-        // 스케줄러에 못 넣은 잡은 큐에 남겨두면 영원히 안 돌므로 취소하고 실패로 알린다(어댑터가 다음 층에 재시도).
-        try { if (typeof m.prewarm.cancel === 'function') m.prewarm.cancel(qid); } catch (e) { /* noop */ }
+        // Only release the adapter slot if both scheduler refusal and queue removal are certain.
+        let cancelled = false;
+        try { cancelled = m.prewarm.cancel(qid) === true; } catch (e) { /* keep unknown slot */ }
+        const reason = definitelyNotSubmitted && cancelled ? 'cancelled-before-schedule' : 'not-scheduled';
         prewarmV93Rejected += 1;
-        prewarmLastEnqueue = Object.freeze({ ok: false, reason: 'not-scheduled', id: qid });
-        return Object.freeze({ ok: false, reason: 'not-scheduled', id: qid });
+        prewarmLastEnqueue = Object.freeze({ ok: false, reason, id: qid });
+        return prewarmLastEnqueue;
       }
       prewarmV93Enqueued += 1;
       prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
