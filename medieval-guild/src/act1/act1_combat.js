@@ -8202,11 +8202,28 @@
     return icoSvg(SLOT_ICO[slotId] || 'armor');
   }
 
+  /* #89 (DOT 04:30 재검수 P1) — 아이템 객체 신원.
+   *  같은 도감 id 라도 다른 객체(예: UID g1→g2 · rarity common→rare · atk 5→999 · name 변경)면
+   *  선택 키와 캐시 서명이 달라져야 한다. 외부 원장 uid 가 있으면 그것을, 없으면 객체별 WeakMap 일련번호를 쓴다. */
+  var bagObjSeq = 0;
+  var bagObjMap = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
+  function bagObjId(obj) {
+    if (!obj || typeof obj !== 'object') return '';
+    if (typeof obj.uid === 'string' && obj.uid) return obj.uid;
+    if (typeof obj.itemUid === 'string' && obj.itemUid) return obj.itemUid;
+    if (bagObjMap) {
+      var v = bagObjMap.get(obj);
+      if (!v) { v = 'o' + (++bagObjSeq); bagObjMap.set(obj, v); }
+      return v;
+    }
+    return '';
+  }
   function itemKey(it) {
     if (!it) return null;
     if (it.kind === 'heirloom') return 'heirloom';
     if (it.kind === 'relic') return 'relic:' + it.id;
-    if (it.kind === 'gear') return 'gear:' + it.id;
+    if (it.kind === 'gear') return 'gear:' + it.id + '@' + bagObjId(it.ref || it);
+    if (it.kind === 'book') return 'book:' + it.id + '@' + (it.uid || '');
     if (it.kind === 'mat') return 'mat:' + it.id;
     if (it.kind === 'pot') return 'pot:' + it.id;
     return null;
@@ -8258,6 +8275,9 @@
     if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.mp) || 'con-mp-potion', name: '마나 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
     /* #60 요리 재료 · 완성 요리 */
     var dkBag = dogKit(); if (dkBag && dkBag.bagItems) { try { var dkList = dkBag.bagItems(); for (var dbi = 0; dbi < dkList.length; dbi++) items.push(dkList[dbi]); } catch (e) {} }
+    /* #89 가방 v3 — 「스킬책」 폴더: Act1JobChange 보유 스킬책 (itemId 묶음 수량) */
+    var sbi = skillBookBagItems();
+    for (var sbi2 = 0; sbi2 < sbi.length; sbi2++) items.push(sbi[sbi2]);
     return items;
   }
   function bagSort(a, b) {
@@ -8270,8 +8290,7 @@
   }
   function filteredBagItems(items) {
     return items.filter(function (it) {
-      if (bagFilter.rarity !== 'all' && rarityKey(it.rarity) !== bagFilter.rarity) return false;
-      if (bagFilter.slot !== 'all' && itemSlotGroup(it) !== bagFilter.slot) return false;
+      if (bagFolder !== 'all' && bagFolderOf(it) !== bagFolder) return false;
       return true;
     }).sort(bagSort);
   }
@@ -8340,40 +8359,129 @@
     return (s.atk || 0) * 2.2 + (s.def || 0) * 1.7 + (s.hp || 0) * 0.14 + (s.mp || 0) * 0.08 + (s.crit || 0) * 420 + (s.speed || 0) * 30;
   }
 
-  /* ── 헤더·무대 ── */
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #89 가방 v3 — 최종 3패널 리뉴얼 (시안 downloads/bag-v3-3panel-korean-mockup.png)
+   *   좌(~28%): 아치형 어두운 쇼케이스 · 3D 주인공 · 핵심 슬롯 6(투구·갑옷·장갑 / 무기·방패·반지)
+   *   중(~40%): 색상 폴더 탭 4(전체·장비·스킬책·물약·재료) · 5열 등급 유리광 격자(#85 .a1-itile)
+   *   우(~32%): 큰 유리광 아이콘 · 이름 · 등급·부위 배지 · 주요 수치 비교 · 간결한 설명 · [장착하기]/[분해]
+   *   · 등급 필터 9 · 부위 필터 5 · 분해 미리보기 · 스탯 시트 · 무게 바 · 일괄 분해 · 문장/탭/재료칩 제거
+   *   · 나머지 5칸(허리띠·장화·목걸이·반지2·등불) · 칭호 · 스탯 배분은 #74 캐릭터 창 전용
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var bagFolder = 'all';   /* 전체 · 장비 · 스킬책 · 물약·재료 */
+  var BAG_STAGE_SLOTS = [
+    { col: 'L', id: 'helm', name: '투구' },
+    { col: 'L', id: 'armor', name: '갑옷' },
+    { col: 'L', id: 'gloves', name: '장갑' },
+    { col: 'R', id: 'weapon', name: '무기' },
+    { col: 'R', id: 'offhand', name: '방패' },
+    { col: 'R', id: 'ring', name: '반지' }
+  ];
+  var BAG_FOLDERS = [
+    { key: 'all', name: '전체' },
+    { key: 'gear', name: '장비' },
+    { key: 'book', name: '스킬책' },
+    { key: 'supply', name: '물약·재료' }
+  ];
+  function bagFolderOf(it) {
+    if (!it) return 'supply';
+    if (it.kind === 'book') return 'book';
+    if (it.kind === 'gear' || it.kind === 'heirloom' || it.kind === 'relic') return 'gear';
+    return 'supply';
+  }
+  /* ── 스킬책 (Act1JobChange 원장) → 가방 아이템 — 「스킬책」 폴더 · [배우기] ── */
+  function jobChangeApi() { return (typeof window !== 'undefined' && window.Act1JobChange) ? window.Act1JobChange : null; }
+  function skillBookBagItems() {
+    var JC = jobChangeApi();
+    if (!JC || typeof JC.state !== 'function') return [];
+    var st = null; try { st = JC.state(); } catch (e) { return []; }
+    var books = (st && st.books) || [];
+    if (!books.length) return [];
+    var byItem = {};
+    try {
+      var ss = (typeof JC.skillStates === 'function') ? JC.skillStates() : null;
+      if (ss) Object.keys(ss).forEach(function (sid) { var s = ss[sid]; if (s && s.itemId && !byItem[s.itemId]) byItem[s.itemId] = s; });
+    } catch (e2) {}
+    var order = [], seen = {};
+    for (var i = 0; i < books.length; i++) {
+      var b = books[i]; if (!b || !b.itemId) continue;
+      if (!seen[b.itemId]) { seen[b.itemId] = { qty: 0, uid: b.uid }; order.push(b.itemId); }
+      seen[b.itemId].qty++; if (!seen[b.itemId].uid && b.uid) seen[b.itemId].uid = b.uid;
+    }
+    var out = [];
+    for (var j = 0; j < order.length; j++) {
+      var itemId = order[j], g = seen[itemId], s = byItem[itemId] || null;
+      var nm = s ? ((s.displayName || s.nameKo || '스킬') + ' 스킬책') : (itemId + ' 스킬책');
+      var role = s ? (s.role || '') : '';
+      var lv = s ? (s.level | 0) : 0;
+      var desc = s ? ((role ? '「' + role + '」 ' : '') + (lv > 0 ? ('이미 습득한 스킬이다. 레벨 ' + lv + ' / ' + s.maxLevel + ' — 다음 강화까지 스킬책 ' + (s.nextBooks || 0) + '권.') : '아직 배우지 않은 스킬이다. 이 스킬책을 배우면 스킬이 손에 익는다.')) : '스킬책이다.';
+      var sig = s ? ((s.rarityKo || '') + (s.category === 'shared_aura' ? ' · 공통 보조 오라' : (s.branchId ? ' · 전직 갈래 스킬' : ' · 기본 스킬'))) : '스킬책';
+      out.push({
+        kind: 'book', id: itemId, itemId: itemId, skillId: s ? s.skillId : null, uid: g.uid, qty: g.qty,
+        name: nm, rarity: (s && s.rarity) || 'common', ico: 'book',
+        img: (typeof JC.bookIconUrl === 'function') ? JC.bookIconUrl(itemId) : null,
+        desc: desc, sig: sig, opt: null
+      });
+    }
+    return out;
+  }
+  function bagSlotBadgeKo(it) {
+    if (!it) return '';
+    if (it.kind === 'book') return '스킬책';
+    if (it.kind === 'pot') return '물약';
+    if (it.kind === 'mat') return '재료';
+    if (it.kind === 'relic') return '성물';
+    if (it.slot === 'weapon') { var cat = weaponCategoryOf(it.ref || it); return (WEAPON_RULES[cat] || WEAPON_RULES.one_hand_sword).nameKo; }
+    if (it.slot === 'offhand') { var k = offhandKindOf(it.ref || it); return ({ shield: '방패', quiver: '화살통', tome: '마법서', bolt_case: '볼트통' })[k] || '보조'; }
+    if (it.slot === 'ring1' || it.slot === 'ring2') return '반지';
+    return SLOT_NAME[it.slot] || '장비';
+  }
+  function bagHeadText(it) {
+    if (!it) return '';
+    if (it.kind === 'book') {
+      var JC = jobChangeApi(); var stx = null;
+      try { stx = (JC && it.skillId && typeof JC.skillStateOf === 'function') ? JC.skillStateOf(it.skillId) : null; } catch (e) { stx = null; }
+      if (!stx) return '미습득';
+      return stx.level > 0 ? ('레벨 ' + stx.level + ' / ' + stx.maxLevel) : '미습득';
+    }
+    if (it.kind === 'relic') return it.sig || '여신의 등불';
+    if (it.kind === 'pot' || it.kind === 'mat') return it.sig || '';
+    return '';
+  }
+  /* fmtDelta '▲ +24' → 시안 표기 '(+24 ▲)' */
+  function bagDeltaParen(dl) {
+    if (!dl || dl.cls === 'eq') return '';
+    var m = /^([▲▼])\s+([+-])(.+)$/.exec(dl.txt || '');
+    if (!m) return '(' + (dl.txt || '') + ')';
+    return '(' + m[2] + m[3] + ' ' + m[1] + ')';
+  }
+
+  /* ── 헤더: 가방 · N / M칸 · 골드 ── */
   function renderBagHeader() {
     var items = bagItems();
     var n = items.length;
-    if (el('bagGold')) el('bagGold').textContent = String(S.gold);
-    if (el('bagIron')) el('bagIron').textContent = String(S.mats.rustIron || 0);
-    if (el('bagLeather')) el('bagLeather').textContent = String(S.mats.roughLeather || 0);
-    if (el('bagHeroName')) el('bagHeroName').textContent = S.heroName;
-    if (el('bagHeroSub')) el('bagHeroSub').textContent = 'Lv.' + S.level + ' · ' + CFG.CLASSES[S.classId].name + ' · ' + (S.gender === 'f' ? '여성' : '남성');
-    var eqN = 0; EQUIP_SLOT_IDS.forEach(function (k) { if (S.equipped[k]) eqN++; });
-    if (el('bagEqCount')) el('bagEqCount').textContent = String(eqN);
-    /* 안장 가방 +12칸(#5 mount_system) — 군마가 곁에 있으면 24 → 36칸 */
-    var cap = Math.max(bagPageCount(n) * GRID_CELLS, bagCapacityNow());
+    var cap = bagCapacityNow();
+    if (el('bagGold')) el('bagGold').textContent = String(S.gold | 0).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     if (el('bagCount')) el('bagCount').textContent = String(n);
     if (el('bagCap')) el('bagCap').textContent = String(cap);
-    if (el('bagWeight')) el('bagWeight').textContent = String(n);
-    if (el('bagWeightMax')) el('bagWeightMax').textContent = String(cap);
-    if (el('bagSlotCount')) el('bagSlotCount').textContent = String(n);
-    if (el('bagWeightBar')) el('bagWeightBar').style.width = Math.max(4, Math.min(100, Math.round(n / cap * 100))) + '%';
   }
 
+  /* ── 좌: 핵심 슬롯 6 (투구·갑옷·장갑 / 무기·방패·반지) ── */
   function renderBagSlots() {
     var box = el('bagSlots'); if (!box) return;
     var cols = { L: '', R: '' };
-    SLOT_DEFS.forEach(function (d) {
-      var it = S.equipped[d.id];
+    BAG_STAGE_SLOTS.forEach(function (d) {
+      var it = null, slotKey = d.id;
+      if (d.id === 'ring') {
+        if (S.equipped.ring1) { it = S.equipped.ring1; slotKey = 'ring1'; }
+        else if (S.equipped.ring2) { it = S.equipped.ring2; slotKey = 'ring2'; }
+      } else it = S.equipped[d.id] || null;
       var filled = !!it;
       var rk = filled ? rarityKey(it.rarity) : '';
       var key = filled ? itemKey(it) : '';
       var sel = filled && bagSelKey === key;
-      cols[d.col] += '<button type="button" class="gslot ' + (filled ? 'filled r-' + rk : 'empty') + (sel ? ' sel' : '') + '" data-slot="' + d.id + '" title="' + bagEsc(filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯')) + '" aria-label="' + bagEsc(d.name + (filled ? ' · ' + it.name + ' · ' + RARITY[rk].name : ' · 빈 슬롯')) + '">' +
-        '<span class="plate"><span class="plate-in">' + (filled ? iconHtmlFor(it) : '<span class="gico-svg">' + emptySlotIconHtml(d.id) + '</span>') + '</span></span>' +
-        (filled ? '<i class="eqdot" aria-hidden="true"></i>' : '') +
-        '<span class="lbl">' + bagEsc(d.name) + (filled ? ' <b>· ' + RARITY[rk].name + '</b>' : '') + '</span>' +
+      cols[d.col] += '<button type="button" class="gslot ' + (filled ? 'filled r-' + rk : 'empty') + (sel ? ' sel' : '') + '" data-slot="' + slotKey + '" title="' + bagEsc(filled ? (it.name + ' · ' + d.name + ' 장착 중') : (d.name + ' — 빈 슬롯')) + '" aria-label="' + bagEsc(d.name + (filled ? ' · ' + it.name + ' · ' + RARITY[rk].name : ' · 빈 슬롯')) + '">' +
+        '<span class="gs-lbl">' + bagEsc(d.name) + '</span>' +
+        '<span class="plate"><span class="plate-in">' + (filled ? iconHtmlFor(it) : '<span class="gico-svg">' + emptySlotIconHtml(d.id === 'ring' ? 'ring1' : d.id) + '</span>') + '</span></span>' +
         '</button>';
     });
     box.innerHTML = '<div class="gbag-slotcol col-l">' + cols.L + '</div><div class="gbag-slotcol col-r">' + cols.R + '</div>';
@@ -8388,211 +8496,172 @@
     });
   }
 
-  function renderBagFilters() {
+  /* ── 중: 색상 폴더 탭 1줄 ── */
+  function renderBagFolders() {
+    var box = el('bagFolders'); if (!box) return;
     var items = bagItems();
-    var rbox = el('bagRarityFilters'), sbox = el('bagSlotFilters');
-    if (!rbox || !sbox) return;
-    var rcount = { all: items.length };
-    RARITY_ORDER.forEach(function (k) { rcount[k] = 0; });
-    items.forEach(function (it) { rcount[rarityKey(it.rarity)] = (rcount[rarityKey(it.rarity)] || 0) + 1; });
-    var rh = '<em>등급</em>';
-    rh += '<button type="button" class="fchip' + (bagFilter.rarity === 'all' ? ' on' : '') + '" data-rarity="all">전체 <i>' + rcount.all + '</i></button>';
-    RARITY_ORDER.forEach(function (k) {
-      var R = RARITY[k];
-      var dis = rcount[k] === 0 ? ' disabled' : '';
-      rh += '<button type="button" class="fchip' + (bagFilter.rarity === k ? ' on' : '') + '" data-rarity="' + k + '" style="--c:' + R.color + '"' + dis + '><span class="dot"></span>' + R.name + ' <i>' + rcount[k] + '</i></button>';
+    var cnt = { all: items.length, gear: 0, book: 0, supply: 0 };
+    items.forEach(function (it) { cnt[bagFolderOf(it)]++; });
+    var html = '';
+    BAG_FOLDERS.forEach(function (f) {
+      var on = bagFolder === f.key;
+      html += '<button type="button" role="tab" class="gfold k-' + f.key + (on ? ' on' : '') + '" data-folder="' + f.key + '" aria-selected="' + (on ? 'true' : 'false') + '" aria-label="' + f.name + ' · ' + cnt[f.key] + '종">' + f.name + '</button>';
     });
-    rbox.innerHTML = rh;
-    var scount = { all: items.length };
-    slotGroupsNow().forEach(function (g) { if (g.key !== 'all') scount[g.key] = 0; });
-    items.forEach(function (it) { var g = itemSlotGroup(it); scount[g] = (scount[g] || 0) + 1; });
-    var sh = '<em>부위</em>';
-    slotGroupsNow().forEach(function (g) {
-      var dis = (g.key !== 'all' && scount[g.key] === 0) ? ' disabled' : '';
-      sh += '<button type="button" class="fchip' + (bagFilter.slot === g.key ? ' on' : '') + '" data-slotgroup="' + g.key + '"' + dis + '>' + g.name + ' <i>' + (scount[g.key] || 0) + '</i></button>';
-    });
-    sbox.innerHTML = sh;
-    Array.prototype.forEach.call(rbox.querySelectorAll('.fchip'), function (b) {
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('.gfold'), function (b) {
       b.addEventListener('click', function () {
-        if (b.disabled) return;
-        bagFilter.rarity = b.getAttribute('data-rarity'); bagFilter.page = 0;
-        renderBagGrid(); renderBagFilters();
+        var k = b.getAttribute('data-folder');
+        if (bagFolder === k) return;
+        bagFolder = k; bagSelKey = null;
+        ensureBagSel();
+        renderBagFolders(); renderBagGrid(); renderBagSlots(); renderBagDetail();
+        sfx('ui');
       });
     });
-    Array.prototype.forEach.call(sbox.querySelectorAll('.fchip'), function (b) {
-      b.addEventListener('click', function () {
-        if (b.disabled) return;
-        bagFilter.slot = b.getAttribute('data-slotgroup'); bagFilter.page = 0;
-        renderBagGrid(); renderBagFilters();
-      });
-    });
+  }
+
+  function bagKeyOfGearId(id) {
+    var items = bagItems();
+    for (var i = 0; i < items.length; i++) if (items[i].kind === 'gear' && items[i].id === id) return itemKey(items[i]);
+    return null;
+  }
+  function ensureBagSel() {
+    var items = bagItems(), ok = false;
+    for (var i = 0; i < items.length; i++) if (itemKey(items[i]) === bagSelKey) { ok = true; break; }
+    if (ok) return;
+    var list = filteredBagItems(items);
+    bagSelKey = list.length ? itemKey(list[0]) : null;
   }
 
   function renderBagGrid() {
     var g = el('bagGrid'); if (!g) return;
     var all = bagItems();
     var list = filteredBagItems(all);
-    var pages = bagPageCount(list.length);
-    if (bagFilter.page >= pages) bagFilter.page = pages - 1;
-    if (bagFilter.page < 0) bagFilter.page = 0;
-    var start = bagFilter.page * GRID_CELLS;
+    var cap = Math.ceil(Math.max(bagCapacityNow(), list.length) / 5) * 5;   /* 5열 — 마지막 줄은 빈칸으로 채워 줄을 맞춘다 */
+    var IT = (typeof window !== 'undefined') ? window.Act1ItemTile : null;
     g.innerHTML = '';
-    for (var i = 0; i < GRID_CELLS; i++) {
+    for (var i = 0; i < cap; i++) {
       var cell = document.createElement('div');
-      var it = list[start + i];
+      var it = list[i];
       if (!it) {
         cell.className = 'gcell empty';
         cell.setAttribute('aria-hidden', 'true');
       } else {
         var rk = rarityKey(it.rarity);
         var key = itemKey(it);
-        cell.className = 'gcell r-' + rk + (bagSelKey === key ? ' sel' : '');
+        var sel = bagSelKey === key;
+        cell.className = (IT && IT.tileClass ? IT.tileClass(it.rarity, 'gcell') : ('gcell r-' + rk)) + (sel ? ' sel' : '') + (it.eq ? ' is-eq' : '');
         cell.setAttribute('role', 'option');
         cell.setAttribute('data-key', key);
+        cell.setAttribute('data-kind', it.kind);
         cell.setAttribute('data-rarity', rk);
         cell.setAttribute('data-glb', it.glb || '');
         cell.setAttribute('aria-label', it.name + ' · ' + RARITY[rk].name + (it.eq ? ' · 장착 중' : ''));
-        cell.setAttribute('aria-selected', bagSelKey === key ? 'true' : 'false');
+        cell.setAttribute('aria-selected', sel ? 'true' : 'false');
         cell.title = it.name + ' · ' + RARITY[rk].name;
-        var qty = (it.kind === 'mat' || it.kind === 'pot') ? '<i class="gcell-qty">' + it.qty + '</i>' : '';
-        cell.innerHTML = iconHtmlFor(it) + (it.eq ? '<span class="gcell-tag">장착</span>' : '') + (qty || '<span class="gcell-rar" aria-hidden="true"></span>') + qty;
+        var qty = (it.kind === 'mat' || it.kind === 'pot' || it.kind === 'book') ? '<i class="gcell-qty">' + it.qty + '</i>' : '';
+        cell.innerHTML = iconHtmlFor(it) + (it.eq ? '<span class="gcell-tag">장착</span>' : '') + qty;
         cell.addEventListener('click', function (k) {
           return function () { bagSelKey = k; renderBagGrid(); renderBagSlots(); renderBagDetail(); };
         }(key));
       }
       g.appendChild(cell);
     }
-    if (el('bagPage')) el('bagPage').textContent = (bagFilter.page + 1) + ' / ' + pages;
-    if (el('bagPagePrev')) el('bagPagePrev').disabled = bagFilter.page <= 0;
-    if (el('bagPageNext')) el('bagPageNext').disabled = bagFilter.page >= pages - 1;
   }
 
-  function renderBagSalvage() {
-    var cands = bulkCandidates();
-    var total = 0;
-    for (var i = 0; i < cands.length; i++) total += salvageValue(cands[i]);
-    var items = bagItems();
-    var free = Math.max(0, 24 - (items.length - cands.length));
-    if (el('bagBulkN')) el('bagBulkN').textContent = String(cands.length);
-    if (el('bagBulk')) el('bagBulk').disabled = cands.length === 0;
-    if (el('bagSalvTitle')) el('bagSalvTitle').textContent = '하급 일괄 분해 미리보기 — ' + cands.length + '점';
-    if (el('bagSalvGold')) el('bagSalvGold').textContent = '+' + total + ' G';
-    if (el('bagSalvFree')) el('bagSalvFree').textContent = String(free);
-    if (el('bagSalvage')) el('bagSalvage').classList.toggle('off', cands.length === 0);
-  }
-
+  /* ── 우: 선택 아이템 상세 — 큰 유리광 아이콘 · 이름 · 등급·부위 배지 · 주요 수치 비교 · 간결한 설명 · 버튼 ── */
   function renderBagDetail() {
     var d = el('bagDetail'), frame = el('bagTipFrame');
     if (!d) return;
     var items = bagItems();
     var it = null;
     for (var i = 0; i < items.length; i++) if (itemKey(items[i]) === bagSelKey) { it = items[i]; break; }
-    if (!it) { it = items[0] || null; bagSelKey = it ? itemKey(it) : null; }
+    if (!it) {
+      ensureBagSel();
+      for (var i2 = 0; i2 < items.length; i2++) if (itemKey(items[i2]) === bagSelKey) { it = items[i2]; break; }
+    }
     if (!it) {
       if (frame) frame.className = 'gbag-tipframe';
       d.innerHTML = '<div class="gbag-empty"><b>가방이 비어 있습니다</b><p>장비를 얻으면 이곳에 나타납니다.</p></div>';
       return;
     }
     var rk = rarityKey(it.rarity), R = RARITY[rk];
-    if (frame) frame.className = 'gbag-tipframe t-' + rk;
-    var slotName = it.slot ? (SLOT_NAME[it.slot] || '장비') : (it.kind === 'pot' ? '소모품' : (it.kind === 'relic' ? '성물' : '재료'));
-    var stateKo = it.eq ? '장착 중' : (it.kind === 'gear' || it.kind === 'heirloom' ? '보관 중' : '');
+    if (frame) frame.className = 'gbag-tipframe';
+    var badge = R.name + ' · ' + bagSlotBadgeKo(it);
+    var stateKo = it.eq ? '장착 중' : '';
 
-    /* ─ 스탯 비교 (장비·유물) ─ */
+    /* ─ 주요 수치 비교 (장비·유품) ─ */
     var cur = null, nxt = null, cmpSlot = it.slot || null;
     var isGearLike = (it.kind === 'gear' || it.kind === 'heirloom') && cmpSlot;
+    if (isGearLike) { cur = statTotals(null, null); nxt = statTotals(cmpSlot, it.ref || null); }
+    var primaryKey = isGearLike ? (it.primary || (cmpSlot === 'weapon' ? 'atk' : 'def')) : null;
+    var statHtml = '';
     if (isGearLike) {
-      cur = statTotals(null, null);
-      nxt = statTotals(cmpSlot, it.ref || null);
-    }
-    var primaryKey = null, bigDelta = null;
-    if (isGearLike) {
-      primaryKey = it.primary || (cmpSlot === 'weapon' ? 'atk' : 'def');
-      var pfmt = fmtStat(0, (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num');
-      bigDelta = fmtDelta(cur[primaryKey], nxt[primaryKey], (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num');
+      var pdef = STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || { fmt: 'num', label: STAT_LABEL[primaryKey] || '능력치' };
+      var bigDelta = fmtDelta(cur[primaryKey], nxt[primaryKey], pdef.fmt);
+      statHtml = '<div class="gbag-dtl-stat"><span class="lbl">' + (STAT_LABEL[primaryKey] || pdef.label) + '</span><b class="val">' + fmtStat(nxt[primaryKey], pdef.fmt) + '</b>' +
+        (bigDelta.cls === 'eq' ? '' : '<span class="delta ' + bigDelta.cls + '">' + bagDeltaParen(bigDelta) + '</span>') + '</div>';
+    } else {
+      var hv = bagHeadText(it);
+      var hlbl = it.kind === 'book' ? '스킬' : (it.kind === 'pot' ? '효과' : (it.kind === 'mat' ? '용도' : '성물'));
+      statHtml = '<div class="gbag-dtl-stat"><span class="lbl">' + hlbl + '</span><b class="val txt">' + bagEsc(hv) + '</b></div>';
     }
 
     var html = '';
-    html += '<div class="gbag-banner"><span class="dv"></span><span>' + (rk === 'legendary' ? '전설 · 유물' : R.name) + '</span><em>' + bagEsc(slotName + (stateKo ? ' · ' + stateKo : '')) + '</em><span class="dv"></span></div>';
-    html += '<div class="gbag-tipscroll">';
-    html += '<div class="gbag-tiphero">' +
-      '<div class="gbag-medal"><span class="ring"></span><span class="ring dash"></span>' + iconHtmlFor(it) + (it.eq ? '<em class="lv">장착</em>' : (it.kind === 'heirloom' ? '<em class="lv">' + it.stage + '/5</em>' : '')) + '</div>' +
-      '<div class="gbag-tipname"><h3>' + bagEsc(it.name) + '</h3><div class="en">' + bagEsc(it.tagline || it.sig || '') + '</div>' +
-      '<div class="gbag-tags"><span class="tag t-rar">' + (rk === 'legendary' ? '전설/유물' : R.name) + '</span><span class="tag">' + bagEsc(slotName) + '</span>' +
-      (it.sig ? '<span class="tag gold">' + bagEsc(it.sig) + '</span>' : '') +
-      (bigDelta && bigDelta.cls !== 'eq' ? '<span class="tag ' + bigDelta.cls + '">' + (bigDelta.cls === 'up' ? '▲ ' : '▼ ') + bagEsc(STAT_LABEL[primaryKey]) + ' ' + bigDelta.txt.replace(/^[▲▼] /, '') + '</span>' : '') +
-      '</div></div></div>';
+    html += '<div class="gbag-dtl">';
+    html += '<div class="gbag-bigwrap"><span class="gbag-bigicon a1-itile r-' + rk + '" aria-hidden="true">' + iconHtmlFor(it) + '</span></div>';
+    html += '<h3 class="gbag-dtl-name">' + bagEsc(it.name) + '</h3>';
+    html += '<div class="gbag-dtl-badge"><span class="gbag-bd r-' + rk + '">' + bagEsc(badge + (stateKo ? ' · ' + stateKo : '')) + '</span></div>';
+    html += '<div class="gbag-dtl-div" aria-hidden="true"></div>';
+    html += statHtml;
+    html += '<div class="gbag-dtl-desc">' + bagEsc(it.desc || '') +
+      ((it.opt && it.opt.length) ? '<span class="extra">' + it.opt.map(function (o) { return '<b>' + bagEsc(o.n) + '</b> — ' + bagEsc(o.d); }).join('<br>') + '</span>' : '') + '</div>';
 
-    if (isGearLike) {
-      var curEq = S.equipped[cmpSlot];
-      var cmpName = curEq ? curEq.name : '없음';
-      var cmpIcon = curEq ? iconHtmlFor(curEq) : '<span class="gico-svg">' + emptySlotIconHtml(cmpSlot) + '</span>';
-      html += '<div class="gbag-cmplabel' + (it.eq ? ' self' : '') + '"><span class="ci">' + cmpIcon + '</span><b>현재 장착: ' + bagEsc(cmpName) + '</b><span class="r">' + bagEsc(slotName) + '</span></div>';
-      var pf = (STAT_ROWS.filter(function (r) { return r.k === primaryKey; })[0] || {}).fmt || 'num';
-      html += '<div class="gbag-bigstat"><span class="lbl">' + STAT_LABEL[primaryKey] + '</span>' +
-        (bigDelta.cls === 'eq' ? '' : '<span class="old">' + fmtStat(cur[primaryKey], pf) + '</span><span class="arr">→</span>') +
-        '<span class="new">' + fmtStat(nxt[primaryKey], pf) + '</span><span class="delta ' + bigDelta.cls + '">' + bigDelta.txt + '</span></div>';
-      html += '<div class="gbag-statrows">';
-      STAT_ROWS.forEach(function (r) {
-        var dl = fmtDelta(cur[r.k], nxt[r.k], r.fmt);
-        html += '<div class="srow' + (dl.cls === 'eq' ? ' same' : '') + '"><span class="sl">' + r.label + '</span><span class="so">' + fmtStat(cur[r.k], r.fmt) + '</span><span class="sn">' + fmtStat(nxt[r.k], r.fmt) + '</span><span class="sd"><span class="delta ' + dl.cls + '">' + dl.txt + '</span></span></div>';
-      });
-      html += '</div>';
-    } else {
-      if (it.sig) html += '<div class="gbag-bigstat"><span class="lbl">' + bagEsc(it.kind === 'pot' ? '효과' : '용도') + '</span><span class="new">' + bagEsc(it.sig) + '</span></div>';
-    }
-
-    html += '<div class="orn-div"><i class="dia"></i><span>특수 옵션</span></div><div class="gbag-tipsec">';
-    if (it.opt && it.opt.length) {
-      it.opt.forEach(function (o) {
-        html += '<div class="opt"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2 9.8 5.6 14.6 6l-3.6 3.2 1.1 4.7L8 11.4 3.9 13.9l1.1-4.7L1.4 6l4.8-.4z" fill="currentColor"/></svg><span><b>' + bagEsc(o.n) + '</b> — ' + bagEsc(o.d) + '</span></div>';
-      });
-    } else html += '<div class="none">특수 옵션이 없습니다.</div>';
-    html += '</div>';
-
-    if (it.kind === 'heirloom') {
-      var h = CFG.HEIRLOOM[S.classId][S.heirloom.stage - 1];
-      var curA = CFG.TIER_ATK[S.heirloom.stage - 1], nxtA = CFG.TIER_ATK[S.heirloom.stage];
-      html += '<div class="orn-div"><i class="dia"></i><span>아버지의 유품</span></div><div class="gbag-tipsec">';
-      html += '<div class="opt"><span><b>유품 ' + S.heirloom.stage + '/5단계</b> — ' + CFG.TIER_LABEL[S.heirloom.stage - 1] + ' · 판매 불가 · 분해 불가 · 강화 100% 확정' + (nxtA != null ? ' · 다음 강화 공격력 +' + nxtA : ' (최종)') + '</span></div>';
-      html += '</div>';
-    }
-
-    html += '<div class="gbag-lore"><em>' + bagEsc(it.desc || '') + '</em></div>';
-    var metaRight = '';
-    if (it.kind === 'gear') metaRight = (canSalvage(it) ? '분해 <b>' + salvageValue(it) + ' G</b>' : (it.eq ? '장착 중 · 분해 불가' : (rarityKey(it.rarity) === 'legendary' || rarityKey(it.rarity) === 'mythic' ? '분해 불가' : '보관 중')));
-    else if (it.kind === 'heirloom') metaRight = '분해 불가';
-    else if (it.kind === 'relic') metaRight = '성물 · 분해 불가';
-    else if (it.kind === 'pot' || it.kind === 'mat') metaRight = '보유 <b>' + it.qty + '개</b>';
-    html += '<div class="gbag-tipmeta"><span>' + (rk === 'legendary' ? '전설/유물' : R.name) + ' · ' + bagEsc(slotName) + '</span><span class="r">' + metaRight + '</span></div>';
-    html += '</div>';   /* /gbag-tipscroll */
-
-    /* ─ 하단 황금 CTA ─ */
+    /* ─ 하단 버튼: [장착하기]/[해제하기]/[사용하기]/[배우기] (앤틱 골드) + [분해] (보조) ─ */
+    var canUseBook = false, bookWhy = '';
     html += '<div class="gbag-tipacts">';
     if (it.kind === 'heirloom') {
-      if (it.eq) html += '<button type="button" class="gbtn primary" disabled>장착 중 ✓</button>';
-      else html += '<button type="button" class="gbtn primary" id="dEquipBtn">장착</button>';      if (S.heirloom.stage === 1) {
+      if (it.eq) html += '<button type="button" class="gbtn main primary" id="dUnequipBtn">해제하기</button>';
+      else html += '<button type="button" class="gbtn main primary" id="dEquipBtn">장착하기</button>';
+      if (S.heirloom.stage === 1) {
         var cost = CFG.UPGRADE_COSTS[2];
         var okUp = A1.upgradeReady();
-        html += '<button type="button" class="gbtn ghost stk" id="dUpBtn"' + (okUp ? '' : ' disabled') + ' title="유품 연마 · 강화">유품 강화<small>철 ' + Math.min(S.mats.rustIron, cost.mats.rustIron) + '/' + cost.mats.rustIron + ' · 가죽 ' + Math.min(S.mats.roughLeather, cost.mats.roughLeather) + '/' + cost.mats.roughLeather + ' · ' + cost.gold + ' G</small></button>';
+        html += '<button type="button" class="gbtn sub" id="dUpBtn"' + (okUp ? '' : ' disabled') + ' title="유품 연마 · 강화">유품 강화 <small>철 ' + Math.min(S.mats.rustIron, cost.mats.rustIron) + '/' + cost.mats.rustIron + ' · 가죽 ' + Math.min(S.mats.roughLeather, cost.mats.roughLeather) + '/' + cost.mats.roughLeather + ' · ' + cost.gold + ' G</small></button>';
       } else {
-        html += '<button type="button" class="gbtn ghost" disabled>분해 불가</button>';
+        html += '<button type="button" class="gbtn sub" disabled>분해 불가</button>';
       }
     } else if (it.kind === 'gear') {
       if (it.eq) {
-        html += '<button type="button" class="gbtn primary" disabled>장착 중 ✓</button><button type="button" class="gbtn ghost" id="dUnequipBtn">해제</button>';
+        html += '<button type="button" class="gbtn main primary" id="dUnequipBtn">해제하기</button>';
+        html += '<button type="button" class="gbtn sub" disabled>장착 중 · 분해 불가</button>';
       } else {
-        html += '<button type="button" class="gbtn primary" id="dEquipBtn">장착</button>';
+        html += '<button type="button" class="gbtn main primary" id="dEquipBtn">장착하기</button>';
         var sv = canSalvage(it);
-        html += '<button type="button" class="gbtn ghost stk" id="dSalvageBtn"' + (sv ? '' : ' disabled') + ' title="분해">분해<small>' + (sv ? '+' + salvageValue(it) + ' G' : '분해 불가') + '</small></button>';
+        html += '<button type="button" class="gbtn sub" id="dSalvageBtn"' + (sv ? '' : ' disabled') + ' title="분해">분해' + (sv ? ' <small>+' + salvageValue(it) + ' G</small>' : '') + '</button>';
       }
     } else if (it.kind === 'relic') {
-      html += '<button type="button" class="gbtn primary" disabled>성물 · 등불 각성기</button>';
+      html += '<button type="button" class="gbtn main" disabled>성물 · 등불 각성기</button>';
+      html += '<button type="button" class="gbtn sub" disabled>분해 불가</button>';
     } else if (it.kind === 'pot') {
-      html += '<button type="button" class="gbtn primary" id="dPotBtn">마시기 (키 ' + (it.id === 'hp' ? '1' : '2') + ')</button>';
+      html += '<button type="button" class="gbtn main primary" id="dPotBtn">사용하기</button>';
+      html += '<button type="button" class="gbtn sub" disabled>분해 불가</button>';
+    } else if (it.kind === 'book') {
+      var JC2 = jobChangeApi();
+      try {
+        var guard = (JC2 && it.skillId && typeof JC2.canLearn === 'function') ? JC2.canLearn(it.skillId) : null;
+        var stx = (JC2 && it.skillId && typeof JC2.skillStateOf === 'function') ? JC2.skillStateOf(it.skillId) : null;
+        canUseBook = !!(guard && guard.ok && guard.allowed && stx && stx.level < stx.maxLevel);
+        if (!canUseBook) {
+          if (stx && stx.level >= stx.maxLevel) bookWhy = '이미 최대 레벨이다';
+          else bookWhy = (guard && typeof JC2.learnReasonKo === 'function') ? (JC2.learnReasonKo(guard) || '') : '습득할 수 없다';
+        }
+      } catch (e3) { canUseBook = false; }
+      html += '<button type="button" class="gbtn main primary" id="dLearnBtn"' + (canUseBook ? '' : ' disabled') + ' title="' + bagEsc(bookWhy) + '">배우기</button>';
+      html += '<button type="button" class="gbtn sub" disabled' + (bookWhy ? ' title="' + bagEsc(bookWhy) + '"' : '') + '>' + (bookWhy ? '습득 불가' : '분해 불가') + '</button>';
     } else {
-      html += '<button type="button" class="gbtn ghost" disabled>재료</button>';
+      html += '<button type="button" class="gbtn main" disabled>재료</button>';
     }
+    html += '</div>';
     html += '</div>';
 
     d.innerHTML = html;
@@ -8603,9 +8672,16 @@
     var pb = el('dPotBtn');
     if (pb) pb.addEventListener('click', function () { usePotion(it.id); });
     var ub = el('dUnequipBtn');
-    if (ub) ub.addEventListener('click', function () { unequipGear(it.ref.slot); });
+    if (ub) ub.addEventListener('click', function () { unequipGear(it.kind === 'heirloom' ? 'weapon' : (it.ref && it.ref.slot)); });
     var eqb = el('dEquipBtn');
     if (eqb) eqb.addEventListener('click', function () { if (it.ref) equipGear(it.ref); });
+    var lb = el('dLearnBtn');
+    if (lb && canUseBook) lb.addEventListener('click', function () {
+      var JC3 = jobChangeApi(); if (!JC3 || typeof JC3.learnBook !== 'function') return;
+      try { JC3.learnBook(it.uid); } catch (e4) { /* noop */ }
+      if (A1.bagOpen) renderBag();
+      try { A1.updateHud(); } catch (e5) { /* noop */ }
+    });
     var sb = el('dSalvageBtn');
     if (sb && canSalvage(it)) sb.addEventListener('click', function () {
       var idx = S.backpack.indexOf(it.ref);
@@ -8777,22 +8853,50 @@
   };
   A1.recalcStats = function () { recalcStats(); return S.sheet || null; };
 
-  /* #88④ 2026-12-29 — 가방 열림 속도: 마지막으로 그린 상태와 같으면 DOM 전체 재빌드 생존 */
+  /* #88④ 2026-12-29 — 가방 열림 속도: 마지막으로 그린 상태와 같으면 DOM 전체 재빌드 생존
+   * #89 (DOT 04:30 재검수 P1) — 서명이 도감 id·수량만 보던 버그 수정: 화면에 그리는 실제 필드
+   *   (객체 신원/uid · rarity · name · stats · primary · sig · desc · opt · 수량 · 장착 · 단계)를 전부 담는다.
+   *   장비 12슬롯 · 재화 · 재료 · 물약 · 유물 · 유품 · 스킬책 원장(revision·books·learned) · 스탯 시트 · 스택 수까지.
+   *   → 창고 · 상점 · 장비 변경이 가방 밖에서 일어나도 openBag 때 서명이 달라져 다시 그린다. */
   var bagLastSig = null;
-  function bagViewSig() {
-    var items = bagItems(), ks = '';
-    for (var i = 0; i < items.length; i++) { var it = items[i]; ks += (itemKey(it) || '') + ':' + (it.qty || '') + ':' + (it.eq ? 1 : 0) + ':' + (it.stage || '') + ','; }
-    var eq = '';
-    for (var j = 0; j < EQUIP_SLOT_IDS.length; j++) { var k = EQUIP_SLOT_IDS[j], e = S.equipped[k]; eq += (e ? (e.id || e.name || 'y') : '-') + '|'; }
-    return [ks, eq, S.gold, S.upgraded ? 1 : 0, S.heirloom ? S.heirloom.stage : 0, S.level, S.classId, S.potions.hp, S.potions.mp, PREVIEW.active ? 1 : 0, bagFilter.rarity, bagFilter.slot, bagFilter.page, bagSelKey || '', (S.sheet ? JSON.stringify(S.sheet) : '')].join('#');
+  function bagStatsJson(stats) { if (!stats) return ''; try { return JSON.stringify(stats); } catch (e) { return String(stats); } }
+  function bagItemSig(it) {
+    if (!it) return '';
+    var op = ''; if (it.opt && it.opt.length) { try { op = JSON.stringify(it.opt); } catch (e) { op = String(it.opt.length); } }
+    return [it.kind || '', it.id || '', it.glb || '', it.img || '', it.name || '', it.rarity || '', it.qty || '',
+      it.eq ? 1 : 0, it.stage || '', it.slot || '', it.primary || '', bagStatsJson(it.stats), it.sig || '', it.desc || '', op,
+      it.uid || '', it.ref ? bagObjId(it.ref) : ''].join('\u0001');
   }
+  function bagEquipSig(it) {
+    if (!it) return '-';
+    return [bagObjId(it), it.kind || '', it.id || '', it.name || '', it.rarity || '', it.stage || '', it.glb || '',
+      bagStatsJson(it.stats), it.primary || '', it.armorMode || '', it.weaponClass || '', it.offhandKind || '',
+      it.sig || '', it.desc || ''].join('\u0001');
+  }
+  function bagViewSig() {
+    var items = bagItems(), ks = [];
+    for (var i = 0; i < items.length; i++) ks.push(bagItemSig(items[i]));
+    var eq = [];
+    for (var j = 0; j < EQUIP_SLOT_IDS.length; j++) eq.push(bagEquipSig(S.equipped[EQUIP_SLOT_IDS[j]]));
+    var jrev = '';
+    var JC = jobChangeApi();
+    if (JC && typeof JC.info === 'function') { try { var ji = JC.info(); jrev = (ji.revision | 0) + ':' + (ji.books | 0) + ':' + (ji.learned | 0); } catch (e3) { jrev = ''; } }
+    return [
+      ks.join('\u0002'), eq.join('\u0002'), S.gold | 0, S.upgraded ? 1 : 0, S.heirloom ? (S.heirloom.stage | 0) : 0,
+      S.level | 0, S.classId || '', S.potions.hp | 0, S.potions.mp | 0, S.mats.rustIron | 0, S.mats.roughLeather | 0,
+      S.relic ? ((S.relic.id || 'r') + ':' + (S.relic.stage | 0)) : '-',
+      PREVIEW.active ? 1 : 0, bagFolder, bagSelKey || '', jrev,
+      (S.sheet ? JSON.stringify(S.sheet) : ''), (S.backpack ? S.backpack.length | 0 : 0)
+    ].join('#');
+  }
+  /** #89 — 가방 캐시 명시 무효화(창고 · 상점 · 장비 변경 훅에서 호출 가능) */
+  A1.bagInvalidate = function () { bagLastSig = null; return true; };
   function renderBag() {
+    ensureBagSel();
     renderBagHeader();
-    renderCharSheet();
     renderBagSlots();
-    renderBagFilters();
+    renderBagFolders();
     renderBagGrid();
-    renderBagSalvage();
     renderBagDetail();
     bagLastSig = bagViewSig();
   }
@@ -8878,12 +8982,13 @@
     PREVIEW.active = true;
     recalcStats(); S.hp = S.maxHp; S.mp = S.maxMp;
     attachWeapon(); syncHeroEquipment();
-    bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
-    bagSelKey = 'gear:m_ember_ring';
+    bagFolder = 'all'; bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
+    bagSelKey = bagKeyOfGearId('m_ember_ring');
     if (!A1.bagOpen) A1.openBag(); else renderBag();
-    bagSelKey = 'gear:m_ember_ring';
+    bagFolder = 'all';
+    bagSelKey = bagKeyOfGearId('m_ember_ring');
     renderBag();
-    if (opts && opts.select) { bagSelKey = 'gear:' + opts.select; renderBag(); }
+    if (opts && opts.select) { bagSelKey = bagKeyOfGearId(opts.select) || bagSelKey; renderBag(); }
     return A1.bagState();
   };
   function exitPreviewRarities(silent) {
@@ -8898,7 +9003,7 @@
       recalcStats(); if (S.hp > S.maxHp) S.hp = S.maxHp; if (S.mp > S.maxMp) S.mp = S.maxMp;
       attachWeapon(); syncHeroEquipment();
     }
-    bagSelKey = null; bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
+    bagSelKey = null; bagFolder = 'all'; bagFilter.rarity = 'all'; bagFilter.slot = 'all'; bagFilter.page = 0;
     if (!silent && A1.bagOpen) renderBag();
     if (!silent) A1.updateHud();
     return true;
@@ -8936,8 +9041,8 @@
     var eqFilled = EQUIP_SLOT_IDS.filter(function (s) { return !!S.equipped[s]; });
     var list = filteredBagItems(items);
     return {
-      open: !!A1.bagOpen, preview: !!PREVIEW.active, selected: bagSelKey, page: bagFilter.page, pageCount: bagPageCount(list.length),
-      rarityFilter: bagFilter.rarity, slotFilter: bagFilter.slot,
+      open: !!A1.bagOpen, preview: !!PREVIEW.active, selected: bagSelKey, page: 0, pageCount: bagPageCount(list.length),
+      folder: bagFolder, rarityFilter: bagFilter.rarity, slotFilter: bagFilter.slot,
       items: items.length, rarities: rarities, equipped: eqFilled, equippedCount: eqFilled.length,
       backpack: S.backpack.length, gold: S.gold, filterCount: list.length,
       cards: Array.prototype.map.call((el('bagGrid') || { children: [] }).children, function (c) { return { cls: c.className, key: c.getAttribute('data-key'), rar: c.getAttribute('data-rarity'), glb: c.getAttribute('data-glb'), img: !!c.querySelector('img.gico') }; })
@@ -8948,9 +9053,9 @@
     if (A1.charWinOpen && A1.closeCharWin) { try { A1.closeCharWin(); } catch (e0) { /* noop */ } }
     cancelMoveInput('bag');   /* #88⑤ 가방 오픈 순간 플레이어 이동 즉시 취소 */
     A1.bagOpen = true;
-    if (!PREVIEW.active) { bagSelKey = null; bagFilter.page = 0; }
+    if (!PREVIEW.active) { bagFilter.page = 0; bagFolder = 'all'; bagSelKey = null; ensureBagSel(); }
     if (A1.closeMenu) A1.closeMenu();
-    if (bagLastSig !== bagViewSig()) renderBag();   /* #88④ 같은 상태면 DOM 재빌드 생존 → 즉시 열림 */
+    if (bagLastSig !== bagViewSig()) renderBag();   /* #88④ 같은 상태면 DOM 재빌드 생존 → 즉시 열림 (#89 서명 전면 보강) */
     el('a1Bag').classList.remove('a1-hidden');
     return A1.bagState();
   };

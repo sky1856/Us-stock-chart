@@ -544,7 +544,7 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=12">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=13">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=5">
 <!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
@@ -752,33 +752,25 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
   <em class="a1-cam-toggle__i" id="a1CamIdx">2/3</em>
 </button>
 
-<!-- ═══ 장비 가방 — 원조 《다크 솔트》 3단 · 6단계 등급 반투명 유리 박스 · GLB 실사 아이콘 28종 ═══ -->
-<div id="a1Bag" class="a1-hidden" role="dialog" aria-modal="true" aria-label="장비 가방">
+<!-- ═══ 가방 v3 — #89 최종 3패널 (시안 downloads/bag-v3-3panel-korean-mockup.png) · 100% 한글 ═══ -->
+<div id="a1Bag" class="a1-hidden" role="dialog" aria-modal="true" aria-label="가방">
   <div class="gbag-frame">
     <div class="gbag-sheet">
       <span class="gbag-corner tl" aria-hidden="true"></span><span class="gbag-corner tr" aria-hidden="true"></span><span class="gbag-corner bl" aria-hidden="true"></span><span class="gbag-corner br" aria-hidden="true"></span>
       <header class="gbag-head">
-        <div class="gbag-brand">
-          <svg class="gbag-crest" viewBox="0 0 40 44" aria-hidden="true"><path d="M20 2 36 8v13c0 10-6.6 17-16 21C10.6 38 4 31 4 21V8z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M20 8.6 30 12.4v8.2c0 6.2-3.8 10.8-10 13.8-6.2-3-10-7.6-10-13.8v-8.2z" fill="currentColor" opacity=".22"/><path d="M20 13v14M14.6 19.4c3.4-2.6 7.4-2.6 10.8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-          <div class="bt"><em>다크 솔트</em><b>장비 가방</b></div>
+        <span class="gbag-headorn l" aria-hidden="true"></span>
+        <div class="gbag-headmid">
+          <h2 class="gbag-title">가방</h2>
+          <span class="gbag-count"><b id="bagCount">0</b> / <span id="bagCap">24</span>칸</span>
+          <span class="gbag-sep" aria-hidden="true"></span>
+          <span class="gbag-gold"><svg class="coin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.6" fill="#f2c669" stroke="#7a5218" stroke-width="1.2"/><circle cx="8" cy="8" r="3.9" fill="none" stroke="#8f6320" stroke-width="1.1"/><circle cx="6.1" cy="5.6" r="1.4" fill="#fff2c4" opacity=".7"/></svg><b id="bagGold">0</b><small>G</small></span>
         </div>
-        <nav class="gbag-tabs" aria-label="가방 갈래">
-          <button type="button" class="on" data-gtab="equip" aria-current="page">장비</button>
-          <button type="button" disabled title="2막에서 열립니다">동료</button>
-          <button type="button" disabled title="2막에서 열립니다">길드</button>
-          <button type="button" disabled title="2막에서 열립니다">제작</button>
-          <button type="button" disabled title="2막에서 열립니다">모험</button>
-          <button type="button" disabled title="2막에서 열립니다">연대기</button>
-        </nav>
-        <div class="gbag-res">
-          <span class="chip gold" title="소지 골드"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.4" fill="#f0c777" stroke="#6b4715" stroke-width="1.3"/><circle cx="8" cy="8" r="3.6" fill="none" stroke="#8f6320" stroke-width="1"/></svg><b id="bagGold">0</b><small>G</small></span>
-          <span class="chip mat" title="녹슨 철조각"><img class="chip-ico" src="./assets/icons/glb/b14-cargo-iron-ingots.png" alt="" aria-hidden="true" draggable="false"><b id="bagIron">0</b><small>철조각</small></span>
-          <span class="chip mat" title="거친 가죽"><img class="chip-ico" src="./assets/icons/glb/b12-cloak-wolf-fur.png" alt="" aria-hidden="true" draggable="false"><b id="bagLeather">0</b><small>가죽</small></span>
-        </div>
+        <span class="gbag-headorn r" aria-hidden="true"></span>
         <button type="button" id="bagClose" class="gbag-x" aria-label="가방 닫기">✕</button>
       </header>
       <div class="gbag-body">
         <section class="gbag-stage" id="bagStage" aria-label="주인공 착용">
+          <div class="gbag-arch" aria-hidden="true"></div>
           <div class="gbag-aura" aria-hidden="true">
             <span class="gbag-beam"></span>
             <svg class="gbag-disc" viewBox="0 0 400 400" focusable="false">
@@ -801,50 +793,17 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
             </svg>
           </div>
           <div class="gbag-floor" aria-hidden="true"></div>
-          <div class="gbag-nameplate"><b id="bagHeroName">아셀</b><span id="bagHeroSub">Lv.1 · 전사 · 남성</span></div>
           <div class="gbag-canvas"><div id="bagHero"></div></div>
           <div class="gbag-slots" id="bagSlots"></div>
-          <div class="gbag-stagefoot">지금 착용한 <b id="bagEqCount">3</b> 부위 · 드래그해 360° 회전</div>
         </section>
         <section class="gbag-inv" aria-label="가방 목록">
-          <div class="gbag-baghead">
-            <div class="gbag-bagtitle"><h2>가방</h2><span>보유 <b id="bagCount">3</b> / <span id="bagCap">24</span>칸</span></div>
-            <div class="gbag-meters"><div class="meter"><div class="mt"><span>무게 · 슬롯</span><span><b id="bagWeight">3</b> / <span id="bagWeightMax">24</span></span></div><div class="track"><i id="bagWeightBar"></i></div></div></div>
-          </div>
-          <!-- 캐릭터 스탯 — 레벨업 +3점 자유 분배(힘·민첩·지능·체력) · 이동/공격 속도 1:1 단일 공식 표시 (PR #844 · player_stats_speed.js) -->
-          <div class="gbag-charsheet" id="bagCharSheet" aria-label="캐릭터 스탯 분배">
-            <div class="cs-head"><b>캐릭터 스탯</b><span class="cs-lv" id="csLv">Lv.1</span><span class="cs-pt">남은 포인트 <b id="csUnspent">0</b>점</span></div>
-            <div class="cs-grid" id="csGrid">
-              <div class="cs-stat" data-stat="str"><span class="cs-n">힘</span><b class="cs-v" id="csValStr">5</b><button type="button" class="cs-plus" data-stat="str" aria-label="힘에 1점 분배">+</button></div>
-              <div class="cs-stat" data-stat="dex"><span class="cs-n">민첩</span><b class="cs-v" id="csValDex">5</b><button type="button" class="cs-plus" data-stat="dex" aria-label="민첩에 1점 분배">+</button></div>
-              <div class="cs-stat" data-stat="int"><span class="cs-n">지능</span><b class="cs-v" id="csValInt">5</b><button type="button" class="cs-plus" data-stat="int" aria-label="지능에 1점 분배">+</button></div>
-              <div class="cs-stat" data-stat="vit"><span class="cs-n">체력</span><b class="cs-v" id="csValVit">5</b><button type="button" class="cs-plus" data-stat="vit" aria-label="체력에 1점 분배">+</button></div>
-            </div>
-            <div class="cs-derived" id="csDerived"></div>
-            <div class="cs-speed"><span id="csMoveSpeed">이동 속도 100% (3.4 m/s · 도보)</span><span id="csAtkSpeed">공격 속도 100% (0.58초 · 한손검)</span></div>
-          </div>
-          <div class="gbag-filters">
-            <div class="frow" id="bagRarityFilters" role="group" aria-label="등급 필터"></div>
-            <div class="frow" id="bagSlotFilters" role="group" aria-label="부위 필터"></div>
-          </div>
-          <div class="gbag-acts">
-            <button type="button" id="bagAutoEquip" class="gbtn primary"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.2 1.4 3.4 9h3.8l-.8 5.6L12.6 7H8.8z" fill="currentColor"/></svg>자동장착</button>
-            <button type="button" id="bagBulk" class="gbtn ghost"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13.4 11.4 5M9.4 3.2l3.4 3.4M2.2 9.6l4.2 4.2M5.4 4.6h6M5.6 4.6l-.8 2.2M11.6 10.8l-1 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>하급 일괄 분해 · <b id="bagBulkN">0</b>점</button>
-            <span class="hint">장착 중·전설·신화 제외</span>
-          </div>
-          <div class="gbag-grid-wrap"><div class="gbag-grid" id="bagGrid" role="listbox" aria-label="가방 24칸"></div></div>
-          <div class="gbag-pager"><button type="button" id="bagPagePrev" aria-label="이전 칸">‹</button><span id="bagPage">1 / 1</span><button type="button" id="bagPageNext" aria-label="다음 칸">›</button></div>
-          <div class="gbag-salvage" id="bagSalvage">
-            <span class="halo" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 13.4 11.4 5M9.4 3.2l3.4 3.4M2.2 9.6l4.2 4.2M5.4 4.6h6M5.6 4.6l-.8 2.2M11.6 10.8l-1 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
-            <div class="tx"><b id="bagSalvTitle">하급 일괄 분해 미리보기 — 0점</b><span id="bagSalvSub">장착 중·전설·신화 장비는 자동 제외 · <em>되돌릴 수 없음</em></span></div>
-            <div class="val"><b id="bagSalvGold">+0 G</b><em>정리 후 빈칸 <i id="bagSalvFree">24</i></em></div>
-          </div>
+          <nav class="gbag-folders" id="bagFolders" role="tablist" aria-label="가방 폴더"></nav>
+          <div class="gbag-gridwrap"><div class="gbag-grid" id="bagGrid" role="listbox" aria-label="가방 칸"></div></div>
         </section>
         <aside class="gbag-tipframe" id="bagTipFrame" aria-label="아이템 상세">
           <div class="gbag-tip" id="bagDetail"></div>
         </aside>
       </div>
-      <footer class="gbag-foot"><span>탭하여 <b>상세 비교</b></span><i class="sep"></i><span>황금 <b>장착</b> 버튼으로 바로 착용</span><span class="r">칸 <b id="bagSlotCount">3</b> / 24</span></footer>
     </div>
   </div>
 </div>
@@ -1063,7 +1022,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=2">
 <script src="./src/act1/act1_dog_kitchen.js?v=5"></script>
-<script src="./src/act1/act1_combat.js?v=30"></script>
+<script src="./src/act1/act1_combat.js?v=31"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1080,8 +1039,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   var BOX_ID = 'bagHero';
   var FOV = 26;
   var P = {
-    version: '1.1.0', state: 'idle', error: null, running: false, frames: 0,
-    yaw: 0.34, autoRotate: true, dragging: false, lastDragAt: 0,
+    version: '1.2.0', state: 'idle', error: null, running: false, frames: 0,
+    yaw: 0, autoRotate: false, dragging: false, lastDragAt: 0,
     w: 0, h: 0, camDist: 0, equipSig: '', equipAt: 0, readyAt: 0, rigReadyAt: 0, headReady: false, sleepCount: 0,
     rig: null, renderer: null, scene: null, camera: null, canvas: null, hint: null, msg: null, rafId: 0, lastT: 0
   };
@@ -1132,8 +1091,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
       renderer.outputEncoding = THREE.sRGBEncoding;
       var canvas = renderer.domElement;
       canvas.className = 'a1-hero3d-canvas';
-      canvas.setAttribute('aria-label', '3D 주인공 미리보기 — 드래그해 돌려 보세요');
-      bindDrag(canvas);
+      canvas.setAttribute('aria-label', '3D 주인공 미리보기');
+      /* #89 가방 v3 — 360° 회전은 #74 캐릭터 창 전용. 가방은 시안처럼 정면 고정(드래그 회전 없음) */
       P.scene = scene; P.camera = camera; P.renderer = renderer; P.canvas = canvas;
       return true;
     } catch (e) { P.state = 'error'; P.error = String((e && e.message) || e); return false; }
@@ -1143,7 +1102,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
     if (!P.camera || !P.w || !P.h) return;
     var aspect = P.w / P.h;
     var tf = Math.tan((FOV * Math.PI / 180) / 2);
-    var dist = Math.max(1.12 / tf, 0.5 / (tf * aspect));   /* 세로(발밑~머리 위) · 가로(검·어깨) 모두 안에 */
+    var dist = Math.max(1.12 / tf, 0.46 / (tf * aspect));   /* 세로(발밑~머리 위) · 가로(어깨·검) 모두 안에 — #89 가방 v3 아치 쇼케이스 */
     P.camDist = dist;
     P.camera.aspect = aspect;
     P.camera.position.set(0, 1.02, dist);
@@ -1183,7 +1142,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
     if (box.querySelector('canvas.a1-hero3d-canvas') === P.canvas) return;
     box.innerHTML = '';
     box.appendChild(P.canvas);
-    P.hint = document.createElement('div'); P.hint.className = 'a1-hero3d-hint'; P.hint.textContent = '↔ 드래그 회전';
+    P.hint = document.createElement('div'); P.hint.className = 'a1-hero3d-hint'; P.hint.textContent = '';
     P.msg = document.createElement('div'); P.msg.className = 'a1-hero3d-msg'; P.msg.textContent = '3D 주인공 불러오는 중…';
     box.appendChild(P.hint); box.appendChild(P.msg);
     box.classList.toggle('is-live', isLive());
