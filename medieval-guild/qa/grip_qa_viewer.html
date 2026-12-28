@@ -105,6 +105,15 @@ window.A1 = {
       S.rig.group.updateMatrixWorld(true);
       return { clip: S.rig.clip ? S.rig.clip() : null };
     },
+    /* 2026-12-28 수납 QA — 걷기/달리기 gait 홀드(매 프레임 setGait) + base 고정 해제 */
+    gait: function (speed, seconds, dt) {
+      S.base = false; if (S.rig.releaseOneShot) S.rig.releaseOneShot();
+      dt = dt || 0.016; var n = Math.max(1, Math.round((seconds || 0.5) / dt));
+      for (var i = 0; i < n; i++) { if (S.rig.setGait) S.rig.setGait(speed, {}); S.rig.update(dt); }
+      S.rig.group.updateMatrixWorld(true);
+      return { clip: S.rig.clip ? S.rig.clip() : null, gait: S.rig.gaitInfo ? S.rig.gaitInfo() : null };
+    },
+    holdBase: function (on) { S.base = !!on; return S.base; },
     setYaw: function (v) { S.yaw = +v || 0; return S.yaw; },
     /* 카메라: target=본 이름 또는 null(기본) · camDir=[dx,dy,dz](월드 오프셋) 또는 dist/camY */
     setCam: function (o) {
