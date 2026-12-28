@@ -173,7 +173,9 @@
    *  ① 오두막 참나무 상자 → 아버지의 유품(무기) 획득·자동 장착 → 큰 원(기본 공격) 활성화
    *  ② 촌장집 촌장님 → 아버지의 기본 기술서 수령 → 9시 주력 스킬 해금·자동 등록
    *  ③ 광장 성소 여신 초코(13.5초 강림 시네마) → 《여신의 등불》1단계(꺼져가는 불씨) → 12시 필살기(등불 각성기) 점화·해금 */
-  S.unlocked = { attack: false, skillBook: false, ult: false };
+  /* #88⑨ (2026-12-29) — skill2 추가: 11시 주력 2 는 처음부터 열려 있으면 「스킬 1개 배웠는데 2개」 중복 버그였다.
+   *  이제 skill1(기본 기술서) · skill2(연마 두 번째 기술서) 각각 따로 해금된다. */
+  S.unlocked = { attack: false, skillBook: false, skill2: false, ult: false };
   S.relic = null;            // null | { id:'goddess_lantern', stage:1, grantedAt }
   S.ultGauge = 0;            // 0..100 — 적 타격 시 차오르는 등불 불씨
   A1.questTab = 'main';
@@ -221,8 +223,9 @@
    *  + 적 타격 시 0 → 100% 등불 불씨 게이지 → 12시 필살기 《등불 심판의 낙하》 광역 폭발
    * ══════════════════════════════════════════════════════════════════════════ */
   var HF = {
-    hitstop: { light: 0.030, heavy: 0.050, skill: 0.050, crit: 0.060, ult: 0.070 },
-    flashMs: 80, critMul: 1.5,
+    /* #88-g (2026-12-29) — 역경작 상향: 약타 36ms · 강타/스킬 60ms · 치명타 72ms · 필살기 88ms (화면 흔들림은 0 유지) */
+    hitstop: { light: 0.036, heavy: 0.060, skill: 0.060, crit: 0.072, ult: 0.088 },
+    flashMs: 90, critMul: 1.5,
     hits: 0, crits: 0, ults: 0, flashes: 0, lastHitstopMs: 0, lastHit: null,
     hitstopEvents: 0, slowFrames: 0, lastHitstop: null, lastFlash: null,
     slashes: 0, shockwaves: 0, particles: 0, sparkBursts: 0, lastVfx: null, vfxByElement: {},
@@ -235,17 +238,22 @@
   var ZOOM = { t: 0, dur: 0, amt: 0 };                   /* #64 — 카메라 고정(줌 펀치 폐지) */
   var CAM_FOV = 46;
 
-  /* ── #64 속성별 이펙트 팔레트 — 불꽃·서리·번개·독기·성광·강철 ── */
+  /* ── #64 속성별 이펙트 팔레트 — 불꽃·서리·번개·독기·성광·강철 + #88⑨ 크림슨·에메랄드·바이올렛·시안·골드 (컬러풀 다층 VFX) ── */
   var ELEMENTS = {
     steel:     { key: 'steel',     nameKo: '강철', main: '#ffd98a', hot: '#fff3d6', dark: '#c98f3a', ring: '#ffcf7a', shape: 'streak', rise: 1.2, spread: 3.6, grav: 8.5 },
     fire:      { key: 'fire',      nameKo: '불꽃', main: '#ff8a3c', hot: '#ffe08a', dark: '#d83a12', ring: '#ff9a3c', shape: 'ember',  rise: 2.6, spread: 3.1, grav: 3.2 },
     frost:     { key: 'frost',     nameKo: '서리', main: '#9fd8ff', hot: '#f0fbff', dark: '#4a86d8', ring: '#8fd0ff', shape: 'shard',  rise: -0.3, spread: 4.2, grav: 6.2 },
     lightning: { key: 'lightning', nameKo: '번개', main: '#b9d2ff', hot: '#fffde0', dark: '#6678f0', ring: '#a8c8ff', shape: 'bolt',   rise: 0.7, spread: 6.4, grav: 2.0 },
     poison:    { key: 'poison',    nameKo: '독기', main: '#8fe07a', hot: '#dcff9c', dark: '#3a7a32', ring: '#7fd06a', shape: 'wisp',   rise: 0.9, spread: 2.8, grav: -0.5 },
-    holy:      { key: 'holy',      nameKo: '성광', main: '#ffd76a', hot: '#fff3c4', dark: '#d78a1e', ring: '#ffd27a', shape: 'ember',  rise: 3.0, spread: 4.4, grav: 2.4 }
+    holy:      { key: 'holy',      nameKo: '성광', main: '#ffd76a', hot: '#fff3c4', dark: '#d78a1e', ring: '#ffd27a', shape: 'ember',  rise: 3.0, spread: 4.4, grav: 2.4 },
+    crimson:   { key: 'crimson',   nameKo: '진홍', main: '#ff4f4f', hot: '#ffd9c2', dark: '#8f1024', ring: '#ff6a52', shape: 'ember',  rise: 2.5, spread: 3.8, grav: 3.4 },
+    emerald:   { key: 'emerald',   nameKo: '에메랄드', main: '#3fe08a', hot: '#d6ffe4', dark: '#0d7a46', ring: '#58f0a4', shape: 'streak', rise: 0.8, spread: 5.0, grav: 2.2 },
+    violet:    { key: 'violet',    nameKo: '바이올렛', main: '#a66bff', hot: '#f0dcff', dark: '#4a1e9e', ring: '#b57aff', shape: 'wisp',   rise: 1.1, spread: 3.8, grav: 0.6 },
+    cyan:      { key: 'cyan',      nameKo: '시안', main: '#4fe6ff', hot: '#e8fdff', dark: '#156a9e', ring: '#6deaff', shape: 'shard',  rise: 0.3, spread: 4.6, grav: 5.2 },
+    gold:      { key: 'gold',      nameKo: '황금', main: '#ffcf5a', hot: '#fff6d2', dark: '#b06a12', ring: '#ffd776', shape: 'ember',  rise: 2.9, spread: 4.2, grav: 2.8 }
   };
   function elementDef(el) { return ELEMENTS[el] || ELEMENTS.steel; }
-  var SKILL_ELEMENT = { whirl: 'steel', charge: 'steel', fireburst: 'fire', frostnova: 'frost', shadowcombo: 'poison', poisondagger: 'poison', piercing: 'lightning', multishot: 'steel' };
+  var SKILL_ELEMENT = { whirl: 'crimson', charge: 'gold', fireburst: 'fire', frostnova: 'cyan', shadowcombo: 'violet', poisondagger: 'emerald', piercing: 'emerald', multishot: 'gold' };
   function skillElement(def) { return (def && (def.element || SKILL_ELEMENT[def.id])) || 'steel'; }
   function attackElement(kind, def) {
     if (kind === 'ult') return 'holy';
@@ -263,23 +271,28 @@
     if (k === 'wand' || k === 'staff') return 'magic';
     return 'sword';
   }
-  /* ── 직업별 주력 스킬 2종 — 9시 주력 스킬은 아버지의 기본 기술서로 해금 ── */
+  /* ── 직업별 주력 스킬 2종 — #88⑨ (2026-12-29) 박지훈 님 "동작이 같았다 · 다 부채꼴 스킬이 · 스킬효과도 다르게 · 화려하게 · 칼라풀"
+   *  · 부채꼴(콘)은 기본 공격 전용! 스킬은 종류별 고유 범위 형태(kind)로 분리한다.
+   *    ring(360° 원형 충격파) · dash(순간 돌진 + 착지 균열) · meteor(하늘에서 떨어지는 화염 폭발) · nova(시안 서리 고리)
+   *    line(전방 직선 관통) · proj(직선 투사체) · rain(화살 비)
+   *  · anim: 1:1 고유 Mixamo 슬롯 — 'Mx_Skill1' · 'Mx_Skill2' · 'Mx_Ult' (act1_class_motion.js 가 4직업·양손 팩별 서로 다른 클립으로 번역)
+   *  · fx: 다층 VFX 팔레트(코어 + 보조색 + 링 + 파편 + 트레일) — 화면 흔들림 0 유지 */
   var SKILL_DEFS = {
     warrior: {
-      skill1: { id: 'whirl', name: '회전 베기', desc: '사방을 휩쓰는 넓은 베기', cd: 4.5, mp: 8, mult: 1.75, kind: 'aoe', r: 3.2, arc: 6.283, knock: 1.8, anim: 'Mx_Slash_Combo' },
-      skill2: { id: 'charge', name: '돌진 강타', desc: '앞으로 파고들어 내려찍는다', cd: 5.5, mp: 8, mult: 1.5, kind: 'dash', dist: 2.4, range: 2.7, arc: 2.6, knock: 2.4, anim: 'Mx_Slash_Power' }
+      skill1: { id: 'whirl', name: '회전 베기', desc: '사방을 휩쓰는 360° 진홍 회오리 — 원형 충격파', cd: 4.5, mp: 8, mult: 1.75, kind: 'ring', r: 3.3, knock: 1.9, anim: 'Mx_Skill1', element: 'crimson', accent: 'gold', shape: 'whirl' },
+      skill2: { id: 'charge', name: '돌진 강타', desc: '앞으로 파고들어 내려찍는 황금 강타 — 순간 돌진 + 대지 균열', cd: 5.5, mp: 8, mult: 1.6, kind: 'dash', dist: 2.8, range: 2.9, arc: 2.6, knock: 2.6, anim: 'Mx_Skill2', element: 'gold', accent: 'crimson', shape: 'charge' }
     },
     mage: {
-      skill1: { id: 'fireburst', name: '화염 폭발', desc: '전방에 터지는 화염구', cd: 4.5, mp: 12, mult: 1.9, kind: 'proj', projectile: 'fireorb', aoe: 2.6, knock: 1.4, anim: 'Mx_Cast_Spell' },
-      skill2: { id: 'frostnova', name: '서리 파동', desc: '주위를 얼리는 냉기 폭발', cd: 6, mp: 14, mult: 1.35, kind: 'aoe', r: 3.6, arc: 6.283, knock: 0.8, anim: 'Mx_Cast_Spell' }
+      skill1: { id: 'fireburst', name: '화염 폭발', desc: '하늘에서 떨어지는 화염구 — 착탄 지점 메테오 폭발', cd: 4.5, mp: 12, mult: 1.9, kind: 'meteor', range: 11.0, r: 2.7, delay: 0.45, knock: 1.4, anim: 'Mx_Skill1', element: 'fire', accent: 'violet', shape: 'meteor' },
+      skill2: { id: 'frostnova', name: '서리 파동', desc: '주위를 얼려 버리는 시안 서리 고리 — 360° 냉기 폭발', cd: 6, mp: 14, mult: 1.35, kind: 'ring', r: 3.6, knock: 0.8, anim: 'Mx_Skill2', element: 'cyan', accent: 'violet', shape: 'nova' }
     },
     rogue: {
-      skill1: { id: 'shadowcombo', name: '그림자 연격', desc: '그림자처럼 빠르게 두 번 벤다', cd: 3.6, mp: 6, mult: 0.95, hits: 2, kind: 'arc', range: 2.6, arc: 2.4, knock: 0.9, anim: 'Mx_Slash_Cross' },
-      skill2: { id: 'poisondagger', name: '독 단검 투척', desc: '앞으로 독 단검을 던진다', cd: 5, mp: 6, mult: 1.55, kind: 'proj', projectile: 'pierce', aoe: 0, pierce: 2, knock: 1.0, anim: 'Mx_Slash_Down' }
+      skill1: { id: 'shadowcombo', name: '그림자 연격', desc: '그림자를 뚫고 두 번 베어내는 전방 직선 관통', cd: 3.6, mp: 6, mult: 0.95, hits: 2, kind: 'line', range: 5.4, width: 1.7, knock: 0.9, anim: 'Mx_Skill1', element: 'violet', accent: 'cyan', shape: 'shadowline' },
+      skill2: { id: 'poisondagger', name: '독 단검 투척', desc: '에메랄드 독기를 품은 단검을 직선으로 던진다', cd: 5, mp: 6, mult: 1.55, kind: 'proj', projectile: 'pierce', aoe: 0, pierce: 2, knock: 1.0, anim: 'Mx_Skill2', element: 'emerald', accent: 'violet', shape: 'poison_dagger' }
     },
     ranger: {
-      skill1: { id: 'piercing', name: '관통 사격', desc: '적을 꿰뚫는 강한 화살', cd: 4.5, mp: 8, mult: 1.85, kind: 'proj', projectile: 'pierce', pierce: 3, aoe: 1.2, knock: 1.2, anim: 'Mx_Cast_Spell' },
-      skill2: { id: 'multishot', name: '연속 사격', desc: '세 발을 빠르게 쏜다', cd: 5, mp: 8, mult: 0.8, hits: 3, kind: 'multi', projectile: 'arrow', knock: 0.8, anim: 'Mx_Cast_Spell' }
+      skill1: { id: 'piercing', name: '관통 사격', desc: '적을 꿰뚫는 에메랄드 바람 화살 — 전방 직선 관통', cd: 4.5, mp: 8, mult: 1.85, kind: 'proj', projectile: 'pierce', pierce: 3, aoe: 1.2, knock: 1.2, anim: 'Mx_Skill1', element: 'emerald', accent: 'gold', shape: 'pierce_shot' },
+      skill2: { id: 'multishot', name: '연속 사격', desc: '하늘에서 쏟아지는 황금 화살 비 — 전방 광역', cd: 5, mp: 8, mult: 0.72, hits: 5, kind: 'rain', range: 9.0, r: 2.6, knock: 0.8, anim: 'Mx_Skill2', element: 'gold', accent: 'emerald', shape: 'arrow_rain' }
     }
   };
   var ULT_DEF = { id: 'lantern_judgment', name: '등불 각성기', castName: '등불 심판의 낙하', radius: 7.5, mult: 4.2, knock: 3.6 };
@@ -309,7 +322,7 @@
         { slot: '기본 공격', name: '기본 공격', desc: '무기로 베어내는 기본 공격', icon: './assets/skills/basic_attack.png', locked: !S.unlocked.attack },
         { slot: '10시 강공격', name: '강공격', desc: (c.epithet ? c.epithet + '의 강공격' : '한 박자 묵직한 강공격'), icon: ic.heavy, locked: false },
         { slot: '9시 주력', name: sd1 ? sd1.name : '주력 스킬', desc: sd1 ? sd1.desc : '기본 기술서로 익히는 주력 스킬', icon: ic.skill1, locked: !S.unlocked.skillBook },
-        { slot: '11시 주력 2', name: sd2 ? sd2.name : '주력 스킬 2', desc: sd2 ? sd2.desc : '두 번째 주력 스킬', icon: ic.skill2, locked: false },
+        { slot: '11시 주력 2', name: sd2 ? sd2.name : '주력 스킬 2', desc: sd2 ? sd2.desc : '두 번째 주력 스킬', icon: ic.skill2, locked: !S.unlocked.skill2 },
         { slot: '12시 필살기', name: ULT_DEF.name || '등불 각성기', desc: '등불 불씨 100%에서 발동 — ' + (ULT_DEF.castName || '등불 심판의 낙하'), icon: './assets/icons/glb/relic-lantern-stage1.png', locked: !S.unlocked.ult },
         { slot: '회피', name: '회피 구르기', desc: '빠르게 굴러 공격을 흘린다', icon: './assets/skills/dash.png', locked: false }
       ]
@@ -318,7 +331,7 @@
   var SKILL_INFO_KEY = '';
   function pushSkillInfo(force) {
     var h = hudApi(); if (!h || !h.setSkillInfo) return;
-    var key = S.classId + '|' + (S.unlocked.attack ? 1 : 0) + (S.unlocked.skillBook ? 1 : 0) + (S.unlocked.ult ? 1 : 0) + '|' + LOADOUT.s208 + '|' + LOADOUT.s166 + '|' + LOADOUT.s124;
+    var key = S.classId + '|' + (S.unlocked.attack ? 1 : 0) + (S.unlocked.skillBook ? 1 : 0) + (S.unlocked.skill2 ? 1 : 0) + (S.unlocked.ult ? 1 : 0) + '|' + LOADOUT.s208 + '|' + LOADOUT.s166 + '|' + LOADOUT.s124;
     if (!force && SKILL_INFO_KEY === key) return;
     SKILL_INFO_KEY = key;
     try { h.setSkillInfo(skillPanelInfo()); } catch (e) {}
@@ -390,12 +403,12 @@
       locked: false, rarity: 'uncommon', rarityKo: '고급', source: '기본', branch: '기본' }));
     list.push(sdef({ id: 'skill1', name: sd1 ? sd1.name : '주력 스킬', desc: sd1 ? sd1.desc : '기본 기술서로 익히는 주력 스킬', icon: ic.skill1,
       mp: sd1 ? sd1.mp : 8, cd: sd1 ? sd1.cd : 4.5,
-      bullets: [sd1 ? ('위력 ' + Math.round(sd1.mult * 100) + '%') : '위력 175%', sd1 && sd1.kind === 'aoe' ? ('반경 ' + (sd1.r || 3.2) + 'm') : ('사거리 ' + ((sd1 && (sd1.range || sd1.dist)) || 2.6) + 'm'), '쿨타임 ' + (sd1 ? sd1.cd : 4.5) + '초'],
+      bullets: [sd1 ? ('위력 ' + Math.round(sd1.mult * 100) + '%') : '위력 175%', sd1 ? skillShapeLine(sd1) : '범위 반경 3.2m', '쿨타임 ' + (sd1 ? sd1.cd : 4.5) + '초'],
       locked: !S.unlocked.skillBook, lockReason: S.unlocked.skillBook ? null : '촌장님의 「아버지의 기본 기술서」를 받아야 열린다', rarity: 'uncommon', rarityKo: '고급', source: '기술서', branch: '기본' }));
     list.push(sdef({ id: 'skill2', name: sd2 ? sd2.name : '주력 스킬 2', desc: sd2 ? sd2.desc : '두 번째 주력 스킬', icon: ic.skill2,
       mp: sd2 ? sd2.mp : 8, cd: sd2 ? sd2.cd : 5.5,
-      bullets: [sd2 ? ('위력 ' + Math.round(sd2.mult * 100) + '%') : '위력 150%', sd2 && sd2.kind === 'aoe' ? ('반경 ' + (sd2.r || 3.6) + 'm') : ('사거리 ' + ((sd2 && (sd2.range || sd2.dist)) || 2.7) + 'm'), '쿨타임 ' + (sd2 ? sd2.cd : 5.5) + '초'],
-      locked: false, rarity: 'uncommon', rarityKo: '고급', source: '기본', branch: '기본' }));
+      bullets: [sd2 ? ('위력 ' + Math.round(sd2.mult * 100) + '%') : '위력 150%', sd2 ? skillShapeLine(sd2) : '사거리 2.8m', '쿨타임 ' + (sd2 ? sd2.cd : 5.5) + '초'],
+      locked: !S.unlocked.skill2, lockReason: S.unlocked.skill2 ? null : '대장장이 브란의 유품 연마(화덕) 때 건네는 「두 번째 기술서」를 받아야 열린다', rarity: 'uncommon', rarityKo: '고급', source: '기술서', branch: '기본' }));
     return list;
   }
   function act1FixedSkills() {
@@ -1196,12 +1209,15 @@
       HF.lastVfx = { type: 'slash', element: pal.key, ring: pal.main, hot: pal.hot, yaw: Math.round(yaw * 1000) / 1000, range: Math.round(range * 100) / 100, arcDeg: Math.round(arc * 180 / Math.PI), durMs: Math.round(dur * 1000), style: 'crescentShader', at: nowMs() };
     } catch (e) {}
   }
-  /** 속성별 파편 버스트 — 맞은 부위에서 속성 모양(불티·서리 조각·번개·독기·강철 가름)이 튀어나간다 */
-  function burstSparks(x, y, z, kind, isCrit, element, dirX, dirZ) {
+  /** 속성별 파편 버스트 — 맞은 부위에서 속성 모양(불티·서리 조각·번개·독기·강철 가름)이 튀어나간다
+   *  opts.countMul (0.2~1.5) · opts.sizeMul — #88-g 보조색(액센트) 추가 파편층에 사용 */
+  function burstSparks(x, y, z, kind, isCrit, element, dirX, dirZ, opts) {
     try {
+      opts = opts || {};
+      var cm = opts.countMul == null ? 1 : opts.countMul;
       var pal = elementDef(element);
       var pw = kind === 'ult' ? 2.0 : (kind === 'skill' ? 1.25 : (isCrit ? 1.35 : (kind === 'heavy' ? 1.15 : 0.85)));
-      var n = Math.round((kind === 'ult' ? 20 : (kind === 'skill' ? 13 : (isCrit ? 12 : (kind === 'heavy' ? 11 : 8)))) * (pal.key === 'holy' ? 1.15 : 1));
+      var n = Math.max(3, Math.round((kind === 'ult' ? 20 : (kind === 'skill' ? 13 : (isCrit ? 12 : (kind === 'heavy' ? 11 : 8)))) * (pal.key === 'holy' ? 1.15 : 1) * cm));
       var g = fxGeo(pal.shape);
       var dxb = dirX || 0, dzb = dirZ || 0;
       for (var i = 0; i < n; i++) {
@@ -1310,6 +1326,131 @@
       var fl = el('a1UltFlash');
       if (fl) { fl.classList.remove('is-on'); void fl.offsetWidth; fl.classList.add('is-on'); setTimeout(function () { fl.classList.remove('is-on'); }, 440); }
     } catch (e) {}
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #88⑨ (2026-12-29) — 스킬 전용 다층 VFX 헬퍼 (화면 흔들림 0 · 카메라 고정)
+   *   · fxDecal      : 바닥 마법진 광휘 잔상(가산 · 회전) — 코어 + 마법진
+   *   · fxStreakLine : 직선 관통·돌진 궤적 띠(바닥 가산 쿼드 · 부드러운 폭)
+   *   · fxRingLayer  : 색·굵기·확산을 지정하는 다층 충격파 링
+   *   · fxFlare      : 짧은 가산 섬광(스프라이트 코어 · 피격 섬광)
+   *   · fxPillar     : 스킬용 짧은 빛기둥(서리 파동 · 메테오 잔열)
+   *   · fxMeteorFall : 하늘에서 떨어지는 운석(메테오) 시각 연출
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var _skillDecalTex = null;
+  function skillDecalTex() {
+    if (_skillDecalTex) return _skillDecalTex;
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(64, 64, 4, 64, 64, 64);
+    grd.addColorStop(0.0, 'rgba(255,255,255,0.92)');
+    grd.addColorStop(0.40, 'rgba(255,255,255,0.40)');
+    grd.addColorStop(0.82, 'rgba(255,255,255,0.12)');
+    grd.addColorStop(1.0, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    /* 8갈래 마법진 눈금 — 중심에서 뻗는 가는 선 + 바깥 고리 */
+    g.strokeStyle = 'rgba(255,255,255,0.78)'; g.lineWidth = 2.2;
+    for (var i = 0; i < 8; i++) { var a = i * Math.PI / 4; g.beginPath(); g.moveTo(64 + Math.cos(a) * 26, 64 + Math.sin(a) * 26); g.lineTo(64 + Math.cos(a) * 58, 64 + Math.sin(a) * 58); g.stroke(); }
+    g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.lineWidth = 3; g.stroke();
+    _skillDecalTex = new T.CanvasTexture(c);
+    return _skillDecalTex;
+  }
+  var _streakTex = null;
+  function streakTex() {
+    if (_streakTex) return _streakTex;
+    var c = document.createElement('canvas'); c.width = 64; c.height = 16;
+    var g = c.getContext('2d');
+    var grd = g.createLinearGradient(0, 0, 64, 0);
+    grd.addColorStop(0.0, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.36, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(0.5, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.64, 'rgba(255,255,255,0.55)');
+    grd.addColorStop(1.0, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 64, 16);
+    _streakTex = new T.CanvasTexture(c);
+    return _streakTex;
+  }
+  function vfxLayerCount() { HF.vfxLayers = (HF.vfxLayers || 0) + 1; }
+  function fxDecal(x, z, r, color, dur, op, spinSeed) {
+    try {
+      var mesh = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ map: skillDecalTex(), color: color, transparent: true, opacity: op == null ? 0.85 : op, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      mesh.rotation.x = -Math.PI / 2; mesh.rotation.z = spinSeed || 0;
+      mesh.position.set(x, WORLD.groundY(x, z) + 0.09, z);
+      mesh.scale.set(r * 2, r * 2, 1);
+      mesh.renderOrder = 4; mesh.name = 'SkillDecal';
+      WORLD.scene.add(mesh);
+      fx.push({ mesh: mesh, t: 0, dur: dur || 0.52, kind: 'decal', baseOp: op == null ? 0.85 : op, spin: (spinSeed ? 0 : rnd(-1.1, 1.1)), grow: 0.34, s0: r * 2 });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  function fxStreakLine(x0, z0, yaw, len, width, color, dur, op) {
+    try {
+      var grp = new T.Group();
+      grp.position.set(x0, WORLD.groundY(x0, z0) + 0.17, z0);
+      grp.rotation.y = yaw; grp.name = 'SkillStreak';
+      var mesh = new T.Mesh(new T.PlaneGeometry(width, len), new T.MeshBasicMaterial({ map: streakTex(), color: color, transparent: true, opacity: op == null ? 0.9 : op, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      mesh.rotation.x = Math.PI / 2; mesh.position.z = len / 2; mesh.renderOrder = 5;
+      grp.add(mesh); WORLD.scene.add(grp);
+      fx.push({ mesh: grp, t: 0, dur: dur || 0.44, kind: 'streak', baseOp: op == null ? 0.9 : op });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  function fxRingLayer(x, z, r, color, dur, op, thick) {
+    try {
+      var th = Math.max(0.035, Math.min(0.5, thick || 0.12));
+      var mesh = new T.Mesh(new T.RingGeometry(1 - th, 1, 48), new T.MeshBasicMaterial({ color: color, transparent: true, opacity: op == null ? 0.85 : op, side: T.DoubleSide, blending: T.AdditiveBlending, depthWrite: false }));
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set(x, WORLD.groundY(x, z) + 0.14, z);
+      var R = Math.max(0.4, r || 3.0);
+      mesh.scale.setScalar(R * 0.16);
+      mesh.renderOrder = 6; mesh.name = 'SkillRing';
+      WORLD.scene.add(mesh);
+      fx.push({ mesh: mesh, t: 0, dur: dur || 0.46, kind: 'shockwave', fromScale: R * 0.16, toScale: R, baseOp: op == null ? 0.85 : op });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  function fxFlare(x, y, z, color, size, dur, op) {
+    try {
+      var s = spellSprite(color, op == null ? 0.9 : op, size || 1.6); s.name = 'SkillFlare'; s.position.set(x, y, z); WORLD.scene.add(s);
+      fx.push({ mesh: s, t: 0, dur: dur || 0.22, kind: 'trail', baseOp: op == null ? 0.9 : op, s0: size || 1.6, vx: 0, vy: 0.05, vz: 0 });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  function fxPillar(x, z, radius, height, colorA, colorB, opacity, dur) {
+    try {
+      var gy = WORLD.groundY(x, z);
+      var m = new T.Mesh(new T.CylinderGeometry(radius * 0.82, radius, height, 22, 1, true), makeUltGlowMat(colorA, colorB, opacity || 0.22, 0));
+      m.position.set(x, gy + height / 2, z); m.renderOrder = 8; m.name = 'SkillPillar';
+      WORLD.scene.add(m);
+      fx.push({ mesh: m, t: 0, dur: dur || 0.5, kind: 'ultBeam', grow: 0.42 });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  /** 하늘에서 떨어지는 운석 — dur 뒤 착탄 지점(x,z)의 지면에 닿는다(피해·폭발은 호출측이 지연 판정으로 처리) */
+  function fxMeteorFall(x, z, r, elKey, accentKey, delay) {
+    try {
+      var pal = elementDef(elKey), acc = elementDef(accentKey || elKey);
+      var gy = WORLD.groundY(x, z), startY = gy + 12.5, d = Math.max(0.12, delay || 0.45);
+      var g = new T.Group(); g.name = 'SkillMeteor';
+      var halo = spellSprite(pal.dark, 0.5, 2.9); g.add(halo);
+      var glow = spellSprite(pal.main, 0.88, 1.9); g.add(glow);
+      var core = spellSprite(pal.hot, 0.96, 0.9); g.add(core);
+      var accS = spellSprite(acc.main, 0.7, 1.1); accS.position.set(0.25, -0.2, 0); g.add(accS);
+      var gem = new T.Mesh(new T.OctahedronGeometry(0.24, 0), new T.MeshBasicMaterial({ color: pal.hot, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }));
+      gem.name = 'meteorGem'; g.add(gem);
+      g.position.set(x - 1.4, startY, z - 1.0);
+      WORLD.scene.add(g);
+      fx.push({ mesh: g, t: 0, dur: d, kind: 'meteor', sx: x - 1.4, sy: startY, sz: z - 1.0, ex: x, ey: gy + 0.4, ez: z, gem: gem, halo: halo });
+      vfxLayerCount();
+    } catch (e) {}
+  }
+  var SKILL_DELAYED = [];   /* #88⑨ 지연 판정 큐(메테오 착탄 · 화살 비 한 발씩) — updatePlayer 에서 감소 */
+  function delayDo(t, fn) { SKILL_DELAYED.push({ t: Math.max(0.001, +t || 0.001), fn: fn }); }
+  function tickDelayed(dt) {
+    for (var i = SKILL_DELAYED.length - 1; i >= 0; i--) {
+      SKILL_DELAYED[i].t -= dt;
+      if (SKILL_DELAYED[i].t <= 0) { var d = SKILL_DELAYED.splice(i, 1)[0]; try { d.fn(); } catch (e) {} }
+    }
   }
 
   /* ------------------------------------------------------ 퀘스트 (#55 1막 메인 10단계)
@@ -2967,8 +3108,23 @@
     desc: '“그 등불은 아직 꺼지지 않았어.” 여신 초코가 광장 성소에서 직접 내려 주는 성물의 첫 불씨. 손안에서 지금도 아직 맥박을 친다. — 12시 필살기 「등불 각성기」의 불씨가 점화된다.'
   };
   function skillDef(n) { var t = SKILL_DEFS[S.classId] || SKILL_DEFS.warrior; return n === 1 ? t.skill1 : (n === 2 ? t.skill2 : null); }
+  /** #88⑨ 스킬 설명 칩 — 고유 범위 형태(kind)를 한 줄로 */
+  function skillShapeLine(def) {
+    if (!def) return '';
+    var k = def.kind;
+    if (k === 'ring') return '원형 360° · 반경 ' + (def.r || 3.2) + 'm';
+    if (k === 'dash') return '전방 돌진 ' + (def.dist || 2.4) + 'm · 착지 반경 ' + (def.range || 2.7) + 'm';
+    if (k === 'meteor') return '메테오 착탄 반경 ' + (def.r || 2.6) + 'm · 시전 ' + (def.range || 10) + 'm';
+    if (k === 'line') return '전방 직선 관통 ' + (def.range || 5) + 'm × ' + (def.hits || 1) + '연타';
+    if (k === 'proj') return '직선 투사체 · 관통 ' + ((def.pierce || 0) + 1) + '명';
+    if (k === 'rain') return '화살 비 반경 ' + (def.r || 2.6) + 'm · ' + (def.hits || 5) + '발';
+    if (k === 'multi') return '부채꼴 ' + (def.hits || 3) + '발';
+    if (k === 'aoe') return '원형 반경 ' + (def.r || 3.2) + 'm';
+    return '사거리 ' + ((def.range || def.dist) || 2.6) + 'm';
+  }
   function skillLockReason(n) {
     if (n === 1 && !S.unlocked.skillBook) return '아버지의 기본 기술서를 받아야 쓸 수 있다 — 촌장님을 찾아가자';
+    if (n === 2 && !S.unlocked.skill2) return '두 번째 주력 스킬은 아직 잠김 — 대장장이 브란의 유품 연마(화덕) 때 받는 「두 번째 기술서」로 열린다';
     if (n === 3 && !S.unlocked.ult) return '12시 필살기는 《여신의 등불》을 받아야 점화된다 — 광장 성소의 여신 초코를 찾아가자';
     return null;
   }
@@ -3667,6 +3823,8 @@
     refreshHeirloomItem();   // 장착/보관 중인 유품 아이템을 2단계(공격력 +CFG.TIER_ATK[1])로 교체 → 스탯·3D·가방 단일 경로 갱신
     afterEquipmentChange();
     sfx('forge');
+    /* #88⑨ — 유품 연마(2단계) 때 브란이 아버지가 맡겨 두었던 「두 번째 기술서」를 건넨다 → 11시 주력 스킬 2 해금 */
+    unlockSkill2('upgrade');
     questProgress(6, 1);   /* #55 7단계 「아버지의 문장」 — 유품 연마 완료 → 촌장님이 급히 부른다 */
     var h = CFG.HEIRLOOM[S.classId][1];
     toast(icoSvg('hammer') + ' ' + h.name + ' — 유품이 은빛으로 빛난다! (공격력 +' + CFG.TIER_ATK[1] + ')');
@@ -3674,6 +3832,20 @@
     A1.updateHud();
   }
   A1.tryUpgrade = function () { doUpgrade(); };
+  /** #88⑨ 주력 스킬 2 해금 — 기본 기술서(스킬1)와 별개 해금 경로(유품 연마). 중복 해금 없음 */
+  function unlockSkill2(source) {
+    if (S.unlocked.skill2) return false;
+    S.unlocked.skill2 = true;
+    var sd2 = skillDef(2);
+    SKILL_INFO_KEY = '';
+    syncSkillHud(); pushSkillInfo(true); applyLoadout();
+    toast(icoSvg('scroll') + ' 아버지의 두 번째 기술서 — 「' + (sd2 ? sd2.name : '주력 스킬 2') + '」 해금! (11시 슬롯)');
+    sfx('skill');
+    try { A1.lastSkillUnlock = { skill2: true, source: source || 'upgrade', at: nowMs() }; } catch (e) {}
+    return true;
+  }
+  A1.qaUnlockSkill2 = function () { return unlockSkill2('qa'); };
+  A1.skillUnlockState = function () { return { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, skill2: !!S.unlocked.skill2, ult: !!S.unlocked.ult, last: A1.lastSkillUnlock || null }; };
 
   /* ------------------------------------------------------ 무기 부착 (실제 3D 기사 리그가 있으면 절차 검은 숨긴다 — 장검은 rig 의 DEF-hand.R 소켓에 있음) */
   function attachWeapon() {
@@ -3954,7 +4126,7 @@
   }
 
   /* ------------------------------------------------------ 몹 화이트 플래시 (80ms) — 맞은 몹만 · 재질 복제로 같은 종 개체 간 누출 0 · 부드러운 감쇠 */
-  function flashMob(mob, sec, isCrit) {
+  function flashMob(mob, sec, isCrit, colorHex) {
     if (!mob._flashMats) {
       mob._flashMats = [];
       mob.group.traverse(function (o) {
@@ -3965,10 +4137,11 @@
     }
     mob.flashT = Math.max(mob.flashT || 0, sec);
     mob.flashDur = Math.max(mob.flashDur || sec, sec);
-    mob.flashPeak = isCrit ? 1.15 : 0.9;
+    mob.flashPeak = isCrit ? 1.25 : 0.95;
+    var fcol = (colorHex ? parseInt(String(colorHex).replace('#', ''), 16) : 0xfff1d6) || 0xfff1d6;
     for (var i = 0; i < mob._flashMats.length; i++) {
       var fm = mob._flashMats[i];
-      fm.m.emissive.setHex(0xfff1d6);
+      fm.m.emissive.setHex(fcol);
       fm.m.emissiveIntensity = mob.flashPeak;
     }
   }
@@ -4027,6 +4200,25 @@
 
   /* ------------------------------------------------------ 데미지 적용(몬스터) — 타격감 5대 공식
    *  opts.kind: 'light' | 'heavy' | 'skill' | 'ult' · opts.knock · opts.forceCrit */
+  /** #88-g 피격 넉백 슬라이드 — 히트 시 준 접선 반동을 몇 프레임에 걸쳐 감속하며 밀어낸다(AI 좌표도 동기) */
+  function applyMobKnockback(m, dt) {
+    var kv = m.knockV;
+    if (!kv || kv.t <= 0) { m.knockV = null; return false; }
+    kv.t -= dt;
+    var k = Math.max(0, kv.t / kv.dur);
+    var step = kv.v * k * dt;
+    if (step > 0) {
+      var gp = m.group.position;
+      var nx = gp.x + kv.dx * step, nz = gp.z + kv.dz * step;
+      if (A1.mode === 'east') { nx = clamp(nx, 2.8, 132.5); nz = clamp(nz, -29.5, 27.5); }
+      gp.x = nx; gp.z = nz;
+      if (AI_CTL && m.aiId) { var e = AI_CTL.enemies.get(m.aiId); if (e) { e.x = nx; e.z = nz; } }
+    }
+    if (kv.t <= 0) m.knockV = null;
+    return true;
+  }
+  var HIT_ACCENT = { steel: 'gold', gold: 'crimson', crimson: 'gold', fire: 'violet', frost: 'cyan', cyan: 'violet', lightning: 'cyan', poison: 'emerald', emerald: 'gold', violet: 'cyan', holy: 'gold' };
+
   function hitMob(mob, dmg, opts) {
     opts = opts || {};
     if (mob.state === 'dead') return;
@@ -4081,15 +4273,22 @@
     var power = kind === 'ult' ? 1.9 : (isCrit ? 1.4 : ((kind === 'heavy' || kind === 'skill') ? 1.2 : 0.85));
     mob.wobble = { t: 0.12, dur: 0.12, dx: ndx, dz: ndz, power: power, kind: kind, crit: !!isCrit };
     HF.wobbles++; HF.lastWobble = { id: mob.aiId || mob.type, enemyType: mob.enemyType || mob.type, durMs: 120, dirX: Math.round(ndx * 1000) / 1000, dirZ: Math.round(ndz * 1000) / 1000, power: Math.round(power * 100) / 100, kind: kind, crit: !!isCrit, at: nowMs() };
-    /* ③ 피격 이펙트 — 짧은 흰 플래시(80ms) + 속성 파편 + 속성 충격파 링 (슬래시 궤적은 공격 측에서) */
-    flashMob(mob, HF.flashMs / 1000, isCrit); HF.flashes++;
-    HF.lastFlash = { ms: HF.flashMs, crit: !!isCrit, enemyType: mob.enemyType || mob.type, at: nowMs() };
+    /* ③ 피격 이펙트 — 속성 색 피격 섬광(90ms) + 두 색 파편 다층 + 속성 충격파 링 + 피격 코어 섬광 */
+    var elPal = elementDef(element);
+    var accEl = HIT_ACCENT[elPal.key] || 'gold';
+    flashMob(mob, HF.flashMs / 1000, isCrit, isCrit ? '#ffe08a' : elPal.hot); HF.flashes++;
+    HF.lastFlash = { ms: HF.flashMs, crit: !!isCrit, color: isCrit ? '#ffe08a' : elPal.hot, enemyType: mob.enemyType || mob.type, at: nowMs() };
     burstSparks(gx, gy, gz, kind, isCrit, element, ndx, ndz);
+    if (kind !== 'light' || isCrit) burstSparks(gx, gy + 0.12, gz, kind === 'ult' ? 'ult' : 'skill', isCrit, accEl, ndx, ndz, { countMul: 0.55 });
+    if (kind !== 'light' || isCrit) fxFlare(gx, gy, gz, isCrit ? '#ffe6a0' : elPal.hot, isCrit ? 1.7 : (kind === 'ult' ? 2.6 : 1.25), 0.2, 0.92);
     shockwaveAt(gx, gz, element, power, { radius: 0.4 + 0.1 * power });
+    /* #88-g 피격 넉백 — 즉시 밀기 대신 두께 있는 반동 슬라이드(감속) · 보스는 30% */
     if (opts.knock) {
-      var kb = opts.knock * 0.22;
-      mob.group.position.x += ndx * kb;
-      mob.group.position.z += ndz * kb;
+      var kScale = (mob.cfg && mob.cfg.boss) ? 0.3 : 1.0;
+      var kdist = Math.min(2.6, opts.knock * 0.42) * kScale;
+      mob.knockV = { dx: ndx, dz: ndz, v: kdist * 6.4, t: 0.22, dur: 0.22 };
+      mob.knockX = Math.round(ndx * 1000) / 1000; mob.knockZ = Math.round(ndz * 1000) / 1000; mob.knockDist = Math.round(kdist * 100) / 100;
+      HF.knockEvents = (HF.knockEvents || 0) + 1; HF.lastKnock = { id: mob.aiId || mob.type, dist: Math.round(kdist * 100) / 100, kind: kind, at: nowMs() };
     }
     /* ④ 데미지 숫자 팝업 — 일반(작은 흰색) · 치명타(큰 금색) · 필살기 강조 */
     dmgNumber(gx, gy, gz, real, kind === 'ult' ? 'ult' : (isCrit ? 'crit' : (kind === 'heavy' ? 'heavy' : 'normal')));
@@ -4714,36 +4913,43 @@
   }
   WORLD.onVillageReady = function () { return resanitizeMobs(); };
   /* ── PR #844 #9 — 사냥터 몹 타입별 기준표 (enemy_ai_balance 프로필과 동일한 키 — 들쥐·잿빛 슬라임 비선공 / 어린 늑대·고블린 선공) ── */
+  /* ── #88-e (2026-12-29) 몹 체력·공방 재배치 — 박지훈 님 "몹도 한방에 죽고"
+   *  기준(전사 Lv 기준 · 유품 무기 + 스탯 분배 포함 · 치명타 제외 평균 한 방):
+   *   · 일반 몹 3~4타: 들쥐 110 · 어린 늑대 140 · 잿빛 슬라임 175 · 고블린 235 (스킬 1~2방)
+   *   · 연결 가도(1→2막 Lv.10~11) 3~4타: 멧돼지 520 · 산적 잔당 560 · 석궁병 600
+   *   · 정예(던전 몹) 6~8타: 굴 들개 420 · 저주받은 광부 520 · 묘지 해골 620
+   *   · 보스(패턴+회피 전투): 송곳니 1300 · 거인 1700 · 수호기사 2200 · 정찰대장 2400
+   *  공격력도 함께 상향(방어력 경감 후 실제 피해 기준으로 힘의 마진을 남김) */
   var EAST_MOB_CFG = {
-    field_mouse: { name: '들쥐', lv: 1, hp: 16, atk: 5, def: 0, speed: 3.2, radius: 0.32, height: 0.62, aggro: 0, attackRange: 1.4, windup: 0.45, recover: 0.55, cd: 1.3, lunge: 0.4, exp: 10, gold: [3, 6],
+    field_mouse: { name: '들쥐', lv: 1, hp: 110, atk: 7, def: 0, speed: 3.2, radius: 0.32, height: 0.62, aggro: 0, attackRange: 1.4, windup: 0.45, recover: 0.55, cd: 1.3, lunge: 0.4, exp: 12, gold: [3, 6],
       drops: [{ id: 'roughLeather', chance: 0.45, qty: [1, 1] }], color: '#6a5a4a', accent: '#c9a47a', label: '들쥐' },
-    ash_slime: { name: '잿빛 슬라임', lv: 3, hp: 48, atk: 14, def: 2, speed: 2.6, radius: 0.5, height: 1.0, aggro: 0, attackRange: 1.6, windup: 0.66, recover: 0.86, cd: 1.5, lunge: 0.35, exp: 22, gold: [8, 14],
+    ash_slime: { name: '잿빛 슬라임', lv: 3, hp: 175, atk: 16, def: 2, speed: 2.6, radius: 0.5, height: 1.0, aggro: 0, attackRange: 1.6, windup: 0.66, recover: 0.86, cd: 1.5, lunge: 0.35, exp: 24, gold: [8, 14],
       drops: [{ id: 'rustIron', chance: 0.74, qty: [1, 1] }, { id: 'roughLeather', chance: 0.08, qty: [1, 1] }], color: '#6f7a82', accent: '#aebfc8', label: '잿빛 슬라임' },
-    young_wolf: { name: '어린 늑대', lv: 2, hp: 34, atk: 11, def: 0, speed: 4.3, radius: 0.55, height: 1.32, aggro: 8.5, attackRange: 1.8, windup: 0.5, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 18, gold: [7, 13],
+    young_wolf: { name: '어린 늑대', lv: 2, hp: 140, atk: 14, def: 0, speed: 4.3, radius: 0.55, height: 1.32, aggro: 8.5, attackRange: 1.8, windup: 0.5, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 20, gold: [7, 13],
       drops: [{ id: 'roughLeather', chance: 0.66, qty: [1, 1] }, { id: 'rustIron', chance: 0.18, qty: [1, 1] }], color: '#5b4a3c', accent: '#c9924a', label: '어린 늑대' },
-    goblin: { name: '떠돌이 고블린', lv: 5, hp: 86, atk: 19, def: 4, speed: 3.7, radius: 0.56, height: 1.78, aggro: 9.0, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 42, gold: [22, 34],
+    goblin: { name: '떠돌이 고블린', lv: 5, hp: 235, atk: 24, def: 5, speed: 3.7, radius: 0.56, height: 1.78, aggro: 9.0, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 48, gold: [22, 34],
       drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' },
     /* 2026-12-28 #55·#56 — 1막 최종 보스 「잿빛 깃발 · 정찰대장」 (Lv.10 · 망루 폐허 안뜰) */
-    scout_captain: { name: '잿빛 깃발 · 정찰대장', lv: 10, hp: 880, atk: 34, def: 8, speed: 3.8, radius: 0.9, height: 2.92, aggro: 11.0, attackRange: 2.5, windup: 0.72, recover: 0.92, cd: 1.5, lunge: 0.65, exp: 420, gold: [220, 260],
+    scout_captain: { name: '잿빛 깃발 · 정찰대장', lv: 10, hp: 2400, atk: 44, def: 10, speed: 3.8, radius: 0.9, height: 2.92, aggro: 11.0, attackRange: 2.5, windup: 0.72, recover: 0.92, cd: 1.5, lunge: 0.65, exp: 420, gold: [220, 260],
       drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true },
     /* 2026-12-28 — 1→2막 연결 가도 2필드 몹 (노을 가도: 들멧돼지·어린 늑대·산적 잔당 / 성문 언덕길: 아덴 석궁병·산적 잔당·어린 늑대) */
-    road_boar: { name: '들멧돼지', lv: 10, hp: 140, atk: 27, def: 5, speed: 3.5, radius: 0.62, height: 1.45, aggro: 8.0, attackRange: 1.9, windup: 0.62, recover: 0.82, cd: 1.35, lunge: 0.6, exp: 78, gold: [26, 40],
+    road_boar: { name: '들멧돼지', lv: 10, hp: 520, atk: 38, def: 8, speed: 3.5, radius: 0.62, height: 1.45, aggro: 8.0, attackRange: 1.9, windup: 0.62, recover: 0.82, cd: 1.35, lunge: 0.6, exp: 86, gold: [26, 40],
       drops: [{ id: 'roughLeather', chance: 0.8, qty: [1, 2] }, { id: 'rawMeat', chance: 0.3, qty: [1, 1] }], color: '#5a4636', accent: '#c9a26a', label: '들멧돼지', aiType: 'road_boar' },
-    road_bandit: { name: '산적 잔당', lv: 10, hp: 155, atk: 29, def: 6, speed: 3.8, radius: 0.56, height: 1.85, aggro: 9.0, attackRange: 1.9, windup: 0.58, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 86, gold: [34, 52],
+    road_bandit: { name: '산적 잔당', lv: 10, hp: 560, atk: 40, def: 9, speed: 3.8, radius: 0.56, height: 1.85, aggro: 9.0, attackRange: 1.9, windup: 0.58, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 96, gold: [34, 52],
       drops: [{ id: 'rustIron', chance: 0.82, qty: [1, 2] }, { id: 'roughLeather', chance: 0.55, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '산적 잔당', aiType: 'road_bandit' },
-    arden_crossbow_guard: { name: '아덴 석궁병', lv: 11, hp: 172, atk: 32, def: 8, speed: 3.5, radius: 0.56, height: 1.9, aggro: 9.5, attackRange: 2.2, windup: 0.66, recover: 0.84, cd: 1.4, lunge: 0.5, exp: 96, gold: [40, 62],
+    arden_crossbow_guard: { name: '아덴 석궁병', lv: 11, hp: 600, atk: 42, def: 10, speed: 3.5, radius: 0.56, height: 1.9, aggro: 9.5, attackRange: 2.2, windup: 0.66, recover: 0.84, cd: 1.4, lunge: 0.5, exp: 108, gold: [40, 62],
       drops: [{ id: 'rustIron', chance: 0.9, qty: [1, 2] }, { id: 'steelIngot', chance: 0.16, qty: [1, 1] }], color: '#2f3b52', accent: '#d9b063', label: '아덴 석궁병', aiType: 'arden_crossbow_guard' }
   };
   var COMBAT_TO_ENEMY_TYPE = { dog: 'young_wolf', slime: 'ash_slime', bandit: 'goblin' };
   /* ── 2026-12-27 — 던전 3종 전투 몹·대장 기준표 (던전 다크엔진 연출 GLB 를 그대로 전투 몹으로 승계) ──
    *  · 진행 중 일반 몹 자동 리스폰 없음 · 대장 처치 후 포탈 이탈/입구 이탈/메뉴 「던전 초기화」 → 전체 리셋·부활 */
   var DUNGEON_MOB_CFG = {
-    d1_wolf:     { name: '굴 들개', lv: 4, hp: 64, atk: 15, def: 2, speed: 3.9, radius: 0.55, height: 1.25, aggro: 8.0, attackRange: 1.8, windup: 0.50, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 28, gold: [10, 16], drops: [{ id: 'roughLeather', chance: 0.62, qty: [1, 1] }, { id: 'rustIron', chance: 0.22, qty: [1, 1] }], color: '#5b4a3c', accent: '#c9924a', label: '굴 들개', aiType: 'dungeon_elite', meshType: 'dog', boss: false },
-    d2_miner:    { name: '저주받은 광부', lv: 5, hp: 86, atk: 18, def: 4, speed: 3.6, radius: 0.56, height: 1.86, aggro: 8.5, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 40, gold: [16, 26], drops: [{ id: 'rustIron', chance: 0.8, qty: [1, 2] }], color: '#3c3a36', accent: '#a3362c', label: '저주받은 광부', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
-    d3_skeleton: { name: '묘지 해골', lv: 6, hp: 92, atk: 20, def: 4, speed: 3.8, radius: 0.56, height: 1.95, aggro: 9.0, attackRange: 1.9, windup: 0.60, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 46, gold: [20, 30], drops: [{ id: 'rustIron', chance: 0.7, qty: [1, 1] }, { id: 'roughLeather', chance: 0.3, qty: [1, 1] }], color: '#4a4a44', accent: '#c9d2d8', label: '묘지 해골', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
-    d1_boss:     { name: '잿빛 송곳니', lv: 7, hp: 260, atk: 24, def: 5, speed: 3.4, radius: 0.8, height: 2.5, aggro: 11.0, attackRange: 2.2, windup: 0.70, recover: 0.9, cd: 1.5, lunge: 0.6, exp: 140, gold: [60, 90], drops: [{ id: 'roughLeather', chance: 1, qty: [2, 2] }, { id: 'rustIron', chance: 1, qty: [2, 3] }], color: '#6a5a4a', accent: '#c9924a', label: '잿빛 송곳니', aiType: 'dungeon_boss', meshType: 'dog', boss: true },
-    d2_boss:     { name: '녹슨 곡괭이 거인', lv: 8, hp: 340, atk: 28, def: 7, speed: 3.1, radius: 0.9, height: 3.6, aggro: 11.0, attackRange: 2.4, windup: 0.75, recover: 0.95, cd: 1.6, lunge: 0.55, exp: 170, gold: [80, 120], drops: [{ id: 'rustIron', chance: 1, qty: [3, 4] }], color: '#5a5348', accent: '#c9a44c', label: '녹슨 곡괭이 거인', aiType: 'dungeon_boss', meshType: 'bandit', boss: true },
-    d3_boss:     { name: '묘지의 수호기사', lv: 9, hp: 420, atk: 32, def: 8, speed: 3.3, radius: 0.9, height: 3.05, aggro: 11.0, attackRange: 2.5, windup: 0.75, recover: 0.95, cd: 1.55, lunge: 0.6, exp: 200, gold: [100, 150], drops: [{ id: 'rustIron', chance: 1, qty: [3, 5] }, { id: 'roughLeather', chance: 1, qty: [2, 3] }], color: '#3c4450', accent: '#8fb4e8', label: '묘지의 수호기사', aiType: 'dungeon_boss', meshType: 'bandit', boss: true }
+    d1_wolf:     { name: '굴 들개', lv: 4, hp: 420, atk: 22, def: 4, speed: 3.9, radius: 0.55, height: 1.25, aggro: 8.0, attackRange: 1.8, windup: 0.50, recover: 0.62, cd: 1.2, lunge: 0.55, exp: 32, gold: [10, 16], drops: [{ id: 'roughLeather', chance: 0.62, qty: [1, 1] }, { id: 'rustIron', chance: 0.22, qty: [1, 1] }], color: '#5b4a3c', accent: '#c9924a', label: '굴 들개', aiType: 'dungeon_elite', meshType: 'dog', boss: false },
+    d2_miner:    { name: '저주받은 광부', lv: 5, hp: 520, atk: 26, def: 5, speed: 3.6, radius: 0.56, height: 1.86, aggro: 8.5, attackRange: 1.9, windup: 0.62, recover: 0.8, cd: 1.3, lunge: 0.6, exp: 46, gold: [16, 26], drops: [{ id: 'rustIron', chance: 0.8, qty: [1, 2] }], color: '#3c3a36', accent: '#a3362c', label: '저주받은 광부', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
+    d3_skeleton: { name: '묘지 해골', lv: 6, hp: 620, atk: 30, def: 6, speed: 3.8, radius: 0.56, height: 1.95, aggro: 9.0, attackRange: 1.9, windup: 0.60, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 54, gold: [20, 30], drops: [{ id: 'rustIron', chance: 0.7, qty: [1, 1] }, { id: 'roughLeather', chance: 0.3, qty: [1, 1] }], color: '#4a4a44', accent: '#c9d2d8', label: '묘지 해골', aiType: 'dungeon_elite', meshType: 'bandit', boss: false },
+    d1_boss:     { name: '잿빛 송곳니', lv: 7, hp: 1300, atk: 34, def: 7, speed: 3.4, radius: 0.8, height: 2.5, aggro: 11.0, attackRange: 2.2, windup: 0.70, recover: 0.9, cd: 1.5, lunge: 0.6, exp: 160, gold: [60, 90], drops: [{ id: 'roughLeather', chance: 1, qty: [2, 2] }, { id: 'rustIron', chance: 1, qty: [2, 3] }], color: '#6a5a4a', accent: '#c9924a', label: '잿빛 송곳니', aiType: 'dungeon_boss', meshType: 'dog', boss: true },
+    d2_boss:     { name: '녹슨 곡괭이 거인', lv: 8, hp: 1700, atk: 40, def: 9, speed: 3.1, radius: 0.9, height: 3.6, aggro: 11.0, attackRange: 2.4, windup: 0.75, recover: 0.95, cd: 1.6, lunge: 0.55, exp: 200, gold: [80, 120], drops: [{ id: 'rustIron', chance: 1, qty: [3, 4] }], color: '#5a5348', accent: '#c9a44c', label: '녹슨 곡괭이 거인', aiType: 'dungeon_boss', meshType: 'bandit', boss: true },
+    d3_boss:     { name: '묘지의 수호기사', lv: 9, hp: 2200, atk: 46, def: 10, speed: 3.3, radius: 0.9, height: 3.05, aggro: 11.0, attackRange: 2.5, windup: 0.75, recover: 0.95, cd: 1.55, lunge: 0.6, exp: 240, gold: [100, 150], drops: [{ id: 'rustIron', chance: 1, qty: [3, 5] }, { id: 'roughLeather', chance: 1, qty: [2, 3] }], color: '#3c4450', accent: '#8fb4e8', label: '묘지의 수호기사', aiType: 'dungeon_boss', meshType: 'bandit', boss: true }
   };
   var DUNGEON_KEY_TO_ENEMY = {
     wolf_den: { wolf_den_wolf: 'd1_wolf', ashen_fang: 'd1_boss' },
@@ -5101,7 +5307,7 @@
       sfx(spec.ranged ? 'skill' : 'swing');
       layeredSfx('swing', { family: weaponFamilyNow(), element: attackElement('light'), heavy: false });
     }
-    /* 실제 3D 기사 — Mixamo 17종 베기 연동(근접: Mx_Slash_Down / 원거리: Mx_Cast_Spell · 강공격: Mx_Slash_Power) */
+    /* 실제 3D 기사 — 팩별 1:1 고유 동작(기본: attack / 원거리: cast / 강공격: heavy / 스킬: skill1·skill2 / 필살기: ult) */
     if (player.heroRig && player.heroRig.ready) {
       var ranged = !!spec.ranged;
       if (heavy) player.heroRig.playOnce(S.classId === 'rogue' ? 'Mx_Slash_Combo' : 'Mx_Slash_Power', S.classId === 'rogue' ? 0.9 : 0.95);
@@ -5127,32 +5333,81 @@
     if (S.mp < def.mp) { toast('마력이 부족하다'); return false; }
     S.mp -= def.mp; player[cdKey] = def.cd; player.combatT = 1.5;
     softAutoAim(weaponRuleNow().reach, 'skill');   /* 2026-12-27 — 스킬 버튼도 (무기 사거리 + 1.8m) 소프트 자동 조준 */
-    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce(def.anim || 'Mx_Slash_Down', 0.62);
-    var elKey = skillElement(def), pal = elementDef(elKey);
+    /* #88⑨ 1:1 고유 Mixamo 모션 슬롯 — Mx_Skill1 · Mx_Skill2 (act1_class_motion 이 직업·양손 팩별 다른 클립으로 번역) */
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce(def.anim || (n === 1 ? 'Mx_Skill1' : 'Mx_Skill2'), 0.66);
+    var elKey = skillElement(def), pal = elementDef(elKey), acc = elementDef(def.accent || elKey);
     layeredSfx('swing', { family: weaponFamilyNow(), element: elKey, heavy: true }); sfx('skill');
-    /* #64 속성별 스킬 이펙트 — 근접(arc·dash)은 방향성 검기 궤적 · 광역(aoe)은 속성 충격파 링(판정 시 확산) · 투사체는 발사구 파편 */
+    /* #88⑨ 스킬 종류별 고유 범위 형태 · 다층 VFX (코어 섬광 + 마법진 + 링 + 궤적 + 파편) — 화면 흔들림 0 */
     var sdx = Math.sin(player.yaw), sdz = Math.cos(player.yaw);
-    if (def.kind === 'arc' || def.kind === 'dash') {
-      spawnSlashFx(player.yaw, def.range || 3.0, def.arc || 2.4, pal.main, { element: elKey, kind: 'skill', skillDef: def, dur: 0.3 });
-    } else if (def.kind === 'aoe') {
-      fxRing(player.x, player.z, 1.25, pal.ring, 0.26, elKey);
+    var gy0 = WORLD.groundY(player.x, player.z);
+    if (def.kind === 'ring') {
+      fxFlare(player.x, gy0 + 1.0, player.z, pal.hot, 2.6, 0.26, 0.9);
+      fxDecal(player.x, player.z, (def.r || 3.2) * 0.92, pal.main, 0.46, 0.8);
+    } else if (def.kind === 'dash') {
+      fxStreakLine(player.x, player.z, player.yaw, (def.dist || 2.8) + 1.0, 1.5, pal.main, 0.34, 0.85);
+      burstSparks(player.x + sdx * 0.5, gy0 + 0.9, player.z + sdz * 0.5, 'heavy', false, elKey, sdx, sdz);
+    } else if (def.kind === 'meteor') {
+      fxDecal(player.x + sdx * 0.9, player.z + sdz * 0.9, 0.9, acc.main, 0.36, 0.6, 1.0);
+      burstSparks(player.x + sdx * 0.7, gy0 + 1.25, player.z + sdz * 0.7, 'skill', false, elKey, sdx, sdz);
+    } else if (def.kind === 'line') {
+      burstSparks(player.x + sdx * 0.7, gy0 + 1.0, player.z + sdz * 0.7, 'skill', false, elKey, sdx, sdz);
+    } else if (def.kind === 'proj') {
+      burstSparks(player.x + sdx * 0.8, gy0 + 1.15, player.z + sdz * 0.8, 'skill', false, elKey, sdx, sdz);
+      fxRingLayer(player.x + sdx * 0.5, player.z + sdz * 0.5, 0.85, pal.ring, 0.24, 0.8, 0.16);
+    } else if (def.kind === 'rain') {
+      fxDecal(player.x + sdx * ((def.range || 8) * 0.55), player.z + sdz * ((def.range || 8) * 0.55), (def.r || 2.6), acc.main, 0.5, 0.6, 2.0);
     } else {
-      burstSparks(player.x + sdx * 0.8, WORLD.groundY(player.x, player.z) + 1.15, player.z + sdz * 0.8, 'skill', false, elKey, sdx, sdz);
-      fxRing(player.x + sdx * 0.5, player.z + sdz * 0.5, 0.8, pal.ring, 0.22, elKey);
+      spawnSlashFx(player.yaw, def.range || 3.0, def.arc || 2.4, pal.main, { element: elKey, kind: 'skill', skillDef: def, dur: 0.3 });
     }
     player.pendingHits.push({ t: 0.12, skill: def, skillN: n, aimId: (AIM.last && AIM.last.applied) ? AIM.last.targetId : null });
     A1.updateHud();
     return true;
   }
   A1.pressSkill = pressSkill;
-  function applySkillHit(def) {
+  /** #88⑨ 스킬 목표 지점 — 조준 중인 적(있으면) 또는 정면 전방 거리 */
+  function skillTargetPoint(def, aimId, fwd) {
+    var m = aimId ? mobByAiId(aimId) : null;
+    if (!m && AIM.last && AIM.last.applied && AIM.last.targetId) m = mobByAiId(AIM.last.targetId);
+    if (m && m.state !== 'dead' && m.state !== 'return' && mobInActiveZone(m)) return { x: m.group.position.x, z: m.group.position.z, mob: m };
+    var sdx = Math.sin(player.yaw), sdz = Math.cos(player.yaw);
+    var d = fwd || Math.min(def && def.range ? def.range * 0.62 : 6.0, 8.0);
+    return { x: player.x + sdx * d, z: player.z + sdz * d, mob: null };
+  }
+  /** #88⑨ 메테오 착탄 폭발 — 코어 섬광 + 이중 링 + 마법진 + 빛기둥 + 두 색 파편 + 2차 외곽 링 */
+  function meteorBoomFx(x, z, R, elKey, accKey) {
+    try {
+      var pal = elementDef(elKey), acc = elementDef(accKey || elKey);
+      var gy = WORLD.groundY(x, z);
+      fxFlare(x, gy + 0.9, z, pal.hot, 3.6, 0.30, 0.95);
+      fxRing(x, z, R * 1.12, pal.ring, 0.46, elKey);
+      fxRingLayer(x, z, R * 0.78, acc.ring, 0.36, 0.85, 0.18);
+      fxDecal(x, z, R * 1.0, pal.main, 0.6, 0.9);
+      fxPillar(x, z, R * 0.62, 3.4, pal.hot, acc.main, 0.2, 0.5);
+      burstSparks(x, gy + 0.8, z, 'skill', false, elKey, 0, 0);
+      burstSparks(x, gy + 0.8, z, 'skill', false, accKey || elKey, 0, 0);
+      fxRingLayer(x, z, R * 1.45, pal.dark, 0.5, 0.55, 0.07);
+      hitstopT = Math.max(hitstopT, HF.hitstop.skill); HF.lastHitstopMs = Math.round(HF.hitstop.skill * 1000);
+      HF.hitstopEvents++; HF.lastHitstop = { ms: HF.lastHitstopMs, kind: 'skill', crit: false, at: nowMs() };
+    } catch (e) {}
+  }
+  function applySkillHit(def, aimId) {
     if (!def) return;
-    var elKey = skillElement(def), pal = elementDef(elKey);
-    if (def.kind === 'aoe') {
-      fxRing(player.x, player.z, def.r || 3.2, pal.ring, 0.42, elKey);
-      burstSparks(player.x, WORLD.groundY(player.x, player.z) + 0.9, player.z, 'skill', false, elKey, 0, 0);
+    var elKey = skillElement(def), pal = elementDef(elKey), accKey = def.accent || elKey, acc = elementDef(accKey);
+    var gy = WORLD.groundY(player.x, player.z);
+    if (def.kind === 'aoe' || def.kind === 'ring') {
+      var R = def.r || 3.2;
+      fxRing(player.x, player.z, R, pal.ring, 0.42, elKey);
+      fxRingLayer(player.x, player.z, R * 0.7, acc.ring, 0.34, 0.8, 0.2);
+      fxDecal(player.x, player.z, R * 0.95, pal.main, 0.55, 0.85);
+      burstSparks(player.x, gy + 0.9, player.z, 'skill', false, elKey, 0, 0);
+      burstSparks(player.x, gy + 0.9, player.z, 'skill', false, accKey, 0, 0);
+      if (def.shape === 'nova') fxPillar(player.x, player.z, R * 0.55, 2.6, pal.hot, acc.main, 0.16, 0.5);
+      if (def.shape === 'whirl') {
+        for (var wi = 0; wi < 3; wi++) spawnSlashFx(player.yaw + wi * 2.094, R * 0.94, 2.0, pal.main, { element: elKey, kind: 'skill', skillDef: def, dur: 0.3 });
+        fxFlare(player.x, gy + 1.05, player.z, acc.hot, 2.2, 0.28, 0.85);
+      }
       mobs.forEach(function (m) {
-        if (mobInActiveZone(m) && m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, player.x, player.z) <= (def.r || 3.2) + m.cfg.radius) hitMob(m, S.atk * def.mult, { kind: 'skill', knock: def.knock || 1.2, element: elKey });
+        if (mobInActiveZone(m) && m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, player.x, player.z) <= R + m.cfg.radius) hitMob(m, S.atk * def.mult, { kind: 'skill', knock: def.knock || 1.2, element: elKey });
       });
     } else if (def.kind === 'arc') {
       for (var h = 0; h < (def.hits || 1); h++) {
@@ -5161,17 +5416,95 @@
       }
     } else if (def.kind === 'dash') {
       var dx = Math.sin(player.yaw), dz = Math.cos(player.yaw);
-      var nx = player.x + dx * (def.dist || 2.4), nz = player.z + dz * (def.dist || 2.4);
-      if (WORLD.outdoorCollide) { var col = WORLD.outdoorCollide(player.x, player.z, nx, nz); if (col) { nx = col.x; nz = col.z; } }
-      nx = clamp(nx, W.bounds.minX, W.bounds.maxX); nz = clamp(nz, W.bounds.minZ, W.bounds.maxZ);
+      var dist0 = def.dist || 2.4;
+      var nx = player.x + dx * dist0, nz = player.z + dz * dist0;
+      if (WORLD.outdoorCollide && A1.mode === 'outdoor') { var col = WORLD.outdoorCollide(player.x, player.z, nx, nz); if (col) { nx = col.x; nz = col.z; } }
+      if (A1.mode === 'east') { nx = clamp(nx, 2.8, 132.5); nz = clamp(nz, -29.5, 27.5); }
+      else { nx = clamp(nx, W.bounds.minX, W.bounds.maxX); nz = clamp(nz, W.bounds.minZ, W.bounds.maxZ); }
+      var ox = player.x, oz = player.z;
       player.x = nx; player.z = nz;
       player.group.position.x = nx; player.group.position.z = nz;
+      var moved = Math.hypot(nx - ox, nz - oz);
+      fxStreakLine(ox, oz, player.yaw, moved + 1.1, 1.6, pal.main, 0.36, 0.9);
+      fxStreakLine(ox, oz, player.yaw, moved + 0.7, 0.7, pal.hot, 0.3, 0.8);
+      for (var ai = 1; ai <= 2; ai++) fxFlare(ox + dx * moved * ai / 3, gy + 0.85, oz + dz * moved * ai / 3, ai % 2 ? acc.main : pal.main, 1.1, 0.28, 0.75);
+      var gyL = WORLD.groundY(nx, nz);
+      fxFlare(nx, gyL + 0.9, nz, acc.hot, 2.8, 0.28, 0.95);
+      fxRing(nx, nz, (def.range || 2.7) * 1.1, pal.ring, 0.44, elKey);
+      fxRingLayer(nx, nz, (def.range || 2.7) * 0.74, acc.ring, 0.34, 0.85, 0.2);
+      fxDecal(nx, nz, (def.range || 2.7) * 0.95, acc.main, 0.55, 0.85);
+      /* 대지 균열 — 착지점에서 사방으로 금 간 자리 */
+      for (var ci = 0; ci < 4; ci++) fxStreakLine(nx, nz, player.yaw + ci * Math.PI / 2 + 0.42, 2.0, 0.55, acc.main, 0.32, 0.7);
+      burstSparks(nx, gyL + 0.8, nz, 'skill', false, elKey, dx, dz);
+      burstSparks(nx, gyL + 0.8, nz, 'skill', false, accKey, dx, dz);
       spawnSlashFx(player.yaw, def.range || 2.7, def.arc || 2.6, pal.main, { element: elKey, kind: 'skill', skillDef: def, dur: 0.3 });
       meleeHit(def.range || 2.7, def.arc || 2.6, S.atk * def.mult, def.knock || 2, { kind: 'skill', element: elKey });
+    } else if (def.kind === 'line') {
+      var ldx = Math.sin(player.yaw), ldz = Math.cos(player.yaw);
+      var len = def.range || 5.2, halfW = (def.width || 1.6) / 2;
+      for (var lh = 0; lh < (def.hits || 1); lh++) {
+        fxStreakLine(player.x, player.z, player.yaw, len, def.width || 1.6, pal.main, 0.36, 0.9);
+        fxStreakLine(player.x, player.z, player.yaw, len * 0.9, halfW * 0.72, acc.hot, 0.3, 0.75);
+        for (var fi = 1; fi <= 3; fi++) fxFlare(player.x + ldx * (len * fi / 4), gy + 0.85 + (fi % 2 ? 0.5 : 0.15), player.z + ldz * (len * fi / 4), fi % 2 ? pal.main : acc.main, 0.9, 0.3, 0.7);
+        for (var mi = 0; mi < mobs.length; mi++) {
+          var lm = mobs[mi];
+          if (!mobInActiveZone(lm) || lm.state === 'dead' || lm.state === 'return') continue;
+          var rx = lm.group.position.x - player.x, rz = lm.group.position.z - player.z;
+          var along = rx * ldx + rz * ldz, side = Math.abs(rx * ldz - rz * ldx);
+          if (along < -lm.cfg.radius || along > len + lm.cfg.radius) continue;
+          if (side > halfW + lm.cfg.radius) continue;
+          hitMob(lm, S.atk * def.mult, { kind: 'skill', knock: def.knock || 0.9, element: elKey });
+        }
+      }
+      burstSparks(player.x + ldx * len * 0.62, gy + 1.0, player.z + ldz * len * 0.62, 'skill', false, elKey, ldx, ldz);
     } else if (def.kind === 'proj') {
       var pdx = Math.sin(player.yaw), pdz = Math.cos(player.yaw);
-      burstSparks(player.x + pdx * 0.7, WORLD.groundY(player.x, player.z) + 1.15, player.z + pdz * 0.7, 'skill', false, elKey, pdx, pdz);
-      fireProjectile(def.projectile, S.atk * def.mult, def.aoe || 0, def.pierce || 0, { kind: 'skill', knock: def.knock == null ? 1.2 : def.knock, element: elKey });
+      burstSparks(player.x + pdx * 0.7, gy + 1.15, player.z + pdz * 0.7, 'skill', false, elKey, pdx, pdz);
+      burstSparks(player.x + pdx * 0.7, gy + 1.15, player.z + pdz * 0.7, 'skill', false, accKey, pdx, pdz);
+      fxStreakLine(player.x, player.z, player.yaw, 2.6, 0.95, pal.hot, 0.28, 0.85);
+      fxRingLayer(player.x + pdx * 0.4, player.z + pdz * 0.4, 1.0, pal.ring, 0.26, 0.8, 0.18);
+      fireProjectile(def.projectile, S.atk * def.mult, def.aoe || 0, def.pierce || 0, { kind: 'skill', knock: def.knock == null ? 1.2 : def.knock, element: elKey, range: def.range ? Math.max(def.range, (CFG.CLASSES[S.classId].heavy.range || 10) + 4) : undefined });
+    } else if (def.kind === 'meteor') {
+      var tp = skillTargetPoint(def, aimId);
+      var mR = def.r || 2.6, mDelay = def.delay || 0.45;
+      fxMeteorFall(tp.x, tp.z, mR, elKey, accKey, mDelay);
+      fxDecal(tp.x, tp.z, mR * 0.9, pal.main, mDelay + 0.25, 0.55);
+      delayDo(mDelay, function () {
+        meteorBoomFx(tp.x, tp.z, mR, elKey, accKey);
+        mobs.forEach(function (m) {
+          if (mobInActiveZone(m) && m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, tp.x, tp.z) <= mR + m.cfg.radius) hitMob(m, S.atk * def.mult, { kind: 'skill', knock: def.knock || 1.4, element: elKey });
+        });
+        A1.updateHud();
+      });
+    } else if (def.kind === 'rain') {
+      var rp = skillTargetPoint(def, aimId, 5.6);
+      var rR = def.r || 2.6, rN = def.hits || 5;
+      fxDecal(rp.x, rp.z, rR, acc.main, 0.95, 0.55);
+      fxDecal(rp.x, rp.z, rR * 0.62, pal.main, 0.8, 0.7, 1.2);
+      for (var rk = 0; rk < rN; rk++) {
+        (function (idx) {
+          var a = (idx / rN) * Math.PI * 2 + (idx % 2 ? 0.45 : 0);
+          var rr = idx === 0 ? 0 : rR * 0.58;
+          var px = rp.x + Math.cos(a) * rr, pz = rp.z + Math.sin(a) * rr;
+          delayDo(0.10 + idx * 0.07, function () {
+            var pgy = WORLD.groundY(px, pz);
+            var arrow = new T.Mesh(new T.BoxGeometry(0.055, 0.055, 1.15), new T.MeshBasicMaterial({ color: idx % 2 ? pal.hot : acc.hot, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }));
+            arrow.rotation.x = Math.PI / 2; arrow.name = 'SkillRainArrow';
+            arrow.position.set(px, pgy + 9, pz);
+            WORLD.scene.add(arrow);
+            fx.push({ mesh: arrow, t: 0, dur: 0.13, kind: 'meteor', sx: px, sy: pgy + 9, sz: pz, ex: px, ey: pgy + 0.3, ez: pz });
+            delayDo(0.13, function () {
+              fxRing(px, pz, 1.0, idx % 2 ? pal.ring : acc.ring, 0.26, elKey);
+              fxFlare(px, pgy + 0.5, pz, idx % 2 ? pal.hot : acc.hot, 1.1, 0.22, 0.85);
+              burstSparks(px, pgy + 0.7, pz, 'skill', false, idx % 2 ? elKey : accKey, 0, 0);
+              mobs.forEach(function (m) {
+                if (mobInActiveZone(m) && m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, px, pz) <= 1.0 + m.cfg.radius) hitMob(m, S.atk * def.mult, { kind: 'skill', knock: def.knock || 0.8, element: elKey });
+              });
+              A1.updateHud();
+            });
+          });
+        })(rk);
+      }
     } else if (def.kind === 'multi') {
       var y0 = player.yaw, hn = def.hits || 3;
       for (var k = 0; k < hn; k++) {
@@ -5188,7 +5521,7 @@
     if (S.ultGauge < HF.gauge.max) { toast(icoSvg('lantern') + ' 등불 불씨 ' + Math.round(S.ultGauge) + '% — 적을 베어 불씨를 채워야 한다'); A1.updateHud(); return false; }
     S.ultGauge = 0; HF.gauge.lastSpend = HF.gauge.max; HF.ults++;
     player.combatT = 2.2;
-    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Mx_Slash_Power', 0.95);
+    if (player.heroRig && player.heroRig.ready) player.heroRig.playOnce('Mx_Ult', 0.95);
     /* #64 — 히트스톱 70ms · 카메라 흔들림 0(줌 펀치 폐지) · 은은한 화면 섬광만 */
     hitstopT = Math.max(hitstopT, HF.hitstop.ult); HF.lastHitstopMs = Math.round(HF.hitstop.ult * 1000);
     HF.hitstopEvents++; HF.lastHitstop = { ms: HF.lastHitstopMs, kind: 'ult', crit: true, at: nowMs() };
@@ -5270,9 +5603,11 @@
 
   function autoSkillInRange(def, d) {
     if (!def) return false;
-    if (def.kind === 'aoe') return d <= (def.r || 3.2) + 0.5;
+    if (def.kind === 'aoe' || def.kind === 'ring') return d <= (def.r || 3.2) + 0.5;
     if (def.kind === 'arc') return d <= (def.range || 2.6) + 0.3;
-    if (def.kind === 'dash') return d <= (def.dist || 2.4) + (def.range || 2.7) - 0.3;
+    if (def.kind === 'line') return d <= (def.range || 5.4) + 0.2;
+    if (def.kind === 'dash') return d <= (def.dist || 2.8) + (def.range || 2.9) - 0.3;
+    if (def.kind === 'meteor' || def.kind === 'rain') return d <= (def.range || 9.0) - 0.5;
     if (def.kind === 'proj' || def.kind === 'multi') return d <= 16.0;
     return false;
   }
@@ -5715,11 +6050,13 @@
       var dd = c.dodge.dist / c.dodge.dur * dt;
       player.x += player.dodgeDx * dd;
       player.z += player.dodgeDz * dd;
+      player.velX = 0; player.velZ = 0;
     } else if (MOUNT_UI.chargeT > 0) {
       /* 질주 돌진(210% · 7.14m/s) — 0.45초 직진 + 닿은 몹 1회 넉백·기절 */
       MOUNT_UI.chargeT -= dt;
       var csp = S.speed * dt;
       gaitSpeed = S.speed;
+      player.velX = 0; player.velZ = 0;
       player.x += MOUNT_UI.chargeDx * csp; player.z += MOUNT_UI.chargeDz * csp;
       player.yaw = Math.atan2(MOUNT_UI.chargeDx, MOUNT_UI.chargeDz);
       player.walkT += dt * 16;
@@ -5748,15 +6085,40 @@
       } else {
         mx = inp.x; mz = inp.y;
       }
-      var sp = S.speed * inp.len * dt;
-      gaitSpeed = S.speed * inp.len;
-      player.x += mx * sp;
-      player.z += mz * sp;
-      player.moveDx = mx / (inp.len || 1); player.moveDz = mz / (inp.len || 1);
+      /* #88-f 이동 무게감 (2026-12-29 박지훈 님 "뭔가 이동도 가벼워") — 즉시 최고 속도가 아니라 가속/감속 관성으로 붙고 멈춘다
+       *  · 가속 30 m/s²(최고 속도까지 약 0.15초) · 감속 26 m/s²(손을 떼면 약 0.18초에 걸쳐 미끄러지며 섬) · 방향 전환도 좌우는 잠시 미끄러진다
+       *  · gaitSpeed = 실제 속도 → Mixamo 걷기/달리기 timeScale 자연 감속 동기 */
+      var il = inp.len || 1;
+      var tvx = mx / il * S.speed * inp.len, tvz = mz / il * S.speed * inp.len;
+      player.velX = player.velX || 0; player.velZ = player.velZ || 0;
+      var accel = (player.mounted ? 24 : 30);
+      var ax = tvx - player.velX, azv = tvz - player.velZ, al = Math.sqrt(ax * ax + azv * azv);
+      var maxAS = accel * dt;
+      if (al > maxAS && al > 1e-6) { ax *= maxAS / al; azv *= maxAS / al; }
+      player.velX += ax; player.velZ += azv;
+      var vsp = Math.sqrt(player.velX * player.velX + player.velZ * player.velZ);
+      if (vsp > 0.02) {
+        player.x += player.velX * dt; player.z += player.velZ * dt;
+        player.moveDx = player.velX / vsp; player.moveDz = player.velZ / vsp;
+      } else { player.moveDx = mx / il; player.moveDz = mz / il; }
       player.yaw = Math.atan2(mx, mz);
-      player.walkT += dt * 9;
+      gaitSpeed = vsp;
+      player.walkT += dt * (5.5 + 3.5 * Math.min(1, vsp / Math.max(0.1, S.speed)));
     } else {
-      player.walkT += dt * 1.4;
+      /* #88-f 관성 감속 — 입력을 놓으면 남은 속도가 줄며 부드럽게 멈춘다(끝에서 약간 미끄러짐) */
+      player.velX = player.velX || 0; player.velZ = player.velZ || 0;
+      var dsp = Math.sqrt(player.velX * player.velX + player.velZ * player.velZ);
+      if (dsp > 0.02) {
+        var nd = Math.max(0, dsp - 26 * dt);
+        var dsc = nd / dsp;
+        player.velX *= dsc; player.velZ *= dsc;
+        player.x += player.velX * dt; player.z += player.velZ * dt;
+        gaitSpeed = nd;
+        player.walkT += dt * (5.5 + 3.5 * Math.min(1, nd / Math.max(0.1, S.speed)));
+      } else {
+        player.velX = 0; player.velZ = 0;
+        player.walkT += dt * 1.4;
+      }
     }
 
     /* 충돌/경계 */
@@ -5823,6 +6185,27 @@
     /* 실제 프레임 이동 속도 실측(m/s, 충돌 보정 후) — 보폭 동기화 검증용(개활지에서는 의도 속도와 일치) */
     player.moveSpeedActual = dt > 0 ? Math.hypot(player.x - p0x, player.z - p0z) / dt : 0;
     player.moveSpeedIntent = gaitSpeed;
+    /* #88-f 발소리 + 미세 발먼지 — 실제 속도에 비례한 보폭 주기마다 한 번(최고 속도 0.30초) */
+    var mvSp = player.moveSpeedActual || 0;
+    if (mvSp > 0.7 && A1.mode !== 'chief') {
+      player.stepT = (player.stepT || 0) + dt * Math.min(1.2, mvSp / Math.max(0.1, S.speed));
+      if (player.stepT >= 0.30) {
+        player.stepT -= 0.30;
+        HF.steps = (HF.steps || 0) + 1; HF.lastStep = { at: nowMs(), x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100, speed: Math.round(mvSp * 100) / 100 };
+        try { sfx('step'); } catch (eS) {}
+        try {
+          var gyD = WORLD.groundY(player.x, player.z);
+          for (var sdi = 0; sdi < 2; sdi++) {
+            var puff = spellSprite('#d9c2a0', 0.30, 0.52 + Math.random() * 0.22);
+            puff.name = 'StepDust';
+            puff.position.set(player.x + rnd(-0.2, 0.2) - (player.moveDx || 0) * 0.28, gyD + 0.1 + Math.random() * 0.06, player.z + rnd(-0.2, 0.2) - (player.moveDz || 0) * 0.28);
+            WORLD.scene.add(puff);
+            fx.push({ mesh: puff, t: 0, dur: rnd(0.30, 0.44), kind: 'trail', baseOp: 0.30, s0: 0.55, vx: -(player.moveDx || 0) * 0.55 + rnd(-0.22, 0.22), vy: 0.32, vz: -(player.moveDz || 0) * 0.55 + rnd(-0.22, 0.22) });
+          }
+          HF.dustPuffs = (HF.dustPuffs || 0) + 2;
+        } catch (eD) {}
+      }
+    } else if (player.stepT > 0) { player.stepT = Math.max(0, player.stepT - dt * 0.6); }
     /* 실제 3D 기사 리그 — Mixamo 17종 대기/걷기 + 원샷(베기·회피·피격·사망) */
     updateHeroRig(dt, moving, gaitSpeed);
 
@@ -5854,11 +6237,12 @@
     }
 
     /* 펜딩 히트(기본 공격 지연 판정 · 주력 스킬 지연 판정) */
+    tickDelayed(dt);   /* #88⑨ 메테오 착탄 · 화살 비 지연 판정 */
     for (var i = player.pendingHits.length - 1; i >= 0; i--) {
       player.pendingHits[i].t -= dt;
       if (player.pendingHits[i].t <= 0) {
         var ph = player.pendingHits.splice(i, 1)[0];
-        if (ph.skill) { if (ph.aimId) { var sm = mobByAiId(ph.aimId); if (sm && sm.state !== 'dead' && sm.state !== 'return') player.yaw = Math.atan2(sm.group.position.x - player.x, sm.group.position.z - player.z); } applySkillHit(ph.skill); A1.updateHud(); continue; }
+        if (ph.skill) { if (ph.aimId) { var sm = mobByAiId(ph.aimId); if (sm && sm.state !== 'dead' && sm.state !== 'return') player.yaw = Math.atan2(sm.group.position.x - player.x, sm.group.position.z - player.z); } applySkillHit(ph.skill, ph.aimId); A1.updateHud(); continue; }
         if (ph.aimId) { var am = mobByAiId(ph.aimId); if (am && am.state !== 'dead' && am.state !== 'return') { player.yaw = Math.atan2(am.group.position.x - player.x, am.group.position.z - player.z); if (player.group && player.group.rotation) player.group.rotation.y = player.yaw; } }
         var at = weaponAtkSpec(ph.heavy);
         var kind0 = ph.heavy ? 'heavy' : 'light';
@@ -6096,6 +6480,7 @@
         if (az === 'east') { gp.x = clamp(e.x, 2.6, 133); gp.z = clamp(e.z, -30, 28); }
         else { var zbd = zoneBoundsNow(); gp.x = clamp(e.x, zbd.minX + 0.4, zbd.maxX - 0.4); gp.z = clamp(e.z, zbd.minZ + 0.4, zbd.maxZ - 0.4); }
       }
+      applyMobKnockback(mo, dt);   /* #88-g 피격 넉백 슬라이드 — AI 좌표까지 같이 밀린다 */
       if (e.aggro) {
         if (e.state === 'attack') { mo.state = 'attack'; mo.attackT = (mo.attackT || 0) + dt; } else { mo.state = 'chase'; mo.attackT = 0; }
         mo.engageT = Math.max(0, (e.nextAttackAt - nowAi) / 1000);
@@ -6300,6 +6685,7 @@
       }
 
       /* 걷기 바운스 + 지형 접지 — 몬스터 발밑은 항상 getTerrainHeight (공중부양·함몰 0) */
+      applyMobKnockback(m, dt);   /* #88-g 피격 넉백 슬라이드 */
       m.bobT += dt * 7;
       var mBob = 0;
       if (m.type === 'slime') {
@@ -6508,6 +6894,25 @@
         f.mesh.material.opacity = (f.baseOp == null ? 0.72 : f.baseOp) * (1 - k) * (1 - k);
         var tsz = (f.s0 || 0.36) * (1 - 0.55 * k);
         f.mesh.scale.set(tsz, tsz, 1);
+      } else if (f.kind === 'decal') {
+        /* #88⑨ 바닥 마법진 — 빠르게 번지며 회전하고 부드럽게 소멸 */
+        var dk = k < 0.14 ? k / 0.14 : 1;
+        f.mesh.material.opacity = (f.baseOp == null ? 0.85 : f.baseOp) * dk * Math.pow(1 - k, 1.5);
+        var ds = (f.s0 || 1) * (1 + k * (f.grow || 0.34));
+        f.mesh.scale.set(ds, ds, 1);
+        if (f.spin) f.mesh.rotation.z += f.spin * dt;
+      } else if (f.kind === 'streak') {
+        /* #88⑨ 직선 궤적 띠 — 길이 방향으로 빠르게 뻗고 페이드 */
+        var ch0 = f.mesh.children[0];
+        if (ch0 && ch0.material) ch0.material.opacity = (f.baseOp == null ? 0.9 : f.baseOp) * (k < 0.12 ? k / 0.12 : 1) * Math.pow(1 - k, 1.35);
+        var se = 1 - Math.pow(1 - Math.min(1, k * 2.8), 2.2);
+        f.mesh.scale.z = 0.22 + 0.78 * se;
+      } else if (f.kind === 'meteor') {
+        /* #88⑨ 운석 낙하 — 가속하며 착탄 지점으로 떨어진다 */
+        var mk = Math.min(1, k), me = mk * mk;
+        f.mesh.position.set(f.sx + (f.ex - f.sx) * me, f.sy + (f.ey - f.sy) * me, f.sz + (f.ez - f.sz) * me);
+        if (f.gem) { f.gem.rotation.x += dt * 7.5; f.gem.rotation.y += dt * 5.2; }
+        if (f.halo) f.halo.material.opacity = 0.5 * (0.6 + 0.4 * Math.sin(k * 28));
       } else if (f.kind === 'spellRipple') {
         /* 피격 마법 파문 — 가산 반투명 구 껍질이 빠르게 부풀다 가라앉는다 */
         var rEase = 1 - Math.pow(1 - k, 2.2);
@@ -6516,8 +6921,10 @@
       }
       if (k >= 1) {
         WORLD.scene.remove(f.mesh);
-        if (f.mesh.geometry && f.kind !== 'spark' && !f.mesh.isSprite) { try { f.mesh.geometry.dispose(); } catch (e) {} }
-        if (f.mesh.material && f.mesh.material.dispose) { try { f.mesh.material.dispose(); } catch (e) {} }
+        if (f.kind === 'streak' && f.mesh.children && f.mesh.children[0]) { try { f.mesh.children[0].geometry.dispose(); f.mesh.children[0].material.dispose(); } catch (e) {} }
+        else if (f.kind === 'meteor') { f.mesh.traverse(function (o) { if (o.isSprite && o.material && o.material.dispose) { try { o.material.dispose(); } catch (e) {} } else if (o.geometry && f.kind !== 'spark') { try { o.geometry.dispose(); } catch (e) {} } if (o.material && o.material.dispose) { try { o.material.dispose(); } catch (e) {} } }); }
+        if (f.mesh.geometry && f.kind !== 'spark' && f.kind !== 'streak' && f.kind !== 'meteor' && !f.mesh.isSprite) { try { f.mesh.geometry.dispose(); } catch (e) {} }
+        if (f.mesh.material && f.mesh.material.dispose && f.kind !== 'meteor') { try { f.mesh.material.dispose(); } catch (e) {} }
         fx.splice(i, 1);
       }
     }
@@ -6947,6 +7354,8 @@
       sfx: { total: HF.sfx.total, last: HF.sfx.last, counts: Object.assign({}, HF.sfx.counts), stages: Object.assign({}, HF.sfx.stages), byFamily: Object.assign({}, HF.sfx.byFamily), byElement: Object.assign({}, HF.sfx.byElement), detail: Object.assign({}, HF.sfx.detail), lastDetail: HF.sfx.lastDetail, combo: HF.sfx.combo, pitchLog: HF.sfx.pitchLog.slice(), muted: !!(window.Act1Audio && window.Act1Audio.isMuted && window.Act1Audio.isMuted()) },
       gauge: { value: Math.round(S.ultGauge * 10) / 10, max: HF.gauge.max, lastGain: HF.gauge.lastGain, lastSpend: HF.gauge.lastSpend, fills: HF.gauge.fills },
       fxActive: fx.length, projectiles: projectiles.length,
+      layers: HF.vfxLayers || 0, knockEvents: HF.knockEvents || 0, lastKnock: HF.lastKnock || null,
+      steps: HF.steps || 0, dustPuffs: HF.dustPuffs || 0, lastStep: HF.lastStep || null,
       spellProjectile: { fired: SPELL.fired, trails: SPELL.trails, ripples: SPELL.ripples, lastKind: SPELL.lastKind, lastAt: SPELL.lastAt,
         live: projectiles.filter(function (p) { return !!p.spell; }).length, liveKind: (function () { for (var q = 0; q < projectiles.length; q++) if (projectiles[q].spell) return projectiles[q].mesh.userData.spell.kind; return null; })() },
       weaponFamily: weaponFamilyNow(), currentElement: attackElement('light')
@@ -6957,6 +7366,16 @@
       elements: JSON.parse(JSON.stringify(ELEMENTS)), skillElements: Object.assign({}, SKILL_ELEMENT),
       hitstopMs: { light: Math.round(HF.hitstop.light * 1000), heavy: Math.round(HF.hitstop.heavy * 1000), skill: Math.round(HF.hitstop.skill * 1000), crit: Math.round(HF.hitstop.crit * 1000), ult: Math.round(HF.hitstop.ult * 1000) },
       wobbleMs: 120, flashMs: HF.flashMs, shakeAmp: 0, zoomAmt: 0
+    };
+  };
+  /* #88-f QA — 이동 관성(가속·감속) · 발소리 · 발먼지 상태 */
+  A1.movementState = function () {
+    var vx = player.velX || 0, vz = player.velZ || 0;
+    return {
+      vel: Math.round(Math.sqrt(vx * vx + vz * vz) * 100) / 100, velX: Math.round(vx * 100) / 100, velZ: Math.round(vz * 100) / 100,
+      speed: Math.round((S.speed || 0) * 100) / 100, actual: Math.round((player.moveSpeedActual || 0) * 100) / 100, intent: Math.round((player.moveSpeedIntent || 0) * 100) / 100,
+      stepT: Math.round((player.stepT || 0) * 1000) / 1000, steps: HF.steps || 0, dustPuffs: HF.dustPuffs || 0, lastStep: HF.lastStep || null,
+      accel: 30, decel: 26, mode: A1.mode
     };
   };
   /* QA — 속성별 VFX 미리보기(같은 실제 함수 경로로 검기·파편·충격파를 소환) */
@@ -7062,7 +7481,7 @@
       letter: { received: CHIEF_STATE.letterDone, popupOpen: !!LETTER_POP.open },
       /* 2026-12-26 — 1막 3단계 스토리 해금 · 타격감 5대 공식 · 귀환 포탈 */
       story: {
-        unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, ult: !!S.unlocked.ult },
+        unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, skill2: !!S.unlocked.skill2, ult: !!S.unlocked.ult },
         skillBook: A1.skillBookState(), relic: A1.relicState(), relicPopOpen: !!RELIC_POP.open,
         ult: { gauge: Math.round(S.ultGauge * 10) / 10, ready: S.ultGauge >= HF.gauge.max, casts: HF.ults, fillMax: HF.gauge.max },
         skills: skillDef(1) ? [skillDef(1).name, skillDef(2).name] : null, ultName: ULT_DEF.name, ultCast: ULT_DEF.castName,
@@ -7154,7 +7573,7 @@
       quest: S.quest.map(function (q) { return { count: q.count, done: !!q.done }; }),
       subQuest: S.subQuest.map(function (q) { return { id: q.id, count: q.count, done: !!q.done }; }),
       tracked: S.tracked || null,
-      unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, ult: !!S.unlocked.ult },
+      unlocked: { attack: !!S.unlocked.attack, skillBook: !!S.unlocked.skillBook, skill2: !!S.unlocked.skill2, ult: !!S.unlocked.ult },
       relic: S.relic || null, ultGauge: S.ultGauge || 0,
       /* 2026-12-28 #54·#55·#56 — 여신 각성/가호 버프 · 10단계 퀘스트 플래그 · 단서 · 정찰대장 보상 */
       goddess: { awakened: !!(S.goddess && S.goddess.awakened), buffUntil: (S.goddess && S.goddess.buffUntil) || 0 },
@@ -7229,7 +7648,7 @@
     }
     if (Array.isArray(p.subQuest)) p.subQuest.forEach(function (q, i) { if (S.subQuest[i] && q) S.subQuest[i] = { id: S.subQuest[i].id, count: q.count || 0, done: !!q.done }; });
     S.tracked = p.tracked || null;
-    if (p.unlocked) S.unlocked = { attack: !!p.unlocked.attack, skillBook: !!p.unlocked.skillBook, ult: !!p.unlocked.ult };
+    if (p.unlocked) S.unlocked = { attack: !!p.unlocked.attack, skillBook: !!p.unlocked.skillBook, skill2: !!p.unlocked.skill2, ult: !!p.unlocked.ult };
     S.relic = p.relic || null; S.ultGauge = Number.isFinite(p.ultGauge) ? p.ultGauge : 0;
     /* #54·#55·#56 복원 */
     if (p.goddess && typeof p.goddess === 'object') S.goddess = { awakened: !!p.goddess.awakened, buffUntil: Number(p.goddess.buffUntil) || 0 };
@@ -7383,6 +7802,7 @@
     }
     /* #55 10단계 — QA·이관용 플래그 연동 */
     if (idx === 1) { CHIEF_STATE.letterDone = true; CHIEF_MEET.done = true; S.letter = true; S.unlocked.skillBook = true; }
+    if (idx === 6) { unlockSkill2('forceQuest'); }
     if (idx === 2) { S.goddess.awakened = true; if (!S.relic) { S.relic = { id: 'goddess_lantern', name: '여신의 등불', stage: 1, grantedAt: nowMs() }; S.unlocked.ult = true; } syncGoddessWorld(); }
     if (idx === 3) S.q4Accepted = true;
     if (idx === 5) S.q6Accepted = true;
@@ -7465,6 +7885,13 @@
     return { x: sdx / sl, z: sdz / sl, len: inp.len };
   };
   A1.qaOffhandCheck = function (item) { var it = item || (S.equipped && S.equipped.offhand); if (!it) return null; return canEquipOffhandNow(it); };
+  /* #88-d·e QA — 경험치 곡선 · 몹 체력/공방 기준표 */
+  A1.qaBalance = function () {
+    var m = {}, d = {};
+    Object.keys(EAST_MOB_CFG).forEach(function (k) { var c = EAST_MOB_CFG[k]; m[k] = { name: c.name, lv: c.lv, hp: c.hp, atk: c.atk, def: c.def, exp: c.exp }; });
+    Object.keys(DUNGEON_MOB_CFG).forEach(function (k) { var c = DUNGEON_MOB_CFG[k]; d[k] = { name: c.name, lv: c.lv, hp: c.hp, atk: c.atk, def: c.def, exp: c.exp }; });
+    return { expToNext: CFG.EXP_TO_NEXT.slice(), maxLevel: CFG.MAX_LEVEL, east: m, dungeon: d, hitstopMs: A1.hitfeelConfig().hitstopMs, flashMs: HF.flashMs, atk: Math.round(S.atk * 10) / 10, level: S.level, exp: S.exp };
+  };
   A1.qaWeaponState = function () {
     var r = weaponRuleNow();
     return {
@@ -9820,10 +10247,52 @@
     applyTransition(res);
     return true;
   }
+  /* ── #88-b (2026-12-29) — 마을 ↔ 필드 전환 버벅임 해소 (박지훈 님 "마을 필드 전환할때 버벅")
+   *  ① 대상 씬의 준비(ready: GLB·나무 로드)가 끝날 때까지 페이드 뒤에서 기다렸다가 바꿔 끼운다
+   *  ② 바꿔 끼우기 직전, 대상 씬을 아직 안 보이는 상태로 한 프레임 실제 렌더해 셰이더·그림자맵 지연을 페이드 뒤에 소화한다(warm)
+   *  ③ 사냥터 몹은 진입이 아니라 미리 준비(preload) 단계에서 미리 스폰해 둔다 */
+  function zoneReadyNow(zoneId) {
+    if (zoneId === 'village') return !!(WORLD.village && (WORLD.village.ready || WORLD.village.error));
+    if (zoneId === 'east_field') return !!(EXT.east.ctl && (EXT.east.ready || EXT.east.readyError));
+    if (isRoadZone(zoneId)) return !!(EXT.road.ctl && (EXT.road.ready || EXT.road.readyError));
+    if (zoneId === 'inn') return !!(EXT.inn && EXT.inn.inst && EXT.inn.ready !== false);
+    if (zoneId === 'well_secret') return !!(EXT.well && EXT.well.inst && EXT.well.ready !== false);
+    if (isDungeonZone(zoneId)) return !!(EXT.dungeons && EXT.dungeons[zoneId] && EXT.dungeons[zoneId].inst && EXT.dungeons[zoneId].ready !== false);
+    return true;
+  }
+  function waitZoneReady(zoneId, timeoutMs) {
+    if (zoneReadyNow(zoneId)) return Promise.resolve(true);
+    return preloadWait(function () { return zoneReadyNow(zoneId); }, timeoutMs || 6000);
+  }
+  function warmZoneScene(zoneId, to) {
+    try {
+      if (zoneId === 'east_field' && EXT.east.ctl && EXT.east.ready) {
+        var ctl = EXT.east.ctl;
+        try { ctl.resize(); ctl.update(0.016); } catch (e1) {}
+        PRELOAD.warms = (PRELOAD.warms || 0) + 1; PRELOAD.lastWarm = { zone: zoneId, at: nowMs() };
+        return true;
+      }
+      if (isRoadZone(zoneId) && EXT.road.ctl && EXT.road.ready) {
+        try { EXT.road.ctl.resize(); EXT.road.ctl.update(0.016); } catch (e2) {}
+        PRELOAD.warms = (PRELOAD.warms || 0) + 1; PRELOAD.lastWarm = { zone: zoneId, at: nowMs() };
+        return true;
+      }
+      if (zoneId === 'village' && WORLD.warmVillage) {
+        var ok = false; try { ok = WORLD.warmVillage(); } catch (e3) {}
+        if (ok) { PRELOAD.warms = (PRELOAD.warms || 0) + 1; PRELOAD.lastWarm = { zone: zoneId, at: nowMs() }; }
+        return ok;
+      }
+    } catch (e) {}
+    return false;
+  }
   function applyTransition(res) {
     var zoneId = res.zone, to = res.to;
     sleepMs((res.fade && res.fade.outMs) || 240).then(function () {
-      return applyZoneScene(zoneId).then(function (ok) { return ok; }, function (e) { EXT.travel.lastError = { reason: 'scene_error', zone: zoneId, message: String(e && e.message || e) }; return false; });
+      return applyZoneScene(zoneId).then(function (ok) {
+        if (!ok) return false;
+        /* #88-b ① 씬 준비 완료 대기(페이드 뒤) → ② 대상 씬 1프레임 선렌더(warm) */
+        return waitZoneReady(zoneId, 7000).then(function () { warmZoneScene(zoneId, to); return true; });
+      }, function (e) { EXT.travel.lastError = { reason: 'scene_error', zone: zoneId, message: String(e && e.message || e) }; return false; });
     }).then(function (ok) {
       if (!ok) {
         EXT.travel.busy = false;
@@ -9933,7 +10402,7 @@
     if (EXT.east.ctl) return Promise.resolve(true);
     if (EXT.east.loading) return EXT.east.pendingPromise;
     EXT.east.loading = true;
-    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=3').then(function (EF) {
+    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=7').then(function (EF) {
       EXT.eastMod = EF;
       var container = el('a1East3D');
       if (!container) throw new Error('no-a1East3D');
@@ -10384,6 +10853,7 @@
       prepared: Object.assign({}, PRELOAD.prepared), compiled: Object.assign({}, PRELOAD.compiled),
       timings: Object.assign({}, PRELOAD.timings), errors: Object.assign({}, PRELOAD.errors),
       steps: PRELOAD.steps, totalMs: Math.round(PRELOAD.totalMs), compiledCount: PRELOAD.compiledCount,
+      warms: PRELOAD.warms || 0, lastWarm: PRELOAD.lastWarm ? Object.assign({}, PRELOAD.lastWarm) : null,
       boosted: PRELOAD.boosted, last: PRELOAD.last ? Object.assign({}, PRELOAD.last) : null, mode: A1.mode, zoneId: EXT.zoneId || null
     };
   }
@@ -10456,7 +10926,8 @@
       if (!ok) throw new Error('scene_load_failed');
       PRELOAD.prepared[zoneId] = true;
       if (zoneId === 'east_field') {
-        return preloadWait(function () { return EXT.east.ctl && EXT.east.ready; }, 30000);
+        /* #88-b — 준비 완료 뒤 사냥터 몹을 미리 스폰해 둔다(진입 순간의 생성·AI 등록 비용을 유휴 시간으로 이동) */
+        return preloadWait(function () { return EXT.east.ctl && EXT.east.ready; }, 30000).then(function () { try { spawnEastMobs(); } catch (eSM) {} return true; });
       }
       if (isRoadZone(zoneId)) {
         return preloadWait(function () { return EXT.road.ctl && EXT.road.ready; }, 30000);
@@ -10469,11 +10940,24 @@
       if (!preloadCompileZone(zoneId)) throw new Error('zone_compile_failed');
     }).then(function () { PRELOAD.timings[zoneId + 'TotalMs'] = Math.round(nowMs() - t0); });
   }
+  /** #88-b — 배경 사전 로딩은 플레이어가 멈춰 서서 전투·이동 중이 아닐 때만 실행한다(걷는 중·전투 중 힉 방지) */
+  function preloadSafeNow() {
+    if (S.dead) return false;
+    if (player.pendingHits && player.pendingHits.length) return false;
+    if (player.combatT > 0.05) return false;
+    if (player.swingT > 0 || player.heavyWindupT > 0 || player.dodgeT > 0) return false;
+    if (player.atkCd > 0 || player.heavyCd > 0 || player.skill1Cd > 0 || player.skill2Cd > 0) return false;
+    if ((player.velX && Math.abs(player.velX) > 0.08) || (player.velZ && Math.abs(player.velZ) > 0.08)) return false;
+    var az = activeMobZone();
+    for (var i = 0; i < mobs.length; i++) { var m = mobs[i]; if (m.state !== 'dead' && m.state !== 'return' && mobZoneOf(m) === az && mobIsChaser(m)) return false; }
+    return true;
+  }
   function preloadRunNext() {
     if (PRELOAD.running) return;
     if (PRELOAD.paused || window.__A1_PRELOAD_OFF) return;   /* QA: 배경 사전 로딩 일시정지 */
     if (EXT.travel.busy || A1.bagOpen || NPC_TALK.open || FLASH.active || WAKE.active || CHEST_CINE.active) return;   /* 지금 프레임 바쁘면 다음 틱에 */
-    if (nowMs() < (PRELOAD.nextEarliest || 0)) return;   /* 구역 진입 직후 안정화 대기(1.2초) */
+    if (nowMs() < (PRELOAD.nextEarliest || 0)) return;   /* 구역 진입 직후 안정화 대기 */
+    if (!preloadSafeNow()) return;   /* #88-b — 걷거나 싸우는 중에는 미룬다(멈추면 바로 이어서) */
     var zoneId = PRELOAD.queue.shift();
     if (!zoneId) return;
     if (zoneId !== 'village' && PRELOAD.prepared[zoneId] && PRELOAD.compiled[zoneId]) return preloadRunNext();
@@ -10490,7 +10974,7 @@
     if (!BOOTWAIT.done) return;
     PRELOAD.started = true; if (!PRELOAD.startedAt) PRELOAD.startedAt = nowMs();
     var key = preloadModeKey();
-    if (key !== PRELOAD.lastModeKey) PRELOAD.nextEarliest = nowMs() + 1200;
+    if (key !== PRELOAD.lastModeKey) PRELOAD.nextEarliest = nowMs() + (A1.mode === 'east' ? 2400 : 1500);
     PRELOAD.lastModeKey = key;
     var want = preloadDesiredZones().filter(function (z) { return !(PRELOAD.prepared[z] && PRELOAD.compiled[z]) && PRELOAD.queue.indexOf(z) < 0; });
     if (want.length) PRELOAD.queue = want.concat(PRELOAD.queue);

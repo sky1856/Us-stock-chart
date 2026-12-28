@@ -640,6 +640,11 @@
       synthNoise(t, { f0: 520, f1: 1900, dur: 0.13, gain: 0.065, q: 1.4 });
       synthNoise(t + 0.10, { f0: 1600, f1: 420, dur: 0.13, gain: 0.05, q: 1.4 });
     },
+    /* #88-f (2026-12-29) 발소리 — 흙·돌 위를 내딛는 짧은 부츠 툭 소리(로우패스 노이즈 + 낮은 몸통) */
+    step: function (t) {
+      synthNoise(t, { type: 'lowpass', f0: 260, f1: 90, dur: 0.075, gain: 0.035, q: 0.7 });
+      synthTone(t, { type: 'sine', f0: 92, f1: 54, dur: 0.07, gain: 0.028, attack: 0.004 });
+    },
     drop: function (t) {    /* #81 드랍(골드·재료) — 가죽 주머니 톡 + 로우패스로 거른 동전 종 + 잔향 (얇은 사인 핑 교체) */
       var bus = makeWarmBus(t, { gain: 1.05, lp: 3000, wet: 0.2 });
       if (!bus) return;

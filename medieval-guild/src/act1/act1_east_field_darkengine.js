@@ -1359,6 +1359,7 @@ function applyAtmosphere(ctx, zoneId, instant) {
   if (ctx.renderer) ctx.renderer.toneMappingExposure = a.exposure;
   ctx.exposure = a.exposure;
   ctx.activeZone = zoneId;
+  tintVillageHorizon(ctx, zoneId);
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -1567,6 +1568,158 @@ function buildFarHills(ctx) {
   }
   ctx.scene.add(grp);
   ctx.farHills = grp;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   #88-c (2026-12-29) — 서쪽 고향 마을 원경 (박지훈 님 "마을 나오면 마을이 안보여")
+   — 동쪽 사냥터 서쪽 경계(xMin −9) 밖, 서쪽 성문(1.6) 너머에 고향 마을의 실루엣을 둔다.
+   · 목책 성벽 + 성문 초소탑 2기 + 지붕 6~7채 + 망루/예배탑 + 성소 기둥 + 모닥불·창문 불빛 + 굴뚝 연기
+   · MeshBasicMaterial(vertexColor 대신 색 + fog:true) — 구역 대기(초원/숲/노을)에 따라 틴트가 바뀜
+   · 모닥불·창문은 ctx.T.glow 가산 스프라이트로 은은하게 깜박이고, 굴뚝 연기는 천천히 떠오른다
+   ═══════════════════════════════════════════════════════════════════════════ */
+const VILLAGE_HORIZON_ZONE_TINT = Object.freeze({ meadow: 0xffffff, pinehill: 0xf2e4cc, watchtower: 0xffbf85 });
+function buildVillageHorizon(ctx) {
+  /* 계측 근거(2026-12-29): 기본 쿼터뷰 카메라(y≈8.25 · 30° 하향 · 상하 fov 46°)에서 화면 맨 위 픽셀조차 지면까지
+   *  약 67m(카메라 기준) 거리다 → 서쪽 x<−20 너머 건물은 화면 위로 잘린다.
+   *  그래서 마을은 성문 바로 뒤 x −12.4 … −19.5 구간에만 낮게(최대 루프 2.6m) 밀집 배치하고,
+   *  목책(2.1m)·지붕·초소탑·불빛·연기로 '서쪽 고향 마을 원경' 한 띠로 읽히게 한다. */
+  const G = new THREE.Group();
+  G.name = 'VillageHorizon';
+  const mats = [];
+  const mat = (c) => { const m = ctx.track(new THREE.MeshBasicMaterial({ color: c, fog: true })); m.userData = { base: new THREE.Color(c) }; mats.push(m); return m; };
+  const gyOf = (x, z) => { try { const h = getTerrainHeight(x, z); return Number.isFinite(h) ? h : 0; } catch (e) { return 0; } };
+  const box = (w, h, d, c, x, y, z, ry) => { const m = new THREE.Mesh(ctx.track(new THREE.BoxGeometry(w, h, d)), mat(c)); m.position.set(x, y, z); if (ry) m.rotation.y = ry; G.add(m); return m; };
+  const cone = (r, h, c, x, y, z, rot, sx, sz) => { const m = new THREE.Mesh(ctx.track(new THREE.ConeGeometry(r, h, 4)), mat(c)); m.rotation.y = Math.PI / 4 + (rot || 0); m.scale.set(sx == null ? 1 : sx, 1, sz == null ? 1 : sz); m.position.set(x, y, z); G.add(m); return m; };
+  const cyl = (r0, r1, h, c, x, y, z, seg) => { const m = new THREE.Mesh(ctx.track(new THREE.CylinderGeometry(r0, r1, h, seg || 8)), mat(c)); m.position.set(x, y, z); G.add(m); return m; };
+
+  const WX = -12.4;          /* 목책 성벽 평면 — 지형 끝(xMin −9)보다 3.4m 서쪽 */
+  const GZ = 1.4;            /* 성문 중심 — 사냥터 길(z≈1.4)과 일직선 */
+  const base = gyOf(WX, GZ) - 0.55;
+
+  /* ① 목책 성벽 — 성문 양쪽 통나무 벽(높이 2.05m) + 위 삐죽 투구 */
+  const wallSegs = [];
+  for (let z = -16.4; z <= 18.4; z += 1.95) {
+    if (Math.abs(z - GZ) < 1.7) continue;
+    wallSegs.push(z);
+  }
+  for (let i = 0; i < wallSegs.length; i++) {
+    const z = wallSegs[i];
+    const c = (i % 3 === 0) ? 0x6b4f36 : ((i % 3 === 1) ? 0x77583c : 0x5f462f);
+    box(0.85, 2.7, 1.85, c, WX, base + 0.95, z);
+    for (let k = -1; k <= 1; k++) cone(0.17, 0.42, c, WX, base + 2.5, z + k * 0.58);
+  }
+  /* ② 성문 — 두 기둥 + 상인방 + 문루 지붕 (카메라 투영 실측: x=−12.4 에서 row 0 ≈ 상면 3.2m) */
+  box(0.95, 3.0, 0.95, 0x4f3a29, WX, base + 1.25, GZ - 1.72);
+  box(0.95, 3.0, 0.95, 0x4f3a29, WX, base + 1.25, GZ + 1.72);
+  box(0.8, 0.4, 4.3, 0x5c432e, WX, base + 2.85, GZ);
+  cone(1.1, 0.72, 0x6b4634, WX, base + 3.22, GZ, 0, 1.5, 1.35);
+  /* ③ 성문 좌우 초소탑 2기 — 돌벽 + 단 + 지붕 (맨 꼭지 3.05m ≈ row 4) */
+  [-4.7, 4.7].forEach((dz) => {
+    const tz = GZ + dz;
+    box(1.8, 2.9, 1.8, 0x8b8478, WX - 0.45, base + 1.2, tz);
+    box(2.15, 0.3, 2.15, 0xa1998a, WX - 0.45, base + 2.78, tz);
+    for (let bi = -1; bi <= 1; bi++) box(0.32, 0.3, 0.32, 0xa1998a, WX - 0.45 + bi * 0.8, base + 3.06, tz);
+    cone(1.5, 0.66, 0x5e3d2f, WX - 0.45, base + 3.5, tz, 0, 1.0, 1.0);
+  });
+
+  /* ④ 집 6채 — 기단 + 회반죽 벽 + 지붕(사각 피라미드) + 굴뚝 — 잘질 안에 들어오게 루프 끝 2.6m 이내 */
+  const houses = [
+    { x: -15.6, z: -6.6, w: 4.2, d: 3.2, h: 1.4, roof: 0xa4523a, wall: 0xcdbf9f, chim: 1 },
+    { x: -15.5, z: 7.4, w: 3.7, d: 3.0, h: 1.35, roof: 0x7d4e33, wall: 0xc4b698, chim: 0 },
+    { x: -17.2, z: -1.2, w: 4.9, d: 3.6, h: 1.45, roof: 0xb0583c, wall: 0xd4c7a8, chim: 1 },
+    { x: -17.6, z: -10.2, w: 3.8, d: 3.0, h: 1.3, roof: 0x8a5238, wall: 0xc6b99a, chim: 0 },
+    { x: -17.3, z: 10.4, w: 3.9, d: 3.1, h: 1.35, roof: 0xa4523a, wall: 0xcabda0, chim: 1 },
+    { x: -19.0, z: 3.4, w: 4.2, d: 3.3, h: 1.3, roof: 0x7d4e33, wall: 0xbdb092, chim: 0 }
+  ];
+  const smokeSpec = [];
+  houses.forEach((H) => {
+    const b0 = gyOf(H.x, H.z) - 0.8;
+    box(H.w + 0.25, 1.6, H.d + 0.25, 0x8a8376, H.x, b0 + 0.0, H.z);            /* 돌 기단(지면 아래까지 내려 잇는다) */
+    box(H.w, H.h, H.d, H.wall, H.x, b0 + 0.8 + H.h / 2, H.z);
+    const rh = H.w * 0.255;
+    cone(H.w * 0.80, rh, H.roof, H.x, b0 + 0.8 + H.h + rh / 2, H.z, 0, 1.02, H.d / H.w * 1.06);
+    box(H.w + 0.1, 0.16, H.d + 0.1, 0x5c4530, H.x, b0 + 0.8 + H.h - 0.12, H.z);
+    if (H.chim) {
+      const cx = H.x + H.w * 0.26, cz = H.z - H.d * 0.22, cy = b0 + 0.8 + H.h + rh * 0.72;
+      box(0.4, rh * 0.85 + 0.6, 0.4, 0x7d6f60, cx, cy + 0.16, cz);
+      smokeSpec.push({ x: cx, y: cy + rh * 0.45 + 0.6, z: cz });
+    }
+  });
+
+  /* ⑤ 망루/예배탑 — 서쪽 왼편, 좁고 높은 종탑 실루엣(꼭지 2.62m ≈ row 4) */
+  { const tx = -15.3, tz = -12.6, b0 = gyOf(tx, tz) - 0.7;
+    box(1.45, 1.75, 1.45, 0x8d8678, tx, b0 + 1.42, tz);
+    box(1.75, 0.26, 1.75, 0xa39b8c, tx, b0 + 2.4, tz);
+    cone(1.3, 0.72, 0x4f3a2c, tx, b0 + 2.84, tz);
+    box(0.5, 0.9, 0.2, 0x2c2419, tx, b0 + 1.8, tz + 0.76);
+  }
+
+  /* ⑥ 성소 기둥(광장) + 모닥불 자리 */
+  { const sx = -15.0, sz = 1.35, b0 = gyOf(sx, sz) - 0.6;
+    box(0.6, 1.7, 0.6, 0xd6c8a4, sx, b0 + 0.85, sz);
+    box(0.95, 0.26, 0.95, 0xb9a67e, sx, b0 + 1.82, sz);
+  }
+  { const fxp = -13.6, fzp = 1.1, b0 = gyOf(fxp, fzp) - 0.55;
+    cyl(0.42, 0.62, 0.26, 0x5a4a3a, fxp, b0 + 0.22, fzp, 7);
+  }
+
+  /* ⑦ 어두운 침엽수 몇 그루 — 좌우 끝 실루엣 */
+  [[-12.6, -17.6, 3.0], [-12.4, 19.6, 2.7], [-16.8, -16.4, 3.1], [-16.6, 17.2, 2.9], [-20.5, 14.4, 2.8], [-20.2, -15.6, 2.9]].forEach((t) => {
+    const tb = gyOf(t[0], t[1]) - 0.4;
+    cyl(0.1, 0.14, t[2] * 0.32, 0x4a3828, t[0], tb + t[2] * 0.16, t[1], 6);
+    const c1 = new THREE.Mesh(ctx.track(new THREE.ConeGeometry(t[2] * 0.30, t[2] * 0.86, 7)), mat(0x3f5236)); c1.position.set(t[0], tb + t[2] * 0.62, t[1]); G.add(c1);
+  });
+
+  /* ⑧ 불빛 — 모닥불 + 성소 + 창문 (가산 스프라이트 · update 에서 깜박임) */
+  const flickers = [];
+  const addGlow = (x, y, z, color, size, baseOp, sp, ph) => {
+    const sm = ctx.track(new THREE.SpriteMaterial({ map: ctx.T.glow, color: color, transparent: true, opacity: baseOp, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+    const sp2 = new THREE.Sprite(sm); sp2.position.set(x, y, z); sp2.scale.set(size, size, 1); G.add(sp2);
+    if (sp) flickers.push({ mat: sm, base: baseOp, sp: sp, ph: ph || 0 });
+    return sp2;
+  };
+  const fb0 = gyOf(-13.6, 1.1) - 0.55;
+  addGlow(-13.6, fb0 + 1.0, 1.1, 0xff8a3a, 2.6, 0.55, 7.3, 0);
+  addGlow(-13.6, fb0 + 0.92, 1.1, 0xffe1a0, 1.25, 0.78, 9.7, 1.4);
+  addGlow(-15.0, gyOf(-15.0, 1.35) - 0.6 + 2.3, 1.35, 0xffd27a, 1.7, 0.42, 4.1, 2.2);
+  /* 창문 불빛 — 집 동쪽(사냥터 쪽) 벽면 위 작은 점 */
+  [[-13.5, 6.3, 1.55], [-13.5, 8.4, 1.55], [-14.75, -1.9, 1.75], [-14.75, -0.5, 1.75], [-13.5, -5.9, 1.55], [-13.5, -7.3, 1.55], [-15.35, 9.6, 1.55], [-15.7, -9.6, 1.5], [-16.9, 2.7, 1.55], [-15.8, 11.2, 1.55]].forEach((w, i) => {
+    addGlow(w[0], gyOf(w[0], w[1]) - 0.7 + 0.8 + w[2], w[1], 0xffc878, 0.5, 0.6, i % 2 ? 2.7 : 3.3, i * 1.7);
+  });
+
+  /* ⑨ 굴뚝 연기 — 은은한 회백색 스프라이트가 천천히 피어오르며 사라진다 */
+  const smoke = [];
+  smokeSpec.forEach((s, i) => {
+    for (let k = 0; k < 2; k++) {
+      const sm = ctx.track(new THREE.SpriteMaterial({ map: ctx.T.glow, color: 0xcfc7ba, transparent: true, opacity: 0.0, blending: THREE.NormalBlending, depthWrite: false, fog: false }));
+      const sp = new THREE.Sprite(sm); sp.position.set(s.x, s.y, s.z); sp.scale.set(0.8, 0.8, 1); G.add(sp);
+      smoke.push({ sp, mat: sm, x: s.x, y: s.y, z: s.z, base: 0.26, vel: 0.10 + i * 0.013 + k * 0.011, ph: k * 0.5 + i * 0.17 });
+    }
+  });
+
+  ctx.scene.add(G);
+  ctx.villageHorizon = { group: G, mats: mats, flickers: flickers, smoke: smoke, zone: 'meadow' };
+  tintVillageHorizon(ctx, ctx.activeZone || 'meadow');
+}
+function tintVillageHorizon(ctx, zoneId) {
+  const vh = ctx.villageHorizon; if (!vh) return;
+  const tint = new THREE.Color(VILLAGE_HORIZON_ZONE_TINT[zoneId] || 0xffffff);
+  for (let i = 0; i < vh.mats.length; i++) { const m = vh.mats[i]; if (m.userData && m.userData.base) m.color.copy(m.userData.base).multiply(tint); }
+  vh.zone = zoneId;
+}
+function updateVillageHorizon(ctx, time) {
+  const vh = ctx.villageHorizon; if (!vh) return;
+  for (let i = 0; i < vh.flickers.length; i++) {
+    const f = vh.flickers[i];
+    f.mat.opacity = f.base * (0.80 + 0.16 * Math.sin(time * f.sp + f.ph) + 0.07 * Math.sin(time * f.sp * 2.3 + f.ph * 1.7));
+  }
+  for (let i = 0; i < vh.smoke.length; i++) {
+    const s = vh.smoke[i];
+    const k = (((time * s.vel + s.ph) % 1) + 1) % 1;
+    s.sp.position.set(s.x + k * 2.4 + Math.sin(time * 0.7 + s.ph * 5) * 0.2, s.y + k * 1.7, s.z + k * 0.4);
+    s.mat.opacity = s.base * Math.sin(Math.PI * Math.min(1, k * 1.15)) * 0.95;
+    const sc = 0.55 + k * 1.35; s.sp.scale.set(sc, sc, 1);
+  }
 }
 
 function buildFarMountains(ctx) {
@@ -5498,6 +5651,7 @@ export function createEastFieldScene(opts = {}) {
   buildFarHills(ctx);
   buildFarMountains(ctx);
   buildNearRidgeForest(ctx);
+  buildVillageHorizon(ctx);   /* #88-c 서쪽 고향 마을 원경 — 동쪽 사냥터에서도 성벽·지붕·모닥불이 보인다 */
   buildNatureForest(ctx);
   buildTerrain(ctx);
   buildPaths(ctx);
@@ -5804,6 +5958,7 @@ export function createEastFieldScene(opts = {}) {
       }
     }
     for (let i = 0; i < ctx.moteMats.length; i++) ctx.moteMats[i].uniforms.uTime.value = time;
+    updateVillageHorizon(ctx, time);   /* #88-c 원경 마을 — 모닥불·창문 불빛 깜박임 + 굴뚝 연기 */
     for (let i = 0; i < ctx.lights.length; i++) {
       const L = ctx.lights[i];
       if (reducedMotion) { L.light.intensity = L.base; continue; }

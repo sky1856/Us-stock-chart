@@ -32,16 +32,27 @@
   var THREE = window.THREE;
   if (!THREE) return;
 
-  var VERSION = '1.1.0-act1';
+  var VERSION = '1.2.0-act1';
   /* 경로 기준 — 본편은 act1.html 기준 './' · QA 뷰어(qa/*.html)는 window.Act1ClassGearVisualBase='../' 로 바꿔 쓴다 */
   var BASE = (typeof window !== 'undefined' && window.Act1ClassGearVisualBase) ? window.Act1ClassGearVisualBase : './';
 
-  /* ── 무기 모델 카탈로그 — 실제 .glb 가 있는 이름만. mount = 부착 규격 키 ── */
+  /* ── 무기 모델 카탈로그 — 실제 .glb 가 있는 이름만. mount = 부착 규격 키 ──
+   * #88⑧ (2026-12-29) — 장착 무기 종류별 실제 .glb 매칭 확장: 검·도끼·대검·창·미늘창·망치·철퇴·석궁·마법서까지
+   *  전사도 대표 한손검(wpn-longsword · 유품)만 기존 내장 장검 경로를 쓰고 나머지는 이 모듈이 실제 모델을 단다. */
   var MODELS = {
-    'wpn-bow':      { path: 'assets/models/weapons/wpn-bow-sf3d.glb',      mount: 'bow',    label: '단궁' },
-    'wpn-staff':    { path: 'assets/models/weapons/wpn-staff-sf3d.glb',    mount: 'staff',  label: '대지팡이' },
-    'wpn-dagger':   { path: 'assets/models/weapons/wpn-dagger-sf3d.glb',   mount: 'dagger', label: '단검' },
-    'wpn-wand':     { path: 'assets/models/weapons/wpn-wand-sf3d.glb',     mount: 'wand',   label: '완드' }
+    'wpn-longsword':  { path: 'assets/models/weapons/wpn-longsword-sf3d.glb',  mount: 'sword',    label: '장검' },
+    'wpn-mace':       { path: 'assets/models/weapons/wpn-mace-sf3d.glb',       mount: 'sword',    label: '철퇴' },
+    'wpn-battleaxe':  { path: 'assets/models/weapons/wpn-battleaxe-sf3d.glb',  mount: 'twohand',  label: '전투 도끼' },
+    'wpn-greatsword': { path: 'assets/models/weapons/wpn-greatsword-sf3d.glb', mount: 'twohand',  label: '대검' },
+    'wpn-halberd':    { path: 'assets/models/weapons/wpn-halberd-sf3d.glb',    mount: 'twohand',  label: '미늘창' },
+    'wpn-spear':      { path: 'assets/models/weapons/wpn-spear-sf3d.glb',      mount: 'twohand',  label: '창' },
+    'wpn-warhammer':  { path: 'assets/models/weapons/wpn-warhammer-sf3d.glb',  mount: 'twohand',  label: '전쟁 망치' },
+    'wpn-bow':        { path: 'assets/models/weapons/wpn-bow-sf3d.glb',        mount: 'bow',      label: '단궁' },
+    'wpn-crossbow':   { path: 'assets/models/weapons/wpn-crossbow-sf3d.glb',   mount: 'crossbow', label: '석궁' },
+    'wpn-staff':      { path: 'assets/models/weapons/wpn-staff-sf3d.glb',      mount: 'staff',    label: '대지팡이' },
+    'wpn-wand':       { path: 'assets/models/weapons/wpn-wand-sf3d.glb',       mount: 'wand',     label: '완드' },
+    'wpn-grimoire':   { path: 'assets/models/weapons/wpn-grimoire-sf3d.glb',   mount: 'grimoire', label: '마법서' },
+    'wpn-dagger':     { path: 'assets/models/weapons/wpn-dagger-sf3d.glb',     mount: 'dagger',   label: '단검' }
   };
 
   /* ── 직업별 시작 무기(유품) 모델 = 가방 실사 아이콘(HEIRLOOM_GLB)과 1:1 ── */
@@ -54,6 +65,28 @@
    *  활 socket 부호 정정: 활 중앙(리스)의 모델 좌표는 (+0.0235, 0, +0.0350) → 원점으로 옮기려면 음수 이동.
    *  cols 는 qa/class_gear_mount_probe.html 계측(Mixamo 클립 실자세)으로 역산한 직교행렬이다. */
   var MOUNTS = {
+    /* 한손 검·철퇴 — 전사 내장 장검(SWORD_MOUNT)과 같은 손바닥 그립 규격. socket Y = 0.5 − 0.12(그립 12%)
+     *  (모델은 장축 +Y −0.5..+0.5 · 칼끝 +Y 로 정규화된 SF3D .glb — buildWeaponRoot 가 inner.position=socket 만큼 이동) */
+    sword: {
+      bone: 'DEF-hand.R', socket: [0.0021, 0.3820, 0.0296], pos: [0.010, 0.100, 0.012], scale: 1.06,
+      cols: [[0, -1, 0], [0, 0, 1], [-1, 0, 0]]
+    },
+    /* 양손 대검·도끼·창·미늘창·망치 — Gs_Idle 실자세에서 오른손→왼손 축 = 칼끝(+Y), 평면 법선(+Z) = 좌우 월드 X
+     *  (qa/class_gear_mount_probe.html · Gs_Idle t=0.5 실측 역산 · 그립 20% 지점) */
+    twohand: {
+      bone: 'DEF-hand.R', socket: [0.0, 0.3000, 0.0], pos: [0.010, 0.100, 0.012], scale: 1.0,
+      cols: [[-0.4906, -0.7194, 0.4917], [0.7120, -0.0056, 0.7022], [-0.5024, 0.6946, 0.5150]]
+    },
+    /* 석궁 — 왼손(Ax_Aim_Recoil 실자세): 개머리판(+Y)→정면(+Z) · 활대(+X)→좌우(X) · 두께(+Z)→위(+Y) */
+    crossbow: {
+      bone: 'DEF-hand.L', socket: [0.0, 0.2200, 0.0], pos: [-0.010, 0.100, 0.012], scale: 0.95,
+      cols: [[-0.9196, -0.2606, -0.294], [-0.2121, 0.9592, -0.1868], [0.3307, -0.1094, -0.9374]]
+    },
+    /* 마법서 — 완드와 같은 오른손 그립 규격(장축 +Y = 책 등 높이) · 소형 스케일 */
+    grimoire: {
+      bone: 'DEF-hand.R', socket: [0.0, 0.2800, 0.0], pos: [0.010, 0.100, 0.012], scale: 0.42,
+      cols: [[0.5891, 0.6628, 0.4622], [0.4461, -0.7437, 0.4979], [0.6738, -0.0871, -0.7338]]
+    },
     bow: {
       bone: 'DEF-hand.L', socket: [-0.0235, 0.000, -0.0350], pos: [-0.010, 0.100, 0.012], scale: 1.35,
       cols: [[-0.9046, 0.3729, -0.2064], [-0.2730, -0.1351, 0.9525], [0.3273, 0.9180, 0.2241]]
@@ -203,14 +236,19 @@
     return (R && R.rules && R.rules[key] && R.rules[key].spd) || '';
   }
 
-  /** 장착 무기 아이템 → 표시할 무기 모델 키(없으면 null = 빈 손) */
+  /** 장착 무기 아이템 → 표시할 무기 모델 키(없으면 null = 빈 손) — #88⑧ 전 직업 장착 무기 .glb 1:1 매칭 */
   function weaponModelFor(st) {
-    if (!st || st.classId === 'warrior' || !st.weapon) return null;
+    if (!st || !st.weapon) return null;
     var w = st.weapon;
-    if (w.kind === 'heirloom') return HEIRLOOM_GLB[st.classId] || null;
     if (w.glb && MODELS[w.glb]) return w.glb;
-    /* 도감 무기 매핑은 glb 이름 → 모델 키 */
+    if (w.kind === 'heirloom') return HEIRLOOM_GLB[st.classId] || null;
     return HEIRLOOM_GLB[st.classId] || null;
+  }
+  /** 전사가 내장 장검 경로(기존 그대로)를 쓰는지 — 무기 없음/유품/장검일 때만 true, 다른 무기(도끼·대검·철퇴 등)는 class gear 경로 */
+  function warriorUsesBuiltin(st) {
+    if (!st || st.classId !== 'warrior') return false;
+    var m = weaponModelFor(st);
+    return !m || m === 'wpn-longsword';
   }
 
   /* ══════════════════════════════════════════════════════════════════════════
@@ -224,6 +262,10 @@
   var SHEATH_SPECS = {};
   function sheathDefs(rig) {
     return {
+      sword:   { bone: 'DEF-spine.001', cape: false, p: [0.225, 1.055, 0.110], tip: [0.31, -0.80, -0.52], nrm: [1.0, 0.0, 0.10], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.sword.scale },
+      twohand: { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.070, 0.240, 0.085), tip: [-0.515, -0.8529, -0.0856], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.twohand.scale },
+      crossbow: { bone: 'DEF-spine.003', cape: true, p: rig.sheathBackPoint(0.100, 0.300, 0.085), tip: [-0.2756, 0.9565, 0.096], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [-0.757, 0, 0.653], scale: MOUNTS.crossbow.scale },
+      grimoire: { bone: 'DEF-spine.003', cape: true, p: rig.sheathBackPoint(0.020, 0.260, 0.100), tip: [0.4226, 0.9018, 0.0905], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.grimoire.scale },
       bow:     { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.100, 0.300, 0.085), tip: [-0.2756, 0.9565, 0.096], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [-0.757, 0, 0.653], scale: MOUNTS.bow.scale },
       staff:   { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.020, 0.260, 0.100), tip: [0.4226, 0.9018, 0.0905], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.staff.scale },
       wand:    { bone: 'DEF-spine.003', cape: true,  p: rig.sheathBackPoint(0.020, 0.260, 0.100), tip: [0.4226, 0.9018, 0.0905], nrm: [0.0, 0.0998, -0.995], uModel: [0, 1, 0], nModel: [0, 0, 1], scale: MOUNTS.wand.scale },
@@ -254,6 +296,7 @@
       rig: rig, version: VERSION,
       sig: '', activeClass: 'warrior', modeSet: null, styleSet: null,
       weaponKey: null, weaponModel: null, roots: {}, pending: {}, shownRoot: null, quiverOn: false,
+      useClassGear: false, shieldHidden: null,
       loads: {}, errors: [], attaches: 0, applied: 0, lastSyncAt: 0, frames: 0
     };
     INSTANCES.push(G);
@@ -328,18 +371,23 @@
       if (!force && sig === G.sig) return;
       G.sig = sig; G.activeClass = cls; G.applied++; G.lastSyncAt = Date.now();
 
-      /* 전사 — 기존 경로 그대로 (개입 0) */
-      if (cls === 'warrior') {
+      /* 전사 + 대표 장검(유품) — 기존 내장 장검 경로 그대로 (개입 0) */
+      if (warriorUsesBuiltin(st)) {
         if (G.modeSet !== false) { if (rig.setClassGearMode) rig.setClassGearMode(false); G.modeSet = false; }
+        if (G.shieldHidden !== false) { if (rig.setShieldHidden) rig.setShieldHidden(false); G.shieldHidden = false; }
         if (G.styleSet !== 'warrior') { if (rig.setClassStyle) rig.setClassStyle(null); G.styleSet = 'warrior'; }
-        hideAll(null); G.shownRoot = null; G.weaponKey = null; G.quiverOn = false;
+        hideAll(null); G.shownRoot = null; G.weaponKey = null; G.weaponModel = null; G.quiverOn = false; G.useClassGear = false;
         return;
       }
 
-      /* 타 직업 — 장검(전사 기본) 숨김 + 직업 팔레트 + 직업 무기 */
+      /* 타 직업 · 전사 대체 무기 — 내장 장검 숨김 + (타 직업만) 직업 팔레트 + 실제 장착 무기 .glb */
+      G.useClassGear = true;
       if (G.modeSet !== true) { if (rig.setClassGearMode) rig.setClassGearMode(true); G.modeSet = true; }
+      var hideShield = (cls !== 'warrior');
+      if (G.shieldHidden !== hideShield) { if (rig.setShieldHidden) rig.setShieldHidden(hideShield); G.shieldHidden = hideShield; }
       var style = STYLES[cls] || null;
       if (style && G.styleSet !== cls) { if (rig.setClassStyle) rig.setClassStyle(style); G.styleSet = cls; }
+      if (!style && G.styleSet !== 'warrior') { if (rig.setClassStyle) rig.setClassStyle(null); G.styleSet = 'warrior'; }
 
       var mk = modelKey && MODELS[modelKey];
       var mainId = null, offId = null;
@@ -389,8 +437,7 @@
     };
     if (orig.weaponRoot) rig.weaponRoot = function () {
       if (rig.isWeaponSheathed && rig.isWeaponSheathed()) return null;   /* 수납 중 = FX 대상 없음(발도하면 다시 부착) */
-      if (G.activeClass !== 'warrior' && G.shownRoot) return G.shownRoot;
-      if (G.activeClass !== 'warrior') return null;
+      if (G.useClassGear) return G.shownRoot || null;
       return orig.weaponRoot.call(rig);
     };
     /* QA/장비 상태용 루트 정보 — 직업 무기 루트(본 → DEF-handL 등)를 그대로 보고 */
@@ -405,7 +452,7 @@
       for (var k in G.roots) { var r = G.roots[k]; list.push({ id: k, visible: !!(r && r.visible), parent: r && r.parent ? r.parent.name : null, inScene: !!(r && r.parent) }); if (r && r.visible) vis++; }
       return {
         version: VERSION, attached: true, activeClass: G.activeClass, sig: G.sig, weaponKey: G.weaponKey, quiverOn: G.quiverOn,
-        modeSet: G.modeSet, styleSet: G.styleSet, visibleRoots: vis, roots: list, attaches: G.attaches, applied: G.applied, frames: G.frames, pending: Object.keys(G.pending || {}).length,
+        modeSet: G.modeSet, styleSet: G.styleSet, useClassGear: !!G.useClassGear, visibleRoots: vis, roots: list, attaches: G.attaches, applied: G.applied, frames: G.frames, pending: Object.keys(G.pending || {}).length,
         shownRoot: G.shownRoot ? { name: G.shownRoot.name, parent: G.shownRoot.parent ? G.shownRoot.parent.name : null, visible: !!G.shownRoot.visible } : null,
         sheath: rig.sheathState ? rig.sheathState() : null,
         errors: G.errors.slice()
@@ -438,6 +485,6 @@
 
   window.Act1ClassGearVisual = {
     VERSION: VERSION, MODELS: MODELS, MOUNTS: MOUNTS, STYLES: STYLES, HEIRLOOM_GLB: HEIRLOOM_GLB, QUIVER: QUIVER, SHEATH_SPECS: SHEATH_SPECS, qaSheathSpec: qaSheathSpec,
-    attach: attach, state: state, weaponModelFor: weaponModelFor, weaponSpdNow: function () { return weaponSpdNow(gameState()); }
+    attach: attach, state: state, weaponModelFor: weaponModelFor, warriorUsesBuiltin: function () { return warriorUsesBuiltin(gameState()); }, weaponSpdNow: function () { return weaponSpdNow(gameState()); }
   };
 })();
