@@ -73,7 +73,7 @@ def static_scan():
     add('static-files-exist', ok_files, 'formula · char_window.js · char_window.css')
     html = open(os.path.join(mg, 'act1.html'), encoding='utf-8').read()
     add('static-act1-includes', all(s in html for s in (
-        'act1_char_window.css?v=4', 'act1_char_window.js?v=4', 'act1_combat.js?v=22', 'act1_wired_bridge.js?v=4', 'act1_hero_mixamo.js?v=7',
+        'act1_char_window.css?v=4', 'act1_char_window.js?v=4', 'act1_combat.js?v=23', 'act1_wired_bridge.js?v=4', 'act1_hero_mixamo.js?v=7',
         'window.Act1CharWindow.toggle()', 'src/act1/act1_char_window.js')), 'css/js/cache-buster/onRank hook')
     js = open(os.path.join(mg, 'src/act1/act1_char_window.js'), encoding='utf-8').read()
     add('static-11-slot-labels', all(s in js for s in ('투구', '갑옷', '장갑', '허리띠', '장화', '무기', '보조/방패', '목걸이', '반지 1', '반지 2', '등불')) and 'cwSlotRelic' in js,

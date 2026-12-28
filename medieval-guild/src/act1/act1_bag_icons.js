@@ -1,6 +1,6 @@
 /* ============================================================================
- * act1_bag_icons.js — 《꺼져가는 등불의 순례》 1막 · 가방 실사 아이콘 238종 단일 기준표
- *  · 저장소 assets/icons/glb/*.png (238종 256×256 RGBA 투명 PNG · Batch 1~24) 를
+ * act1_bag_icons.js — 《꺼져가는 등불의 순례》 1막 · 가방 실사 아이콘 250종 단일 기준표
+ *  · 저장소 assets/icons/glb/*.png (250종 256×256 RGBA 투명 PNG · Batch 1~25) 를
  *    아이템 ID 와 1:1 매핑한다 — 가방 격자 · 장착 슬롯 · 비교 슬롯 · 상세 메달 ·
  *    재료 칩 · 전리품(유품/성물/기술서) 팝업까지 전부 실사 PNG 로 띄운다.
  *  · 이 파일이 유일한 기준표다 — 다른 파일은 여기서만 glb 이름을 찾는다.
@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   var BASE = './assets/icons/glb/';
-  /* 238종 — [glb 이름, 한국어 이름, 분류, 대표 아이템 ID(없으면 null)] */
+  /* 250종 — [glb 이름, 한국어 이름, 분류, 대표 아이템 ID(없으면 null)] */
   var RAW = [
     ["b10-amulet-crimson-relic", "진홍 성물 목걸이", "장신구", null],
     ["b10-amulet-lion-royal", "왕실 사자 목걸이", "장신구", null],
@@ -189,6 +189,18 @@
     ["b24-arden-war-table", "아덴 작전 탁자", "소품·마구", null],
     ["b24-dog-shepherd", "셰퍼드", "동물", null],
     ["b24-dog-terrier", "테리어", "동물", null],
+    ["b25-arden-canal-mooring-boat", "아덴 운하 나룻배", "소품·마구", null],
+    ["b25-arden-canal-wooden-bridge", "아덴 운하 목조 인도교", "소품·마구", null],
+    ["b25-arden-drawbridge-chain-post", "아덴 도개교 쇠사슬 권양기", "소품·마구", null],
+    ["b25-arden-forge-anvil-hearth", "아덴 대장간 모루·화덕", "소품·마구", null],
+    ["b25-arden-guild-inn-sign", "아덴 여관 걸개 간판", "소품·마구", null],
+    ["b25-arden-market-stall-blue", "아덴 남색 천막 노점", "소품·마구", null],
+    ["b25-arden-market-stall-red", "아덴 붉은 천막 노점", "소품·마구", null],
+    ["b25-arden-mercenary-notice-board", "아덴 용병 의뢰 게시판", "소품·마구", null],
+    ["b25-arden-portcullis", "아덴 성문 쇠창살", "소품·마구", null],
+    ["b25-arden-street-lantern-post", "아덴 가로등 기둥", "소품·마구", null],
+    ["b25-arden-waterway-grate", "아덴 지하수로 창살", "소품·마구", null],
+    ["b25-arden-wooden-cargo-cart", "아덴 목재 짐수레", "소품·마구", null],
     ["con-elixir-golden", "황금 비약", "소모품", null],
     ["con-food-bread", "빵", "소모품", null],
     ["con-food-steak", "구운 고기", "소모품", null],

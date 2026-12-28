@@ -108,22 +108,33 @@
 
   /* ── 보상 (등급별 — 던전이 필드보다 한 단계 높게 연동) ── */
   var MAT_NAMES = { rustIron: '녹슨 철조각', roughLeather: '거친 가죽', rawMeat: '생고기', herb: '야생 허브', mushroom: '들버섯', steelIngot: '강철 주괴', blueCrystal: '푸른 마석' };
-  var GEAR_NAMES = { r_plate_cuirass: '강철 판금 흉갑', s_chainmail: '기사단 사슬 하우버크', l_lantern_amulet: '등불 은장 아뮬렛' };
+  /* #57 (2026-12-28) — 숨은 비밀상자 장비 보상 = 상자 등급 = 장비 등급 (DROP_BALANCE.secretChest 단일 표를 H.pickGearForRarity 로 조회)
+   *  · 1 일반 → common · 2 고급 → uncommon · 3 희귀 → rare · 4 영웅 → epic · 5 세트 → set · 6 전설 → legendary
+   *  · 폴백(구버전 훅): 기존 고정 3종(r_plate_cuirass·s_chainmail·l_lantern_amulet) */
+  var GRADE_GEAR_KEY = { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'set', 6: 'legendary' };
+  var GEAR_FALLBACK = { 3: 'r_plate_cuirass', 4: 's_chainmail', 6: 'l_lantern_amulet' };
+  function gearNameOf(id) { var g = (H && H.gearInfo) ? H.gearInfo(id) : null; return (g && g.name) || id; }
+  function rollChestGear(grade) {
+    var rk = GRADE_GEAR_KEY[grade] || 'common';
+    var id = (H && H.pickGearForRarity) ? H.pickGearForRarity(rk) : null;
+    return id || GEAR_FALLBACK[grade] || null;
+  }
   function rollReward(chest) {
     var g = chest.grade, r = { gold: 0, mats: {}, potions: {}, gear: null, xp: 0 };
     function rr(a, b) { return Math.round(a + Math.random() * (b - a)); }
     if (g === 1) { r.gold = rr(28, 40); r.mats = { rawMeat: 1 }; r.xp = 35; }
     else if (g === 2) { r.gold = rr(60, 85); r.mats = { herb: 1, mushroom: 1, rawMeat: 1 }; r.potions = { hp: 1 }; r.xp = 70; }
-    else if (g === 3) { r.gold = rr(140, 170); r.mats = { herb: 2, mushroom: 2, rustIron: 2 }; r.potions = { hp: 1, mp: 1 }; r.gear = 'r_plate_cuirass'; r.xp = 150; }
-    else if (g === 4) { r.gold = rr(240, 290); r.mats = { herb: 3, mushroom: 3, rawMeat: 2, roughLeather: 3 }; r.potions = { hp: 2, mp: 1 }; r.gear = 's_chainmail'; r.xp = 260; }
-    else { r.gold = rr(450, 520); r.mats = { herb: 4, mushroom: 4, rawMeat: 3, steelIngot: 2 }; r.potions = { hp: 2, mp: 2 }; r.gear = 'l_lantern_amulet'; r.xp = 420; }
+    else if (g === 3) { r.gold = rr(140, 170); r.mats = { herb: 2, mushroom: 2, rustIron: 2 }; r.potions = { hp: 1, mp: 1 }; r.xp = 150; }
+    else if (g === 4) { r.gold = rr(240, 290); r.mats = { herb: 3, mushroom: 3, rawMeat: 2, roughLeather: 3 }; r.potions = { hp: 2, mp: 1 }; r.xp = 260; }
+    else { r.gold = rr(450, 520); r.mats = { herb: 4, mushroom: 4, rawMeat: 3, steelIngot: 2 }; r.potions = { hp: 2, mp: 2 }; r.xp = 420; }
+    r.gear = rollChestGear(g);
     return r;
   }
   function rewardLines(r) {
     var out = [r.gold + ' G'];
     Object.keys(r.mats).forEach(function (k) { out.push((MAT_NAMES[k] || k) + ' ×' + r.mats[k]); });
     Object.keys(r.potions).forEach(function (k) { out.push((k === 'hp' ? 'HP 물약' : 'MP 물약') + ' ×' + r.potions[k]); });
-    if (r.gear) out.push((GEAR_NAMES[r.gear] || r.gear) + ' 1종');
+    if (r.gear) out.push(gearNameOf(r.gear) + ' 1종');
     return out;
   }
 
@@ -1362,6 +1373,16 @@
     A.useDish = function (id) { return useDish(id); };
     A.dogResetHints = function () { HINTED = {}; return true; };
     A.dogSimulateDetect = function () { checkDetection(); return A.secretChests().filter(function (c) { return c.discovered && !c.opened && c.inZone; }).map(function (c) { return c.id; }); };
+    /* #57 QA — 숨은 비밀상자 등급별 장비 보상 미리보기(뽑기 없음) */
+    A.secretChestBalance = function () { return { byGrade: JSON.parse(JSON.stringify(GRADE_GEAR_KEY)), grades: CHESTS.map(function (c) { return { id: c.id, zone: c.zone, grade: c.grade, gradeName: (GRADES[c.grade] || {}).name, gearRarity: GRADE_GEAR_KEY[c.grade] || null }; }) }; };
+    A.qaChestRewardProbe = function (grade, n) {
+      var out = { grade: grade, n: n | 0 || 200, gear: {}, gearRarity: {} };
+      for (var i = 0; i < out.n; i++) {
+        var r = rollReward({ grade: grade });
+        if (r.gear) { out.gear[r.gear] = (out.gear[r.gear] || 0) + 1; var gi = (H && H.gearInfo) ? H.gearInfo(r.gear) : null; var rk = gi ? gi.rarity : '?'; out.gearRarity[rk] = (out.gearRarity[rk] || 0) + 1; }
+      }
+      return out;
+    };
   }
 
   /* ──────────────────────────────────────────────────────────────────────
