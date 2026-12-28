@@ -1101,7 +1101,16 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       checkCurrent();
       if (st === 'done') {
         prewarm.confirmed += 1;
-        for (const mem of ent.members) { if (mem && mem.m && mem.sig) prewarm.plannedByMaterial.set(mem.m, { sig: mem.sig, status: 'confirmed' }); }
+        for (const { m, sig } of ent.members) {
+          const variants = prewarm.plannedByMaterial.get(m);
+          if (!variants || variants.pending.get(sig) !== ent.id) continue;
+          variants.pending.delete(sig);
+          // Bound historical signatures without evicting an outstanding reservation.
+          if (variants.confirmed.size >= T.prewarmMaxCandidates) {
+            variants.confirmed.delete(variants.confirmed.values().next().value);
+          }
+          variants.confirmed.add(sig);
+        }
         continue;
       }
       if (st === 'failed' || st === 'cancelled' || st === 'missing') {
@@ -1110,8 +1119,8 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
           if (!mem || !mem.m || !mem.sig) continue;
           if (prewarm.failedSigs.size >= 64) prewarm.failedSigs.clear();
           prewarm.failedSigs.add(mem.sig);
-          const prev = prewarm.plannedByMaterial.get(mem.m);
-          if (prev && prev.sig === mem.sig && prev.status === 'inflight') prewarm.plannedByMaterial.delete(mem.m);
+          const variants = prewarm.plannedByMaterial.get(mem.m);
+          if (variants && variants.pending.get(mem.sig) === ent.id) variants.pending.delete(mem.sig);
         }
         continue;
       }
@@ -1261,9 +1270,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         const sig = job._sig || null;
         checkCurrent();
         const prev = prewarm.plannedByMaterial.get(m);
-        if (sig !== null && prev && prev.sig === sig) {
-          if (prev.status === 'confirmed') { prewarm.skippedPlanned += 1; continue; }
-          if (prev.status === 'inflight') { prewarm.skippedInflight += 1; continue; }
+        if (sig !== null && prev) {
+          if (prev.confirmed.has(sig)) { prewarm.skippedPlanned += 1; continue; }
+          if (prev.pending.has(sig)) { prewarm.skippedInflight += 1; continue; }
         }
         if (m === floorMat) job.priority = 20;
         jobs.push(job); jobToMaterial.set(job.id, m); sigByJobId.set(job.id, sig);
@@ -1327,7 +1336,13 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         else { enqueued += 1; reps.push(g.representative); }
         for (const { m, sig } of members) {
           if (!sig) continue;
-          prewarm.plannedByMaterial.set(m, { sig, status: 'inflight' });
+          // Each material can have multiple variants in flight in the same epoch.
+          let variants = prewarm.plannedByMaterial.get(m);
+          if (!variants) {
+            variants = { pending: new Map(), confirmed: new Set() };
+            prewarm.plannedByMaterial.set(m, variants);
+          }
+          variants.pending.set(sig, id);
           if (ack === true && prewarm.failedSigs.delete(sig)) retried += 1;
         }
         let verify;

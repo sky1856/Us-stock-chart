@@ -1101,6 +1101,53 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     opt.dispose();queue.dispose();
   }
 }
+{
+  function variants(){
+    const scene=new THREE.Scene(),material=new THREE.MeshBasicMaterial();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(),material));
+    const jobs=[];
+    let key;
+    material.customProgramCacheKey=()=>key;
+    const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,
+      enqueuePrewarm(){
+        const job={key,status:'pending'};
+        jobs.push(job);
+        return {ok:true,verify:()=>job.status};
+      }});
+    const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+    return {opt,jobs,visit(k){key=k;return opt.onFloorBuilt('variants');}};
+  }
+  for(const order of ['pending','first','second']){
+    const {opt,jobs,visit}=variants();
+    visit('A');visit('B');
+    if(order==='first')jobs[0].status='done';
+    if(order==='second')jobs[1].status='done';
+    for(let i=0;i<100;i++)visit(order==='first'?'B':'A');
+    check(order+' pending variant retained',jobs.map(j=>j.key).join()==='A,B');
+    jobs[0].status=jobs[1].status='done';
+    visit('A');visit('B');
+    check(order+' independent completion',jobs.length===2&&opt.debug().prewarm.confirmed===2);
+    opt.notifyContextLost();opt.notifyContextRestored();
+    check(order+' epoch invalidates both',visit('A').enqueued===1&&visit('B').enqueued===1);
+    opt.dispose();
+  }
+  {
+    const {opt,jobs,visit}=variants();
+    visit('A');visit('B');jobs[0].status='failed';
+    visit('B');visit('A');visit('B');
+    check('only failed variant retries',jobs.map(j=>j.key).join()==='A,B,A');
+    opt.dispose();
+  }
+  {
+    const {opt,jobs,visit}=variants();
+    visit('pending');
+    for(let i=0;i<40;i++){visit(String(i));jobs.at(-1).status='done';}
+    check('confirmed churn keeps pending',visit('pending').enqueued===0);
+    check('recent confirmation retained',visit('39').enqueued===0);
+    check('old confirmation evicted',visit('0').enqueued===1);
+    opt.dispose();
+  }
+}
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
   console.log(fails.map((f) => ' - ' + f).join('\n'));
