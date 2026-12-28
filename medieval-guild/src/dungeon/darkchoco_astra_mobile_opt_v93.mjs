@@ -518,6 +518,12 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     postfx.dirty = true; postfx.plannedOnce = false; postfx.lastSignature = '';
     postfx.lastApplied = null; postfx.lastPlan = null; postfx.lastInput = null; postfx.lastCapSeen = null;
   }
+  function resetPrewarm() {
+    prewarm.inflight = [];
+    prewarm.plannedByMaterial = new WeakMap();
+    prewarm.failedSigs.clear();
+    prewarm.last = null;
+  }
   function markContextLost() {
     if (disposed || !flags.enabled) return;
     if (ctx.lost) return;
@@ -533,7 +539,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       rec.pendingRanges = []; rec.inflight = null; rec.issuedVersion = null; rec.forceFull = true;
       rec.expectedVersion = (rec.attr && isFiniteNum(rec.attr.version)) ? rec.attr.version : 0;
     }
-    prewarm.inflight.length = 0;
+    resetPrewarm();
   }
   function markContextRestored() {
     if (disposed || !flags.enabled) return;
@@ -544,7 +550,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     gpu.disabled = false; gpu.failCount = 0; gpu.cooldownUntilFrame = 0;
     try { postfx.cache.clear(); } catch (e) { /* noop */ }
     resetPostFxPlanState();
-    prewarm.inflight.length = 0;
+    resetPrewarm();
     initSampler();
   }
   function detectContextChange() {
@@ -1083,12 +1089,14 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   }
 
   /** 예약된 프리워밍의 실제 컴파일 완료/실패/취소를 확인한다(예약 성공 ≠ 컴파일 완료). */
-  function reconcilePrewarm() {
+  function reconcilePrewarm(checkCurrent) {
     if (!prewarm.inflight.length) return;
     const remain = [];
     for (const ent of prewarm.inflight) {
+      checkCurrent();
       let st = 'unknown';
       try { st = typeof ent.verify === 'function' ? String(ent.verify() || 'unknown') : 'unknown'; } catch (e) { st = 'failed'; }
+      checkCurrent();
       if (st === 'done') {
         prewarm.confirmed += 1;
         for (const mem of ent.members) { if (mem && mem.m && mem.sig) prewarm.plannedByMaterial.set(mem.m, { sig: mem.sig, status: 'confirmed' }); }
@@ -1107,16 +1115,20 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       }
       remain.push(ent); // pending / unknown(검증 훅 없음) — 중복 예약하지 않고 유지
     }
+    checkCurrent();
     prewarm.inflight = remain;
   }
 
   // Cooperative budget: one native callback cannot be preempted; stop before the next unit.
-  function createPrewarmBudget() {
+  function createPrewarmBudget(checkCurrent) {
     const now = () => {
+      checkCurrent();
       try {
-        if (typeof H.prewarmNow === 'function') return H.prewarmNow();
+        const clock = H.prewarmNow;
+        checkCurrent();
+        if (typeof clock === 'function') return Reflect.apply(clock, H, []);
         return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
-      } catch (e) { return NaN; }
+      } catch (e) { return NaN; } finally { checkCurrent(); }
     };
     const start = now();
     let last = start;
@@ -1147,10 +1159,18 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
   function onFloorBuilt(theme) {
     if (disposed || !flags.enabled || !flags.prewarm) return null;
     if (prewarm.busy) return Object.freeze({ ok: false, reason: 'prewarm-busy', enqueued: 0 });
+    // Hooks may synchronously dispose or lose and restore the GL context.
+    // Check both the loss counter and the epoch before publishing any result.
+    const epoch = gpu.epoch, losses = ctx.losses;
+    const stale = () => disposed || ctx.lost || ctx.losses !== losses || gpu.epoch !== epoch;
+    const interrupted = () => Object.freeze({ ok: false, enqueued: 0,
+      reason: disposed ? 'disposed' : ctx.lost ? 'context-lost' : 'context-changed' });
+    if (stale()) return interrupted();
+    const checkCurrent = () => { if (stale()) throw Error('prewarm interrupted'); };
     prewarm.busy = true;
     prewarm.runs += 1;
     try {
-      reconcilePrewarm();
+      reconcilePrewarm(checkCurrent);
       // Share one floor's candidate budget across pending compile groups.
       // Do not evict unknown jobs: their compiles may still be running.
       if (prewarm.inflight.length >= T.prewarmMaxCandidates) {
@@ -1159,8 +1179,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         return prewarm.last;
       }
       const scene = call('getScene', null);
+      checkCurrent();
       if (!scene || typeof scene.traverse !== 'function') { prewarm.last = Object.freeze({ ok: false, reason: 'no-scene' }); return prewarm.last; }
-      const budget = createPrewarmBudget();
+      const budget = createPrewarmBudget(checkCurrent);
       const abortScan = {};
       const finishScanAbort = () => {
         prewarm.last = Object.freeze({ ok: false, reason: 'scan-incomplete', theme: theme || null,
@@ -1168,7 +1189,6 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         return prewarm.last;
       };
       const backend = (renderer && renderer.capabilities && renderer.capabilities.isWebGL2 === false) ? 'webgl1' : 'webgl2';
-      const epoch = gpu.epoch;
       const mats = []; const seenMat = new Set();
       const usageByMat = new Map();
       const lightCounts = { total: 0, dir: 0, hemi: 0, point: 0, spot: 0, ambient: 0, rect: 0 };
@@ -1189,10 +1209,13 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
           }
         } catch (e) { /* usage 기록 실패 → 불확실 처리로 이어짐 */ }
       };
+      checkCurrent();
       const floorMat = call('getFloorMaterial', null);
+      checkCurrent();
       if (floorMat && floorMat.isMaterial) { seenMat.add(floorMat); mats.push(floorMat); }
       let traverseOk = true;
       try {
+        checkCurrent();
         scene.traverse((o) => {
           if (!budget.unit('scan', 'visitedNodes', T.prewarmMaxNodes)) throw abortScan;
           if (!o) return;
@@ -1219,6 +1242,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         traverseOk = false;
         if (e !== abortScan) budget.stop('traverse-error');
       }
+      checkCurrent();
       // Do not group materials using incomplete scene light/usage counts.
       if (!traverseOk || !budget.allow('scan')) return finishScanAbort();
       const lightSig = 'L' + lightCounts.total + ':' + lightCounts.dir + ',' + lightCounts.hemi + ',' + lightCounts.point + ',' + lightCounts.spot + ',' + lightCounts.ambient + ',' + lightCounts.rect + (envPresent ? ',env1' : ',env0');
@@ -1233,6 +1257,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         const job = materialJob(m, 'v93m' + i, epoch, backend, u, lightSig, traverseOk);
         if (!job) continue;
         const sig = job._sig || null;
+        checkCurrent();
         const prev = prewarm.plannedByMaterial.get(m);
         if (sig !== null && prev && prev.sig === sig) {
           if (prev.status === 'confirmed') { prewarm.skippedPlanned += 1; continue; }
@@ -1255,7 +1280,9 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
       const plan = planShaderPrewarm({ jobs });
       prewarm.seq += 1;
       const reps = []; let enqueued = 0; let rejected = 0; let retried = 0;
-      const enqueueFn = typeof H.enqueuePrewarm === 'function' ? H.enqueuePrewarm : null;
+      const enqueueHook = H.enqueuePrewarm;
+      checkCurrent();
+      const enqueueFn = typeof enqueueHook === 'function' ? enqueueHook : null;
       for (const g of plan.groups) {
         if (prewarm.inflight.length >= T.prewarmMaxCandidates) {
           budget.stop('inflight-limit');
@@ -1267,10 +1294,15 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
         let res = null; let ok = false;
         if (enqueueFn) {
           let id = 'v93_' + prewarm.seq + '_' + g.representative;
+          checkCurrent();
           try { res = enqueueFn(id, material, { costMs: 0.5, priority: g.priority }); } catch (e) { res = null; }
+          checkCurrent();
           ok = res === true || !!(res && res.ok === true);
         }
+        checkCurrent();
         if (ok) {
+          const verify = res && res.verify;
+          checkCurrent();
           enqueued += 1; reps.push(g.representative);
           const members = [];
           for (const mid of g.members) {
@@ -1282,21 +1314,24 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
             }
             if (mm) members.push({ m: mm, sig });
           }
-          prewarm.inflight.push({ id: 'v93_' + prewarm.seq + '_' + g.representative, verify: (res && typeof res.verify === 'function') ? res.verify : null, members });
+          prewarm.inflight.push({ id: 'v93_' + prewarm.seq + '_' + g.representative, verify: typeof verify === 'function' ? verify : null, members });
         } else if (enqueueFn) { rejected += 1; }
       }
-      reconcilePrewarm();
+      reconcilePrewarm(checkCurrent);
+      const finalBudget = budget.snapshot();
+      checkCurrent();
       prewarm.requested += plan.requested; prewarm.planned += plan.planned; prewarm.avoided += plan.avoided;
       prewarm.enqueued += enqueued; prewarm.rejected += rejected; prewarm.retried += retried;
       prewarm.last = Object.freeze({
         ok: true, theme: theme || null, requested: plan.requested, planned: plan.planned, avoided: plan.avoided,
         unshared: plan.unshared, enqueued, confirmed: prewarm.confirmed, inflight: prewarm.inflight.length,
         rejected, failed: prewarm.failed, retried, skippedPlanned: prewarm.skippedPlanned, skippedInflight: prewarm.skippedInflight,
-        reps: Object.freeze(reps), ...budget.snapshot(), candidateLimit, signatureLimit,
+        reps: Object.freeze(reps), ...finalBudget, candidateLimit, signatureLimit,
           coverage: 'bounded-subset', retryPolicy: 'no-auto-resume',
       });
       return prewarm.last;
     } catch (e) {
+      if (stale()) return interrupted();
       prewarm.errors += 1; pushErr('prewarm:' + errText(e));
       prewarm.last = Object.freeze({ ok: false, reason: 'error:' + errText(e) });
       return prewarm.last;
@@ -1392,7 +1427,7 @@ export function createAstraMobileOptV93(THREEref, renderer, hooks) {
     try { gpu.predictor.reset(); } catch (e) { /* noop */ }
     try { postfx.cache.clear(); } catch (e) { /* noop */ }
     postfx.lastApplied = null; postfx.lastSignature = '';
-    prewarm.inflight.length = 0;
+    resetPrewarm();
     return Object.freeze({ disposed: true, already: false, pools: upload.pools.length, flushes: upload.flushes, errs: state.errors.length });
   }
 
