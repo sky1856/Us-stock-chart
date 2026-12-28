@@ -1633,7 +1633,7 @@ export function mountHudV3(root, callbacks, options) {
   }
   function swFind(info, id) {
     if (!info || !id) return null;
-    var pools = [info.classSkills || [], info.auras || []];
+    var pools = [info.classSkills || [], info.auras || [], info.branchCatalog || []];
     for (var p = 0; p < pools.length; p++) for (var i = 0; i < pools[p].length; i++) if (pools[p][i].id === id) return pools[p][i];
     if (info.ult && info.ult.skill && info.ult.skill.id === id) return info.ult.skill;
     if (info.attackKey && info.attackKey.skill && info.attackKey.skill.id === id) return info.attackKey.skill;
@@ -1669,7 +1669,7 @@ export function mountHudV3(root, callbacks, options) {
   }
   function renderSwGrid(info) {
     if (!els.skillList) return;
-    var cards = (swTab === 'aura') ? (info.auras || []) : (info.classSkills || []);
+    var cards = (swTab === 'aura') ? (info.auras || []) : ((swTab === 'branches' && info.branchCatalog) ? info.branchCatalog : (info.classSkills || []));
     if (!cards.length) {
       els.skillList.innerHTML = '<div class="hv3-sw__empty">이 갈래에는 아직 펼쳐진 스킬이 없다.</div>';
       return;
@@ -1682,7 +1682,8 @@ export function mountHudV3(root, callbacks, options) {
       return '<button type="button" class="' + cls + '" data-sw-skill="' + swEsc(sk.id) + '" role="option" aria-selected="' + (swSel === sk.id ? 'true' : 'false') + '" aria-label="' + swEsc(sk.name + (sk.locked ? ' — 미습득' : '')) + '" title="' + swEsc(sk.name) + '">' +
         '<span class="hv3-sw__cardpic">' + ic + (sk.locked ? '<i class="hv3-sw__padlock" aria-hidden="true"></i>' : '') + '</span>' +
         '<b>' + swEsc(sk.name) + '</b>' +
-        '<em class="hv3-sw__cardtag">' + (sk.locked ? '미습득' : (eqPos ? SW_CLOCK[eqPos] : (sk.assignable ? '장착 가능' : (sk.typeKo || '고정')))) + '</em>' +
+        (sk.branchTag ? '<span class="hv3-sw__branchtag">' + swEsc(sk.branchTag) + '</span>' : '') +
+        '<em class="hv3-sw__cardtag">' + swEsc(sk.locked ? (sk.lockTag || '미습득') : (eqPos ? SW_CLOCK[eqPos] : (sk.assignable ? '장착 가능' : (sk.cardTag || sk.typeKo || '고정')))) + '</em>' +
       '</button>';
     }).join('');
   }
@@ -1710,7 +1711,7 @@ export function mountHudV3(root, callbacks, options) {
     if (sk.locked) {
       sub = '<span class="hv3-sw__dnote">' + swEsc(sk.lockReason || '아직 배우지 않았다') + '</span>';
     } else if (!sk.assignable) {
-      sub = '<span class="hv3-sw__dnote">' + (sk.kind === 'ult' ? '12시 등불 필살기 — 고정 자리' : (sk.kind === 'dodge' ? '회피 버튼 — 고정 자리' : '중앙 공격키 — 고정 자리')) + '</span>';
+      sub = '<span class="hv3-sw__dnote">' + swEsc(sk.readonlyNote || (sk.kind === 'ult' ? '12시 등불 필살기 — 고정 자리' : (sk.kind === 'dodge' ? '회피 버튼 — 고정 자리' : '중앙 공격키 — 고정 자리'))) + '</span>';
     } else {
       sub = '<span class="hv3-sw__dtarget">대상 · ' + swEsc(SW_CLOCK[swTarget] || '') + ' 슬롯</span>' + (eqPos ? '<span class="hv3-sw__deq">지금 ' + swEsc(SW_CLOCK[eqPos]) + ' 슬롯 장착 중</span>' : '');
     }
@@ -1761,7 +1762,7 @@ export function mountHudV3(root, callbacks, options) {
     if (!els.skillList) return;
     var info = getSwInfo();
     if (els.skillClass) els.skillClass.textContent = info.className || '모험자';
-    if (swTab !== 'class' && !(info.auras && info.auras.length)) swTab = 'class';
+    if (swTab !== 'class' && !((info.tabs || []).some(function (t) { return t.key === swTab; }))) swTab = 'class';
     if (swSel == null || !swFind(info, swSel)) {
       var first = null;
       for (var i = 0; i < (info.classSkills || []).length; i++) { var c0 = info.classSkills[i]; if (!c0.locked) { first = c0; break; } }
