@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>1막 다크엔진 경량화 패스 — 구역별 실측 벤치 (QA 전용)</title>
+<!-- QA 전용 · 본편 act1.html 과 분리된 계측 하네스.
+     구역 다크엔진 모듈(마을 · 사냥터 · 노을 가도/성문 언덕길 · 던전 3종 · 여관 · 비밀 수로)을 본편과 같은 품질 인자로 단독 생성하고
+     src/act1/act1_perf_lite.js 를 그대로 붙여 renderer.info · GL 드로우(그림자 패스 포함) · 텍스처 VRAM 을 전/후 비교한다.
+     ?zone=village|east_field|sunset_road|gate_hill_road|dungeon_wolf|dungeon_ore|dungeon_crypt|inn|well_secret
+     ?a1perf=0 (경량화 끔 = '전' 기준선) · ?shadows=0 · ?quality=high|low · ?renderScale=0.25 -->
+<!-- 이 벤치 페이지는 qa/ 하위에서 돈다 — 구역 모듈들이 쓰는 상대 경로('assets/models/...') 가 본편(medieval-guild/act1.html)과 같게 풀리도록 base 를 medieval-guild/ 로 올린다 -->
+<script>(function () { var b = document.createElement('base'); b.href = new URL('../', location.href).href; document.head.appendChild(b); })();</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<style>html,body{margin:0;height:100%;background:#0a0806;overflow:hidden}#host{position:fixed;inset:0}#host canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+<div id="host"></div>
+<script type="module">
+import * as THREE from './vendor/three/three.module.min.js';
+import PerfLite from './src/act1/act1_perf_lite.js';
+
+const q = new URLSearchParams(location.search);
+const zone = q.get('zone') || 'village';
+const quality = q.get('quality') === 'low' ? 'low' : 'high';
+const shadows = q.get('shadows') !== '0';
+const rs = Math.min(1, Math.max(0.25, parseFloat(q.get('renderScale') || '0.25')));
+const host = document.getElementById('host');
+const B = window.__BENCH = { zone, quality, shadows, renderScale: rs, ready: false, error: null, stats: null, ctl: null, inst: null, renderer: null, scene: null, camera: null, step: null, dispose: null };
+
+function placeCam(camera, x, y, z, yaw) {
+  /* 본편 3인칭 쿼터뷰와 같은 위치 — 주인공 뒤 8.5m · 위 7.5m */
+  const fx = Math.sin(yaw), fz = Math.cos(yaw);
+  camera.position.set(x - fx * 8.5, y + 7.5, z - fz * 8.5);
+  camera.lookAt(x + fx * 3.0, y + 1.5, z + fz * 3.0);
+  camera.updateMatrixWorld(true);
+}
+
+(async () => {
+  if (zone === 'village') {
+    const H = await import('./src/act1/act1_hometown_darkengine.js');
+    const town = H.createHometown3D({ container: host, preset: q.get('preset') || 'square', quality, loadGLB: true, trees: true, reducedMotion: true, manualLoop: true, pixelRatioCap: 1, renderScale: rs, shadows });
+    B.ctl = town; B.renderer = town.getRenderer(); B.scene = town.getScene(); B.camera = town.getCamera();
+    PerfLite.adopt(B.renderer, 'village');
+    B.step = (dt) => town.update(dt);
+    B.dispose = () => town.dispose();
+    await town.ready;
+    B.stats = town.getStats() || null;
+    B.ready = true;
+  } else if (zone === 'east_field') {
+    const EF = await import('./src/act1/act1_east_field_darkengine.js');
+    const ctl = EF.createEastFieldScene({ container: host, preset: q.get('preset') || 'meadow', quality, trees: true, video: false, reducedMotion: true, manualLoop: true, externalCamera: false, shadows, renderScale: rs, pixelRatioCap: 1 });
+    B.ctl = ctl; B.renderer = ctl.getRenderer(); B.scene = ctl.getScene(); B.camera = ctl.getCamera();
+    PerfLite.adopt(B.renderer, 'east');
+    B.step = (dt) => { ctl.update(dt); };
+    B.dispose = () => ctl.dispose();
+    await ctl.ready;
+    B.stats = ctl.getStats() || null;
+    B.ready = true;
+  } else if (zone === 'sunset_road' || zone === 'gate_hill_road') {
+    const RM = await import('./src/act1/act1_arden_road_darkengine.js');
+    const ctl = RM.createArdenRoadScene({ container: host, field: zone, quality, reducedMotion: true, manualLoop: true, externalCamera: false, shadows, renderScale: rs, pixelRatioCap: 1 });
+    B.ctl = ctl; B.renderer = ctl.getRenderer(); B.scene = ctl.getScene(); B.camera = ctl.getCamera();
+    PerfLite.adopt(B.renderer, 'road');
+    B.step = (dt) => { ctl.update(dt); };
+    B.dispose = () => ctl.dispose();
+    await ctl.ready;
+    B.stats = ctl.getStats() || null;
+    B.ready = true;
+  } else {
+    /* 실내 3종 — 본편과 같이 공용 r169 렌더러 1대 + 장면 1개에 구역 그룹을 붙인다 */
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.14;
+    renderer.shadowMap.enabled = shadows; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.setPixelRatio(1);
+    renderer.setSize(Math.max(1, Math.round(host.clientWidth * rs)), Math.max(1, Math.round(host.clientHeight * rs)), false);
+    host.appendChild(renderer.domElement);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0x0a0e10);
+    const camera = new THREE.PerspectiveCamera(46, host.clientWidth / Math.max(1, host.clientHeight), 0.05, 320);
+    B.renderer = renderer; B.scene = scene; B.camera = camera;
+    PerfLite.adopt(renderer, 'interior');
+    if (zone === 'inn') {
+      const INN = await import('./src/act1/act1_inn_interior_darkengine.js');
+      const inst = INN.createDarkEngineInnInterior(THREE, { quality, shadows, reducedMotion: true });
+      scene.add(inst.group); B.inst = inst;
+      placeCam(camera, 1.40, 0, 3.50, Math.PI);
+      B.step = (dt) => { inst.cullForCamera(camera.position); inst.update(dt); renderer.render(scene, camera); };
+      B.stats = inst.getStats ? inst.getStats() : null;
+    } else if (zone === 'well_secret') {
+      const WS = await import('./src/act1/act1_well_secret_darkengine.js');
+      const inst = WS.createWellSecretScene(THREE, { quality, reducedMotion: true });
+      scene.add(inst.group); B.inst = inst;
+      placeCam(camera, 0.0, 0, -3.7, 0);
+      B.step = (dt) => { if (inst.cullForCamera) inst.cullForCamera(camera.position); inst.update(dt, 0.016); renderer.render(scene, camera); };
+      B.stats = inst.getStats ? inst.getStats() : null;
+    } else {
+      const DG = await import('./src/act1/act1_dungeons_darkengine.js');
+      const id = zone === 'dungeon_wolf' ? 'wolf_den' : (zone === 'dungeon_ore' ? 'ore_vein' : 'forgotten_crypt');
+      const inst = DG.createDungeonScene(THREE, id, { quality, reducedMotion: true });
+      scene.add(inst.group); B.inst = inst;
+      const sp = { wolf_den: [0.2, 0, 12.5], ore_vein: [0.4, 0, 12.6], forgotten_crypt: [0.2, 0, 12.2] }[id];
+      placeCam(camera, sp[0], sp[1], sp[2], Math.PI);
+      if (inst.loadGlbs) { try { await inst.loadGlbs(); } catch (e) { B.glbError = String(e && e.message || e); } }
+      B.step = (dt) => { if (inst.cullForCamera) inst.cullForCamera(camera.position); if (inst.updateOcclusionFade) inst.updateOcclusionFade(camera.position, { x: sp[0], y: 1.1, z: sp[2] }); inst.update(dt, 0.016); renderer.render(scene, camera); };
+      B.stats = inst.getStats ? inst.getStats() : null;
+    }
+    B.ready = true;
+  }
+})().catch((e) => { B.error = String((e && e.stack) || e); });
+</script>
+</body>
+</html>
