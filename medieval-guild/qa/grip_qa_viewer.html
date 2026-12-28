@@ -1,0 +1,354 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>weapon grip / shoulder QA viewer</title>
+<style>html,body{margin:0;background:#15110e;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="../vendor/viewer-apose/three.min.js"></script>
+<script src="../vendor/viewer-apose/GLTFLoader.r147.js"></script>
+<script>
+/* QA 전용 — 무기 손 그립 근접 확대 · 어깨 관통 검수용 뷰어.
+ * 본편(act1.html) 없이 Act1HeroMixamo 리그 + Act1ClassMotion + Act1ClassGearVisual 만으로 렌더한다.
+ * (게임 코드 아님 · QA 캡처 스크립트 전용) */
+window.Act1ClassGearVisualBase = '../';
+window.A1 = {
+  S: {
+    classId: 'ranger', gender: 'm', heirloom: { stage: 1 },
+    equipped: { weapon: { kind: 'heirloom', id: 'heirloom', slot: 'weapon', name: '유품' }, offhand: null, armor: { id: 'cloth_top', armorMode: 'cloth' }, pants: { id: 'cloth_pants' }, boots: { id: 'cloth_boots' }, cape: null }
+  },
+  weaponRules: function () {
+    return {
+      rules: { one_hand_sword: { spd: 'one_hand_sword' }, two_hand: { spd: 'greatsword' }, dagger: { spd: 'dagger' }, twin_dagger: { spd: 'twin_dagger' }, bow: { spd: 'bow' }, crossbow: { spd: 'bow' }, wand: { spd: 'wand' }, staff: { spd: 'staff' } },
+      heirloomClass: { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' },
+      classByGlb: { 'wpn-bow': 'bow', 'wpn-dagger': 'dagger', 'wpn-staff': 'staff', 'wpn-wand': 'wand' }
+    };
+  }
+};
+</script>
+<script src="../src/act1/act1_hero_mixamo.js"></script>
+<script src="../src/act1/act1_class_motion.js"></script>
+<script src="../src/act1/act1_class_gear_visual.js"></script>
+<script>
+(function () {
+  var THREE = window.THREE;
+  var W = 900, H = 900;
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer.setSize(W, H); renderer.setPixelRatio(1); renderer.outputEncoding = THREE.sRGBEncoding;
+  document.body.appendChild(renderer.domElement);
+  var scene = new THREE.Scene(); scene.background = new THREE.Color('#2b2620');
+  var canvas = document.createElement('canvas'); canvas.width = 128; canvas.height = 64;
+  var g = canvas.getContext('2d');
+  var grd = g.createLinearGradient(0, 0, 0, 64);
+  grd.addColorStop(0.0, '#4a5f86'); grd.addColorStop(0.42, '#ffd9a8'); grd.addColorStop(0.55, '#6e5137'); grd.addColorStop(1.0, '#16110d');
+  g.fillStyle = grd; g.fillRect(0, 0, 128, 64);
+  var envTex = new THREE.CanvasTexture(canvas); envTex.mapping = THREE.EquirectangularReflectionMapping; envTex.encoding = THREE.sRGBEncoding;
+  scene.add(new THREE.HemisphereLight(0xffe2c0, 0x6b5238, 0.85));
+  var key = new THREE.DirectionalLight(0xffd2a4, 1.05); key.position.set(1.8, 2.6, 3.4); scene.add(key);
+  var fill = new THREE.DirectionalLight(0x9db8e0, 0.42); fill.position.set(-2.4, 1.6, 1.8); scene.add(fill);
+  var rim = new THREE.DirectionalLight(0xffb46a, 0.55); rim.position.set(-1.2, 2.2, -3.2); scene.add(rim);
+  scene.add(new THREE.AmbientLight(0x6a5648, 0.32));
+  var ground = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), new THREE.MeshStandardMaterial({ color: 0x4b4136, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  var camera = new THREE.PerspectiveCamera(30, W / H, 0.01, 60);
+
+  var S = { rig: null, yaw: Math.PI, camDist: 3.2, camY: 1.05, camLookY: 0.98, base: true, target: null, camDir: null };
+  // viewer 3D — 실제 캐릭터 창/가방과 같은 접근(루트 회전 yaw)
+
+  function boneByName(name) {
+    if (!S.rig || !S.rig.group) return null;
+    var plain = String(name).replace(/\./g, ''), found = null;
+    S.rig.group.traverse(function (o) { if (!found && o.isBone && (o.name === name || o.name === plain)) found = o; });
+    return found;
+  }
+  function worldOfBone(name) {
+    var b = boneByName(name); if (!b) return null;
+    S.rig.group.updateMatrixWorld(true);
+    var v = new THREE.Vector3(); b.getWorldPosition(v); return v;
+  }
+
+  function renderOnce() {
+    if (!S.rig) return false;
+    S.rig.group.rotation.y = S.yaw;
+    S.rig.group.updateMatrixWorld(true);
+    if (S.target) {
+      var look = S.target.isVector3 ? S.target.clone() : worldOfBone(S.target);
+      if (look) {
+        if (S.camDir) camera.position.set(look.x + S.camDir[0], look.y + S.camDir[1], look.z + S.camDir[2]);
+        else camera.position.set(look.x, look.y + S.camY, look.z + S.camDist);
+        camera.lookAt(look);
+        camera.near = 0.01; camera.far = 60; camera.updateProjectionMatrix();
+      }
+    } else {
+      camera.position.set(0, S.camY, S.camDist); camera.lookAt(0, S.camLookY, 0);
+    }
+    renderer.render(scene, camera);
+    return true;
+  }
+
+  window.__viewer = {
+    ready: false, error: null,
+    create: function () {
+      S.rig = window.Act1HeroMixamo.create({ maxAnisotropy: 2, basePath: '../', onReady: function (r) {
+        scene.add(r.group); r.setScene(scene);
+        r.setEquipment({ weapon: !!window.A1.S.equipped.weapon, offhand: false, cape: !!window.A1.S.equipped.cape, helm: false, armor: 'cloth', pants: true, boots: true });
+        r.setBase('Mx_Idle', 1);
+        if (r.setStandIdle) r.setStandIdle(false);
+        window.__viewer.ready = true;
+      } });
+      return true;
+    },
+    getRig: function () { return S.rig; },
+    setClass: function (cls) { window.A1.S.classId = cls; var g = S.rig && S.rig.classGear; if (g && g.refresh) g.refresh(); return cls; },
+    base: function () { S.base = true; if (S.rig.releaseOneShot) S.rig.releaseOneShot(); S.rig.setBase('Mx_Idle', 1); return S.rig.clip ? S.rig.clip() : null; },
+    play: function (clipName, seconds) { S.base = false; S.rig.playOnce(clipName, seconds || 1, {}); return S.rig.clip ? S.rig.clip() : null; },
+    advance: function (seconds, dt) {
+      dt = dt || 0.016; var n = Math.max(1, Math.round((seconds || 0.1) / dt));
+      for (var i = 0; i < n; i++) { if (S.base) S.rig.setBase('Mx_Idle', 1); S.rig.update(dt); }
+      S.rig.group.updateMatrixWorld(true);
+      return { clip: S.rig.clip ? S.rig.clip() : null };
+    },
+    setYaw: function (v) { S.yaw = +v || 0; return S.yaw; },
+    /* 카메라: target=본 이름 또는 null(기본) · camDir=[dx,dy,dz](월드 오프셋) 또는 dist/camY */
+    setCam: function (o) {
+      o = o || {};
+      S.target = o.target || null; S.camDir = o.camDir || null;
+      if (o.dist != null) S.camDist = o.dist;
+      if (o.camY != null) S.camY = o.camY;
+      if (o.lookY != null) S.camLookY = o.lookY;
+      return true;
+    },
+    render: function () { return renderOnce(); },
+    camera: camera,
+    size: [W, H],
+    project: function (x, y, z) {
+      var v = new THREE.Vector3(x, y, z).project(camera);
+      return [Math.round((v.x * 0.5 + 0.5) * W), Math.round((-v.y * 0.5 + 0.5) * H), +v.z.toFixed(3)];
+    },
+    /* 무기 루트 로컬 좌표계에서: 원점(=손 팜에 놓이는 점)에서 가장 가까운 무기 표면 정점 거리·원점이 무기 내부인지 */
+    /* 디버그 가시성 토글: body=본체 스키닝 · top/pants/boots=천 파트 · head=머리류 */
+    setVis: function (o) {
+      var rig = S.rig; if (!rig) return null;
+      o = o || {};
+      var out = { body: 0, top: 0, pants: 0, boots: 0, other: 0 };
+      rig.group.traverse(function (m) {
+        if (!m.isMesh) return;
+        var part = m.userData && m.userData.clothPart;
+        if (part) { if (o[part] !== undefined) m.visible = !!o[part]; out[part]++; }
+        else if (m.isSkinnedMesh && m.name === 'Mannequin') { if (o.body !== undefined) m.visible = !!o.body; out.body++; }
+        else { if (o.other !== undefined) m.visible = !!o.other; out.other++; }
+      });
+      return out;
+    },
+    /* ── 어꺼 관통 계曨 — 수리 스키닝(삼각형 수동 변환)으로 본체·튜닉 현재 포즈 월드 좌표를 구해
+     *    어꺼 영역(|x| 0.055~0.25 · y 1.38~1.62)의 본체 정점이 수직선 상에서 튜닉 곱면보다 위로 나왔는지 센다. */
+    exposureProbe: function (opt) {
+      opt = opt || {};
+      var rig = S.rig; if (!rig) return null; rig.group.updateMatrixWorld(true);
+      var body = null, tunic = null;
+      rig.group.traverse(function (o) {
+        if (o.isSkinnedMesh && o.name === 'Mannequin') body = o;
+        if (o.isMesh && o.userData && o.userData.clothPart === 'top' && o.geometry.attributes.position.count >= 400) tunic = o;
+      });
+      if (!body || !tunic) return null;
+      var T = THREE;
+      function skinMesh(mesh) {
+        var g = mesh.geometry, pa = g.attributes.position, ja = g.attributes.skinIndex, wa = g.attributes.skinWeight;
+        var n = pa.count, out = new Float32Array(n * 3);
+        var m = new T.Matrix4(), q = new T.Vector3(), p = new T.Vector3();
+        var sk = mesh.skeleton;
+        for (var i = 0; i < n; i++) {
+          var x = pa.getX(i), y = pa.getY(i), z = pa.getZ(i);
+          var j0 = ja.getX(i), j1 = ja.getY(i), j2 = ja.getZ(i), j3 = ja.getW(i);
+          var w0 = wa.getX(i), w1 = wa.getY(i), w2 = wa.getZ(i), w3 = wa.getW(i);
+          var ox = 0, oy = 0, oz = 0;
+          function acc(j, w) {
+            if (!w) return;
+            var b = sk.bones[j];
+            m.multiplyMatrices(b.matrixWorld, sk.boneInverses[j]);
+            p.set(x, y, z).applyMatrix4(m);
+            ox += p.x * w; oy += p.y * w; oz += p.z * w;
+          }
+          acc(j0, w0); acc(j1, w1); acc(j2, w2); acc(j3, w3);
+          out[i * 3] = ox; out[i * 3 + 1] = oy; out[i * 3 + 2] = oz;
+        }
+        return out;
+      }
+      var bw = skinMesh(body), tw = skinMesh(tunic);
+      var idx = tunic.geometry.index; if (!idx) return null;
+      var tris = idx.count / 3;
+      /* 본체 정점 p → 바깥 방향(방사·위·대각)으로 8cm 안에 튜닉이 있으면 '덮음', 없으면 '노출' */
+      function rayHits(o, d) {
+        var maxT = 0.08;
+        for (var t = 0; t < tris; t++) {
+          var ia = idx.getX(t * 3), ib = idx.getX(t * 3 + 1), ic = idx.getX(t * 3 + 2);
+          var ax = tw[ia * 3], ay = tw[ia * 3 + 1], az = tw[ia * 3 + 2];
+          var e1x = tw[ib * 3] - ax, e1y = tw[ib * 3 + 1] - ay, e1z = tw[ib * 3 + 2] - az;
+          var e2x = tw[ic * 3] - ax, e2y = tw[ic * 3 + 1] - ay, e2z = tw[ic * 3 + 2] - az;
+          var px = d[1] * e2z - d[2] * e2y, py = d[2] * e2x - d[0] * e2z, pz2 = d[0] * e2y - d[1] * e2x;
+          var det = e1x * px + e1y * py + e1z * pz2;
+          if (det > -1e-10 && det < 1e-10) continue;
+          var inv = 1 / det;
+          var tx = o[0] - ax, ty = o[1] - ay, tz = o[2] - az;
+          var u = (tx * px + ty * py + tz * pz2) * inv;
+          if (u < -1e-6 || u > 1 + 1e-6) continue;
+          var qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+          var v = (d[0] * qx + d[1] * qy + d[2] * qz) * inv;
+          if (v < -1e-6 || u + v > 1 + 1e-6) continue;
+          var tt = (e2x * qx + e2y * qy + e2z * qz) * inv;
+          if (tt > 0.0005 && tt < maxT) return true;
+        }
+        return false;
+      }
+      var exposed = [], cnt = 0;
+      var pa = body.geometry.attributes.position;
+      var xLim = opt.xLim || 0.26, xMin = opt.xMin === undefined ? 0.055 : opt.xMin, y0 = opt.y0 || 1.38, y1 = opt.y1 || 1.62;
+      var CZ = -0.015;
+      for (var i = 0; i < pa.count; i++) {
+        var x = bw[i * 3], y = bw[i * 3 + 1], z = bw[i * 3 + 2];
+        if (y < y0 || y > y1) continue;
+        if (Math.abs(x) < xMin || Math.abs(x) > xLim) continue;
+        var dx = x, dz = z - CZ, dl = Math.hypot(dx, dz) || 1;
+        var o = [x, y, z];
+        var dirs = [[dx / dl, 0, dz / dl], [0, 1, 0], [dx / dl * 0.707, 0.707, dz / dl * 0.707]];
+        var cov = false;
+        for (var k = 0; k < dirs.length && !cov; k++) if (rayHits(o, dirs[k])) cov = true;
+        if (!cov) { cnt++; exposed.push([+x.toFixed(3), +y.toFixed(3), +z.toFixed(3)]); }
+      }
+      var summary = {};
+      for (var h = 0; h < exposed.length; h++) {
+        var e = exposed[h]; var key = (e[0] < 0 ? 'R' : 'L') + '|y' + Math.round(e[1] * 20) / 20;
+        summary[key] = (summary[key] || 0) + 1;
+      }
+      return { exposedCount: cnt, sample: exposed.slice(0, 14), bySector: summary };
+    },
+    /* 천 상의(튜닉) 메쉬 버텍스 수·바운드 확인 */
+    clothInfo: function () {
+      var rig = S.rig; if (!rig) return null; var out = [];
+      rig.group.traverse(function (m) {
+        if (m.isMesh && m.userData && m.userData.clothPart === 'top') {
+          var g = m.geometry; g.computeBoundingBox();
+          out.push({ verts: g.attributes.position.count, bb: [g.boundingBox.min.toArray().map(function (x) { return +x.toFixed(3); }), g.boundingBox.max.toArray().map(function (x) { return +x.toFixed(3); })], mat: m.material && m.material.name || '', skinned: !!m.isSkinnedMesh, visible: m.visible });
+        }
+      });
+      return out;
+    },
+    weaponLocal: function () {
+      var rig = S.rig; if (!rig) return null;
+      rig.group.updateMatrixWorld(true);
+      var wroot = rig.weaponRoot ? rig.weaponRoot() : null;
+      if (!wroot) return null;
+      wroot.updateMatrixWorld(true);
+      var inv = wroot.matrixWorld.clone().invert();
+      var v = new THREE.Vector3();
+      var minD = 1e9, nearest = null, n = 0;
+      var lmin = new THREE.Vector3(9, 9, 9), lmax = new THREE.Vector3(-9, -9, -9);
+      var roots = [];
+      for (var k in rig.classGear.roots) { var r = rig.classGear.roots[k]; if (r && r.visible) roots.push(r); }
+      var out = [];
+      for (var ri = 0; ri < roots.length; ri++) {
+        var rt = roots[ri];
+        var invr = rt.matrixWorld.clone().invert();
+        minD = 1e9; nearest = null; n = 0; lmin.set(9, 9, 9); lmax.set(-9, -9, -9);
+        rt.traverse(function (o) {
+          if (!o.isMesh) return;
+          var pa = o.geometry.attributes.position;
+          for (var i = 0; i < pa.count; i++) {
+            v.fromBufferAttribute(pa, i); o.localToWorld(v); v.applyMatrix4(invr);
+            n++; lmin.min(v); lmax.max(v);
+            var d = v.length();
+            if (d < minD) { minD = d; nearest = [v.x, v.y, v.z]; }
+          }
+        });
+        out.push({ id: k, name: rt.name, parent: rt.parent ? rt.parent.name : null, verts: n, minDistFromOrigin: +minD.toFixed(4), nearest: nearest && nearest.map(function (x) { return +x.toFixed(3); }), localMin: lmin.toArray().map(function (x) { return +x.toFixed(3); }), localMax: lmax.toArray().map(function (x) { return +x.toFixed(3); }) });
+      }
+      return out;
+    },
+    /* 무기 루트 원점(그립 피벗)의 손 본 로컬 좌표 + 월드 좌표 */
+    gripPivot: function () {
+      var rig = S.rig; if (!rig) return null; rig.group.updateMatrixWorld(true);
+      var out = [];
+      for (var k in rig.classGear.roots) {
+        var r = rig.classGear.roots[k]; if (!r || !r.visible) continue;
+        var wp = new THREE.Vector3(); r.getWorldPosition(wp);
+        var hand = r.parent;
+        var inv = hand.matrixWorld.clone().invert();
+        var lp = wp.clone().applyMatrix4(inv);
+        out.push({ id: k, parent: hand.name, pivotWorld: wp.toArray().map(function (x) { return +x.toFixed(4); }), pivotInBone: lp.toArray().map(function (x) { return +x.toFixed(4); }) });
+      }
+      return out;
+    },
+    boneWorld: function (name) { var v = worldOfBone(name); return v ? v.toArray() : null; },
+    /* 손 본 로컬(팜 중심 계측용): 본 월드행렬·손가락 방향 */
+    handInfo: function (side) {
+      var hand = boneByName('DEF-hand.' + side), mid = boneByName('DEF-f_middle.' + side) || boneByName('DEF-f_index.' + side);
+      if (!hand) return null;
+      S.rig.group.updateMatrixWorld(true);
+      var wp = new THREE.Vector3(); hand.getWorldPosition(wp);
+      var wq = new THREE.Quaternion(); hand.getWorldQuaternion(wq);
+      var out = { side: side, world: wp.toArray(), quat: wq.toArray() };
+      if (mid) {
+        var mp = new THREE.Vector3(); mid.getWorldPosition(mp);
+        var d = mp.clone().sub(wp).applyQuaternion(wq.clone().invert());
+        out.midLocal = d.toArray();
+      }
+      return out;
+    },
+    /* 현재 포즈(스키닝 후 월드)의 본체 정점 분류 — 손/어깨 관통 검수용 */
+    measure: function () {
+      var rig = S.rig; if (!rig || !rig.group) return null;
+      rig.group.updateMatrixWorld(true);
+      var res = { bones: {}, meshes: [], hands: {} };
+      rig.group.traverse(function (o) {
+        if (o.isSkinnedMesh) res.meshes.push({ name: o.name || '(noname)', verts: o.geometry.attributes.position.count, visible: o.visible });
+      });
+      // 손 본 로컬 좌표계로 스키닝된 본체 정점(hand.R/L 지배) 통계
+      var body = null; rig.group.traverse(function (o) { if (!body && o.isSkinnedMesh && o.name && /rig|body|mesh/i.test(o.name)) body = body || o; });
+      if (!body) rig.group.traverse(function (o) { if (!body && o.isSkinnedMesh && o.name !== 'neck-sleeve') body = o; });
+      var sk = body;
+      if (sk && sk.skeleton) {
+        var skBones = sk.skeleton.bones;
+        var geo = sk.geometry, pa = geo.attributes.position, ja = geo.attributes.skinIndex, wa = geo.attributes.skinWeight;
+        var tmp = new THREE.Vector3();
+        ['L', 'R'].forEach(function (side) {
+          var handIdx = -1, midIdx = -1;
+          for (var bi = 0; bi < skBones.length; bi++) {
+            var bn = skBones[bi].name.replace(/\./g, '');
+            if (bn === 'DEF-hand' + side) handIdx = bi;
+            if (bn === 'DEF-f_middle' + side) midIdx = bi;
+          }
+          if (handIdx < 0) return;
+          var handBone = skBones[handIdx];
+          handBone.getWorldPosition(tmp);
+          var inv = handBone.matrixWorld.clone().invert();
+          var sum = new THREE.Vector3(), n = 0, min = new THREE.Vector3(9, 9, 9), max = new THREE.Vector3(-9, -9, -9);
+          var pts = [];
+          for (var i = 0; i < pa.count; i++) {
+            var jj = [ja.getX(i), ja.getY(i), ja.getZ(i), ja.getW(i)], ww = [wa.getX(i), wa.getY(i), wa.getZ(i), wa.getW(i)];
+            var hw = 0, best = 0, bj = 0;
+            for (var k = 0; k < 4; k++) { if (jj[k] === handIdx) hw += ww[k]; if (ww[k] > best) { best = ww[k]; bj = jj[k]; } }
+            if (hw < 0.5) continue;
+            sk.boneTransform(i, tmp);   // 로컬(스키닝 후) 좌표
+            sk.localToWorld(tmp);
+            tmp.applyMatrix4(inv);
+            pts.push(tmp.x, tmp.y, tmp.z);
+            sum.add(tmp); n++;
+            min.min(tmp); max.max(tmp);
+          }
+          res.hands[side] = { count: n, centroid: n ? sum.divideScalar(n).toArray() : null, min: n ? min.toArray() : null, max: n ? max.toArray() : null, handWorld: boneBoneWorld(sk, handIdx) };
+        });
+      }
+      function boneBoneWorld(sk2, idx) { var v = new THREE.Vector3(); sk2.skeleton.bones[idx].getWorldPosition(v); return v.toArray(); }
+      // 가시 무기 루트 정보
+      var cg = rig.classGear ? rig.classGear.state() : null;
+      res.classGear = cg;
+      var wroot = rig.weaponRoot ? rig.weaponRoot() : null;
+      if (wroot) {
+        var box = new THREE.Box3().setFromObject(wroot);
+        var c = new THREE.Vector3(); box.getCenter(c);
+        res.weaponBox = { min: box.min.toArray(), max: box.max.toArray(), center: c.toArray(), name: wroot.name, parent: wroot.parent ? wroot.parent.name : null };
+      }
+      return res;
+    }
+  };
+  window.__viewer.create();
+})();
+</script>
+</body></html>

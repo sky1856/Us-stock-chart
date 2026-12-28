@@ -1577,8 +1577,10 @@
       const rows = fit.rows;
       const NU = rows[0].length;
       // v12: 목둘레 윗행만 목에 밀착 — 어깨 사면(승모근)은 판 형태로 덮고 깔때기 칼라는 방지
+      // 2026-12-28: 윗행을 0.58 → 0.30 만 당긴다. 0.58 당기면 윗행(반경 0.174)이 어깨 봉우리(반경 ~0.19)보다
+      //   작아져 천이 피부를 파고들었다 → 윗행이 어깨를 감싸고, 그 위로 요크가 목둘레까지 덮는다.
       for (let r = Math.max(0, rows.length - 2); r < rows.length; r++) {
-        const wb = (r === rows.length - 1) ? 0.58 : 0.05;
+        const wb = (r === rows.length - 1) ? 0.30 : 0.05;
         for (let c = 0; c < NU; c++) {
           const p = rows[r][c];
           const a = Math.atan2(p.z + 0.015, p.x);
@@ -1587,19 +1589,83 @@
           if (r === rows.length - 1) p.y += 0.010;
         }
       }
+      /* ── 2026-12-28 (박지훈 님 "어깨부분 왜 다저래") — 어깨 요크(승모근 덮개) ──
+       * 종전 튜닉 윗행(y≈1.507)보다 승모근·어깨 윗면(휴지 y≈1.51~1.56)이 높아 천 밖으로
+       * 피부가 뚫고 나왔다. 몸통(척추·쇄골·목) 정점의 실제 높이를 열(각도)별로 재서
+       * 윗행 → 목둘레까지 '몸 표면 + 클리어런스' 곡면으로 덮는 요크 행을 얹는다. */
+      const YOKE_ROWS = 4, YOKE_CLR = 0.015, CZ = -0.015;
+      const tVerts = [];
+      for (let i = 0; i < V.torso.length; i++) {
+        const p = V.torso[i];
+        if (p.y < 1.40) continue;
+        const dx = p.x, dz = p.z - CZ, rv = Math.hypot(dx, dz);
+        if (rv < 0.03) continue;
+        let a = Math.atan2(-dz, dx); if (a < 0) a += Math.PI * 2;
+        tVerts.push({ c: Math.min(NU - 1, Math.floor(a / (Math.PI * 2) * NU)), r: rv, y: p.y });
+      }
+      const surfTop = (c, r, rLo, rHi) => {
+        let yy = -9;
+        for (let k = 0; k < tVerts.length; k++) {
+          const v = tVerts[k];
+          if (v.r < r - rLo || v.r > r + rHi) continue;
+          let dc = Math.abs(v.c - c); if (dc > NU / 2) dc = NU - dc;
+          if (dc > 1) continue;
+          if (v.y > yy) yy = v.y;
+        }
+        return yy;
+      };
+      // 목둘레 반지름(열별) — 목 높이(1.53~1.59)에 붙은 정점의 최대 반경 + 여유
+      const collarR = [];
+      for (let c = 0; c < NU; c++) {
+        let rr = 0.078;
+        for (let k = 0; k < tVerts.length; k++) {
+          const v = tVerts[k];
+          if (v.y < 1.525 || v.y > 1.59 || v.r < 0.055 || v.r > 0.105) continue;
+          if (v.c !== c) continue;
+          if (v.r > rr) rr = v.r;
+        }
+        collarR.push(Math.max(0.070, Math.min(0.100, rr + 0.012)));
+      }
+      const collarS = collarR.map((_, c) => (collarR[(c + NU - 1) % NU] + collarR[c] * 2 + collarR[(c + 1) % NU]) / 4);
+      const topRow = rows[rows.length - 1];
+      const topR = [], topY = [], collarY = [];
+      for (let c = 0; c < NU; c++) {
+        const p = topRow[c];
+        const r0 = Math.hypot(p.x, p.z - CZ);
+        topR.push(r0); topY.push(p.y);
+        const sy = surfTop(c, collarS[c], 0.012, 0.030);
+        collarY.push(Math.max(1.505, Math.min(1.585, (sy > -8 ? sy : 1.548) + YOKE_CLR)));
+      }
+      for (let k = 1; k <= YOKE_ROWS; k++) {
+        const t = k / YOKE_ROWS;
+        const row = [];
+        for (let c = 0; c < NU; c++) {
+          const a = ((c + 0.5) / NU) * Math.PI * 2;
+          const r = topR[c] + (collarS[c] - topR[c]) * Math.pow(t, 0.85);
+          const px = r * Math.cos(a), pz = CZ - r * Math.sin(a);
+          const yLin = topY[c] + (collarY[c] - topY[c]) * t;
+          const sy = surfTop(c, r, 0.030, 0.030);
+          const ySurf = (sy > -8) ? sy + YOKE_CLR : -9;
+          const y = Math.max(yLin, ySurf, topY[c] + 0.002 * k);
+          row.push(new THREE.Vector3(px, y, pz));
+        }
+        rows.push(row);
+      }
       const skip = (r, c) => {     // 앞면 V넥 개구부
         const a = (c + 0.5) / NU * Math.PI * 2;
         const dn = Math.abs(Math.atan2(Math.sin(a - Math.PI * 1.5), Math.cos(a - Math.PI * 1.5)));
         const dtop = (rows.length - 1) - r;
-        if (dtop <= 2) {
-          const w = (dtop === 1) ? 0.48 : 0.28;
-          if (dn < w) return true;
-        }
+        let w = 0;
+        if (dtop <= YOKE_ROWS - 1) w = 0.20 + dtop * 0.02;          // 요크(목둘레 쪽 0.20 → 0.26)
+        else if (dtop === YOKE_ROWS) w = 0.28;                        // y 1.507
+        else if (dtop === YOKE_ROWS + 1) w = 0.48;                    // y 1.468
+        else if (dtop === YOKE_ROWS + 2) w = 0.28;                    // y 1.42
+        if (w > 0 && dn < w) return true;
         return false;
       };
       bindSkinnedArmor(loftGeometry(rows, true, skip), AM.linen, 'torso', L); n++;
       // 앞면 V넥 끈(교차) — 밑단 V 끝 → 목둘레
-      const zAt = (y) => { const ri = Math.max(0, Math.min(rows.length - 1, Math.round((y - ys[0]) / (ys[ys.length - 1] - ys[0]) * (rows.length - 1)))); let z = -9; for (const p of rows[ri]) if (Math.abs(p.x) < 0.045 && p.z > z) z = p.z; return z; };
+      const zAt = (y) => { const ri = Math.max(0, Math.min(ys.length - 1, Math.round((y - ys[0]) / (ys[ys.length - 1] - ys[0]) * (ys.length - 1)))); let z = -9; for (const p of rows[ri]) if (Math.abs(p.x) < 0.045 && p.z > z) z = p.z; return z; };
       for (let k = 0; k < 3; k++) {
         const ya = 1.335 + k * 0.038, yb = ya + 0.045;
         const za = zAt(ya) + 0.006, zb = zAt(yb) + 0.006;
