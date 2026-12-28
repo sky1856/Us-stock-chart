@@ -1,29 +1,17 @@
 import {keyPath} from './dot-key.mjs';
 import {generateKeyPairSync} from 'node:crypto';
-import {execFile} from 'node:child_process';
+import {gh,inspectPR} from './github.mjs';
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {branch,file,empty,checkBoard,submit,identity} from './board.mjs';
+import {branch,file,empty,checkBoard,preview,submit,identity} from './board.mjs';
 
 const demo=process.argv.includes('--demo');
 const port=Number(process.env.PORT||4781);
 const host='127.0.0.1:'+port;
 const html=await readFile(new URL('index.html',import.meta.url));
 const endpoint='repos/sky1856/Us-stock-chart/contents/'+file;
-async function gh(path,payload){
-  try{
-    const result=await new Promise((resolve,reject)=>{
-      const args=['api','--hostname','github.com',path];
-      if(payload)args.push('--method','PUT','--input','-');
-      const child=execFile('gh',args,{timeout:25000,maxBuffer:4*1024*1024},(err,out)=>err?reject(err):resolve(out));
-      child.stdin.on('error',()=>{});
-      child.stdin.end(payload?JSON.stringify(payload):undefined);
-    });
-    return JSON.parse(result);
-  }catch{
-    throw new Error('GitHub 요청을 확인하지 못했습니다. 목록을 새로고침하고 로그인·쓰기 권한을 확인하세요.');
-  }
-}
+const history=JSON.parse(await readFile(new URL('history.json',import.meta.url),'utf8'));
+if(!Array.isArray(history)||!history.length)throw Error('개발 이력 누락');
 const actor=identity(demo?'demo':(await gh('user')).login,process.argv[2]);
 let data=empty();
 const keys=demo?generateKeyPairSync('ed25519'):null;
@@ -35,18 +23,14 @@ const trusted=demo?data.dotPublicKey:await readFile(new URL('dot-public.pem',imp
   throw e;
 });
 const store=demo?{
-  async head(){return 'a'.repeat(40);},
+  async inspect(pr,t){return {head:pr.toString(16).padStart(40,'0'),paths:t.paths};},
   async read(){return {board:data,sha:data.revision};},
   async write(sha,content){
     if(sha!==data.revision)throw new Error('다른 작업자가 먼저 저장했습니다.');
     data=JSON.parse(content);
   }
  }:{
-  async head(pr){
-    const r=await gh('repos/sky1856/Us-stock-chart/pulls/'+pr);
-    if(r.state!=='open')throw new Error('열린 PR이 필요합니다.');
-    return r.head.sha;
-  },
+  inspect:pr=>inspectPR(pr),
   async read(){
     const r=await gh(endpoint+'?ref='+encodeURIComponent(branch));
     if(!r.sha||!r.content||r.encoding!=='base64')throw new Error('공유 목록을 읽을 수 없습니다.');
@@ -70,6 +54,7 @@ createServer(async(req,res)=>{
   if(req.url==='/'&&req.method==='GET'){
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(html);
   }
+  if(req.url==='/history'&&req.method==='GET')return send(200,history);
   if(req.url!=='/board')return send(404,{});
   try{
     let board;
@@ -81,7 +66,12 @@ createServer(async(req,res)=>{
         body+=chunk;
         if(body.length>8192)return send(413,{error:'요청이 너무 깁니다.'});
       }
-      board=await submit(store,actor,JSON.parse(body),privateKey);
+      const command=JSON.parse(body);
+      if(command.action==='preview'){
+        const current=checkBoard((await store.read()).board);
+        return send(200,preview(current,history,command));
+      }
+      board=await submit(store,actor,command,privateKey,history);
     }else return send(403,{});
     send(200,{actor,board:checkBoard(board),demo,reviewer:!!privateKey&&!!board.dotPublicKey});
   }catch(e){send(409,{error:e.message});}

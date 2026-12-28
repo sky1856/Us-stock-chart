@@ -16,7 +16,7 @@ test('HTTP demo: submit, return, resubmit, approve',async t=>{
  assert.equal((await send({},'https://example.org')).status,403);
  let task;
  for(const [action,status] of [['add','open'],['claim','locked'],['submit','review'],['return','locked'],['submit','review'],['approve','done']]){
-  const res=await send({action,title:'메뉴',paths:'src/menu',version:task?.version,id:1,head:task?.head,pr:895,result:'tested',note:'reviewed'});
+  const res=await send({action,title:'메뉴',paths:'src/menu',version:task?.version,id:1,head:task?.head,pr:99999,result:'tested',note:'reviewed'});
   const reply=await res.json();
   assert.equal(res.status,200,reply.error);
   task=reply.board.tasks[0];

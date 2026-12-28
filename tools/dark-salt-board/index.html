@@ -2,20 +2,71 @@
 <title>다크솔트 · 개발 보드</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#10161e;color:#edf4fa;font:15px/1.55 system-ui,sans-serif}main{max-width:1180px;margin:auto;padding:36px 22px}header,form,nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between}small,em{color:#9caebf;font-style:normal}header small{letter-spacing:3px;color:#67dac0}h1{font-size:30px;margin:4px 0}form{margin:22px 0 16px}input,button{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #344353;color:inherit;background:#1b2634}input{flex:1 1 300px;min-width:0}button{cursor:pointer;font-weight:600}button:hover{border-color:#67dac0}button:disabled{opacity:.5}button.primary{background:#79e3c7;color:#102d2c;border-color:transparent}section{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}article{background:#161f2a;border-radius:13px;padding:14px;min-height:270px}h2{font-size:15px;margin:0 0 16px;border-top:3px solid var(--tone);padding-top:12px;display:flex;justify-content:space-between}b,a{color:var(--tone)}.card{background:#202c3a;margin-bottom:14px;padding:15px;border:1px solid #304050;border-radius:9px;overflow-wrap:anywhere}h3{font-size:17px;margin:7px 0}p{margin:6px 0;color:#bfcedc;font-size:14px}.row{margin-top:14px}.row button{padding:7px 10px;font-size:14px}#message{color:#ffcf82;min-height:24px;margin-bottom:10px}dialog{background:#1b2634;color:inherit;border:1px solid #425469;border-radius:14px;width:min(420px,95vw)}dialog::backdrop{background:#0009}dialog input{width:100%;margin:5px 0}footer{margin:18px 0;color:#9caebf;font-size:13px}@media(max-width:950px){section{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:580px){section{grid-template-columns:1fr}article{min-height:0}main{padding:20px 14px}form button{width:100%}}
+
+#archive{margin-top:30px;border-top:1px solid #344353;padding-top:18px;--tone:#79e3c7}
+#results details{padding:13px 3px;border-bottom:1px solid #344353;overflow-wrap:anywhere}
+summary{cursor:pointer}summary small{display:block;margin-left:18px}
+select{color:inherit;background:#1b2634;padding:11px;border:1px solid #344353;border-radius:8px}
+#hits{--tone:#79e3c7;overflow-wrap:anywhere}#hits a{display:block;margin:4px 0}
+#archive input{flex:1 1 240px;min-width:0}
 </style>
 <main><header><div><small>DARK SALT / ENGINEERING</small><h1>개발 보드</h1></div><nav><span id="who"></span><button id="reload">새로고침</button></nav></header>
-<form id="add"><input required name="title" maxlength="100" placeholder="개발 항목" aria-label="개발 항목"><input required name="paths" placeholder="수정 파일 또는 폴더 경로 · 쉼표로 구분" aria-label="수정 경로"><button class="primary">+ 목록 추가</button></form>
-<div id="message" role="status"></div><section id="board"></section>
-<footer id="foot"></footer></main>
+<form id="add"><input required name="title" maxlength="100" placeholder="개발 항목" aria-label="개발 항목"><input required name="paths" placeholder="수정 파일 또는 폴더 경로 · 쉼표로 구분" aria-label="수정 경로"><input name="reason" maxlength="240" placeholder="기존 작업과 겹칠 때 변경 사유" aria-label="변경 사유"><button type="button" id="compare">중복 확인</button><button class="primary">+ 목록 추가</button></form>
+<div id="hits" aria-live="polite"></div><div id="message" role="status"></div><section id="board"></section>
+<footer id="foot"></footer>
+<div id="archive"><h2>개발 이력 <b id="total"></b></h2>
+<p>과거 병합과 모듈 검수는 닷의 보드 최종 승인과 구분합니다. 담당자는 브랜치 표기 기준입니다.</p>
+<nav><input id="search" type="search" placeholder="제목, 파일 경로, 담당자, PR 번호, 커밋 검색" aria-label="개발 이력 검색">
+<select id="filter" aria-label="상태 필터"><option value="">전체 이력</option><option value="merged">본편 병합</option><option value="module">모듈 검수 통과</option><option value="done">닷 최종 승인</option><option value="pending">미병합 참고</option></select></nav>
+<div id="results"></div><button id="more">더 보기</button></div></main>
 <dialog><h3 id="caption"></h3><form id="details"><input name="pr" type="number" min="1" placeholder="PR 번호" aria-label="PR 번호"><input name="memo" required maxlength="240" placeholder="작업 결과 또는 검토 의견" aria-label="의견"><button type="button" id="cancel">취소</button><button class="primary">확인</button></form></dialog>
 <script>
 const $=s=>document.querySelector(s);
 const node=(tag,txt)=>{const n=document.createElement(tag);n.textContent=txt;return n};
-let busy=false,pending;
+let busy=false,pending,archive=[],finished=[],limit=15;
+const labels={merged:'본편 병합',module:'모듈 검수 통과 · 미병합',done:'닷 최종 승인',pending:'미병합 · 완료 미확인'};
+function link(url,label){
+ const a=node('a',label);a.href=url;a.target='_blank';a.rel='noopener';return a;
+}
+const repo='https://github.com/sky1856/Us-stock-chart';
+function renderHistory(){
+ const query=$('#search').value.toLowerCase().trim(),state=$('#filter').value;
+ const rows=[...finished,...archive.filter(x=>!finished.some(t=>t.pr===x.pr))].filter(x=>
+   (!state||x.status===state)&&[x.title,x.owner,'#'+x.pr,x.head,...x.paths].join(' ').toLowerCase().includes(query));
+ $('#total').textContent=rows.length+'건';
+ const results=$('#results');results.replaceChildren();
+ for(const x of rows.slice(0,limit)){
+  const d=node('details',''),summary=node('summary','#'+x.pr+'  '+x.title);
+  summary.append(node('small',labels[x.status]+' · '+x.owner+' · '+new Date(x.date).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})));
+  d.append(summary,link(repo+'/pull/'+x.pr,'PR #'+x.pr),node('span',' · '),link(repo+'/commit/'+x.head,x.head.slice(0,12)));
+  d.append(node('p',x.result||'테스트 결과와 닷 승인 여부는 원본 PR에서 확인하세요.'));
+  if(x.url)d.append(link(x.url,'닷 검수 기록'));
+  for(const path of x.paths)d.append(node('p',path));
+  results.append(d);
+ }
+ $('#more').hidden=rows.length<=limit;
+}
+for(const selector of ['#search','#filter'])$(selector).oninput=()=>{limit=15;renderHistory()};
+$('#more').onclick=()=>{limit+=15;renderHistory()};
+fetch('/history').then(r=>r.json()).then(data=>{archive=data;renderHistory()}).catch(()=>{$('#total').textContent='불러오기 실패'});
+$('#compare').onclick=async()=>{
+ const box=$('#hits');box.replaceChildren();
+ try{
+  const cmd={...Object.fromEntries(new FormData($('#add'))),action:'preview'};
+  const res=await fetch('/board',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cmd)});
+  const hits=await res.json();if(!res.ok)throw Error(hits.error);
+  box.append(node('p','기존 이력 '+hits.length+'건 일치'));
+  for(const x of hits.slice(0,12))box.append(link(repo+'/pull/'+x.pr,x.reason+' · #'+x.pr+' '+x.title));
+ }catch(e){box.textContent=e.message}
+};
+$('#add').oninput=()=>$('#hits').replaceChildren();
+
 const states=[['open','등록','#9eb7da'],['locked','개발 중','#ffbe80'],['review','닷 검수 대기','#b8a4ff'],['done','승인 완료','#79e3c7']];
 function draw({board,actor,demo,reviewer}){
  $('#who').textContent=(demo?'연습용 · ':'')+actor;
  $('#foot').textContent='버전 '+board.revision+' · 검수 중에도 잠금 유지 · 승인 후 잠금 해제 · 30초마다 갱신'+(!board.dotPublicKey?' · 닷 승인 키 등록 대기':'');
+ const done=board.tasks.filter(t=>t.status==='done').map(t=>({...t,date:t.updated,paths:t.files||t.paths,result:t.result+' · '+t.review.note})).reverse();
+ if(JSON.stringify(done)!==JSON.stringify(finished)){finished=done;renderHistory()}
  $('#board').replaceChildren();
  for(const [key,label,tone] of states){
   const list=board.tasks.filter(t=>t.status===key).reverse(),col=node('article',''),h=node('h2',label);
@@ -24,6 +75,7 @@ function draw({board,actor,demo,reviewer}){
   for(const t of list){
    const c=node('div','');c.className='card';
    c.append(node('small','#'+t.id+' · '+(t.owner||t.author)),node('h3',t.title),node('p',t.paths.join(', ')));
+   if(t.reason)c.append(node('p','변경 사유 · '+t.reason));
    if(t.pr){
     const a=node('a','PR #'+t.pr+' · '+t.head.slice(0,8));
     a.href='https://github.com/sky1856/Us-stock-chart/pull/'+t.pr+'/files';a.target='_blank';a.rel='noopener';
@@ -35,7 +87,8 @@ function draw({board,actor,demo,reviewer}){
     const b=node('button',text);if(primary)b.className='primary';
     b.onclick=()=>{
      const cmd={id:t.id,version:t.version,action,head:t.head};
-     if(action==='claim'||action==='release')return sync(cmd);
+     if(action==='claim')return sync({...cmd,reason:t.reason||$('#add').elements.reason.value});
+     if(action==='release'||action==='withdraw')return sync(cmd);
      pending=cmd;$('#caption').textContent=text+' · #'+t.id;
      const f=$('#details');f.reset();f.elements.pr.hidden=action!=='submit';f.elements.pr.required=action==='submit';
      $('dialog').showModal();
@@ -43,6 +96,7 @@ function draw({board,actor,demo,reviewer}){
    }
    if(key==='open')button('선점하고 개발','claim');
    if(key==='locked'&&t.owner===actor){button('검수 요청','submit');button('반납','release',false)}
+   if(key==='review'&&t.owner===actor)button('검수 취소 후 수정','withdraw',false);
    if(key==='review'&&reviewer){button('최종 승인','approve');button('수정 요청','return',false)}
    if(row.childNodes.length)c.append(row);col.append(c);
   }
@@ -58,7 +112,7 @@ async function sync(cmd){
   return true;
  }catch(e){$('#message').textContent=e.message;return false}finally{busy=false}
 }
-$('#add').onsubmit=async e=>{e.preventDefault();const f=e.target;if(await sync({action:'add',...Object.fromEntries(new FormData(f))}))f.reset()};
+$('#add').onsubmit=async e=>{e.preventDefault();const f=e.target;if(await sync({action:'add',...Object.fromEntries(new FormData(f))})){f.reset();$('#hits').replaceChildren()}};
 $('#details').onsubmit=e=>{e.preventDefault();const {pr,memo}=e.target.elements;$('dialog').close();sync({...pending,pr:Number(pr.value),result:memo.value,note:memo.value})};
 $('#cancel').onclick=()=>$('dialog').close();
 $('#reload').onclick=()=>sync();sync();setInterval(()=>{if(!document.hidden&&!$('dialog').open)sync()},30000);

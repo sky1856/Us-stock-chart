@@ -33,7 +33,7 @@ test('선점 경쟁 50건 중 한 건만 저장',async()=>{
 });
 test('개발·검수 중 경로 잠금 및 승인 시 해제',()=>{
  for(const state of [locked,review,change(review,D,approve,undefined,key)]){
-  const next=change(state,A,{...add,title:'관련 작업',paths:'SRC\\game/engine.js'});
+  const next=change(state,A,{...add,title:'관련 작업',reason:'다음 버전 수정',paths:'SRC\\game/engine.js'});
   const act=()=>change(next,A,{...claim,id:2});
   if(state.tasks[0].status==='done')assert.equal(act().tasks[1].owner,A);
   else assert.throws(act);
@@ -66,9 +66,87 @@ test('수정 요청 뒤 담당자 유지 및 재검수',()=>{
  assert.throws(()=>checkBoard(done));
 });
 test('PR 변경 시 승인 중단',async()=>{
- const store={read:async()=>({board:review}),head:async()=>'b'.repeat(40)};
+ const store={read:async()=>({board:review}),inspect:async()=>({head:'b'.repeat(40)})};
  await assert.rejects(submit(store,D,approve,key),/PR이 변경/);
 });
 test('저장 실패를 성공으로 보고하지 않음',async()=>{
  await assert.rejects(submit({read:async()=>({board:b}),write:async()=>{throw Error('offline')}},B,claim),/offline/);
+});
+
+import {readFileSync} from 'node:fs';
+import {inspectPR} from './github.mjs';
+import {preview} from './board.mjs';
+const history=JSON.parse(readFileSync(new URL('history.json',import.meta.url)));
+test('과거 PR 이력은 중복 없이 검색하고 최종 승인과 구분',()=>{
+ assert.equal(new Set(history.map(t=>t.pr)).size,history.length);
+ for(const t of history){
+  assert.ok(['merged','module','pending'].includes(t.status));
+  assert.ok(t.paths.some(x=>x.startsWith('medieval-guild/')));
+  assert.match(t.head,/^[0-9a-f]{40}$/);
+  assert.ok(Number.isFinite(Date.parse(t.date)));
+ }
+ assert.equal(history.find(t=>t.pr===895).status,'module');
+ assert.equal(history.find(t=>t.pr===893).status,'merged');
+ assert.equal(history.find(t=>t.pr===894).status,'pending');
+});
+test('기존 제목 차단 및 경로 중복 사유 확인',()=>{
+ const x=history.find(t=>t.pr===509);
+ assert.throws(()=>change(start,A,{...add,title:x.title},undefined,null,history),/이력/);
+ const follow={...add,paths:x.paths[0]};
+ assert.ok(preview(start,history,follow).some(t=>t.pr===509));
+ assert.throws(()=>change(start,A,follow,undefined,null,history),/사유/);
+ const ok=change(start,A,{...follow,reason:'누락된 회귀 검사 추가'},undefined,null,history);
+ assert.equal(ok.tasks[0].status,'open');
+ assert.throws(()=>change(change(start,A,follow),B,claim,undefined,null,history),/사유/);
+});
+test('승인 작업 재등록과 상태 변조 거절',()=>{
+ const done=change(review,D,approve,undefined,key);
+ assert.throws(()=>change(done,A,{...add,title:'엔진-작업',paths:'other'}),/이력/);
+ const tampered=structuredClone(done);
+ Object.assign(tampered.tasks[0],{status:'open',owner:null,review:null,pr:null,head:null,result:null});
+ assert.throws(()=>checkBoard(tampered),/서명/);
+});
+test('고유 번호·작성자·버전·중복 잠금·PR 전역 검증',()=>{
+ for(const [field,v] of [['id',2],['owner',''],['version',0.5],['pr',-1],['author',null]]){
+  const bad=structuredClone(review);bad.tasks[0][field]=v;
+  assert.throws(()=>checkBoard(bad));
+ }
+ assert.throws(()=>checkBoard({...review,revision:4}));
+ const other=change(change(review,A,{...add,title:'다른 작업',paths:'src/other'}),A,{...claim,id:2});
+ for(const [pr,sha] of [[895,'b'.repeat(40)],[993,head]])
+  assert.throws(()=>change(other,A,{...send,id:2,pr,head:sha}),/이미 사용/);
+ other.tasks[1].paths=['src/game/file.js'];
+ assert.throws(()=>checkBoard(other),/중복/);
+});
+test('검수 취소는 담당자만 가능하고 잠금은 유지',()=>{
+ const cmd={action:'withdraw',id:1,version:3};
+ assert.throws(()=>change(review,A,cmd));
+ const out=change(review,B,cmd);
+ assert.equal(out.tasks[0].status,'locked');
+ assert.equal(out.tasks[0].owner,B);
+ assert.equal(out.tasks[0].pr,null);
+});
+const meta={number:15,state:'open',base:{sha:head,repo:{full_name:'sky1856/Us-stock-chart'}},head:{sha:head},changed_files:101};
+const files=Array.from({length:100},(_,i)=>({filename:'src/game/'+i}));
+test('두 페이지와 이름 변경 전후 범위를 모두 대조',async()=>{
+ const info=await inspectPR(15,async p=>p.endsWith('/15')?meta:p.endsWith('=1')?files:[
+  {filename:'src/game/new',previous_filename:'src/elsewhere',status:'renamed'}]);
+ assert.equal(info.paths.length,102);
+ const store={read:async()=>({board:locked}),inspect:async()=>info};
+ await assert.rejects(submit(store,B,send),/범위 밖/);
+});
+test('변경 목록 누락과 조회 중 커밋 변경 거절',async()=>{
+ await assert.rejects(inspectPR(15,async p=>p.endsWith('/15')?meta:[]),/누락/);
+ let reads=0;
+ await assert.rejects(inspectPR(15,async p=>p.endsWith('/15')?
+  {...meta,changed_files:100,head:{sha:reads++?'b'.repeat(40):head}}:files),/변경됐/);
+});
+test('최종 승인 직전에 파일 재대조',async()=>{
+ let board=locked,paths=['src/game/a'];
+ const store={read:async()=>({board}),inspect:async()=>({head,paths}),write:async(_,s)=>{board=JSON.parse(s)}};
+ await submit(store,B,send);
+ paths=['src/game/b'];
+ await assert.rejects(submit(store,D,approve,key),/변경 목록/);
+ paths=['src/game/a'];await submit(store,D,approve,key);
+ assert.equal(board.tasks[0].status,'done');
 });
