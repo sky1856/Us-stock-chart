@@ -332,6 +332,74 @@ export async function runQA(){
   check('rollback lookup once per cleanup with receiver',r.status==='replan-required'&&
     f.events.slice(-2).join(',')==='rollback:peer,rollback:base');
  }
+ // The first wave commits. A later cleanup can invalidate that snapshot.
+ for(const mode of ['clean','missing','unreadable','policy']){
+  const f=fixture(),begin=f.host.begin,read=f.host.inventory;
+  let executor,restoring=false;
+  f.host.inventory=()=>{
+   if(restoring&&mode==='unreadable')throw Error('readback unavailable');
+   const state=read();
+   if(restoring&&mode==='policy')state.capabilities=['changed'];
+   return state;
+  };
+  f.host.begin=async request=>{
+   const tx=await begin(request);
+   if(request.id==='child'){
+    const commit=tx.commit,rollback=tx.rollback;
+    tx.commit=async()=>{await commit();executor.cancel();return true;};
+    tx.rollback=async()=>{
+     await rollback();restoring=true;
+     if(mode==='missing')f.installed.delete('base');
+     return true;
+    };
+   }
+   return tx;
+  };
+  executor=createIntegrationWaveExecutor(manifest,f.host,{partitions});
+  const stopped=await executor.run(),result=await executor.drain();
+  const prior=result.rows.filter(r=>r.id!=='child');
+  check('partial cancellation needs drain',stopped.stopKind==='cancel'&&stopped.drainRequired);
+  check('historical commit retained',result.waves[0].status==='committed-isolated');
+  check('rollback limited to child',f.events.filter(x=>x.startsWith('rollback:')).join()==='rollback:child');
+  if(mode==='clean'){
+   check('confirmed previous wave remains applied',prior.every(r=>r.status==='applied-isolated')&&result.status==='replan-required');
+  }else{
+   check('invalidated snapshot cannot claim applied',prior.every(r=>r.status==='hold'&&r.reason==='inventory-unconfirmed'&&!r.failure));
+   check('cleanup incident retained',result.status==='cleanup-hold'&&result.incident?.stage==='rollback-inventory');
+   check('cancellation and readback errors distinct',result.error==='execution cancelled'&&
+    result.incident.reason===(mode==='unreadable'?'readback unavailable':'inventory or policy drift'));
+   check('ack is not proof of restoration',result.waves[1].rollbackReceipts[0].rollbackAck&&
+    result.waves[1].inventoryRestored===false);
+  }
+ }
+ {
+  const f=fixture(),read=f.host.inventory;
+  let confirmed=false;
+  f.host.inventory=()=>{
+   if(confirmed)throw Error('between waves');
+   if(f.installed.size===2)confirmed=true;
+   return read();
+  };
+  const result=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('between waves invalidation',result.rows.every(r=>r.status==='hold')&&!f.events.includes('begin:child'));
+  check('between waves history retained',result.waves.length===1&&result.incident.reason==='between waves');
+ }
+ {
+  const f=fixture({verifyFail:'child'}),begin=f.host.begin;
+  f.installed.set('base','1.0.0');
+  f.host.begin=async request=>{
+   const tx=await begin(request);
+   if(request.id==='child'){
+    const rollback=tx.rollback;
+    tx.rollback=()=>{f.installed.delete('base');return rollback();};
+   }
+   return tx;
+  };
+  const result=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('pre-existing module not opened',!f.events.includes('begin:base'));
+  check('pre-existing state also unconfirmed',result.rows.find(r=>r.id==='base').reason==='inventory-unconfirmed');
+  check('original verification error retained',result.error==='regression not passed'&&result.incident?.stage==='rollback-inventory');
+ }
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');
