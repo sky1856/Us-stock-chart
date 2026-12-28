@@ -1909,6 +1909,7 @@ function addStairsTo(B, { x, z, yaw = 0, w = 5, d = 2.4, h = 0.9, steps = 4 }) {
 
 function buildAssembly(ctx) {
   const { styleId, meta, seed, flameSpriteMat } = ctx;
+  const includeStakes = ctx.stakes !== false;   // 2막 아덴 외성 등 외부 도시와 겹칠 때 해자 앞 말뚝 생략(옵션 · 기본 true = 기존 동작 동일)
   const B = createBatch(ctx.mats, 'castle_' + styleId);
   const fires = [];
   const counts = { wall: 0, tower: 0, gatehouse: 1, keep: 1, church: 1, keepTurrets: 0, barracksSlots: BARRACKS_SLOTS.length, props: 0 };
@@ -2040,7 +2041,7 @@ function buildAssembly(ctx) {
   }
 
   /* ── ⑦ 성 밖 방어물(양식별) ── */
-  if (meta.stakes) {
+  if (meta.stakes && includeStakes) {
     for (const sx of [-1, 1]) {
       placeModule(B, buildStakeBarricade(ctx, 8), sx * 10.0, 0.16, 37.6, 0.05 * sx);
       placeModule(B, buildStakeBarricade(ctx, 8), sx * 11.0, 0.3, 40.1, -0.05 * sx);
@@ -2378,7 +2379,7 @@ export function createCastleComposition(opts = {}) {
   for (const id of STYLE_IDS) {
     const pack = createCastleStyle(id, { seed, sharedFlameTex: flameTex, textureSize: opts.textureSize });
     stylePacks[id] = pack;
-    const ctx = { styleId: id, meta: CASTLE_STYLES[id], mats: pack.materials, seed: (seed ^ hashSeed('asm:' + id)) >>> 0, flameSpriteMat };
+    const ctx = { styleId: id, meta: CASTLE_STYLES[id], mats: pack.materials, seed: (seed ^ hashSeed('asm:' + id)) >>> 0, flameSpriteMat, stakes: opts.stakes };
     const asm = buildAssembly(ctx);
     asm.group.visible = (activeStyle === id);
     assemblies[id] = asm;

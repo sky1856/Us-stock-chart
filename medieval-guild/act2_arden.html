@@ -1,0 +1,815 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141018">
+<title>아덴 외성 대도시 · 내성 성채 — 《다크 솔트 : 꺼져가는 등불의 순례》 2막</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --gold:#ecc783; --gold-hi:#ffe6b0; --gold-dim:#b28c4d; --ink:#f5e8cd; --ink-dim:#c9b592;
+    --espresso:#160f09; --panel-a:rgba(40,29,18,.90); --panel-b:rgba(14,10,7,.94);
+    --line:rgba(214,168,92,.52); --line-soft:rgba(214,168,92,.26);
+    --sat:env(safe-area-inset-top,0px); --sal:env(safe-area-inset-left,0px);
+    --sar:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-bottom,0px);
+    --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
+    --sans:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:#0d0a07;overflow:hidden;}
+  body{font-family:var(--sans);color:var(--ink);user-select:none;-webkit-user-select:none;touch-action:none;}
+  #stage{position:fixed;inset:0;}
+  #stage canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab;}
+  #stage canvas:active{cursor:grabbing;}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(125% 100% at 50% 46%,rgba(0,0,0,0) 56%,rgba(10,7,4,.42) 100%),
+               linear-gradient(180deg,rgba(9,6,4,.34) 0%,rgba(0,0,0,0) 14%,rgba(0,0,0,0) 82%,rgba(9,6,4,.46) 100%);}
+
+  /* ── 좌상단: 초상화 메달 + Lv + HP/MP ── */
+  #hudLeft{position:fixed;left:calc(14px + var(--sal));top:calc(12px + var(--sat));z-index:10;display:flex;align-items:flex-start;gap:10px;pointer-events:none;}
+  #medal{position:relative;width:72px;height:72px;border-radius:50%;flex:0 0 auto;
+    background:
+      radial-gradient(circle at 50% 38%,#4a3620 0%,#1c130b 70%),
+      url(./assets/portraits/act1-hero-warrior-m.jpg) center/cover;
+    background-blend-mode:normal;
+    border:2px solid #caa255;
+    box-shadow:0 0 0 2px #1d140b,0 0 0 4px rgba(202,162,85,.62),0 6px 18px rgba(0,0,0,.65),inset 0 0 0 2px rgba(8,5,3,.85),inset 0 2px 8px rgba(0,0,0,.6);
+  }
+  #medal::before{content:"";position:absolute;inset:4px;border-radius:50%;
+    background:url(./assets/portraits/act1-hero-warrior-m.jpg) center 18%/cover;border:1px solid rgba(10,7,4,.9);}
+  #medal::after{content:"";position:absolute;inset:-6px;border-radius:50%;pointer-events:none;
+    background:conic-gradient(from 210deg,rgba(255,226,170,.0),rgba(255,226,170,.36) 18%,rgba(255,226,170,0) 34%,rgba(255,226,170,0) 72%,rgba(255,226,170,.22) 86%,rgba(255,226,170,0));mix-blend-mode:screen;}
+  #lvBadge{position:absolute;left:-4px;bottom:-4px;min-width:30px;height:22px;padding:0 6px;border-radius:11px;
+    display:flex;align-items:center;justify-content:center;font-family:var(--serif);font-weight:800;font-size:12px;letter-spacing:.2px;
+    color:#2a1a08;background:linear-gradient(180deg,#ffe2a1 0%,#d7a94e 55%,#9c6f27 100%);border:1px solid #f4d590;
+    box-shadow:0 2px 6px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.55);z-index:2;}
+  #vitals{padding-top:3px;min-width:172px;}
+  #heroName{font-family:var(--serif);font-weight:700;font-size:13px;letter-spacing:.02em;color:var(--gold-hi);
+    text-shadow:0 1px 2px rgba(0,0,0,.9),0 0 10px rgba(0,0,0,.6);display:flex;align-items:center;gap:6px;}
+  #heroName small{font-family:var(--sans);font-weight:600;font-size:10px;color:var(--ink-dim);letter-spacing:.06em;}
+  .vbar{position:relative;height:13px;margin-top:4px;border-radius:3px;overflow:hidden;
+    background:linear-gradient(180deg,#1a120c,#0d0906);border:1px solid rgba(202,162,85,.62);
+    box-shadow:0 2px 6px rgba(0,0,0,.55),inset 0 1px 2px rgba(0,0,0,.8);transform:skewX(-14deg);}
+  .vbar > i{position:absolute;inset:0;width:100%;display:block;border-radius:2px;}
+  .vbar.hp > i{background:linear-gradient(180deg,#ff8f86 0%,#d9383c 42%,#8f161f 100%);box-shadow:inset 0 1px 0 rgba(255,220,210,.55);}
+  .vbar.mp{width:86%;height:11px;}
+  .vbar.mp > i{background:linear-gradient(180deg,#9cc9ff 0%,#3a6fd6 45%,#1a308a 100%);box-shadow:inset 0 1px 0 rgba(220,235,255,.5);}
+  .vbar > span{position:absolute;right:5px;top:50%;transform:translateY(-50%) skewX(14deg);font-size:9.5px;font-weight:800;color:#fff4df;
+    text-shadow:0 1px 2px rgba(0,0,0,.95);letter-spacing:.02em;z-index:2;pointer-events:none;}
+
+  /* ── 미니맵 (둥근 네모 · 얇은 은은한 경계 · 반투명) ── */
+  #minimapBtn{position:fixed;left:calc(14px + var(--sal));top:calc(96px + var(--sat));z-index:10;width:126px;height:126px;padding:0;border-radius:16px;
+    border:1px solid rgba(214,168,92,.42);background:rgba(16,11,7,.62);overflow:hidden;cursor:pointer;
+    box-shadow:0 6px 18px rgba(0,0,0,.55),inset 0 0 0 1px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,230,176,.14);
+    backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);}
+  #minimapBtn canvas{display:block;width:100%;height:100%;}
+  #minimapBtn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
+
+  /* ── 우상단 메달리온 버튼 ── */
+  #hudRight{position:fixed;right:calc(14px + var(--sar));top:calc(12px + var(--sat));z-index:10;display:flex;align-items:center;gap:8px;}
+  .medalBtn{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);color:var(--gold-hi);font-family:var(--serif);font-weight:700;font-size:12.5px;letter-spacing:.02em;
+    background:linear-gradient(180deg,#3a2a18 0%,#1b120a 55%,#0f0a06 100%);
+    box-shadow:0 4px 12px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,230,176,.30),inset 0 -2px 4px rgba(0,0,0,.55);
+    cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+  .medalBtn:hover{border-color:var(--gold-hi);color:#fff4d8;}
+  .medalBtn:active{transform:translateY(1px);}
+  .medalBtn.off{color:#8f8068;border-color:rgba(150,124,84,.4);}
+  .medalBtn.off b{background:#4a4238;color:#b8ad9a;border-color:#5a5044;}
+  .medalBtn b{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border-radius:11px;font-size:11px;font-weight:800;color:#2a1a08;
+    background:linear-gradient(180deg,#ffe2a1,#c9983f);border:1px solid #f4d590;box-shadow:inset 0 1px 0 rgba(255,255,255,.55);}
+  #buildChip{font-family:var(--sans);font-weight:600;font-size:10.5px;color:#a99a80;padding:5px 10px;border-radius:12px;border:1px dashed rgba(160,132,86,.45);
+    background:rgba(14,10,7,.55);letter-spacing:.01em;white-space:nowrap;}
+  #buildChip b{color:#c9a45c;font-weight:700;}
+
+  /* ── 구역 배너 ── */
+  #zoneBanner{position:fixed;left:50%;top:calc(20px + var(--sat));transform:translateX(-50%) translateY(-8px);z-index:12;pointer-events:none;text-align:center;opacity:0;transition:opacity .6s ease,transform .6s ease;}
+  #zoneBanner.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  #zoneBanner .zb-title{font-family:var(--serif);font-weight:800;font-size:26px;letter-spacing:.06em;color:#ffe9bd;
+    text-shadow:0 2px 4px rgba(0,0,0,.95),0 0 22px rgba(180,120,40,.65),0 0 2px rgba(0,0,0,1);}
+  #zoneBanner .zb-rule{width:220px;height:1px;margin:6px auto;background:linear-gradient(90deg,transparent,rgba(226,180,96,.95),transparent);}
+  #zoneBanner .zb-sub{font-family:var(--sans);font-weight:700;font-size:11px;letter-spacing:.24em;color:#e3cfa5;text-shadow:0 1px 3px rgba(0,0,0,.95);}
+
+  /* ── 하단: 상호작용 프롬프트 · 대사 패널 · 이동 안내 ── */
+  #poiPrompt{position:fixed;left:50%;bottom:calc(84px + var(--sab));transform:translateX(-50%) translateY(8px);z-index:12;display:none;align-items:center;gap:9px;
+    padding:9px 18px 9px 10px;border-radius:24px;border:1px solid var(--line);color:var(--gold-hi);font-family:var(--serif);font-weight:700;font-size:14px;
+    background:linear-gradient(180deg,rgba(52,38,22,.94),rgba(16,11,7,.96));box-shadow:0 6px 20px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,230,176,.28);
+    cursor:pointer;white-space:nowrap;}
+  #poiPrompt.show{display:inline-flex;animation:poiIn .22s ease-out;}
+  @keyframes poiIn{from{opacity:0;transform:translateX(-50%) translateY(14px);}to{opacity:1;transform:translateX(-50%) translateY(0);}}
+  #poiPrompt .key{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;padding:0 7px;border-radius:8px;font-family:var(--sans);font-weight:800;font-size:12px;
+    color:#2a1a08;background:linear-gradient(180deg,#ffe2a1,#c9983f);border:1px solid #f4d590;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 2px 4px rgba(0,0,0,.5);}
+  #poiPrompt small{font-family:var(--sans);font-weight:600;font-size:11px;color:var(--ink-dim);margin-left:2px;}
+
+  #dialog{position:fixed;left:50%;bottom:calc(84px + var(--sab));transform:translateX(-50%) translateY(10px);z-index:13;display:none;max-width:min(560px,calc(100vw - 32px));
+    padding:13px 18px 14px 20px;border-radius:14px;border:1px solid var(--line);opacity:0;transition:opacity .25s ease,transform .25s ease;
+    background:linear-gradient(180deg,rgba(36,25,15,.96),rgba(13,9,6,.97));box-shadow:0 10px 30px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,230,176,.24),inset 0 0 0 1px rgba(0,0,0,.5);}
+  #dialog.show{display:block;opacity:1;transform:translateX(-50%) translateY(0);}
+  #dialog .dlg-name{font-family:var(--serif);font-weight:800;font-size:13.5px;color:#ffe1a4;letter-spacing:.03em;margin-bottom:5px;display:flex;align-items:center;gap:8px;}
+  #dialog .dlg-name::before{content:"";width:7px;height:7px;transform:rotate(45deg);background:linear-gradient(135deg,#ffe2a1,#b8862f);box-shadow:0 0 6px rgba(226,180,96,.7);}
+  #dialog .dlg-text{font-size:13px;line-height:1.62;color:#f1e3c7;white-space:pre-line;text-shadow:0 1px 1px rgba(0,0,0,.7);}
+
+  #hintMove{position:fixed;left:50%;bottom:calc(22px + var(--sab));transform:translateX(-50%);z-index:9;pointer-events:none;font-size:11.5px;font-weight:600;letter-spacing:.02em;color:#e7d6b4;
+    padding:6px 14px;border-radius:16px;background:rgba(14,10,7,.55);border:1px solid rgba(214,168,92,.28);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    white-space:nowrap;transition:opacity .8s ease;}
+  #hintMove.fade{opacity:0;}
+  #hintMove b{color:var(--gold-hi);}
+
+  /* ── 조이스틱 ── */
+  #joyZone{position:fixed;left:calc(18px + var(--sal));bottom:calc(18px + var(--sab));width:150px;height:150px;z-index:11;display:none;touch-action:none;}
+  #joyZone.on{display:block;}
+  #joyBase{position:absolute;left:18px;bottom:18px;width:112px;height:112px;border-radius:50%;
+    background:radial-gradient(circle at 50% 45%,rgba(52,38,22,.56),rgba(13,9,6,.62));border:1px solid rgba(214,168,92,.5);
+    box-shadow:0 6px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,230,176,.22),inset 0 0 18px rgba(0,0,0,.55);}
+  #joyKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
+    background:radial-gradient(circle at 40% 34%,#ffe3a6 0%,#c2923c 52%,#6f4d1c 100%);border:1px solid #f3d38d;
+    box-shadow:0 4px 10px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5);pointer-events:none;}
+
+  /* ── 전체 지도 ── */
+  #fullMap{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;background:rgba(7,5,3,.72);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);}
+  #fullMap.show{display:flex;}
+  #fullMapCard{position:relative;padding:14px 14px 10px;border-radius:16px;border:1px solid var(--line);
+    background:linear-gradient(180deg,rgba(38,27,16,.97),rgba(12,9,6,.98));box-shadow:0 18px 50px rgba(0,0,0,.75),inset 0 1px 0 rgba(255,230,176,.22);}
+  #fullMapCard h3{margin:0 0 8px;font-family:var(--serif);font-weight:800;font-size:15px;color:#ffe3a8;letter-spacing:.04em;text-align:center;}
+  #fullMapCanvas{display:block;width:min(560px,84vw);height:min(560px,84vw);border-radius:10px;border:1px solid rgba(214,168,92,.32);background:#120e0a;}
+  #fullMapCard p{margin:8px 0 2px;font-size:11px;color:var(--ink-dim);text-align:center;letter-spacing:.01em;}
+
+  /* ── 로딩 ── */
+  #boot{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:radial-gradient(70% 60% at 50% 42%,#2a1e12 0%,#0d0906 78%);transition:opacity .5s ease;}
+  #boot.hide{opacity:0;pointer-events:none;}
+  #boot .b-icon{font-family:var(--serif);font-weight:800;font-size:15px;letter-spacing:.34em;color:#c9a45c;text-transform:uppercase;}
+  #boot .b-title{font-family:var(--serif);font-weight:800;font-size:34px;letter-spacing:.06em;color:#ffe6b4;text-shadow:0 0 26px rgba(190,130,50,.55),0 2px 4px rgba(0,0,0,.9);}
+  #boot .b-sub{font-size:12px;font-weight:600;letter-spacing:.14em;color:#bfa87e;}
+  #boot .b-bar{width:min(320px,70vw);height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:8px;}
+  #boot .b-bar i{display:block;height:100%;width:2%;background:linear-gradient(90deg,#8f6425,#ffe2a1);transition:width .25s ease;}
+  #boot .b-note{font-size:11px;color:#7d6f5b;margin-top:2px;}
+
+  @media (max-width:960px){
+    #medal{width:58px;height:58px;} #vitals{min-width:132px;} #heroName{font-size:11.5px;} #heroName small{display:none;}
+    .vbar{height:11px;} .vbar.mp{height:9px;}
+    #minimapBtn{width:94px;height:94px;top:calc(78px + var(--sat));border-radius:13px;}
+    .medalBtn{height:32px;padding:0 10px;font-size:11px;border-radius:16px;} .medalBtn b{min-width:18px;height:18px;font-size:10px;}
+    #buildChip{display:none;}
+    #zoneBanner .zb-title{font-size:19px;} #zoneBanner .zb-sub{font-size:9.5px;}
+    #poiPrompt{bottom:calc(66px + var(--sab));font-size:12px;padding:7px 14px 7px 8px;}
+    #dialog{bottom:calc(66px + var(--sab));padding:10px 14px;} #dialog .dlg-text{font-size:11.5px;line-height:1.55;}
+    #hintMove{display:none;}
+    #joyZone{width:128px;height:128px;left:calc(10px + var(--sal));bottom:calc(8px + var(--sab));}
+    #joyBase{width:96px;height:96px;left:12px;bottom:12px;} #joyKnob{width:42px;height:42px;margin:-21px 0 0 -21px;}
+  }
+  @media (max-height:440px){
+    #medal{width:52px;height:52px;} #hudLeft{top:calc(8px + var(--sat));}
+    #minimapBtn{width:84px;height:84px;top:calc(66px + var(--sat));}
+    #hudRight{top:calc(8px + var(--sat));}
+    #hudLeft{left:calc(10px + var(--sal));} #minimapBtn{left:calc(10px + var(--sal));}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="아덴 외성 대도시 · 내성 성채 3D 화면"></div>
+<div id="vignette"></div>
+
+<div id="hudLeft">
+  <div id="medal" aria-hidden="true"><span id="lvBadge">Lv.26</span></div>
+  <div id="vitals">
+    <div id="heroName">순례자 <small>아덴 순례 기사</small></div>
+    <div class="vbar hp"><i></i><span>148 / 148</span></div>
+    <div class="vbar mp"><i></i><span>62 / 62</span></div>
+  </div>
+</div>
+<button id="minimapBtn" type="button" aria-label="아덴 지도 펼치기"><canvas id="minimapCanvas" width="256" height="256"></canvas></button>
+
+<div id="hudRight">
+  <span id="buildChip">건축 모드 · <b>2막 후반 해금</b></span>
+  <button id="btnBgm" class="medalBtn" type="button" aria-label="배경음악 켜기 끄기">배경음악 <b id="bgmState">ON</b></button>
+  <button id="btnCam" class="medalBtn" type="button" aria-label="카메라 시점 전환">시점 <b id="camState">2/3</b></button>
+</div>
+
+<div id="zoneBanner" aria-live="polite"><div class="zb-title">아덴 외성 대도시</div><div class="zb-rule"></div><div class="zb-sub">ARDEN OUTER CITY · ACT II</div></div>
+
+<button id="poiPrompt" type="button"><span class="key">E</span><span id="poiName"></span><small>살펴보기</small></button>
+<div id="dialog"><div class="dlg-name" id="dlgName"></div><div class="dlg-text" id="dlgText"></div></div>
+<div id="hintMove"><b>WASD</b> 이동 · <b>Shift</b> 질주 · <b>드래그</b> 시점 · <b>E</b> 살펴보기 · <b>휠</b> 확대</div>
+
+<div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
+
+<div id="fullMap" role="dialog" aria-label="아덴 전체 지도"><div id="fullMapCard"><h3>아덴 외성 대도시 · 내성 성채</h3><canvas id="fullMapCanvas" width="640" height="640"></canvas><p>지도를 눌러 닫기 · 금색 점 = 살펴볼 곳 · 지도 좌표는 notes/darksalt-world-coords.md 기준</p></div></div>
+
+<div id="boot">
+  <div class="b-icon">Dark Salt · Act II</div>
+  <div class="b-title">아덴 외성 대도시</div>
+  <div class="b-sub">운하 · 시장 거리 · 해자 · 쇠사슬 도개교 · 쇠창살</div>
+  <div class="b-bar"><i id="bootBar"></i></div>
+  <div class="b-note" id="bootNote">다크엔진 성채·도시 · Batch 24·25 실사 .glb 불러오는 중…</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { createArdenWorld, ARDEN_LAYOUT } from './src/act2/arden_scene_darkengine.js';
+import { createArdenAudio } from './src/act2/arden_audio.js';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const probe = { ready: false, mode: 'game', errors: [], frames: 0, info: null };
+window.__ARDEN__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), bootEl = $('boot'), bootBar = $('bootBar'), bootNote = $('bootNote');
+const minimapCanvas = $('minimapCanvas'), minimapBtn = $('minimapBtn');
+const poiPrompt = $('poiPrompt'), poiName = $('poiName'), dialog = $('dialog'), dlgName = $('dlgName'), dlgText = $('dlgText');
+const zoneBanner = $('zoneBanner'), hintMove = $('hintMove'), btnCam = $('btnCam'), camStateEl = $('camState');
+const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState');
+const joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob');
+const fullMap = $('fullMap'), fullMapCanvas = $('fullMapCanvas');
+
+/* ── 렌더러 · 장면 · 카메라 ── */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const DPR_CAP = (innerWidth <= 900) ? 1.35 : 1.6;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.22;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8f7a6a);
+scene.fog = new THREE.FogExp2(0xc8a98c, 0.0029);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.2, 1800);
+
+/* ── 조명 — 황혼 금빛 태양(서남쪽) · 하늘 · 보조광 ── */
+const sun = new THREE.DirectionalLight(0xffd3a2, 4.5);
+sun.position.set(-86, 84, 148);
+sun.target.position.set(0, 2, 46);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.near = 30; sun.shadow.camera.far = 320;
+sun.shadow.camera.left = -84; sun.shadow.camera.right = 84; sun.shadow.camera.top = 78; sun.shadow.camera.bottom = -78;
+sun.shadow.bias = -0.00045; sun.shadow.normalBias = 0.07;
+scene.add(sun); scene.add(sun.target);
+const hemi = new THREE.HemisphereLight(0xa3b9e2, 0x5a4c3a, 1.85);
+scene.add(hemi);
+const fill = new THREE.DirectionalLight(0x8fa6d2, 0.75);
+fill.position.set(70, 42, -60);
+scene.add(fill);
+
+/* ── 월드 ── */
+const world = createArdenWorld({ scene, onProgress: (p) => { bootBar.style.width = Math.round(8 + p * 92) + '%'; } });
+scene.add(world.group);
+const L = ARDEN_LAYOUT;
+
+/* ── 플레이어 (실제 3D 기사 리그 · Mixamo 클립 내장 GLB) ── */
+const player = { x: L.spawn.x, z: L.spawn.z, y: L.groundY, yaw: L.spawn.yaw, speed: 0, onBridge: false, zone: 'outer', moving: false };
+const playerRoot = new THREE.Group(); playerRoot.name = 'ArdenPlayer';
+playerRoot.position.set(player.x, player.y, player.z);
+playerRoot.rotation.y = player.yaw;
+scene.add(playerRoot);
+const heroState = { ok: false, mixer: null, actions: {}, cur: '', model: null, head: null };
+
+function playHero(name, fade = 0.24) {
+  if (!heroState.mixer || !heroState.actions[name] || heroState.cur === name) return;
+  const next = heroState.actions[name];
+  const prev = heroState.actions[heroState.cur];
+  next.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).play();
+  if (prev) prev.crossFadeTo(next, fade, false); else next.fadeIn(0.2);
+  heroState.cur = name;
+}
+
+/* ── 순례 기사 복장 — 리그 뼈 소켓에 절차 의복 메시 부착(바인드 포즈 기준 · bone.attach로 애니메이션 추종) ── */
+function dressHero(model) {
+  model.updateMatrixWorld(true);
+  const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.92, metalness: o.m ?? 0, side: o.side ?? THREE.FrontSide });
+  const mats = {
+    wool: M(0x3a3540), woolIn: M(0x342f39, { side: THREE.DoubleSide }), pants: M(0x3d3a34), linen: M(0xc3b291),
+    leather: M(0x4a3323, { r: 0.8 }), boot: M(0x2a211b, { r: 0.86 }),
+    cloak: M(0x632d28, { r: 0.95, side: THREE.DoubleSide }), metal: M(0xc59a4a, { r: 0.35, m: 0.8 })
+  };
+  const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1);
+  const bp = (n) => {
+    const b = model.getObjectByName(n); if (!b) return new THREE.Vector3();
+    model.updateMatrixWorld(true);
+    const p = new THREE.Vector3().setFromMatrixPosition(b.matrixWorld); model.worldToLocal(p); return p;
+  };
+  const qFromTo = (a, b) => new THREE.Quaternion().setFromUnitVectors(up, b.clone().sub(a).normalize());
+  const addTo = (geo, mat, pos, quat, boneName) => {
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = false;
+    m.position.copy(pos); if (quat) m.quaternion.copy(quat);
+    model.add(m); model.updateMatrixWorld(true);
+    const b = model.getObjectByName(boneName); if (b) b.attach(m);
+    return m;
+  };
+  // ① 튜닉 몸통·자락·허리띠
+  { const g = new THREE.CylinderGeometry(0.205, 0.19, 0.6, 14, 1, false); g.scale(1, 1, 0.74); addTo(g, mats.wool, new THREE.Vector3(0, 1.125, -0.05), null, 'DEF-spine002'); }
+  { const g = new THREE.CylinderGeometry(0.193, 0.258, 0.42, 14, 1, true); g.scale(1, 1, 0.78); addTo(g, mats.woolIn, new THREE.Vector3(0, 0.715, -0.05), null, 'DEF-hips'); }
+  { const g = new THREE.CylinderGeometry(0.208, 0.208, 0.075, 14, 1, true); g.scale(1, 1, 0.8); addTo(g, mats.leather, new THREE.Vector3(0, 0.9, -0.05), null, 'DEF-hips'); }
+  { const g = new THREE.BoxGeometry(0.075, 0.085, 0.035); addTo(g, mats.metal, new THREE.Vector3(0.02, 0.9, 0.108), null, 'DEF-hips'); }
+  { const g = new THREE.TorusGeometry(0.085, 0.02, 6, 12, Math.PI); addTo(g, mats.metal, new THREE.Vector3(0, 1.40, 0.02), new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0)), 'DEF-spine003'); }
+  // ② 소매·어깨 (좌/우 — 비대칭 A포즈 그대로 따라감)
+  for (const s of ['L', 'R']) {
+    const sh = bp('DEF-upper_arm' + s), el = bp('DEF-forearm' + s), ha = bp('DEF-hand' + s);
+    const l1 = sh.distanceTo(el), l2 = el.distanceTo(ha);
+    { const g = new THREE.CylinderGeometry(0.078, 0.064, l1 * 1.0, 10); addTo(g, mats.wool, sh.clone().lerp(el, 0.5), qFromTo(sh, el), 'DEF-upper_arm' + s); }
+    { const g = new THREE.SphereGeometry(0.09, 10, 8); g.scale(1, 0.82, 0.95); addTo(g, mats.wool, sh.clone().add(new THREE.Vector3(0, 0.01, 0)), null, 'DEF-upper_arm' + s); }
+    { const g = new THREE.CylinderGeometry(0.062, 0.05, l2 * 0.72, 10); addTo(g, mats.wool, el.clone().lerp(ha, 0.4), qFromTo(el, ha), 'DEF-forearm' + s); }
+    { const g = new THREE.CylinderGeometry(0.052, 0.05, 0.085, 10); addTo(g, mats.leather, el.clone().lerp(ha, 0.86), qFromTo(el, ha), 'DEF-forearm' + s); }
+    // ③ 바지·장화
+    const hip = bp('DEF-thigh' + s), kn = bp('DEF-shin' + s), an = bp('DEF-foot' + s), toe = bp('DEF-toe' + s);
+    const lt = hip.distanceTo(kn), ls = kn.distanceTo(an);
+    { const g = new THREE.CylinderGeometry(0.104, 0.082, lt * 1.0, 10); addTo(g, mats.pants, hip.clone().lerp(kn, 0.5), qFromTo(hip, kn), 'DEF-thigh' + s); }
+    { const g = new THREE.CylinderGeometry(0.08, 0.062, ls * 0.9, 10); addTo(g, mats.pants, kn.clone().lerp(an, 0.45), qFromTo(kn, an), 'DEF-shin' + s); }
+    { const g = new THREE.CylinderGeometry(0.086, 0.08, 0.26, 10); addTo(g, mats.boot, kn.clone().lerp(an, 0.74), qFromTo(kn, an), 'DEF-shin' + s); }
+    { const dir = new THREE.Vector3(toe.x - an.x, 0, toe.z - an.z); const len = dir.length() * 1.15; dir.normalize();
+      const g = new THREE.BoxGeometry(0.115, 0.09, len); const c = an.clone().lerp(toe, 0.55); c.y = 0.048;
+      addTo(g, mats.boot, c, new THREE.Quaternion().setFromUnitVectors(fwd, dir), 'DEF-foot' + s); }
+  }
+  // ④ 망토 (등 뒤 반원통 · 어깨선 부터 종아리까지)
+  { const g = new THREE.CylinderGeometry(0.30, 0.41, 1.02, 14, 1, true, Math.PI * 0.62, Math.PI * 0.76); addTo(g, mats.cloak, new THREE.Vector3(0, 0.93, -0.06), null, 'DEF-spine003'); }
+  { for (const sx of [-1, 1]) { const g = new THREE.SphereGeometry(0.035, 8, 6); addTo(g, mats.metal, new THREE.Vector3(sx * 0.135, 1.405, 0.085), null, 'DEF-spine003'); } }
+}
+
+async function loadHero() {
+  const loader = new GLTFLoader();
+  try {
+    const gltf = await loader.loadAsync('./assets/models/test/warrior-apose-rigged.glb');
+    const model = gltf.scene;
+    model.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    model.scale.setScalar(1.14);
+    playerRoot.add(model);
+    heroState.model = model;
+    heroState.mixer = new THREE.AnimationMixer(model);
+    for (const nm of ['Idle_Loop', 'Walk_Loop', 'Jog_Fwd_Loop']) {
+      const clip = gltf.animations.find((c) => c.name === nm);
+      if (clip) heroState.actions[nm] = heroState.mixer.clipAction(clip);
+    }
+    heroState.cur = 'Idle_Loop';
+    if (heroState.actions.Idle_Loop) heroState.actions.Idle_Loop.play();
+    heroState.ok = true;
+    window.__ARDEN_HERO_DBG__ = () => {
+      const out = { names: [] }; model.updateMatrixWorld(true);
+      model.traverse((b) => {
+        if (!b.isBone) return;
+        const nm = b.name;
+        if (!/spine|thigh|shin|foot|toe|arm|hand|shoulder|hips|neck|head/i.test(nm)) return;
+        if (/f_|thumb/.test(nm)) return;
+        const p = new THREE.Vector3().setFromMatrixPosition(b.matrixWorld); model.worldToLocal(p);
+        out[nm] = p.toArray().map((v) => +v.toFixed(3));
+      });
+      return out;
+    };
+    // 실사 머리 부착 시도 (DEF-head 뼈 소켓)
+    try {
+      const headGltf = await loader.loadAsync('./assets/models/test/warrior-m-head-sf3d.glb');
+      const bone = model.getObjectByName('DEF-head');
+      if (bone) {
+        const head = headGltf.scene;
+        head.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+        head.scale.setScalar(0.30); head.position.set(0, 0.06, 0); head.rotation.set(0, Math.PI, 0);
+        bone.add(head); heroState.head = head;
+      }
+    } catch (e) { /* 머리 없이도 본체로 진행 */ }
+    try { dressHero(model); } catch (e) { probe.errors.push('dress: ' + String(e && e.message || e)); }
+  } catch (e) { probe.errors.push('hero: ' + String(e && e.message || e)); }
+}
+
+/* ── 오디오 ── */
+const audio = createArdenAudio();
+window.__ARDEN_AUDIO__ = audio;
+
+/* ── 카메라 상태 ── */
+const cam = { yaw: 0.0, pitch: 0.52, dist: 13.5, fov: 44, look: 1.5, mode: 'game', view: 2, tx: 0, ty: 1.6, tz: 0 };
+const VIEWS = {
+  1: { pitch: 0.19, dist: 7.0, fov: 52, look: 1.58, label: '1/3' },
+  2: { pitch: 0.52, dist: 13.5, fov: 44, look: 1.5, label: '2/3' },
+  3: { pitch: 0.84, dist: 27, fov: 38, look: 1.0, label: '3/3' }
+};
+const PRESETS = {
+  front:   { target: [0.5, 9.5, 21.5], yaw: 0.075, pitch: 0.28, dist: 86, fov: 40 },
+  overview:{ target: [0.5, 9.0, 46.0], yaw: 0.0, pitch: 0.70, dist: 165, fov: 38 },
+  gate:    { target: [0.0, 5.6, 24.0], yaw: 0.03, pitch: 0.20, dist: 25, fov: 46 },
+  waterway:{ target: [19.0, 0.9, 27.2], yaw: 0.02, pitch: 0.14, dist: 19, fov: 44 },
+  canal:   { target: [19.0, 1.2, 52.0], yaw: 0.06, pitch: 0.52, dist: 26, fov: 46 },
+  market:  { target: [-13.0, 1.2, 57.0], yaw: 0.30, pitch: 0.76, dist: 27, fov: 42 },
+  bridge:  { target: [19.0, 1.6, 48.0], yaw: 0.90, pitch: 0.30, dist: 14, fov: 48 }
+};
+const presetState = { name: null, target: new THREE.Vector3(), yaw: 0, pitch: 0.4, dist: 50, fov: 42 };
+
+function applyCamera(dt = 0) {
+  if (cam.mode === 'preset') {
+    camera.fov = presetState.fov; camera.updateProjectionMatrix();
+    const cp = Math.cos(presetState.pitch), sp = Math.sin(presetState.pitch);
+    camera.position.set(
+      presetState.target.x + presetState.dist * Math.sin(presetState.yaw) * cp,
+      presetState.target.y + presetState.dist * sp,
+      presetState.target.z + presetState.dist * Math.cos(presetState.yaw) * cp
+    );
+    camera.lookAt(presetState.target);
+    return;
+  }
+  const tgx = player.x, tgy = player.y + cam.look, tgz = player.z;
+  const k = dt > 0 ? Math.min(1, dt * 9) : 1;
+  cam.tx += (tgx - cam.tx) * k; cam.ty += (tgy - cam.ty) * k; cam.tz += (tgz - cam.tz) * k;
+  camera.fov = cam.fov; camera.updateProjectionMatrix();
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  let px = cam.tx + cam.dist * Math.sin(cam.yaw) * cp;
+  let py = cam.ty + cam.dist * sp;
+  let pz = cam.tz + cam.dist * Math.cos(cam.yaw) * cp;
+  if (py < L.groundY + 0.8) py = L.groundY + 0.8;
+  camera.position.set(px, py, pz);
+  camera.lookAt(cam.tx, cam.ty, cam.tz);
+}
+function setView(v) {
+  const id = Number(v); if (!VIEWS[id]) return cam.view;
+  cam.mode = 'game'; cam.view = id; presetState.name = null;
+  const V = VIEWS[id]; cam.pitch = V.pitch; cam.dist = V.dist; cam.fov = V.fov; cam.look = V.look;
+  camStateEl.textContent = V.label;
+  probe.mode = 'game';
+  return id;
+}
+function setPreset(name) {
+  if (name === 'game') { setView(cam.view || 2); return 'game'; }
+  const P = PRESETS[name]; if (!P) return null;
+  cam.mode = 'preset'; presetState.name = name; probe.mode = 'preset:' + name;
+  presetState.target.set(P.target[0], P.target[1], P.target[2]);
+  presetState.yaw = P.yaw; presetState.pitch = P.pitch; presetState.dist = P.dist; presetState.fov = P.fov;
+  return name;
+}
+
+/* ── 입력 ── */
+const keys = new Set();
+const joy = { active: false, dx: 0, dz: 0, pid: null, cx: 0, cy: 0 };
+window.addEventListener('keydown', (e) => {
+  if (['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight'].includes(e.code)) {
+    keys.add(e.code); if (e.code.startsWith('Arrow')) e.preventDefault();
+    firstGesture();
+  }
+  if (e.code === 'KeyE') { firstGesture(); tryInteract(); }
+  if (e.code === 'KeyM') toggleMap();
+  if (e.code === 'KeyV') setView(cam.view >= 3 ? 1 : cam.view + 1);
+  if (/^Digit[123]$/.test(e.code)) setView(Number(e.code.slice(5)));
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+/* 카메라 360° 드래그 · 휠 · 핀치 */
+const canvas = renderer.domElement;
+const pointers = new Map(); let pinch = 0;
+canvas.addEventListener('pointerdown', (ev) => {
+  pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  try { canvas.setPointerCapture(ev.pointerId); } catch (e) { /* noop */ }
+  if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+  firstGesture();
+});
+canvas.addEventListener('pointermove', (ev) => {
+  const p = pointers.get(ev.pointerId); if (!p) return;
+  const dx = ev.clientX - p.x, dy = ev.clientY - p.y; p.x = ev.clientX; p.y = ev.clientY;
+  if (pointers.size === 1) {
+    if (cam.mode === 'preset') { // 프리셋에서 드래그 → 게임 카메라로 복귀하지 않고 프리셋 궤도 회전
+      presetState.yaw -= dx * 0.0042; presetState.pitch = Math.max(0.05, Math.min(1.3, presetState.pitch + dy * 0.003));
+    } else {
+      cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.07, Math.min(1.28, cam.pitch + dy * 0.0032));
+    }
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()]; const nd = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinch > 0) {
+      const f = pinch / nd;
+      if (cam.mode === 'preset') presetState.dist = Math.max(6, Math.min(160, presetState.dist * f));
+      else cam.dist = Math.max(5, Math.min(44, cam.dist * f));
+    }
+    pinch = nd;
+  }
+});
+const endPtr = (ev) => { pointers.delete(ev.pointerId); pinch = 0; };
+canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
+canvas.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  if (cam.mode === 'preset') presetState.dist = Math.max(6, Math.min(180, presetState.dist * (1 + ev.deltaY * 0.0009)));
+  else cam.dist = Math.max(5, Math.min(44, cam.dist * (1 + ev.deltaY * 0.0009)));
+}, { passive: false });
+
+/* 조이스틱 */
+function updateJoy(e) {
+  const rect = joyBase.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  let dx = e.clientX - cx, dy = e.clientY - cy;
+  const max = rect.width * 0.42; const len = Math.hypot(dx, dy);
+  if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+  joy.dx = dx / max; joy.dz = -dy / max;
+  joyKnob.style.transform = `translate(${dx.toFixed(1)}px,${dy.toFixed(1)}px)`;
+}
+joyZone.addEventListener('pointerdown', (e) => {
+  joy.active = true; joy.pid = e.pointerId; try { joyZone.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+  updateJoy(e); firstGesture(); e.preventDefault();
+});
+joyZone.addEventListener('pointermove', (e) => { if (joy.active && e.pointerId === joy.pid) { updateJoy(e); e.preventDefault(); } });
+function joyEnd(e) { if (e.pointerId === joy.pid) { joy.active = false; joy.dx = 0; joy.dz = 0; joyKnob.style.transform = 'translate(0px,0px)'; } }
+joyZone.addEventListener('pointerup', joyEnd); joyZone.addEventListener('pointercancel', joyEnd);
+
+/* HUD 버튼 */
+btnCam.addEventListener('click', () => { setView(cam.view >= 3 ? 1 : cam.view + 1); });
+btnBgm.addEventListener('click', () => {
+  const on = audio.toggle(); bgmStateEl.textContent = on ? 'ON' : 'OFF'; btnBgm.classList.toggle('off', !on);
+  firstGesture();
+});
+minimapBtn.addEventListener('click', toggleMap);
+fullMap.addEventListener('click', toggleMap);
+let mapOpen = false;
+function toggleMap() { mapOpen = !mapOpen; fullMap.classList.toggle('show', mapOpen); if (mapOpen) drawFullMap(); }
+poiPrompt.addEventListener('click', () => tryInteract());
+
+let gestureDone = false;
+function firstGesture() {
+  if (gestureDone) return; gestureDone = true;
+  audio.start();
+  setTimeout(() => hintMove.classList.add('fade'), 9000);
+}
+
+/* ── 충돌 · 지면 ── */
+const PR = 0.42;
+function blocked(x, z) {
+  for (const c of world.colliders) {
+    if (x > c.x1 - PR && x < c.x2 + PR && z > c.z1 - PR && z < c.z2 + PR) return true;
+  }
+  return false;
+}
+function groundAt(x, z) {
+  for (const bz of L.bridges) {
+    if (Math.abs(z - bz) < 1.35 && x > 15.3 && x < 22.7) {
+      const t = (x - 19) / 3.5;
+      return L.groundY + 0.86 * Math.max(0, 1 - t * t);
+    }
+  }
+  return L.groundY;
+}
+
+/* ── 상호작용 ── */
+let activePoi = null; let dlgTimer = 0;
+function nearestPoi() {
+  let best = null, bd = 1e9;
+  for (const p of world.pois) {
+    const d = Math.hypot(player.x - p.x, player.z - p.z);
+    if (d < p.r && d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+function tryInteract() {
+  if (!activePoi) return false;
+  dlgName.textContent = activePoi.name;
+  dlgText.textContent = activePoi.text;
+  dialog.classList.add('show');
+  poiPrompt.classList.remove('show');
+  clearTimeout(dlgTimer);
+  dlgTimer = setTimeout(() => { dialog.classList.remove('show'); }, 4800);
+  audio.sfx('interact');
+  probe.lastPoi = activePoi.id;
+  return true;
+}
+window.__ARDEN_INTERACT__ = () => tryInteract();
+
+/* ── 구역 · 배너 ── */
+let bannerTimer = 0;
+function showZoneBanner(zone) {
+  zoneBanner.querySelector('.zb-title').textContent = zone === 'inner' ? '아덴 내성 성채' : '아덴 외성 대도시';
+  zoneBanner.querySelector('.zb-sub').textContent = zone === 'inner' ? 'ARDEN CITADEL · ACT II' : 'ARDEN OUTER CITY · ACT II';
+  zoneBanner.classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => zoneBanner.classList.remove('show'), 2600);
+}
+function updateZone() {
+  const z = player.z <= 35.4 ? 'inner' : 'outer';
+  if (z !== player.zone) {
+    player.zone = z; audio.setZone(z); showZoneBanner(z); audio.sfx('zone'); probe.zoneChanges = (probe.zoneChanges || 0) + 1;
+  }
+}
+
+/* ── 미니맵 ── */
+const MM = { cx: 0, cz: 60, s: 256 / 124 };
+function w2m(x, z) { return [128 + (x - MM.cx) * MM.s, 128 + (z - MM.cz) * MM.s]; }
+function drawMinimap() {
+  const ctx = minimapCanvas.getContext('2d'); const W = 256;
+  ctx.clearRect(0, 0, W, W);
+  ctx.fillStyle = 'rgba(18,14,10,0.92)'; ctx.fillRect(0, 0, W, W);
+  // 해자
+  ctx.fillStyle = '#274655'; let r = w2m(-41, 35.6), r0 = w2m(-56, 14);
+  ctx.fillRect(0, 0, 14, 14);
+  ctx.fillRect(r[0], 0, (41 - 0) * MM.s, r[1]);
+  // 성채 섬 · 벽
+  ctx.fillStyle = '#5c5647'; ctx.fillRect(w2m(-30.5, 0)[0], 0, 61 * MM.s, (25.5 - 0) * MM.s);
+  ctx.fillStyle = '#9a8f78'; ctx.fillRect(w2m(-26, 0)[0], 0, 52 * MM.s, 21 * MM.s);
+  ctx.fillStyle = '#c4b592'; ctx.fillRect(w2m(-6, 17)[0], 17 * MM.s, 12 * MM.s, 7 * MM.s);
+  // 외성 도시 바닥
+  ctx.fillStyle = '#40362a'; ctx.fillRect(w2m(-56, 35.6)[0], w2m(0, 35.6)[1], 112 * MM.s, (102 - 35.6) * MM.s);
+  // 운하
+  ctx.fillStyle = '#35607a'; ctx.fillRect(w2m(15.9, 35.6)[0], w2m(0, 35.6)[1], 6.2 * MM.s, (102 - 35.6) * MM.s);
+  // 도로
+  ctx.fillStyle = '#6d6150'; ctx.fillRect(w2m(-3.3, 35.9)[0], w2m(0, 35.9)[1], 6.6 * MM.s, (102 - 35.9) * MM.s);
+  for (const bz of L.bridges) ctx.fillRect(w2m(-56, bz - 2.2)[0], w2m(0, bz - 2.2)[1], 112 * MM.s, 4.4 * MM.s);
+  // 광장
+  ctx.fillStyle = '#6f6657'; ctx.fillRect(w2m(L.plaza.x - L.plaza.w / 2, L.plaza.z - L.plaza.d / 2)[0], w2m(0, L.plaza.z - L.plaza.d / 2)[1], L.plaza.w * MM.s, L.plaza.d * MM.s);
+  // 가옥
+  ctx.fillStyle = '#7b6042';
+  for (const h of world.houses) {
+    const p = w2m(h.x1, h.z1); ctx.fillRect(p[0], p[1], (h.x2 - h.x1) * MM.s, (h.z2 - h.z1) * MM.s);
+  }
+  // 다리
+  ctx.fillStyle = '#c9a45c';
+  for (const bz of L.bridges) ctx.fillRect(w2m(15.4, bz - 1.3)[0], w2m(0, bz - 1.3)[1], 7.2 * MM.s, 2.6 * MM.s);
+  // POI
+  for (const p of world.pois) {
+    const q = w2m(p.x, p.z); ctx.beginPath(); ctx.arc(q[0], q[1], 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffdc8a'; ctx.fill();
+  }
+  // 시야 부채 (카메라 방향)
+  const pp = w2m(player.x, player.z);
+  const cyaw = cam.mode === 'preset' ? presetState.yaw : cam.yaw;
+  ctx.save(); ctx.translate(pp[0], pp[1]);
+  ctx.rotate(-cyaw);  // 카메라 뒤쪽(yaw) → 화면 위(−Z) 기준
+  const grd = ctx.createLinearGradient(0, 0, 0, -30); grd.addColorStop(0, 'rgba(255,226,164,.34)'); grd.addColorStop(1, 'rgba(255,226,164,0)');
+  ctx.fillStyle = grd; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-15, -30); ctx.lineTo(15, -30); ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // 플레이어 점
+  ctx.beginPath(); ctx.arc(pp[0], pp[1], 5.4, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffe6b0'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#3a2408'; ctx.stroke();
+  // 북쪽 표시 (작은 눈금만)
+  ctx.fillStyle = 'rgba(236,199,131,.85)'; ctx.font = '700 15px "Noto Serif KR", serif'; ctx.textAlign = 'center';
+  ctx.fillText('N', W / 2, 17);
+}
+function drawFullMap() {
+  const ctx = fullMapCanvas.getContext('2d'); const W = 640;
+  ctx.clearRect(0, 0, W, W);
+  ctx.fillStyle = '#140f0b'; ctx.fillRect(0, 0, W, W);
+  const s = W / 130, ox = W / 2, oz = 58; // world x ±65 → 640, z 58 중심
+  const P = (x, z) => [ox + x * s, ox + (z - oz) * s];
+  // 해자 밴드
+  ctx.fillStyle = '#23414f';
+  let p = P(-41, 35.6); ctx.fillRect(p[0], 0, 82 * s, p[1]);
+  // 성채 섬
+  ctx.fillStyle = '#4f4a3d'; ctx.fillRect(P(-30.5, 0)[0], 0, 61 * s, 25.5 * s);
+  ctx.fillStyle = '#8d8370'; ctx.fillRect(P(-26, 0)[0], 0, 52 * s, 21 * s);
+  ctx.fillStyle = '#c2b38f'; ctx.fillRect(P(-6, 17)[0], 17 * s, 12 * s, 7 * s);
+  // 도시
+  ctx.fillStyle = '#3a3127'; ctx.fillRect(P(-56, 35.6)[0], P(0, 35.6)[1], 112 * s, (102 - 35.6) * s);
+  // 운하
+  ctx.fillStyle = '#35607a'; ctx.fillRect(P(15.9, 35.6)[0], P(0, 35.6)[1], 6.2 * s, (102 - 35.6) * s);
+  // 도로·광장
+  ctx.fillStyle = '#6a5e4d'; ctx.fillRect(P(-3.3, 35.9)[0], P(0, 35.9)[1], 6.6 * s, (102 - 35.9) * s);
+  for (const bz of L.bridges) ctx.fillRect(P(-56, bz - 2.2)[0], P(0, bz - 2.2)[1], 112 * s, 4.4 * s);
+  ctx.fillRect(P(L.plaza.x - L.plaza.w / 2, L.plaza.z - L.plaza.d / 2)[0], P(0, L.plaza.z - L.plaza.d / 2)[1], L.plaza.w * s, L.plaza.d * s);
+  // 가옥
+  ctx.fillStyle = '#7b6042';
+  for (const h of world.houses) { const q = P(h.x1, h.z1); ctx.fillRect(q[0], q[1], (h.x2 - h.x1) * s, (h.z2 - h.z1) * s); }
+  // 다리
+  ctx.fillStyle = '#c9a45c'; for (const bz of L.bridges) ctx.fillRect(P(15.4, bz - 1.3)[0], P(0, bz - 1.3)[1], 7.2 * s, 2.6 * s);
+  // 라벨·POI
+  ctx.font = '700 14px "Noto Serif KR", "Noto Sans KR", sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  const labels = [['아덴 내성 성채', 0, 9, '#ffe6b4'], ['해자 · 도개교', 0, 30.5, '#a9c6d8'], ['쇠창살', 21.5, 26.5, '#ffd28a'], ['운하', 19.5, 76, '#a9c6d8'], ['시장 광장', -13, 58, '#ffe6b4'], ['여관 «황금 사자»', 29, 55.2, '#ffe6b4'], ['대장간', -17.4, 71.5, '#ffcf9a'], ['남문', 0, 105.5, '#d8c8a6']];
+  for (const [t, x, z, c] of labels) {
+    const q = P(x, z); ctx.fillStyle = c; ctx.textAlign = 'center';
+    ctx.fillText(t, q[0], q[1]);
+  }
+  for (const pn of world.pois) {
+    const q = P(pn.x, pn.z); ctx.beginPath(); ctx.arc(q[0], q[1], 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffdc8a'; ctx.fill(); ctx.lineWidth = 1.5; ctx.strokeStyle = '#3a2408'; ctx.stroke();
+  }
+  const pp = P(player.x, player.z); ctx.beginPath(); ctx.arc(pp[0], pp[1], 6.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff1cf'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = '#8a5b1c'; ctx.stroke();
+}
+
+/* ── 시뮬레이션 스텝 ── */
+let simTime = 0;
+function inputVector() {
+  let ix = 0, iz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  if (joy.active) { ix += joy.dx; iz += joy.dz; }
+  const len = Math.hypot(ix, iz); if (len > 1) { ix /= len; iz /= len; }
+  return [ix, iz];
+}
+function simulate(dt) {
+  const d = Math.min(0.08, Math.max(0, dt));
+  simTime += d;
+  // 카메라 기준 이동 (프리셋 모드에서는 플레이어 고정 시점 무관)
+  const [ix, iz] = inputVector();
+  const yaw = cam.mode === 'preset' ? presetState.yaw : cam.yaw;
+  const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+  const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+  let mx = rx * ix + fx * iz, mz = rz * ix + fz * iz;
+  const ml = Math.hypot(mx, mz);
+  player.moving = ml > 0.08;
+  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || (joy.active && ml > 0.92);
+  const maxSpeed = sprint ? 6.6 : 4.2;
+  if (ml > 0.08) {
+    const spd = maxSpeed * Math.min(1, ml);
+    const dx = (mx / ml) * spd * d, dz = (mz / ml) * spd * d;
+    const nx = player.x + dx; if (!blocked(nx, player.z)) player.x = nx;
+    const nz = player.z + dz; if (!blocked(player.x, nz)) player.z = nz;
+    player.x = Math.max(-60, Math.min(60, player.x)); player.z = Math.max(18, Math.min(103, player.z));
+    player.yaw = Math.atan2(mx, mz); player.speed = spd;
+  } else { player.speed = 0; }
+  const gy = groundAt(player.x, player.z);
+  player.y += (gy - player.y) * Math.min(1, d * 12);
+  playerRoot.position.set(player.x, player.y, player.z);
+  playerRoot.rotation.y = player.yaw;
+  // 영웅 애니메이션
+  if (heroState.ok) {
+    if (player.moving) playHero(player.speed > 5.0 ? 'Jog_Fwd_Loop' : 'Walk_Loop');
+    else playHero('Idle_Loop');
+    heroState.mixer.update(d);
+  }
+  updateZone();
+  world.update(d);
+  audio.update && audio.update(d);
+  if (cam.mode === 'game') applyCamera(d);
+  // 상호작용 감지
+  const p = nearestPoi();
+  if (p !== activePoi) {
+    activePoi = p;
+    if (p) { poiName.textContent = p.name; poiPrompt.classList.add('show'); }
+    else poiPrompt.classList.remove('show');
+  }
+}
+function renderFrame() { applyCamera(0); renderer.render(scene, camera); probe.frames += 1; }
+function stepOnce(dt, render = true) { simulate(dt); if (render) renderFrame(); drawMinimap(); }
+
+/* ── QA · 프리셋 API ── */
+window.__ARDEN_SET_CAM__ = (name) => {
+  if (['1', '2', '3', 'game'].includes(String(name))) { setView(name === 'game' ? cam.view : Number(name)); }
+  else { const r = setPreset(String(name)); if (r === null) return null; }
+  renderFrame(); return probe.mode;
+};
+window.__ARDEN_STEP__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); renderFrame(); drawMinimap(); return probe.frames; };
+window.__ARDEN_SIM__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); drawMinimap(); return { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), moving: player.moving, speed: player.speed }; };
+window.__ARDEN_TELEPORT__ = (x, z, yaw) => { player.x = x; player.z = z; if (yaw !== undefined) player.yaw = yaw; player.y = groundAt(x, z); playerRoot.position.set(player.x, player.y, player.z); updateZone(); drawMinimap(); return { x: player.x, z: player.z }; };
+window.__ARDEN_ORBIT__ = (dx, dy) => { cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.07, Math.min(1.28, cam.pitch + dy * 0.0032)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3) }; };
+window.__ARDEN_VIEW__ = () => ({ camMode: cam.mode, view: cam.view, yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: cam.dist, fov: cam.fov, pos: camera.position.toArray().map((v) => +v.toFixed(2)) });
+window.__ARDEN_INFO__ = () => ({
+  ready: probe.ready, mode: probe.mode, frames: probe.frames, errors: probe.errors.slice(0, 12),
+  player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), zone: player.zone, moving: player.moving, speed: player.speed, heroOk: heroState.ok, heroClip: heroState.cur, head: !!heroState.head },
+  camera: { mode: cam.mode, view: cam.view, preset: presetState.name, yaw: cam.mode === 'preset' ? +presetState.yaw.toFixed(3) : +cam.yaw.toFixed(3), pos: camera.position.toArray().map((v) => +v.toFixed(2)) },
+  activePoi: activePoi ? activePoi.id : null, dialogOpen: dialog.classList.contains('show'), lastPoi: probe.lastPoi || null,
+  poCount: world.pois.length, colliders: world.colliders.length, houses: world.houses.length,
+  audio: audio.getState(),
+  ui: {
+    combatButtons: document.querySelectorAll('[data-combat], #attackBtn, #skillWheel').length,
+    minimapVisible: !!(minimapBtn.offsetWidth > 0), minimapSize: [minimapBtn.offsetWidth, minimapBtn.offsetHeight],
+    buildChip: $('buildChip').textContent, hudRight: document.querySelectorAll('#hudRight .medalBtn').length,
+    scrollW: document.documentElement.scrollWidth, innerW: innerWidth, innerH: innerHeight
+  },
+  stats: world.getStats()
+});
+
+/* ── 리사이즈 ── */
+window.addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+});
+
+/* ── 부팅 ── */
+(async () => {
+  await world.ready;
+  await loadHero();
+  // 조이스틱 표시: 터치 기기 또는 좁은 화면
+  const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
+  if (compact) joyZone.classList.add('on');
+  // 시작 카메라
+  const camParam = params.get('cam');
+  if (camParam) {
+    if (['1', '2', '3'].includes(camParam)) setView(Number(camParam)); else setPreset(camParam);
+  } else { setView(2); cam.yaw = 0.0; }
+  if (params.get('pos')) { const [px, pz] = params.get('pos').split(',').map(Number); window.__ARDEN_TELEPORT__(px, pz); }
+  cam.tx = player.x; cam.ty = player.y + cam.look; cam.tz = player.z;
+  simulate(0.0001); renderFrame(); drawMinimap();
+  probe.ready = true; probe.info = window.__ARDEN_INFO__();
+  bootBar.style.width = '100%';
+  bootEl.classList.add('hide'); setTimeout(() => { bootEl.style.display = 'none'; }, 650);
+  // 첫 입장 배너 (캡처용 clean=1 이면 생략)
+  if (!params.has('clean')) setTimeout(() => showZoneBanner(player.zone), 400);
+  else { hintMove.style.display = 'none'; }
+
+  if (!manual) {
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+      simulate(dt); renderFrame(); if ((probe.frames % 6) === 0) drawMinimap();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
