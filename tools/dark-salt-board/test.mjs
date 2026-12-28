@@ -143,10 +143,41 @@ test('변경 목록 누락과 조회 중 커밋 변경 거절',async()=>{
 });
 test('최종 승인 직전에 파일 재대조',async()=>{
  let board=locked,paths=['src/game/a'];
- const store={read:async()=>({board}),inspect:async()=>({head,paths}),write:async(_,s)=>{board=JSON.parse(s)}};
+ const store={read:async()=>({board}),inspect:async()=>({head,paths,base:head,digest:'c'.repeat(64)}),write:async(_,s)=>{board=JSON.parse(s)}};
  await submit(store,B,send);
  paths=['src/game/b'];
  await assert.rejects(submit(store,D,approve,key),/변경 목록/);
  paths=['src/game/a'];await submit(store,D,approve,key);
  assert.equal(board.tasks[0].status,'done');
+});
+
+import {engines,groupHistory,classify} from './engines.mjs';
+const replies=JSON.parse(readFileSync(new URL('confirmations.json',import.meta.url)));
+test('엔진별 이력 집계 및 역할 분리',()=>{
+ const rows=groupHistory(history,replies);
+ assert.equal(rows.length,history.length);
+ for(const x of rows)assert.ok(Object.hasOwn(engines,x.engine));
+ const x=rows.find(x=>x.pr===839);
+ assert.equal(x.engine,'ai');assert.equal(x.developer,'GEMINI');assert.equal(x.owner,'CHOCO');
+ assert.match(x.roles,/MUSE/);
+ assert.equal(rows.find(t=>t.pr===895).engine,'integration');
+ assert.equal(rows.find(t=>t.pr===759).engine,'cinema');
+ assert.equal(rows.find(t=>t.pr===509).engine,'core');
+ assert.equal(groupHistory([{...history.find(t=>t.pr===839),head}],replies)[0].developer,undefined);
+});
+test('엔진 선택에 관계없이 파일 잠금은 전체 적용',()=>{
+ const added=change(locked,A,{...add,engine:'cinema',title:'영상 컷신 검사'});
+ assert.equal(classify(added.tasks[1]),'cinema');
+ assert.throws(()=>change(added,A,{...claim,id:2}),/겹칩니다/);
+ assert.throws(()=>change(start,A,{...add,engine:'constructor'}),/분류/);
+});
+test('동일 HEAD·경로에서도 기준 커밋과 파일 변경을 확인',async()=>{
+ let board=locked,base='b'.repeat(40),blob='1'.repeat(40);
+ const lookup=async p=>p.endsWith('/895')?{...meta,number:895,changed_files:1,base:{...meta.base,sha:base}}:[{filename:'src/game/x',sha:blob,status:'modified'}];
+ const store={read:async()=>({board}),inspect:n=>inspectPR(n,lookup),write:async(_,s)=>{board=JSON.parse(s)}};
+ await submit(store,B,send);
+ base='c'.repeat(40);await assert.rejects(submit(store,D,approve,key),/기준 커밋/);
+ base='b'.repeat(40);blob='2'.repeat(40);
+ await assert.rejects(submit(store,D,approve,key),/기준 커밋/);
+ assert.equal(board.tasks[0].status,'review');
 });

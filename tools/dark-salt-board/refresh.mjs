@@ -43,4 +43,8 @@ const rows=[...byPR.values()].sort((a,b)=>b.date.localeCompare(a.date));
 const temp=new URL('history.tmp',import.meta.url);
 await writeFile(temp,'[\n'+rows.map(x=>JSON.stringify(x)).join(',\n')+'\n]\n');
 await rename(temp,path);
+if(!args.length){
+  const main=(await gh(repo+'/branches/main')).commit.sha;
+  await writeFile(new URL('snapshot.json',import.meta.url),JSON.stringify({main,at:new Date().toISOString()})+'\n');
+}
 console.log('이력 갱신',rows.length);

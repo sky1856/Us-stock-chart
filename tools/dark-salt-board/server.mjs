@@ -1,3 +1,4 @@
+import {engines,classify,groupHistory} from './engines.mjs';
 import {keyPath} from './dot-key.mjs';
 import {generateKeyPairSync} from 'node:crypto';
 import {gh,inspectPR} from './github.mjs';
@@ -10,7 +11,9 @@ const port=Number(process.env.PORT||4781);
 const host='127.0.0.1:'+port;
 const html=await readFile(new URL('index.html',import.meta.url));
 const endpoint='repos/sky1856/Us-stock-chart/contents/'+file;
-const history=JSON.parse(await readFile(new URL('history.json',import.meta.url),'utf8'));
+const load=async file=>JSON.parse(await readFile(new URL(file,import.meta.url),'utf8'));
+const snapshot=await load('snapshot.json');
+const history=groupHistory(await load('history.json'),await load('confirmations.json'));
 if(!Array.isArray(history)||!history.length)throw Error('개발 이력 누락');
 const actor=identity(demo?'demo':(await gh('user')).login,process.argv[2]);
 let data=empty();
@@ -23,7 +26,7 @@ const trusted=demo?data.dotPublicKey:await readFile(new URL('dot-public.pem',imp
   throw e;
 });
 const store=demo?{
-  async inspect(pr,t){return {head:pr.toString(16).padStart(40,'0'),paths:t.paths};},
+  async inspect(pr,t){return {head:pr.toString(16).padStart(40,'0'),paths:t.paths,base:'b'.repeat(40),digest:'d'.repeat(64)};},
   async read(){return {board:data,sha:data.revision};},
   async write(sha,content){
     if(sha!==data.revision)throw new Error('다른 작업자가 먼저 저장했습니다.');
@@ -73,6 +76,6 @@ createServer(async(req,res)=>{
       }
       board=await submit(store,actor,command,privateKey,history);
     }else return send(403,{});
-    send(200,{actor,board:checkBoard(board),demo,reviewer:!!privateKey&&!!board.dotPublicKey});
+    send(200,{actor,snapshot,board:checkBoard(board),engines,groups:board.tasks.map(classify),demo,reviewer:!!privateKey&&!!board.dotPublicKey});
   }catch(e){send(409,{error:e.message});}
 }).listen(port,'127.0.0.1',()=>console.log(actor,'http://'+host,demo?'DEMO':'GitHub'));

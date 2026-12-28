@@ -11,12 +11,13 @@ select{color:inherit;background:#1b2634;padding:11px;border:1px solid #344353;bo
 #archive input{flex:1 1 240px;min-width:0}
 </style>
 <main><header><div><small>DARK SALT / ENGINEERING</small><h1>개발 보드</h1></div><nav><span id="who"></span><button id="reload">새로고침</button></nav></header>
-<form id="add"><input required name="title" maxlength="100" placeholder="개발 항목" aria-label="개발 항목"><input required name="paths" placeholder="수정 파일 또는 폴더 경로 · 쉼표로 구분" aria-label="수정 경로"><input name="reason" maxlength="240" placeholder="기존 작업과 겹칠 때 변경 사유" aria-label="변경 사유"><button type="button" id="compare">중복 확인</button><button class="primary">+ 목록 추가</button></form>
+<nav id="pick"><label for="engine">엔진 및 분야</label><select id="engine"><option value="">전체 보기</option></select><small id="count"></small></nav>
+<form id="add"><select name="engine" aria-label="등록할 엔진"><option value="">경로로 자동 분류</option></select><input required name="title" maxlength="100" placeholder="개발 항목" aria-label="개발 항목"><input required name="paths" placeholder="수정 파일 또는 폴더 경로 · 쉼표로 구분" aria-label="수정 경로"><input name="reason" maxlength="240" placeholder="기존 작업과 겹칠 때 변경 사유" aria-label="변경 사유"><button type="button" id="compare">중복 확인</button><button class="primary">+ 목록 추가</button></form>
 <div id="hits" aria-live="polite"></div><div id="message" role="status"></div><section id="board"></section>
 <footer id="foot"></footer>
-<div id="archive"><h2>개발 이력 <b id="total"></b></h2>
-<p>과거 병합과 모듈 검수는 닷의 보드 최종 승인과 구분합니다. 담당자는 브랜치 표기 기준입니다.</p>
-<nav><input id="search" type="search" placeholder="제목, 파일 경로, 담당자, PR 번호, 커밋 검색" aria-label="개발 이력 검색">
+<div id="archive"><h2>엔진별 개발 이력 <b id="total"></b></h2>
+<p id="snapshot"></p><p>과거 병합과 모듈 검수는 닷의 보드 최종 승인과 구분합니다. 회신 확인 전에는 개발자 대신 브랜치 이름을 표시합니다.</p>
+<nav><select id="owner" aria-label="개발자 또는 브랜치"><option value="">전체 개발자 및 브랜치</option></select><input id="search" type="search" placeholder="제목, 파일 경로, 담당자, PR 번호, 커밋 검색" aria-label="개발 이력 검색">
 <select id="filter" aria-label="상태 필터"><option value="">전체 이력</option><option value="merged">본편 병합</option><option value="module">모듈 검수 통과</option><option value="done">닷 최종 승인</option><option value="pending">미병합 참고</option></select></nav>
 <div id="results"></div><button id="more">더 보기</button></div></main>
 <dialog><h3 id="caption"></h3><form id="details"><input name="pr" type="number" min="1" placeholder="PR 번호" aria-label="PR 번호"><input name="memo" required maxlength="240" placeholder="작업 결과 또는 검토 의견" aria-label="의견"><button type="button" id="cancel">취소</button><button class="primary">확인</button></form></dialog>
@@ -29,26 +30,41 @@ function link(url,label){
  const a=node('a',label);a.href=url;a.target='_blank';a.rel='noopener';return a;
 }
 const repo='https://github.com/sky1856/Us-stock-chart';
+let catalog={},lastBoard;
+const engineName=x=>catalog[x.engine]||'분류 확인 필요';
+const chosen=x=>!$('#engine').value||$('#engine').value===x.engine;
+function options(select,entries){
+ const old=select.value;
+ select.options.length=1;
+ for(const [id,name] of entries)select.add(new Option(name,id));
+ select.value=old;
+}
 function renderHistory(){
+ if(!lastBoard)return;
+ const by=$('#owner').value;
+
  const query=$('#search').value.toLowerCase().trim(),state=$('#filter').value;
  const rows=[...finished,...archive.filter(x=>!finished.some(t=>t.pr===x.pr))].filter(x=>
-   (!state||x.status===state)&&[x.title,x.owner,'#'+x.pr,x.head,...x.paths].join(' ').toLowerCase().includes(query));
+   chosen(x)&&(!by||x.developer===by||x.owner===by)&&(!state||x.status===state)&&[x.title,x.owner,x.developer,x.roles,x.result,engineName(x),'#'+x.pr,x.head,...x.paths].join(' ').toLowerCase().includes(query));
  $('#total').textContent=rows.length+'건';
+ $('#count').textContent='이력 '+rows.length+'건 · 본편 병합 '+rows.filter(x=>x.status==='merged').length+'건 · 닷 승인 '+rows.filter(x=>x.status==='done').length+'건';
  const results=$('#results');results.replaceChildren();
  for(const x of rows.slice(0,limit)){
   const d=node('details',''),summary=node('summary','#'+x.pr+'  '+x.title);
-  summary.append(node('small',labels[x.status]+' · '+x.owner+' · '+new Date(x.date).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})));
+  summary.append(node('small',engineName(x)+' · '+labels[x.status]+' · '+(x.developer?'개발 '+x.developer:'브랜치 '+x.owner)+' · '+new Date(x.date).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul'})));
   d.append(summary,link(repo+'/pull/'+x.pr,'PR #'+x.pr),node('span',' · '),link(repo+'/commit/'+x.head,x.head.slice(0,12)));
   d.append(node('p',x.result||'테스트 결과와 닷 승인 여부는 원본 PR에서 확인하세요.'));
+  if(x.roles)d.append(node('p',x.roles));
+  if(x.source)d.append(link(x.source,'담당자 회신 · 브랜치 '+x.owner));
   if(x.url)d.append(link(x.url,'닷 검수 기록'));
   for(const path of x.paths)d.append(node('p',path));
   results.append(d);
  }
  $('#more').hidden=rows.length<=limit;
 }
-for(const selector of ['#search','#filter'])$(selector).oninput=()=>{limit=15;renderHistory()};
+for(const selector of ['#search','#filter','#owner'])$(selector).oninput=()=>{limit=15;renderHistory()};
 $('#more').onclick=()=>{limit+=15;renderHistory()};
-fetch('/history').then(r=>r.json()).then(data=>{archive=data;renderHistory()}).catch(()=>{$('#total').textContent='불러오기 실패'});
+fetch('/history').then(r=>r.json()).then(data=>{archive=data;if(lastBoard)draw(lastBoard)}).catch(()=>{$('#total').textContent='불러오기 실패'});
 $('#compare').onclick=async()=>{
  const box=$('#hits');box.replaceChildren();
  try{
@@ -62,19 +78,30 @@ $('#compare').onclick=async()=>{
 $('#add').oninput=()=>$('#hits').replaceChildren();
 
 const states=[['open','등록','#9eb7da'],['locked','개발 중','#ffbe80'],['review','닷 검수 대기','#b8a4ff'],['done','승인 완료','#79e3c7']];
-function draw({board,actor,demo,reviewer}){
+$('#engine').onchange=()=>{limit=15;if(lastBoard)draw(lastBoard)};
+function draw(data){
+ lastBoard=data;catalog=data.engines;
+ const {actor,demo,reviewer}=data;
+ const board={...data.board,tasks:data.board.tasks.map((t,i)=>({...t,engine:data.groups[i]}))};
+ options($('#engine'),Object.entries(catalog));
+ options($('#add').elements.engine,Object.entries(catalog));
+ const people=new Set([...archive,...board.tasks].flatMap(t=>[t.developer,t.owner]).filter(Boolean));
+ $('#snapshot').textContent='수집 기준 '+data.snapshot.at+' · main '+data.snapshot.main.slice(0,8)+' · 미등록 선점은 GitHub 협업 스레드에서 확인하세요.';
+ options($('#owner'),[...people].sort().map(x=>[x,x]));
+
  $('#who').textContent=(demo?'연습용 · ':'')+actor;
  $('#foot').textContent='버전 '+board.revision+' · 검수 중에도 잠금 유지 · 승인 후 잠금 해제 · 30초마다 갱신'+(!board.dotPublicKey?' · 닷 승인 키 등록 대기':'');
  const done=board.tasks.filter(t=>t.status==='done').map(t=>({...t,date:t.updated,paths:t.files||t.paths,result:t.result+' · '+t.review.note})).reverse();
- if(JSON.stringify(done)!==JSON.stringify(finished)){finished=done;renderHistory()}
+ finished=done;renderHistory()
  $('#board').replaceChildren();
  for(const [key,label,tone] of states){
-  const list=board.tasks.filter(t=>t.status===key).reverse(),col=node('article',''),h=node('h2',label);
+  const list=board.tasks.filter(t=>t.status===key&&chosen(t)).reverse(),col=node('article',''),h=node('h2',label);
   col.style.setProperty('--tone',tone);h.append(node('b',list.length));col.append(h);
   if(!list.length)col.append(node('em','등록된 항목이 없습니다.'));
   for(const t of list){
    const c=node('div','');c.className='card';
    c.append(node('small','#'+t.id+' · '+(t.owner||t.author)),node('h3',t.title),node('p',t.paths.join(', ')));
+   c.append(node('small',engineName(t)));
    if(t.reason)c.append(node('p','변경 사유 · '+t.reason));
    if(t.pr){
     const a=node('a','PR #'+t.pr+' · '+t.head.slice(0,8));

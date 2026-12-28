@@ -1,0 +1,56 @@
+[
+  {
+    "pr": 780,
+    "head": "0ad61cfb52380d88d31d560283e65233095c0fdf",
+    "engine": "ai",
+    "developer": "GEMINI",
+    "roles": "CHOCO 등록·연동 / MUSE 보완 / DOT 독립 검수",
+    "note": "채광 v1.9.3 · 77건 및 CAS 3건 모듈 범위 통과",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 837,
+    "head": "5eef7ac52143e60f2bb36ae8894779de6d95e8a1",
+    "engine": "ai",
+    "developer": "GEMINI",
+    "roles": "CHOCO 등록·연동 / MUSE 보완 / DOT 독립 검수",
+    "note": "v1.4.0 · 81/81 모듈 범위 통과",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 839,
+    "head": "a23bc6d8e1d8aaa16bd2b0550286ac4cb18c26a3",
+    "engine": "ai",
+    "developer": "GEMINI",
+    "roles": "CHOCO 등록·연동 / MUSE 보완 / DOT 독립 검수",
+    "note": "보스 v1.4.0 · 12건 및 독립 1,980건 모듈 범위 통과",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 868,
+    "head": "43eea18065bbdf3d673aaa0f0c57b41f24fa6950",
+    "engine": "ai",
+    "developer": "GEMINI",
+    "roles": "CHOCO 등록·연동 / MUSE 보완 / DOT 독립 검수",
+    "note": "v1.4.0 (859cef1c) 8건 및 독립 6,469건 통과 후 혼합 전직권 계보 보류. 최신 v1.5.0 (43eea180)은 별도 재검수 필요",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 894,
+    "head": "cebdcfd7cb58fa32eb24d870434093db16ca63c8",
+    "engine": "qa",
+    "developer": "ASTRA",
+    "roles": "DOT 독립 검수",
+    "note": "검증 코드 확인 · 본편 통합 보류",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  },
+  {
+    "pr": 895,
+    "head": "a902b44a27b2a12a53a6b62aeb20116fb58622aa",
+    "engine": "integration",
+    "developer": "ASTRA",
+    "roles": "DOT 독립 검수",
+    "note": "닷 직접 4,213건 및 독립 700건 통과 · 파일럿 23건은 ASTRA 실행",
+    "source": "https://github.com/sky1856/Us-stock-chart/pull/1#issuecomment-8133854183"
+  }
+]

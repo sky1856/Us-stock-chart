@@ -1,3 +1,4 @@
+import {engines,classify} from './engines.mjs';
 import {sign,verify,createPublicKey} from 'node:crypto';
 export const file = 'dev-board.json';
 export const branch = 'astra/dark-salt-board-data-v1';
@@ -48,6 +49,7 @@ export function checkBoard(board){
   for(const [index,task] of board.tasks.entries()){
     requireValue(task.id===index+1&&positive(task.version)&&validActor(task.author),'항목 번호·버전·작성자 오류');
     revision+=task.version;
+    requireValue(task.engine===undefined||(typeof task.engine==='string'&&Object.hasOwn(engines,task.engine)),'엔진 분류 오류');
     requireValue(['open','locked','review','done'].includes(task.status),'알 수 없는 상태입니다.');
     requireValue(clean(task.title,100)===task.title&&Array.isArray(task.paths)&&
       JSON.stringify(task.paths)===JSON.stringify(scope(task.paths.join(','))),'제목 또는 경로 오류');
@@ -61,6 +63,7 @@ export function checkBoard(board){
       requireValue(positive(task.pr)&&commit(task.head)&&clean(task.result,240)===task.result,'PR 정보 오류');
       requireValue(!prs.has(task.pr)&&!heads.has(task.head),'이미 사용한 PR 또는 커밋입니다.');
       prs.add(task.pr);heads.add(task.head);
+      if(task.base!=null||task.digest!=null)requireValue(commit(task.base)&&/^[a-f0-9]{64}$/.test(task.digest),'검수 기준 정보 오류');
       if(task.files!=null)checkDiff(task,{paths:task.files,head:task.head});
     }else requireValue(task.pr==null&&task.head==null&&task.result==null&&task.files==null,'미제출 상태 오류');
     if(returned||task.status==='done'){
@@ -115,7 +118,8 @@ export function change(current,actor,command,at=new Date().toISOString(),private
     requireValue(!board.tasks.some(t=>key(t.title)===key(title)&&t.status!=='done'),'같은 제목의 작업이 이미 있습니다.');
     const paths=scope(command.paths);
     const reason=checkHistory(board,history,title,paths,command.reason);
-    task={id:board.tasks.length+1,title,paths,reason,author:actor,created:at,
+    const engine=command.engine||classify({title,paths});
+    task={id:board.tasks.length+1,title,paths,engine,reason,author:actor,created:at,
           status:'open',owner:null,version:0,result:null};
     board.tasks.push(task);
   }else{
@@ -131,7 +135,7 @@ export function change(current,actor,command,at=new Date().toISOString(),private
     }else if(action==='withdraw'){
       requireValue(task.owner===actor&&task.status==='review','검수 요청자만 제출을 취소할 수 있습니다.');
       task.status='locked';
-      task.pr=null;task.head=null;task.result=null;task.files=null;
+      task.pr=null;task.head=null;task.result=null;task.files=null;task.base=null;task.digest=null;
     }else if(action==='approve'||action==='return'){
       requireValue(task.status==='review','검수 대기 상태가 아닙니다.');
       requireValue(actor.endsWith('/DOT') && privateKey && board.dotPublicKey,'등록된 닷만 검수할 수 있습니다.');
@@ -144,7 +148,7 @@ export function change(current,actor,command,at=new Date().toISOString(),private
       requireValue(task.status==='locked'&&task.owner===actor,'현재 선점자만 처리할 수 있습니다.');
       if(action==='release'){
         task.status='open';
-        task.owner=null;task.files=null;
+        task.owner=null;task.files=null;task.base=null;task.digest=null;
         task.review=null;task.result=null;task.pr=null;task.head=null;
       }else if(action==='submit'){
         task.result=clean(command.result,240);
@@ -152,6 +156,7 @@ export function change(current,actor,command,at=new Date().toISOString(),private
         task.pr=command.pr;
         task.head=command.head;
         task.files=command.files??null;
+        task.base=command.base??null;task.digest=command.digest??null;
         task.review=null;
         task.status='review';
       }else throw new Error('지원하지 않는 작업입니다.');
@@ -176,7 +181,8 @@ export async function submit(store,actor,command,privateKey,history=[]){
     const info=await store.inspect(command.pr,t);
     checkDiff(t,info);
     requireValue(!history.some(x=>x.status!=='pending'&&(x.pr===command.pr||x.head===info.head)),'이미 이력에 등록된 PR 또는 커밋입니다.');
-    command={...command,head:info.head,files:info.paths};
+    requireValue(commit(info.base)&&/^[a-f0-9]{64}$/.test(info.digest),'기준 커밋과 변경 내역을 확인하세요.');
+    command={...command,head:info.head,files:info.paths,base:info.base,digest:info.digest};
   }
   if(command.action==='approve'){
     const t=board.tasks.find(t=>t.id===command.id);
@@ -184,6 +190,7 @@ export async function submit(store,actor,command,privateKey,history=[]){
     const info=await store.inspect(t.pr,t);
     requireValue(info.head===t.head,'PR이 변경됐습니다. 수정 요청 후 다시 제출하세요.');
     checkDiff(t,info);
+    requireValue(commit(t.base)&&t.base===info.base&&t.digest&&t.digest===info.digest,'기준 커밋 또는 변경 내역이 달라졌습니다. 재제출하세요.');
     requireValue(t.files&&JSON.stringify(t.files)===JSON.stringify(info.paths),'변경 목록이 다릅니다. 재제출하세요.');
   }
   const next=change(board,actor,command,undefined,privateKey,history);
