@@ -862,6 +862,170 @@ const FS_B = 'void main(){ gl_FragColor = vec4(0.0, 1.0, 0.0, 1.0); }';
   }
 }
 
+{
+  let scans=0, submitted=0, polls=0, complete=false, nested;
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  const {hooks}=makeHooks({
+    getScene(){scans++;return scene;},getFloorMaterial:()=>null,prewarmNow:()=>0,
+    enqueuePrewarm(){
+      submitted++;
+      if(submitted===1)nested=opt.onFloorBuilt('nested');
+      return {ok:true,verify(){polls++;return complete?'done':'pending';}};
+    }
+  });
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  for(let i=0;i<100;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('stress');
+  }
+  console.log('prewarm stress', {scans,submitted,polls});
+  check('nested floor blocked',nested?.reason==='prewarm-busy');
+  check('pending bounded across floors',submitted===24&&opt.debug().prewarm.inflight===24);
+  check('saturation skips scans',scans===24&&polls<=2400);
+  const blocked=opt.onFloorBuilt('full');
+  check('capacity visible',blocked.reason==='inflight-limit'&&blocked.enqueued===0&&blocked.truncated);
+  complete=true;
+  const resumed=opt.onFloorBuilt('resume');
+  check('settlement frees capacity',resumed.enqueued===1&&resumed.confirmed===25&&resumed.inflight===0);
+  opt.dispose();
+}
+{
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,
+    prewarmNow:()=>0,enqueuePrewarm:()=>({ok:true})});
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  for(let i=0;i<23;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('pending');
+  }
+  mesh.material=new THREE.MeshBasicMaterial();
+  scene.add(new THREE.Mesh(mesh.geometry,new THREE.MeshStandardMaterial()));
+  const partial=opt.onFloorBuilt('partial');
+  check('one free slot admits one group',partial.enqueued===1&&partial.inflight===24&&partial.truncatedStage==='inflight-limit');
+  opt.dispose();
+  check('dispose releases unknown jobs',opt.debug().prewarm.inflight===0);
+}
+for(const [where,action] of [
+  ['enqueue','dispose'],['enqueue','lost'],['enqueue','restore'],
+  ['verify','dispose'],['verify','restore'],['entry','lost'],
+  ['verify','lost'],['scene','restore'],['getter','restore'],['clock','restore'],
+  ['poll','restore'],['poll','dispose']
+]){
+  const scene=new THREE.Scene();
+  scene.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial()));
+  let fired=false,submitted=0,polls=0,armed=where!=='poll';
+  function interrupt(point){
+    if(!armed||fired||where!==point)return;
+    fired=true;
+    if(action==='dispose')opt.dispose();
+    else{
+      opt.notifyContextLost();
+      if(action==='restore')opt.notifyContextRestored();
+    }
+  }
+  const {hooks}=makeHooks({
+    getScene(){interrupt('scene');return scene;},getFloorMaterial:()=>null,
+    prewarmNow(){interrupt('clock');return 0;},
+    enqueuePrewarm(){
+      submitted++;interrupt('enqueue');
+      return {ok:true,get verify(){
+        interrupt('getter');
+        return ()=>{polls++;interrupt('verify');interrupt('poll');return armed?'done':'pending';};
+      }};
+    }
+  });
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  if(!armed){opt.onFloorBuilt('seed');armed=true;}
+  interrupt('entry');
+  const result=opt.onFloorBuilt('interrupted'),state=opt.debug().prewarm;
+  const tag=where+'/'+action;
+  check(tag+' discarded',fired&&result?.ok===false&&result.enqueued===0&&state.inflight===0&&state.confirmed===0);
+  check(tag+' no stale dispatch',submitted===(['entry','scene','clock'].includes(where)?0:1)&&
+    polls===(where==='poll'?2:where==='verify'?1:0));
+  if(action==='dispose')check(tag+' terminal',opt.onFloorBuilt('after')===null);
+  else{
+    if(action==='lost'){
+      check(tag+' blocked while lost',opt.onFloorBuilt('lost')?.ok===false);
+      opt.notifyContextRestored();
+    }
+    const next=opt.onFloorBuilt('new');
+    check(tag+' fresh epoch',next.ok&&next.enqueued===1&&next.confirmed===1&&next.inflight===0);
+    opt.dispose();
+  }
+}
+{
+  const scene=new THREE.Scene(), geometry=new THREE.BoxGeometry();
+  for(const mat of [new THREE.MeshBasicMaterial(),new THREE.MeshStandardMaterial(),new THREE.MeshPhongMaterial()]){
+    scene.add(new THREE.Mesh(geometry,mat));
+  }
+  let calls=0,checks=0;
+  const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,
+    enqueuePrewarm(){
+      const index=++calls;
+      return {ok:true,verify(){
+        checks++;
+        if(index===2){opt.notifyContextLost();opt.notifyContextRestored();}
+        return index<=3?'pending':'done';
+      }};
+    }});
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  const stale=opt.onFloorBuilt('old');
+  check('partial pending list never republished',!stale.ok&&calls===3&&checks===2&&opt.debug().prewarm.inflight===0);
+  const fresh=opt.onFloorBuilt('new');
+  check('all groups rescheduled once after restore',fresh.ok&&fresh.confirmed===3&&fresh.inflight===0&&calls===6);
+  opt.dispose();
+}
+for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyThrow','null','throw','not-scheduled','reject']){
+  const scene=new THREE.Scene();
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+  scene.add(mesh);
+  let submitted=0,badReceiver=0,finish=false;
+  const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,
+    enqueuePrewarm(){
+      submitted++;
+      if(mode==='enqueueThrow')throw Error('after scheduling');
+      if(mode==='null')return null;
+      if(mode==='throw'||mode==='not-scheduled')return {ok:false,reason:mode};
+      if(mode==='reject')return {ok:false};
+      if(mode==='okGetter')return {get ok(){throw Error('ack');}};
+      if(mode==='verifyGetter')return {ok:true,get verify(){throw Error('lookup');}};
+      const receipt={ok:true,verify(){
+        if(this!==receipt){badReceiver++;throw Error('receiver');}
+        if(mode==='verifyThrow'&&!finish)throw Error('poll');
+        return finish?'done':'pending';
+      }};
+      return receipt;
+    }});
+  const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+  const first=opt.onFloorBuilt('first');
+  opt.onFloorBuilt('same');
+  check(mode+' same material',submitted===(mode==='reject'?2:1));
+  for(let i=2;i<100;i++){
+    mesh.material=new THREE.MeshBasicMaterial();
+    opt.onFloorBuilt('stress');
+  }
+  const stats=opt.debug().prewarm;
+  console.log('ACK',mode,submitted,stats.inflight,stats.failed);
+  if(mode==='reject'){
+    check('explicit refusal retriable',stats.rejected===100&&submitted===100&&stats.inflight===0);
+  }else{
+    check(mode+' bounded',submitted===24&&stats.inflight===24&&stats.failed===0&&badReceiver===0);
+    const unknown=['enqueueThrow','okGetter','null','throw','not-scheduled'].includes(mode);
+    check(mode+' acknowledgement',first.enqueued===(unknown?0:1)&&first.ackUnknown===(unknown?1:0)&&first.rejected===0);
+    check(mode+' outstanding ACK count',stats.ackUnknown===(unknown?24:0));
+    if(mode==='receiver'||mode==='verifyThrow'){
+      finish=true;
+      const done=opt.onFloorBuilt('recover');
+      check(mode+' recover',done.confirmed===25&&done.inflight===0);
+    }
+  }
+  opt.dispose();
+  check(mode+' disposed',opt.debug().prewarm.inflight===0);
+}
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
   console.log(fails.map((f) => ' - ' + f).join('\n'));

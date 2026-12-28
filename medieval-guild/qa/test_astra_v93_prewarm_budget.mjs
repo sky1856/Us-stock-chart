@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs';
 const source=readFileSync(new URL('../src/dungeon/darkchoco_astra_mobile_opt_v93.mjs',import.meta.url),'utf8');
 function run(source){
 const grab=(s,re)=>{const m=s.match(re);if(!m)throw Error('missing '+re);return m[0]};
-const budgetSource=grab(source,/function createPrewarmBudget\(\) \{[\s\S]*?\n  \}/);
+const budgetSource=grab(source,/function createPrewarmBudget\(checkCurrent\) \{[\s\S]*?\n  \}/);
 const floorSource=grab(source,/function onFloorBuilt\(theme\) \{[\s\S]*?\n  \}/);
-const mk=new Function('H','scene','T','const disposed=false, flags={enabled:true,prewarm:true}, renderer={},gpu={epoch:1};const prewarm={runs:0,inflight:[],plannedByMaterial:new Map(),failedSigs:new Set(),seq:0,confirmed:0,skippedPlanned:0,skippedInflight:0,requested:0,planned:0,avoided:0,enqueued:0,rejected:0,retried:0,failed:0,errors:0};const reconcilePrewarm=()=>{},call=(n,f)=>n==="getScene"?scene:f,materialJob=(m,id)=>({id,_sig:id,priority:0}),planShaderPrewarm=({jobs})=>({requested:jobs.length,planned:jobs.length,avoided:0,unshared:0,groups:jobs.map(j=>({representative:j.id,members:[j.id],priority:0}))}),pushErr=()=>{},errText=String;'+budgetSource+'\n'+floorSource+';return {onFloorBuilt,createPrewarmBudget}');
+const mk=new Function('H','scene','T','const disposed=false, ctx={lost:false,losses:0}, flags={enabled:true,prewarm:true}, renderer={},gpu={epoch:1};const prewarm={runs:0,inflight:[],plannedByMaterial:new Map(),failedSigs:new Set(),seq:0,confirmed:0,skippedPlanned:0,skippedInflight:0,requested:0,planned:0,avoided:0,enqueued:0,rejected:0,retried:0,failed:0,errors:0};const reconcilePrewarm=()=>{},call=(n,f)=>n==="getScene"?scene:f,materialJob=(m,id)=>({id,_sig:id,priority:0}),planShaderPrewarm=({jobs})=>({requested:jobs.length,planned:jobs.length,avoided:0,unshared:0,groups:jobs.map(j=>({representative:j.id,members:[j.id],priority:0}))}),pushErr=()=>{},errText=String;'+budgetSource+'\n'+floorSource+';return {onFloorBuilt,createPrewarmBudget}');
 const T={prewarmScanMs:4,prewarmMaxNodes:8,prewarmMaxMaterialRefs:8,prewarmMaxSignatureAttempts:5,prewarmMaxCandidates:3};
 const obj=()=>({material:{isMaterial:true}});
 let n=0;const check=(name,v)=>{if(!v)throw Error(name);n++};
