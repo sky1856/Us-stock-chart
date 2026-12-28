@@ -55,7 +55,7 @@ export const POS_EPS = 1e-6;
 /* ═══════════════════════════════════════════════════════════════════════════
    1. BGM 8곡 — act1_audio.js TRACKS 와 1:1 (파일명·라벨·기본 볼륨 동일)
    ═══════════════════════════════════════════════════════════════════════════ */
-export const BGM_TRACKS = Object.freeze(['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss']);
+export const BGM_TRACKS = Object.freeze(['village', 'village-night', 'inn', 'field', 'dungeon1', 'dungeon2', 'dungeon3', 'boss', 'sunset-road', 'gate-hill']);
 
 export const BGM = Object.freeze({
   'village': Object.freeze({ id: 'village', file: 'bgm-act1-village.mp3', path: 'assets/audio/bgm-act1-village.mp3', label: '작은 고향 마을 · 낮', gain: 0.42 }),
@@ -65,7 +65,10 @@ export const BGM = Object.freeze({
   'dungeon1': Object.freeze({ id: 'dungeon1', file: 'bgm-dungeon1-wolf-den.mp3', path: 'assets/audio/bgm-dungeon1-wolf-den.mp3', label: '버려진 늑대 굴', gain: 0.42 }),
   'dungeon2': Object.freeze({ id: 'dungeon2', file: 'bgm-dungeon2-ore-vein.mp3', path: 'assets/audio/bgm-dungeon2-ore-vein.mp3', label: '숨겨진 광맥 굴', gain: 0.42 }),
   'dungeon3': Object.freeze({ id: 'dungeon3', file: 'bgm-dungeon3-crypt.mp3', path: 'assets/audio/bgm-dungeon3-crypt.mp3', label: '잊혀진 지하 묘지', gain: 0.42 }),
-  'boss': Object.freeze({ id: 'boss', file: 'bgm-boss-scout-captain.mp3', path: 'assets/audio/bgm-boss-scout-captain.mp3', label: '정찰대장 — 보스전', gain: 0.50 })
+  'boss': Object.freeze({ id: 'boss', file: 'bgm-boss-scout-captain.mp3', path: 'assets/audio/bgm-boss-scout-captain.mp3', label: '정찰대장 — 보스전', gain: 0.50 }),
+  /* 2026-12-28 — 1→2막 연결 가도 전용 프로시저럴 BGM 2곡 (파일 0바이트 · act1_audio.js Web Audio 실시간 합성) */
+  'sunset-road': Object.freeze({ id: 'sunset-road', file: null, path: null, procedural: true, label: '① 노을 가도 — 황혼의 여정', gain: 0.42 }),
+  'gate-hill': Object.freeze({ id: 'gate-hill', file: null, path: null, procedural: true, label: '② 성문 언덕길 — 아덴으로 차오르는 웅장함', gain: 0.44 })
 });
 
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -100,6 +103,13 @@ export const ACT1_MAP_V4 = Object.freeze({
   axes: Object.freeze({ east: '+X', west: '-X', north: '-Z', south: '+Z' }),
   storyOrder: Object.freeze(['cabin', 'village', 'east_field', 'arden_castle']),
   subZoneOrder: Object.freeze(['meadow', 'pinehill', 'watchtower']),
+  /** 1→2막 연결 가도 2필드 — notes/darksalt-world-coords.md 좌표표 정합 (단일 월드 좌표 (X,Z,Y)) */
+  roadOrder: Object.freeze(['east_field', 'sunset_road', 'gate_hill_road', 'arden_outer']),
+  worldCoords: Object.freeze({
+    sunset_road: Object.freeze({ X: 4, Z: 0, Y: 0 }),
+    gate_hill_road: Object.freeze({ X: 5, Z: 0, Y: 0.5 }),
+    arden_outer: Object.freeze({ X: 6, Z: 0, Y: 0 })
+  }),
   placement: Object.freeze({
     cabin: Object.freeze({ side: 'southwest', note: '고향 마을 서쪽 외곽 — 아버지의 오두막 (v4 지도 남서 구석)' }),
     village: Object.freeze({ side: 'southwest', note: '고향 마을 — 밀밭·풍차와 함께 v4 지도 남서' }),
@@ -107,6 +117,8 @@ export const ACT1_MAP_V4 = Object.freeze({
     inn: Object.freeze({ side: 'village-northwest', note: '마을 광장 북서쪽 — 여관 「잿빛 멧돼지」 실내' }),
     chief_house: Object.freeze({ side: 'village-north', note: '마을 광장 북쪽 — 촌장집 실내' }),
     east_field: Object.freeze({ side: 'east', note: '마을 동쪽 문 밖 +X — 초원 → 소나무 숲 언덕 → 낡은 망루 폐허, 아르덴 성으로 이어지는 순례길' }),
+    sunset_road: Object.freeze({ side: 'east', note: '낡은 망루(+3,0,0) 동쪽 너머 (+4,0,0) — 부서진 교역 마차 · 전령의 흔적 · 개울이 강줄기로 합류' }),
+    gate_hill_road: Object.freeze({ side: 'east', note: '노을 가도 동쪽 (+5,0,0→+0.5) — 완만한 돌길 언덕 · 남쪽 아래 강줄기 · 원경 아덴 내성/대성당 · 성문(경비병 통제)' }),
     dungeon_wolf: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 소나무 숲 언덕 뒤편(늑대 굴 입구 62, −22)' }),
     dungeon_ore: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 망루 폐허 서북 능선(광맥 굴 입구 98, −20)' }),
     dungeon_crypt: Object.freeze({ side: 'north', note: '사냥터 북쪽 — 망루 폐허 북동 능선(지하 묘지 입구 128, −18)' })
@@ -288,6 +300,8 @@ export const ACT1_ZONES = {
       fromDungeon_wolf: { x: 62.0, y: 4.481372891009082, z: -20.2, yaw: 0, label: '버려진 늑대 굴 입구 앞 — 남쪽(+Z) 필드를 바라봄' },
       fromDungeon_ore: { x: 98.0, y: 6.975522788847617, z: -18.2, yaw: 0, label: '숨겨진 광맥 굴 입구 앞 — 남쪽(+Z) 필드를 바라봄' },
       fromDungeon_crypt: { x: 128.0, y: 8.356755640339731, z: -16.2, yaw: 0, label: '잊혀진 지하 묘지 입구 앞 — 남쪽(+Z) 필드를 바라봄' },
+      /* 2026-12-28 — 노을 가도(+4,0,0) 서쪽 출구에서 망루 동쪽으로 들어선 자리 (+X 경계 133 · 망루 122.4 충돌체 밖) */
+      fromSunsetRoad: { x: 129.2, y: 9.298, z: 1.5, yaw: -Math.PI / 2, label: '노을 가도에서 돌아온 망루 동쪽 길 — 서쪽(−X) 망루를 바라봄' },
       portal_return: { x: 9.4, y: 0.13221449574433985, z: 5.5, yaw: Math.PI, label: '마을 복귀 포탈 앞 — 재진입 시 포탈 복귀' },   // PORTAL.approach
       safeCampRespawn: { x: 68.6, y: 4.568823592965868, z: -1.4, yaw: 2.0707963267948966, label: '모닥불 야영지 안전지대 부활점' },  // SPAWNS.safeCampRespawn
       zone3Approach: { x: 96.0, y: 7.168583070775754, z: 1.0, yaw: Math.PI / 2, label: '3구역 망루 폐허 진입로 — 동쪽(+X)' },
@@ -295,6 +309,7 @@ export const ACT1_ZONES = {
     },
     links: [
       { id: 'west_gate', to: 'village', arrive: 'fromField', label: '서쪽 문 → 마을', via: 'west_gate', direction: 'west' },
+      { id: 'east_road', to: 'sunset_road', arrive: 'fromWatchtower', label: '동쪽 가도 → 노을 가도', via: 'east_road', direction: 'east' },
       { id: 'cave_wolf', to: 'dungeon_wolf', arrive: 'fromField', label: '버려진 늑대 굴 입구', via: 'cave', direction: 'north', entrance: { x: 62, z: -22 } },
       { id: 'cave_ore', to: 'dungeon_ore', arrive: 'fromField', label: '숨겨진 광맥 굴 입구', via: 'cave', direction: 'north', entrance: { x: 98, z: -20 } },
       { id: 'cave_crypt', to: 'dungeon_crypt', arrive: 'fromField', label: '잊혀진 지하 묘지 입구', via: 'cave', direction: 'north', entrance: { x: 128, z: -18 } }
@@ -398,6 +413,76 @@ export const ACT1_ZONES = {
     }
   },
 
+  /* ── ① 노을 가도 (+4, 0, Y=0) — 1→2막 연결 필드 1 · act1_arden_road_darkengine.js ──
+   *  서쪽 출구 → 동쪽 망루(east_field) · 동쪽 출구 → 성문 언덕길(gate_hill_road)
+   *  사이드 이동 포탈(웨이포인트 #65) 자리 예약 — 고대 순례 표식 (36.0, −3.6) 쉼터 안 */
+  sunset_road: {
+    id: 'sunset_road',
+    name: '① 노을 가도',
+    sub: '망루 너머 황혼의 완만한 흙길 — 부서진 교역 마차 · 전령의 흔적 · 강줄기 합류',
+    kind: 'field',
+    sceneKey: 'road:sunset_road',
+    module: 'src/act1/act1_arden_road_darkengine.js',
+    mapSide: 'east',
+    worldCoord: { X: 4, Z: 0, Y: 0 },
+    bgm: 'sunset-road', bgmNight: null, dayNight: false, bossBgm: null,
+    peace: false, safe: false,
+    safeArea: {
+      type: 'field', safeLineX: 7.5,
+      camps: [{ id: 'sunset_camp', label: '고대 순례 표식 쉼터', x: 36.0, z: -3.596, r: 6.0 }]
+    },
+    bounds: { minX: 2.6, maxX: 173, minZ: -30, maxZ: 30 },
+    waypoint: { id: 'sunset_road_waypoint', x: 36.0, z: -3.596, side: 'road-north-side', reserved: true, reservedFor: '#65 이동 포탈(웨이포인트) UI' },
+    chest: { id: 'sunset_road_chest', x: 56.0, z: -5.827, grade: 2 },
+    spawns: {
+      default: { x: 5.2, y: 0.0898, z: 2.19, yaw: Math.PI / 2, label: '서쪽 진입로 — 동쪽(+X) 노을 가도를 바라봄' },
+      fromWatchtower: { x: 5.2, y: 0.0898, z: 2.19, yaw: Math.PI / 2, label: '낡은 망루 동쪽 출구에서 들어선 자리 (+X)' },
+      fromGateHill: { x: 169.4, y: 0.902, z: 4.59, yaw: -Math.PI / 2, label: '성문 언덕길에서 돌아온 동쪽 출구 — 서쪽(−X) 가도를 바라봄' },
+      waypoint: { x: 36.0, y: 0.519, z: -3.596, yaw: Math.PI / 2, label: '고대 순례 표식 — 웨이포인트 예약 자리' }
+    },
+    links: [
+      { id: 'west_gate', to: 'east_field', arrive: 'fromSunsetRoad', label: '서쪽 문 → 동쪽 망루 사냥터', via: 'west_gate', direction: 'west' },
+      { id: 'east_road', to: 'gate_hill_road', arrive: 'fromSunsetRoad', label: '동쪽 길 → 성문 언덕길', via: 'east_road', direction: 'east' }
+    ],
+    returnPortal: null
+  },
+
+  /* ── ② 성문 언덕길 (+5, 0, Y=0→+0.5) — 1→2막 연결 필드 2 · act1_arden_road_darkengine.js ──
+   *  서쪽 출구 → 노을 가도(sunset_road) · 동쪽 아덴 외성 성문(경비병 통제 · 2막 arden_outer 예약) */
+  gate_hill_road: {
+    id: 'gate_hill_road',
+    name: '② 성문 언덕길',
+    sub: '완만한 돌길 언덕 — 왕실 화로와 깃발 · 남쪽 아래 강줄기 · 원경 아덴 내성과 대성당',
+    kind: 'field',
+    sceneKey: 'road:gate_hill_road',
+    module: 'src/act1/act1_arden_road_darkengine.js',
+    mapSide: 'east',
+    worldCoord: { X: 5, Z: 0, Y: 0.5 },
+    bgm: 'gate-hill', bgmNight: null, dayNight: false, bossBgm: null,
+    peace: false, safe: false,
+    safeArea: {
+      type: 'field', safeLineX: 7.5,
+      camps: [
+        { id: 'gate_camp', label: '성문 경비초소 쉼터', x: 148.0, z: -6.13, r: 6.4 },
+        { id: 'gate_guard_post', label: '아덴 성문 경비초소', x: 157.0, z: 1.4, r: 8.0 }
+      ]
+    },
+    bounds: { minX: 2.6, maxX: 163.6, minZ: -30, maxZ: 26 },
+    waypoint: { id: 'gate_hill_road_waypoint', x: 148.0, z: -6.13, side: 'road-north-side', reserved: true, reservedFor: '#65 이동 포탈(웨이포인트) UI' },
+    chest: { id: 'gate_hill_road_chest', x: 112.0, z: -8.317, grade: 3 },
+    gate: { id: 'arden_outer_gate', to: 'arden_outer', x: 166.6, z: 1.2, locked: true, note: '아덴 외성 성문 — 경비병 통제 · 2막 arden_outer(+6,0,0) 예약' },
+    spawns: {
+      default: { x: 5.2, y: 0.037, z: 2.71, yaw: Math.PI / 2, label: '서쪽 진입로 — 동쪽(+X) 성문 언덕길을 바라봄' },
+      fromSunsetRoad: { x: 5.2, y: 0.037, z: 2.71, yaw: Math.PI / 2, label: '노을 가도에서 이어지는 성문 언덕길 서쪽 입구 (+X)' },
+      fromArdenGate: { x: 158.5, y: 6.529, z: 0.66, yaw: -Math.PI / 2, label: '아덴 성문 앞에서 돌아선 자리 — 서쪽(−X) 언덕길을 바라봄' },
+      waypoint: { x: 148.0, y: 6.311, z: -6.13, yaw: Math.PI / 2, label: '성문 경비초소 등불 표식 — 웨이포인트 예약 자리' }
+    },
+    links: [
+      { id: 'west_gate', to: 'sunset_road', arrive: 'fromGateHill', label: '서쪽 길 → 노을 가도', via: 'west_gate', direction: 'west' }
+    ],
+    returnPortal: null
+  },
+
   /* ── 우물 지하 비밀 수로 (지하 비밀 공간 · 2026-12-26 박지훈 님 확정 1막 지하 구조) ──
    *  act1_well_secret_darkengine.js — 젖은 돌벽 · 얕은 반사 수면 · 우물 사다리 · 여관 비밀 계단 ·
    *  낡은 보물상자 1 · 낡은 쪽지 · 깊숙한 철문(→ 잊혀진 지하 묘지 직통) */
@@ -430,8 +515,8 @@ export const ACT1_ZONES = {
 
 /** 필수 7노드(브리프 고정) */
 export const CORE_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt']);
-/** 전체 노드(필수 7 + 촌장집 + 우물 지하 비밀 수로) */
-export const ACT1_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'chief_house', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt', 'well_secret']);
+/** 전체 노드(필수 7 + 촌장집 + 우물 지하 비밀 수로 + 1→2막 연결 가도 2필드) */
+export const ACT1_ZONE_IDS = Object.freeze(['cabin', 'village', 'inn', 'chief_house', 'east_field', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt', 'well_secret', 'sunset_road', 'gate_hill_road']);
 /** 모듈·구 모듈 이름 → 라우터 존 ID 별칭 */
 export const ZONE_ALIASES = Object.freeze({
   hometown: 'village', village: 'village', home: 'village',
@@ -439,6 +524,8 @@ export const ZONE_ALIASES = Object.freeze({
   cabin_interior: 'cabin', cabin: 'cabin',
   inn_interior: 'inn', inn: 'inn',
   east: 'east_field', field: 'east_field', east_field: 'east_field',
+  sunset: 'sunset_road', sunsetroad: 'sunset_road', sunset_road: 'sunset_road', road1: 'sunset_road',
+  gatehill: 'gate_hill_road', gate_hill: 'gate_hill_road', gate_hill_road: 'gate_hill_road', gatehill_road: 'gate_hill_road', road2: 'gate_hill_road',
   wolf_den: 'dungeon_wolf', dungeon1: 'dungeon_wolf', dungeon_wolf: 'dungeon_wolf',
   ore_vein: 'dungeon_ore', dungeon2: 'dungeon_ore', dungeon_ore: 'dungeon_ore',
   forgotten_crypt: 'dungeon_crypt', crypt: 'dungeon_crypt', dungeon3: 'dungeon_crypt', dungeon_crypt: 'dungeon_crypt',
@@ -600,7 +687,7 @@ export function resolveBgm(zoneId, opts = {}) {
 export function bgmInfo(trackId) {
   const t = typeof trackId === 'string' && Object.prototype.hasOwnProperty.call(BGM, trackId) ? BGM[trackId] : null;
   if (!t) return null;
-  return { id: t.id, file: t.file, path: t.path, label: t.label, gain: t.gain, crossfadeMs: CROSSFADE_MS };
+  return { id: t.id, file: t.file, path: t.path, label: t.label, gain: t.gain, procedural: !!t.procedural, crossfadeMs: CROSSFADE_MS };
 }
 
 /** 평화 구역 — cabin · village · inn · chief_house: 전투 웅크림 없이 자연스러운 직립 대기 */
@@ -676,6 +763,18 @@ export function verifyMapContract() {
     { storyOrder: M.storyOrder, subZoneOrder: M.subZoneOrder });
   add('portal_returns_to_village', F.returnPortal.to === 'village' && F.returnPortal.arrive === TOWN_PORTAL_ARRIVAL && ['dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'].every((id) => ACT1_ZONES[id].returnPortal.to === 'village' && ACT1_ZONES[id].returnPortal.arrive === TOWN_PORTAL_ARRIVAL));
   add('village_portal_spawn_in_plaza_safe', isSafeAt('village', V.spawns.town_portal_return.x, V.spawns.town_portal_return.z) && Math.hypot(V.spawns.town_portal_return.x - M.village.plaza.x, V.spawns.town_portal_return.z - M.village.plaza.z) <= 5.0 && V.spawns.town_portal_return.yaw === normalizeYaw(Math.PI), V.spawns.town_portal_return);
+  /* 1→2막 연결 가도 2필드 — 마을 → 사냥터 → 노을 가도 → 성문 언덕길 → (성문) 아덴 외성 예약 */
+  add('sunset_road_links_watchtower_and_gate_hill', !!ACT1_ZONES.sunset_road && !!ACT1_ZONES.gate_hill_road
+    && ACT1_ZONES.east_field.links.some((l) => l.to === 'sunset_road' && l.arrive === 'fromWatchtower')
+    && ACT1_ZONES.sunset_road.links.some((l) => l.to === 'east_field' && l.arrive === 'fromSunsetRoad')
+    && ACT1_ZONES.sunset_road.links.some((l) => l.to === 'gate_hill_road' && l.arrive === 'fromSunsetRoad')
+    && ACT1_ZONES.gate_hill_road.links.some((l) => l.to === 'sunset_road' && l.arrive === 'fromGateHill'),
+    ACT1_ZONES.sunset_road ? ACT1_ZONES.sunset_road.links.map((l) => l.to).concat(ACT1_ZONES.gate_hill_road.links.map((l) => l.to)) : null);
+  add('road_world_coords_single_table', M.worldCoords.sunset_road.X === 4 && M.worldCoords.sunset_road.Y === 0 && M.worldCoords.gate_hill_road.X === 5 && M.worldCoords.gate_hill_road.Y === 0.5 && M.worldCoords.arden_outer.X === 6
+    && ACT1_ZONES.sunset_road.worldCoord.X === 4 && ACT1_ZONES.gate_hill_road.worldCoord.X === 5 && M.roadOrder.join('>') === 'east_field>sunset_road>gate_hill_road>arden_outer', M.worldCoords);
+  add('road_spawns_in_bounds_and_waypoints_side_reserved', ['sunset_road', 'gate_hill_road'].every((id) => Object.keys(ACT1_ZONES[id].spawns).every((t) => isInBounds(ACT1_ZONES[id].bounds, ACT1_ZONES[id].spawns[t].x, ACT1_ZONES[id].spawns[t].z)) && !!ACT1_ZONES[id].waypoint && ACT1_ZONES[id].waypoint.reserved === true && isSafeAt(id, ACT1_ZONES[id].waypoint.x, ACT1_ZONES[id].waypoint.z)),
+    ['sunset_road', 'gate_hill_road'].map((id) => ACT1_ZONES[id].waypoint));
+  add('road_bgm_procedural_ready_when_world_coords_next', ACT1_ZONES.sunset_road.bgm === 'sunset-road' && ACT1_ZONES.gate_hill_road.bgm === 'gate-hill' && BGM['sunset-road'].procedural === true && BGM['gate-hill'].procedural === true);
   const g = analyzeGraph();
   add('every_link_bidirectional', g.issues.filter((i) => i.startsWith('one_way:')).length === 0, g.issues);
   add('all_zones_reachable_from_village', g.unreachable.length === 0 && g.isolated.length === 0, { unreachable: g.unreachable, isolated: g.isolated });

@@ -3418,6 +3418,7 @@
   /* ── 2026-12-26: 평화 구역(오두막·촌장집·마을 안전지대) 판정 · 적 위협 감지 ── */
   function heroPeaceful() {
     if (A1.mode === 'east') return eastSafeNow(player.x, player.z);
+    if (A1.mode === 'road') return roadSafeNow(player.x, player.z);
     if (A1.mode === 'dungeon' || A1.mode === 'inn' || A1.mode === 'well') return true;
     if (A1.mode !== 'outdoor') return true;
     /* 마을 안전지대(목책 안·문 통로) · 오두막 마당·서쪽 농장·남쪽 냇가(homestead) · 촌장집 앞은 평화 구역.
@@ -3638,7 +3639,7 @@
           (pr.helpers || []).forEach(function (hid) { var hm = mobByAiId(hid); if (hm && hm.state !== 'dead') { hm.state = 'chase'; if (hm.barBg) { hm.barBg.visible = true; hm.barFg.visible = true; } } });
         }
       } catch (e) { /* AI 없으면 기존 규칙 */ }
-    } else if (mob.zone === 'east' && mob.aiId) {
+    } else if (isFieldZoneKey(mob.zone) && mob.aiId) {
       try { var ae2 = ensureFieldAI() && AI_CTL.enemies.get(mob.aiId); if (ae2) { var pr2 = AI_CTL.onPlayerAttack(mob.aiId, { x: player.x, z: player.z }); if (pr2 && pr2.engaged) mob.state = 'chase'; } } catch (e2) { /* noop */ }
     }
     var gx = mob.group.position.x, gy = mob.group.position.y + mob.cfg.height, gz = mob.group.position.z;
@@ -4054,7 +4055,11 @@
     d3_skeleton: { url: './assets/models/dungeons/mob-d3-crypt-skeleton-sf3d.glb', h: 1.95 },
     d1_boss: { url: './assets/models/dungeons/boss-d1-ashen-fang-sf3d.glb', h: 2.5 },
     d2_boss: { url: './assets/models/dungeons/boss-d2-pickaxe-giant-sf3d.glb', h: 3.6 },
-    d3_boss: { url: './assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', h: 3.05 }
+    d3_boss: { url: './assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', h: 3.05 },
+    /* 2026-12-28 — 1→2막 연결 가도 2필드 전용 실사 몹: 들멧돼지 · 산적 잔당 · 아덴 석궁병 */
+    road_boar: { url: './assets/models/batch14/b14-mob-giant-boar-sf3d.glb', h: 1.45 },
+    road_bandit: { url: './assets/models/batch15/b15-mob-bandit-rogue-sf3d.glb', h: 1.85 },
+    arden_crossbow_guard: { url: './assets/models/batch24/b24-arden-crossbow-guard-sf3d.glb', h: 1.9 }
   };
   var MOB_GLB_CACHE = {};   // url → 'loading' | { scene } | 'err'
   var MOB_GLB_WAIT = {};    // url → [{ root, proc }] — 'loading' 중에 스폰된 같은 타입 몹들(로드 완료 시 일괄 교체)
@@ -4224,7 +4229,14 @@
       drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' },
     /* 2026-12-28 #55·#56 — 1막 최종 보스 「잿빛 깃발 · 정찰대장」 (Lv.10 · 망루 폐허 안뜰) */
     scout_captain: { name: '잿빛 깃발 · 정찰대장', lv: 10, hp: 880, atk: 34, def: 8, speed: 3.8, radius: 0.9, height: 2.92, aggro: 11.0, attackRange: 2.5, windup: 0.72, recover: 0.92, cd: 1.5, lunge: 0.65, exp: 420, gold: [220, 260],
-      drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true }
+      drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true },
+    /* 2026-12-28 — 1→2막 연결 가도 2필드 몹 (노을 가도: 들멧돼지·어린 늑대·산적 잔당 / 성문 언덕길: 아덴 석궁병·산적 잔당·어린 늑대) */
+    road_boar: { name: '들멧돼지', lv: 10, hp: 140, atk: 27, def: 5, speed: 3.5, radius: 0.62, height: 1.45, aggro: 8.0, attackRange: 1.9, windup: 0.62, recover: 0.82, cd: 1.35, lunge: 0.6, exp: 78, gold: [26, 40],
+      drops: [{ id: 'roughLeather', chance: 0.8, qty: [1, 2] }, { id: 'rawMeat', chance: 0.3, qty: [1, 1] }], color: '#5a4636', accent: '#c9a26a', label: '들멧돼지', aiType: 'road_boar' },
+    road_bandit: { name: '산적 잔당', lv: 10, hp: 155, atk: 29, def: 6, speed: 3.8, radius: 0.56, height: 1.85, aggro: 9.0, attackRange: 1.9, windup: 0.58, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 86, gold: [34, 52],
+      drops: [{ id: 'rustIron', chance: 0.82, qty: [1, 2] }, { id: 'roughLeather', chance: 0.55, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '산적 잔당', aiType: 'road_bandit' },
+    arden_crossbow_guard: { name: '아덴 석궁병', lv: 11, hp: 172, atk: 32, def: 8, speed: 3.5, radius: 0.56, height: 1.9, aggro: 9.5, attackRange: 2.2, windup: 0.66, recover: 0.84, cd: 1.4, lunge: 0.5, exp: 96, gold: [40, 62],
+      drops: [{ id: 'rustIron', chance: 0.9, qty: [1, 2] }, { id: 'steelIngot', chance: 0.16, qty: [1, 1] }], color: '#2f3b52', accent: '#d9b063', label: '아덴 석궁병', aiType: 'arden_crossbow_guard' }
   };
   var COMBAT_TO_ENEMY_TYPE = { dog: 'young_wolf', slime: 'ash_slime', bandit: 'goblin' };
   /* ── 2026-12-27 — 던전 3종 전투 몹·대장 기준표 (던전 다크엔진 연출 GLB 를 그대로 전투 몹으로 승계) ──
@@ -4244,6 +4256,8 @@
   };
   var PASSIVE_FIELD_TYPES = { field_mouse: true, ash_slime: true };
   function isDungeonZone(z) { return typeof z === 'string' && z.indexOf('dungeon_') === 0; }
+  /* 2026-12-28 — 1막 필드 + 1→2막 연결 가도 2필드: 전투 몹 존 키 · AI 등록 · 영역 분리 */
+  function isFieldZoneKey(z) { return z === 'east' || z === 'sunset_road' || z === 'gate_hill_road'; }
   function mobCfgFor(type, enemyType) {
     if (enemyType && DUNGEON_MOB_CFG[enemyType]) return DUNGEON_MOB_CFG[enemyType];
     if (enemyType && EAST_MOB_CFG[enemyType]) return EAST_MOB_CFG[enemyType];
@@ -4254,7 +4268,7 @@
     var sz = zone || 'village';
     /* 사냥터(동쪽 초원)·던전에서만 전투 몹을 실제로 둔다 — 마을 안전지대·지붕 위 공중부양몹 0.
      * (마을 outdoor 에서는 activeMobZone() 이 null → 마을 존 몹은 절대 표시되지 않는다) */
-    var etype = enemyType || (sz === 'east' ? COMBAT_TO_ENEMY_TYPE[type] : null);
+    var etype = enemyType || (isFieldZoneKey(sz) ? COMBAT_TO_ENEMY_TYPE[type] : null);
     var cfg = mobCfgFor(type, etype);
     var aiType = cfg.aiType || etype || null;
     var sr = Math.max(0.3, cfg.radius || 0.45);
@@ -4281,7 +4295,7 @@
     };
     mobs.push(mob);
     /* 사냥터·던전 몹은 enemy_ai_balance 컨트롤러에 등록 */
-    if ((sz === 'east' || isDungeonZone(sz)) && aiType && wired() && wired().enemyAI) {
+    if ((isFieldZoneKey(sz) || isDungeonZone(sz)) && aiType && wired() && wired().enemyAI) {
       try { ensureFieldAI(); if (AI_CTL) AI_CTL.addEnemy({ id: mob.aiId, type: aiType, x: x, z: z, hp: mob.hp, maxHp: mob.maxHp }); } catch (e) { /* noop */ }
     }
     return mob;
@@ -4440,7 +4454,7 @@
   }
   function updateAutoAimRing() {
     var show = false;
-    if (A1.mode === 'east' || A1.mode === 'dungeon') {
+    if (A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon') {
       var rule = weaponRuleNow();
       var cand = nearestAutoTarget(rule.reach + 1.8);
       if (cand) {
@@ -5295,6 +5309,7 @@
   function combatUiWant() {
     if (A1.mode === 'dungeon') return true;
     if (A1.mode === 'east') return !eastSafeNow(player.x, player.z);   /* 사냥터 안의 마을 안전선(x<5)·모닥불 야영지도 안전 구역 */
+    if (A1.mode === 'road') return !roadSafeNow(player.x, player.z);   /* 노을 가도 · 성문 언덕길 — 진입로/쉼터/성문 경비초소 안전지대 */
     return false;
   }
   function syncCombatChrome(force) {
@@ -5322,8 +5337,10 @@
     return n;
   }
   function playerSafeNow() {
-    /* 동쪽 사냥터에서는 마을 안전선(x<5)·모닥불 야영지(68.6,−3.4 r7.4)가 안전지대다 */
+    /* 동쪽 사냥터에서는 마을 안전선(x<5)·모닥불 야영지(68.6,−3.4 r7.4)가 안전지대다.
+     * 2026-12-28 — 1→2막 연결 가도(road)는 필드별 안전선/순례 표식·경비초소 쉼터가 안전지대다. */
     if (A1.mode === 'east') return eastSafeNow(player.x, player.z);
+    if (A1.mode === 'road') return roadSafeNow(player.x, player.z);
     return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(player.x, player.z, 0));
   }
   function dropMobAggro(m, reason) {
@@ -5536,7 +5553,7 @@
       var rq = respawnQueue[r];
       rq.t -= dt;
       if (rq.t <= 0) {
-        if ((A1.mode === 'outdoor' || A1.mode === 'east') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
+        if ((A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
           rq.t = 0.5; rq.deferred = (rq.deferred || 0) + 1; AI.respawnsDeferred++;
           AI.respawnLastDeferred = { type: rq.type, x: Math.round(rq.x * 100) / 100, z: Math.round(rq.z * 100) / 100, d: Math.round(dist(player.x, player.z, rq.x, rq.z) * 10) / 10 };
           continue;
@@ -5718,7 +5735,7 @@
       var rq = respawnQueue[r];
       rq.t -= dt;
       if (rq.t <= 0) {
-        if ((A1.mode === 'outdoor' || A1.mode === 'east') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
+        if ((A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
           rq.t = 0.5; rq.deferred = (rq.deferred || 0) + 1; AI.respawnsDeferred++;
           AI.respawnLastDeferred = { type: rq.type, x: Math.round(rq.x * 100) / 100, z: Math.round(rq.z * 100) / 100, d: Math.round(dist(player.x, player.z, rq.x, rq.z) * 10) / 10 };
           continue;
@@ -5794,7 +5811,7 @@
         d.pillar.material.opacity = d.pillarStyle.opacity * (0.82 + 0.18 * Math.sin(d.t * 2.6));
       }
       var pd = dist(d.x, d.z, player.x, player.z);
-      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'dungeon')) {
+      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon')) {
         /* 자석 */
         var dx = player.x - d.x, dzz = player.z - d.z;
         var dl = Math.sqrt(dx * dx + dzz * dzz) || 0.001;
@@ -6109,7 +6126,7 @@
     if (A1.mode === 'chief') return 'chief';
     if (A1.mode === 'inn') return 'inn';
     if (A1.mode === 'well') return 'well';
-    if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'east' || A1.mode === 'road') return 'east';
     if (A1.mode === 'dungeon') return 'dungeon';
     if (S.zone === 'homestead' || S.zone === 'cabin') return 'cabin';
     return 'village';
@@ -6443,6 +6460,7 @@
       else if (A1.mode === 'chief') zid = 'chief_house';
       else if (A1.mode === 'outdoor') zid = 'village';
       else if (A1.mode === 'east') zid = 'east_field';
+      else if (A1.mode === 'road') zid = EXT.zoneId || null;
       else if (A1.mode === 'inn') zid = 'inn';
       else if (A1.mode === 'well') zid = 'well_secret';
       else if (A1.mode === 'dungeon') zid = EXT.zoneId || null;
@@ -6559,6 +6577,19 @@
   }
   function finishRespawn() {
     var W = wired();
+    /* 2026-12-28 — 연결 가도(노을 가도 · 성문 언덕길) 사망: 라우터 파이프라인으로 가도 입구에서 가벼운 부활 */
+    if (A1.mode === 'road') {
+      var rfid = EXT.zoneId || 'sunset_road';
+      S.hp = S.maxHp; S.mp = S.maxMp; S.dead = false;
+      try { if (W && W.respawn && W.respawn.respawn) { W.respawn.respawn({ hp: 0, maxHp: Math.ceil(S.maxHp), mp: 0, maxMp: Math.ceil(S.maxMp), x: player.x, z: player.z, yaw: player.yaw, gold: S.gold, dead: true, equipment: A1.equipmentSnapshot(), relics: S.relic ? [S.relic.id] : [], heirlooms: S.heirloom ? ['heirloom' + S.heirloom.stage] : [] }); } } catch (eR) {}
+      if (rfid === 'gate_hill_road') zoneTravel('sunset_road', 'fromGateHill', { via: 'respawn' });
+      else zoneTravel('east_field', 'fromSunsetRoad', { via: 'respawn' });
+      player.group.position.set(player.x, WORLD.groundY(player.x, player.z), player.z);
+      toast(icoSvg('lantern') + ' 가벼운 부활 — 연결 가도 입구에서 다시 일어났다 · 장비 · 유품 · 골드 손실 0');
+      autosave('checkpoint');
+      A1.updateHud();
+      return;
+    }
     var rx = 2, rz = 2.5, ry = 0, cp = null, rb = null;
     if (W && W.respawn && W.respawn.respawn) {
       try {
@@ -8207,6 +8238,7 @@
     if (A1.mode === 'chief') return 'chief';
     if (A1.mode === 'inn') return 'inn';
     if (A1.mode === 'east') return 'east';               /* resolveTrack('east') → 'field' */
+    if (A1.mode === 'road') return EXT.zoneId === 'gate_hill_road' ? 'gate_hill_road' : 'sunset_road';   /* ① 노을 가도 · ② 성문 언덕길 전용 BGM */
     if (A1.mode === 'dungeon') return EXT.zoneId === 'dungeon_ore' ? 'dungeon2' : (EXT.zoneId === 'dungeon_crypt' ? 'dungeon3' : 'dungeon1');
     if (A1.mode === 'well') return 'dungeon2';           /* 우물 지하 비밀 수로 — 숨겨진 지하 물길 곡 */
     if (!heroPeaceful()) return 'field';
@@ -8365,7 +8397,7 @@
    *  · 탑승 중 회피(Shift) → 질주 돌진(210% · 넉백 4m · 기절 0.7s) · 기본 공격 → 마상 베기(부채꼴 120°)
    *  · 군마가 곁에 있으면(소환 완료·탑승) 안장 가방 +12칸(24 → 36칸)
    * ══════════════════════════════════════════════════════════════════════════ */
-  function mountIsOutdoorNow() { return A1.mode === 'outdoor' || A1.mode === 'east'; }
+  function mountIsOutdoorNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road'; }
   function bagCapacityNow() {
     var W = wired();
     if (W && W.mount && typeof W.mount.getSaddleBagBonus === 'function') { try { return GRID_CELLS + (W.mount.getSaddleBagBonus() || 0); } catch (e) {} }
@@ -8540,6 +8572,9 @@
     east: { ctl: null, loading: false, ready: false, error: null, readyError: null, preset: null, subZone: null, mobsSpawned: false, readyInfo: null, quality: null, renderScale: null,
       bossIntroActive: false, bossIntroStarted: 0, bossIntroDone: false, bossSpawned: false, bossMobId: null, bossDefeated: false, bossRewardAt: 0 },
     eastMod: null, dgMod: null, innMod: null, wellMod: null,
+    /* 2026-12-28 — 1→2막 연결 가도 2필드(노을 가도 · 성문 언덕길) 단일 씬 컨트롤러 */
+    road: { ctl: null, loading: false, ready: false, error: null, readyError: null, field: null, mobsSpawned: {}, gateNoticeAt: 0, readyInfo: null, quality: null, renderScale: null },
+    roadMod: null,
     interior: { renderer: null, scene: null, camera: null, container: null, NS: null },
     interiorKind: null, interiorZone: null, forceRender: false,
     inn: { inst: null, loading: false, error: null, hatch: null, hatchLight: null, hatchGlow: null },
@@ -8575,13 +8610,16 @@
     dungeon_wolf: { minX: -25.6, maxX: 9.2, minZ: -33.8, maxZ: 14.6 },
     dungeon_ore: { minX: -12, maxX: 22.4, minZ: -34.2, maxZ: 14.2 },
     dungeon_crypt: { minX: -17.2, maxX: 9.8, minZ: -43.6, maxZ: 13.2 },
-    well_secret: { minX: -8.35, maxX: 8.35, minZ: -5.85, maxZ: 5.85 }
+    well_secret: { minX: -8.35, maxX: 8.35, minZ: -5.85, maxZ: 5.85 },
+    sunset_road: { minX: 2.6, maxX: 173, minZ: -30, maxZ: 30 },
+    gate_hill_road: { minX: 2.6, maxX: 163.6, minZ: -30, maxZ: 26 }
   };
   var ZONE_CAMS = {
     east: { yaw: 0.62, dist: 11.5, height: 8.6 },
     inn: { yaw: 0.72, dist: 9.2, height: 5.6 },
     well: { yaw: 0.72, dist: 9.2, height: 5.4 },
-    dungeon: { yaw: 0.62, dist: 11.5, height: 9.6 }
+    dungeon: { yaw: 0.62, dist: 11.5, height: 9.6 },
+    road: { yaw: -1.18, dist: 11.8, height: 8.4 }
   };
   var NOTE_POP = { open: false, closed: 0 };
   var NOTE_TEXT = {
@@ -8590,15 +8628,17 @@
   };
   var EAST_GATE = { x: 19.2301686298415, z: 2.5669594240622247, dirX: 0.9875195605548709, dirZ: 0.1574964047891717, halfW: 2.15, depth: 2.6 };
 
-  function isNewZoneMode(m) { return m === 'inn' || m === 'east' || m === 'dungeon' || m === 'well'; }
+  function isNewZoneMode(m) { return m === 'inn' || m === 'east' || m === 'road' || m === 'dungeon' || m === 'well'; }
   function isOutdoorLike(m) { return m === 'outdoor' || isNewZoneMode(m); }
-  function canFightNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'dungeon'; }
+  function canFightNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon'; }
+  function isRoadZone(z) { return z === 'sunset_road' || z === 'gate_hill_road'; }
   function mobZoneOf(m) { return (m && m.zone) || 'village'; }
   /* 2026-12-26 — 마을 안전지대에서는 필드 몹을 표시하지 않는다(지붕 위·하늘 회색 임시 몹 0).
    * 전투 몹은 동쪽 사냥터 존(east)에서만 활성 — 마을 outdoor 는 null(마을 존 몹 숨김) */
   /* 2026-12-27 — 전투 몹 활성 존: 동쪽 사냥터(east) + 던전(zoneId). 마을 outdoor 는 null(마을 존 몹 숨김) */
   function activeMobZone() {
     if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'road') return EXT.zoneId || null;   /* sunset_road · gate_hill_road 각자의 몹 존 */
     if (A1.mode === 'dungeon' && EXT.zoneId) return EXT.zoneId;
     return null;
   }
@@ -8608,6 +8648,7 @@
   function modeForZone(zoneId) {
     if (zoneId === 'village') return 'outdoor';
     if (zoneId === 'east_field') return 'east';
+    if (isRoadZone(zoneId)) return 'road';
     if (zoneId === 'inn') return 'inn';
     if (zoneId === 'well_secret') return 'well';
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return 'dungeon';
@@ -8616,6 +8657,7 @@
   function zoneKeyNow() { return A1.mode === 'east' ? 'east' : (EXT.zoneId || (A1.mode === 'outdoor' ? 'village' : A1.mode)); }
   function zoneBoundsNow() {
     if (A1.mode === 'east') return ZONE_BOUNDS.east;
+    if (A1.mode === 'road') return ZONE_BOUNDS[EXT.zoneId] || ZONE_BOUNDS.sunset_road;
     if (A1.mode === 'inn') return ZONE_BOUNDS.inn;
     if (A1.mode === 'well') return ZONE_BOUNDS.well_secret;
     if (A1.mode === 'dungeon') return ZONE_BOUNDS[EXT.zoneId] || ZONE_BOUNDS.dungeon_crypt;
@@ -8635,15 +8677,22 @@
     var id = DUNGEON_IDS_BY_ZONE[EXT.zoneId] || 'forgotten_crypt';
     return EXT.dgMod.getHeight(x, z, id);
   }
+  function roadGroundY(x, z) {
+    if (EXT.road.ctl) return EXT.road.ctl.getTerrainHeight(x, z);
+    if (EXT.roadMod) return EXT.roadMod.getTerrainHeight(EXT.zoneId || 'sunset_road', x, z);
+    return 0;
+  }
   function groundFnFor(zoneId) {
     if (!zoneId || zoneId === 'village') return villageGroundY;
     if (zoneId === 'east_field') return eastGroundY;
+    if (isRoadZone(zoneId)) return roadGroundY;
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return dungeonGroundY;
     return function () { return 0; };   // inn · well_secret — 평평한 실내 바닥
   }
   function zoneGroundY(zoneName) {
     if (zoneName === 'east') return eastGroundY;
     if (zoneName === 'village') return villageGroundY;
+    if (isRoadZone(zoneName)) return roadGroundY;
     if (DUNGEON_IDS_BY_ZONE[zoneName]) return function (x, z) { return EXT.dgMod ? EXT.dgMod.getHeight(x, z, DUNGEON_IDS_BY_ZONE[zoneName]) : 0; };
     return function () { return 0; };
   }
@@ -8652,6 +8701,22 @@
     if (x < 5.0) return true;                                // EF.VILLAGE_SAFE_X
     var dx = x - 68.6, dz = z + 3.4, rr = 7.4 + (r > 0 ? r : 0);   // EF.ZONES.pinehill.safeZone (68.6, −3.4, r 7.4)
     return dx * dx + dz * dz <= rr * rr;
+  }
+  /* 2026-12-28 — 노을 가도 · 성문 언덕길 안전지대 (act1_arden_road_darkengine.SAFE_AREA 와 1:1) */
+  var ROAD_SAFE = {
+    sunset_road: { safeLineX: 7.5, camps: [{ x: 36.0, z: -3.596, r: 6.0 }] },
+    gate_hill_road: { safeLineX: 7.5, camps: [{ x: 148.0, z: -6.13, r: 6.4 }, { x: 157.0, z: 1.4, r: 8.0 }] }
+  };
+  function roadSafeNow(x, z, r) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return true;
+    var sa = ROAD_SAFE[EXT.zoneId] || ROAD_SAFE.sunset_road;
+    if (x < sa.safeLineX) return true;
+    var pad = r > 0 ? r : 0;
+    for (var i = 0; i < sa.camps.length; i++) {
+      var c = sa.camps[i], dx = x - c.x, dz = z - c.z, rr = c.r + pad;
+      if (dx * dx + dz * dz <= rr * rr) return true;
+    }
+    return false;
   }
   function showLayer3D(which) {
     var map = { east: 'a1East3D', zone: 'a1Zone3D' };
@@ -8752,10 +8817,55 @@
   function applyZoneScene(zoneId) {
     if (zoneId === 'village') return Promise.resolve(true);
     if (zoneId === 'east_field') return ensureEastScene();
+    if (isRoadZone(zoneId)) return ensureRoadScene(zoneId);
     if (zoneId === 'inn') return ensureInnScene();
     if (zoneId === 'well_secret') return ensureWellScene();
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return ensureDungeonScene(zoneId);
     return Promise.resolve(false);
+  }
+
+  /* ── 2026-12-28 — 1→2막 연결 가도 2필드(노을 가도 · 성문 언덕길) 단일 씬 로더 ──
+   *  act1_arden_road_darkengine.js 하나가 두 필드를 모두 들고 있어 필드 전환은 setField 로 즉시 전환된다. */
+  function ensureRoadScene(zoneId) {
+    if (EXT.road.ctl) return Promise.resolve(true);
+    if (EXT.road.loading) return EXT.road.pendingPromise;
+    EXT.road.loading = true;
+    /* r169 렌더러·컨텍스트를 사냥터 씬과 공유한다(#a1East3D 안 WebGL 컨텍스트 하나) — 먼저 사냥터 씬을 보장 */
+    EXT.road.pendingPromise = ensureEastScene().catch(function () { return false; }).then(function () {
+      return import('./act1_arden_road_darkengine.js?v=1');
+    }).then(function (RM) {
+      EXT.roadMod = RM;
+      var container = el('a1East3D');
+      if (!container) throw new Error('no-a1East3D');
+      var qual = extQuality(), rs = extRenderScale();
+      var sharedR = (EXT.east.ctl && EXT.east.ctl.getRenderer) ? EXT.east.ctl.getRenderer() : null;
+      var ctl = RM.createArdenRoadScene({
+        container: container, renderer: sharedR || undefined, field: isRoadZone(zoneId) ? zoneId : 'sunset_road', quality: qual, reducedMotion: prefersReduced(),
+        manualLoop: true, externalCamera: true, shadows: !navigator.webdriver, renderScale: rs, pixelRatioCap: 2
+      });
+      EXT.road.ctl = ctl; EXT.road.quality = qual; EXT.road.renderScale = rs; EXT.road.error = null; EXT.road.ready = false; EXT.road.sharedRenderer = !!sharedR; EXT.road.ownCanvas = !sharedR;
+      ctl.ready.then(function (r) { EXT.road.ready = true; EXT.road.readyInfo = r || null; EXT.forceRender = true; })
+        .catch(function (e) { EXT.road.readyError = String(e && e.message || e); });
+      EXT.road.loading = false;
+      return true;
+    }).catch(function (e) { EXT.road.loading = false; EXT.road.error = String(e && e.message || e); return false; });
+    return EXT.road.pendingPromise;
+  }
+  function spawnRoadMobs(zoneId) {
+    if (!isRoadZone(zoneId) || EXT.road.mobsSpawned[zoneId]) return;
+    EXT.road.mobsSpawned[zoneId] = true;
+    var list = (EXT.roadMod && EXT.roadMod.SPAWNS && EXT.roadMod.SPAWNS[zoneId] && EXT.roadMod.SPAWNS[zoneId].monsters) || [];
+    list.forEach(function (sp) {
+      if (!sp || !sp.type) return;
+      spawnMob(sp.type, sp.x, sp.z, zoneId, sp.enemyType || null);
+    });
+  }
+  function setRoadCanvasVisible(on) {
+    /* 사냥터 r169 렌더러 캔버스를 그대로 공유하므로 별도 캔버스 토글은 없다(공유 실패 폴백일 때만) */
+    try {
+      if (!EXT.road.ownCanvas || !EXT.road.ctl) return;
+      var c = EXT.road.ctl.getRenderer(); if (c && c.domElement) c.domElement.style.display = on ? '' : 'none';
+    } catch (e) {}
   }
 
   /* ── r169 THREE · 사냥터 · 공용 실내 렌더러 · 여관 · 비밀 수로 · 던전 ── */
@@ -9124,15 +9234,20 @@
     if (zoneId === 'village') { WORLD.mode = 'outdoor'; showLayer3D(null); setInteriorActive(null, null); }
     else {
       WORLD.mode = 'zone';
-      showLayer3D(mode === 'east' ? 'east' : 'zone');
+      showLayer3D((mode === 'east' || mode === 'road') ? 'east' : 'zone');
+      /* 2026-12-28 — 가도(road)는 사냥터의 r169 렌더러·캔버스를 공유한다(별도 캔버스 없음) */
+      setRoadCanvasVisible(mode === 'road');
     }
     WORLD.groundY = groundFnFor(zoneId);
     /* 2026-12-27 — 새 존(사냥터·여관·던전·수로) r147 오버레이 카메라를 야외 카메라로 고정(실내에서 바로 진입해도 시점이 캐빈 카메라에 머물지 않게) */
     if (WORLD.cam && WORLD.camera !== WORLD.cam) WORLD.camera = WORLD.cam;
-    /* 안전지대 판정 단일 기준 — 동쪽 사냥터는 EF 안전선/야영지 원 · 던전은 안전지대 없음 · 마을 복귀 시 원복 */
+    /* 안전지대 판정 단일 기준 — 동쪽 사냥터/가도는 안전선·캠프 원 · 던전은 안전지대 없음 · 마을 복귀 시 원복 */
     if (mode === 'east') {
       if (!EXT._origVillageSafe) EXT._origVillageSafe = WORLD.isInVillageSafeZone;
       WORLD.isInVillageSafeZone = function (x, z, r) { return eastSafeNow(x, z, r); };
+    } else if (mode === 'road') {
+      if (!EXT._origVillageSafe) EXT._origVillageSafe = WORLD.isInVillageSafeZone;
+      WORLD.isInVillageSafeZone = function (x, z, r) { return roadSafeNow(x, z, r); };
     } else if (mode === 'village' && EXT._origVillageSafe) {
       WORLD.isInVillageSafeZone = EXT._origVillageSafe;
     } else if (mode === 'dungeon') {
@@ -9154,6 +9269,14 @@
       spawnEastMobs();
       EXT.east.subZone = null;
       try { applyEastAtmosphere(); } catch (e) {}
+    } else if (mode === 'road') {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길: 필드 씬 전환(setField) → 몹 스폰 → 대기 */
+      if (EXT.road.ctl) {
+        try { EXT.road.ctl.setField(zoneId, { instant: true }); EXT.road.ctl.resize(); } catch (e2) { EXT.road.error = String(e2 && e2.message || e2); }
+        EXT.road.field = zoneId;
+      }
+      spawnRoadMobs(zoneId);
+      EXT.road.subZone = null;
     } else if (mode === 'inn') setInteriorActive('inn', zoneId);
     else if (mode === 'well') setInteriorActive('well', zoneId);
     else if (mode === 'dungeon') { setInteriorActive('dungeon', zoneId); ensureDungeonMobs(zoneId); }
@@ -9192,6 +9315,7 @@
      *  오두막·촌장집 → 마을 / 마을 → 사냥터·여관 / 여관 → 비밀 수로 / 수로 → 여관 / 사냥터 → 던전 3종 / 던전 → 사냥터 */
     if (m === 'indoor' || m === 'chief') return ['village'];
     if (m === 'east') return ['dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+    if (m === 'road') return ['gate_hill_road', 'sunset_road', 'east_field', 'village'].filter(function (z) { return z !== EXT.zoneId; }).slice(0, 2);
     if (m === 'inn') return ['well_secret'];
     if (m === 'well') return ['inn'];
     if (m === 'dungeon') return ['east_field'];
@@ -9245,6 +9369,12 @@
         var r = ctl.getRenderer && ctl.getRenderer(), sc = ctl.getScene && ctl.getScene(), cam = ctl.getCamera && ctl.getCamera();
         if (!r || !sc || !cam) return false;
         r.compile(sc, cam);
+      } else if (isRoadZone(zoneId)) {
+        var rctl = EXT.road.ctl;
+        if (!rctl || !EXT.road.ready) return false;
+        var rr = rctl.getRenderer && rctl.getRenderer(), rsc = rctl.getScene && rctl.getScene(), rcam = rctl.getCamera && rctl.getCamera();
+        if (!rr || !rsc || !rcam) return false;
+        rr.compile(rsc, rcam);
       } else {
         var it = EXT.interior;
         if (!it || !it.renderer || !it.scene || !it.camera) return false;
@@ -9270,6 +9400,9 @@
       PRELOAD.prepared[zoneId] = true;
       if (zoneId === 'east_field') {
         return preloadWait(function () { return EXT.east.ctl && EXT.east.ready; }, 30000);
+      }
+      if (isRoadZone(zoneId)) {
+        return preloadWait(function () { return EXT.road.ctl && EXT.road.ready; }, 30000);
       }
       if (isDungeonZone(zoneId)) {
         return preloadWait(function () { var rec = EXT.dungeons[zoneId]; return rec && rec.inst && rec.glb && !rec.glbError; }, 30000).catch(function () { return false; });
@@ -9550,6 +9683,20 @@
         if (!pushed) break;
       }
       x = clamp(x, b.minX + PLAYER_R + 0.1, b.maxX - PLAYER_R - 0.1); z = clamp(z, b.minZ + PLAYER_R + 0.1, b.maxZ - PLAYER_R - 0.1);
+    } else if (A1.mode === 'road' && EXT.roadMod) {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길 충돌: 필드별 bounds + 원형 충돌체(문주·마차·바위·화로·깃발·강줄기·성문) */
+      var RM = EXT.roadMod, RC = RM.COLLISION[EXT.zoneId] || RM.COLLISION.sunset_road, rb = RC.bounds;
+      x = clamp(x, rb.minX + PLAYER_R + 0.1, rb.maxX - PLAYER_R - 0.1); z = clamp(z, rb.minZ + PLAYER_R + 0.1, rb.maxZ - PLAYER_R - 0.1);
+      var rcs = RC.circles;
+      for (var rit = 0; rit < 3; rit++) {
+        var rpushed = false;
+        for (var ri = 0; ri < rcs.length; ri++) {
+          var rc = rcs[ri], rox = x - rc.x, roz = z - rc.z, rrr = rc.r + PLAYER_R + 0.001, rd2 = rox * rox + roz * roz;
+          if (rd2 < rrr * rrr) { var rd = Math.sqrt(rd2) || 0.001; x = rc.x + rox / rd * rrr; z = rc.z + roz / rd * rrr; rpushed = true; hit = true; }
+        }
+        if (!rpushed) break;
+      }
+      x = clamp(x, rb.minX + PLAYER_R + 0.1, rb.maxX - PLAYER_R - 0.1); z = clamp(z, rb.minZ + PLAYER_R + 0.1, rb.maxZ - PLAYER_R - 0.1);
     } else if (A1.mode === 'inn' && EXT.innMod) {
       var INN = EXT.innMod, bi = INN.COLLISION.bounds, R = 0.32;
       x = clamp(x, bi.minX + R, bi.maxX - R); z = clamp(z, bi.minZ + R, bi.maxZ - R);
@@ -9722,8 +9869,28 @@
         var col = m.type === 'bandit' ? '#e0533c' : (m.type === 'slime' ? '#9ab8d0' : '#d25548');
         dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
       });
+    } else if (A1.mode === 'road') {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길 미니맵: 길 실루엣 + 강줄기 + 웨이포인트 예약 표식 + 성문 + 몹 */
+      var RF = EXT.roadMod, rfid = EXT.zoneId || 'sunset_road';
+      var rxMax = rfid === 'gate_hill_road' ? 160 : 170;
+      ctx.save(); ctx.strokeStyle = 'rgba(244,228,190,.34)'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.lineCap = 'round'; ctx.setLineDash([6 * u, 4.5 * u]);
+      ctx.beginPath();
+      for (var rx = 4; rx <= rxMax; rx += 8) { var rz = RF ? RF.pathZ(rfid, rx) : 1.5; if (rx === 4) ctx.moveTo(X(rx), Z(rz)); else ctx.lineTo(X(rx), Z(rz)); }
+      ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+      if (RF) {
+        ctx.save(); ctx.strokeStyle = 'rgba(110,170,220,.55)'; ctx.lineWidth = Math.max(2.0, 2.4 * u); ctx.lineCap = 'round'; ctx.beginPath();
+        for (var wx = 4; wx <= rxMax + 8; wx += 8) { var wz = RF.riverCenterZ(rfid, wx); if (wx === 4) ctx.moveTo(X(wx), Z(wz)); else ctx.lineTo(X(wx), Z(wz)); }
+        ctx.stroke(); ctx.restore();
+        var wp = RF.WAYPOINTS_RESERVED[rfid]; if (wp) dot(X(wp.x), Z(wp.z), 5.4 * u, '#6fb8ff', '#17120b');
+        if (rfid === 'gate_hill_road') dot(X(166.6), Z(1.2), 6.4 * u, '#d9b063', '#17120b');
+      }
+      mobs.forEach(function (m) {
+        if (m.state === 'dead' || !mobInActiveZone(m)) return;
+        var gx = m.group.position.x, gz = m.group.position.z;
+        var col = m.type === 'bandit' ? '#e0533c' : '#d25548';
+        dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
+      });
     } else if (A1.mode === 'dungeon') {
-      var sp = dungeonSpawnNow(); if (sp) dot(X(sp.x), Z(sp.z), 5.2 * u, '#c9a44c', '#17120b');
       if (EXT.zoneId === 'dungeon_crypt') dot(X(0), Z(-11.4), 5.2 * u, '#7fb6ff', '#17120b');
     }
   }
@@ -9740,10 +9907,41 @@
     if (EXT.travel.busy) return;
     if (A1.mode === 'east') {
       /* 서쪽 문 안쪽(EF gate x 1.6) → 마을 복귀 */
-      if (player.x < 3.3 && Math.abs(player.z - 1.4) < 2.8) zoneTravel('village', 'fromField', { via: 'west_gate' });
+      if (player.x < 3.3 && Math.abs(player.z - 1.4) < 2.8) { zoneTravel('village', 'fromField', { via: 'west_gate' }); return; }
+      /* 2026-12-28 — 동필 망루 너머: 사냥터 동쪽 경계(x>131.2) → ① 노을 가도 */
+      if (player.x > 131.2 && Math.abs(player.z - 1.5) < 4.6) zoneTravel('sunset_road', 'fromWatchtower', { via: 'east_road' });
+      return;
+    }
+    if (A1.mode === 'road') {
+      var fid = EXT.zoneId || 'sunset_road';
+      var pc = (EXT.roadMod && EXT.roadMod.pathZ) ? EXT.roadMod.pathZ(fid, player.x) : player.z;
+      if (fid === 'sunset_road') {
+        if (player.x < 4.0 && Math.abs(player.z - pc) < 4.2) { zoneTravel('east_field', 'fromSunsetRoad', { via: 'west_gate' }); return; }
+        if (player.x > 169.6 && Math.abs(player.z - pc) < 4.2) { zoneTravel('gate_hill_road', 'fromSunsetRoad', { via: 'east_road' }); return; }
+      } else if (fid === 'gate_hill_road') {
+        if (player.x < 4.0 && Math.abs(player.z - pc) < 4.2) { zoneTravel('sunset_road', 'fromGateHill', { via: 'west_gate' }); return; }
+        /* 아덴 외성 성문 — 경비병 통제 (2막 arden_outer 예약) */
+        if (player.x > 161.0 && Math.abs(player.z - 1.2) < 5.0) {
+          var nowT = nowMs();
+          if (nowT - (EXT.road.gateNoticeAt || 0) > 6000) {
+            EXT.road.gateNoticeAt = nowT;
+            toast(icoSvg('lantern') + ' 아덴 외성 성문 — 경비병이 통행을 통제한다 · 성문 너머로 아덴 대도시가 펼쳐진다 (2막 개방 예정)');
+          }
+        }
+      }
     }
   }
   function zoneZoneLabel() {
+    if (A1.mode === 'road' && EXT.roadMod) {
+      var fid = EXT.zoneId || 'sunset_road';
+      var rg = EXT.roadMod.getRegionAt(fid, player.x);
+      if (rg && rg.id !== EXT.road.subZone) {
+        EXT.road.subZone = rg.id;
+        var rm = EXT.roadMod.FIELD_META[fid];
+        if (rm) setZone('road:' + rg.id, rm.name + ' · ' + rg.name, rg.tagline || '');
+      }
+      return;
+    }
     if (A1.mode !== 'east' || !EXT.eastMod) return;
     var z = EXT.eastMod.getZoneAt(player.x, player.z);
     if (z && z !== EXT.east.subZone) {
@@ -9786,6 +9984,16 @@
           copyCamTo(ctl.getCamera(), 0.1, 760);
           try { ctl.update(dt); } catch (e) { EXT.east.error = String(e && e.message || e); }
         }
+      }
+      return;
+    }
+    if (A1.mode === 'road' && EXT.road.ctl) {
+      var rdue = !navigator.webdriver || (EXT.frames % 3 === 0) || EXT.forceRender;
+      if (rdue) {
+        EXT.forceRender = false;
+        var rctl = EXT.road.ctl;
+        copyCamTo(rctl.getCamera(), 0.1, 720);
+        try { rctl.update(dt); } catch (e) { EXT.road.error = String(e && e.message || e); }
       }
       return;
     }
@@ -9876,13 +10084,14 @@
   A1.zoneTravel = zoneTravel;
   A1.zoneState = function () {
     var t = EXT.travel;
-    var ef = EXT.east, inn = EXT.inn, well = EXT.well, ch = EXT.chief;
+    var ef = EXT.east, inn = EXT.inn, well = EXT.well, ch = EXT.chief, rd = EXT.road;
     return {
       mode: A1.mode, zoneId: EXT.zoneId, zoneName: S.zoneName, zone: S.zone, x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100,
       router: { loaded: !!EXT.router, loading: !!EXT.routerLoading, error: EXT.routerError, seq: EXT.router ? EXT.router.getState().seq : 0, state: EXT.router ? EXT.router.getState().zoneId : null },
       travel: { busy: t.busy, seq: t.seq, last: t.last, lastError: t.lastError, lastReject: t.lastReject || null, lastFadeIn: t.lastFadeIn || null, settled: t.settled, settledCount: t.settledCount, failures: t.failures, history: t.history.slice(-12) },
       layers: { east: !!el('a1East3D') && !el('a1East3D').classList.contains('a1-hidden'), zone: !!el('a1Zone3D') && !el('a1Zone3D').classList.contains('a1-hidden') },
       east: { built: !!ef.ctl, ready: !!ef.ready, error: ef.error, readyError: ef.readyError || null, preset: ef.preset, subZone: ef.subZone, mobsSpawned: !!ef.mobsSpawned, readyInfo: ef.readyInfo, stats: ef.ctl ? (ef.ctl.getStats ? ef.ctl.getStats() : null) : null, creaturesHidden: ef.ctl ? ((ef.ctl.context.creatures || []).every(function (c) { return !c.root || c.root.visible === false; })) : false },
+      road: { built: !!rd.ctl, ready: !!rd.ready, loading: !!rd.loading, error: rd.error, readyError: rd.readyError || null, field: rd.field, subZone: rd.subZone || null, mobsSpawned: Object.assign({}, rd.mobsSpawned), readyInfo: rd.readyInfo || null, state: rd.ctl ? rd.ctl.getState() : null, stats: rd.ctl ? rd.ctl.getStats() : null },
       inn: { built: !!inn.inst, error: inn.error, hatch: !!inn.hatch, stats: inn.inst ? inn.inst.getStats() : null, anchors: inn.inst ? { hatch: INN_HATCH, exit: INN_EXIT } : null },
       well: { built: !!well.inst, error: well.error, chestOpened: !!well.chestOpened, noteTaken: !!well.noteTaken, state: well.inst ? well.inst.getState() : null, stats: well.inst ? well.inst.getStats() : null },
       dungeons: Object.keys(EXT.dungeons).reduce(function (o, k) { var r = EXT.dungeons[k]; o[k] = { built: !!(r && r.inst), error: r ? r.error : null, stats: r && r.inst ? r.inst.getStats() : null, glb: r ? r.glb : null }; return o; }, {}),
@@ -9896,6 +10105,7 @@
     if (A1.mode === 'outdoor' && WORLD.forceVillageRender) WORLD.forceVillageRender();
     zoneExtTick(0.016, rafT || 0);
     if (A1.mode === 'east' && EXT.east.ctl) { try { copyCamTo(EXT.east.ctl.getCamera(), 0.1, 760); EXT.east.ctl.update(0.016); } catch (e) {} }
+    if (A1.mode === 'road' && EXT.road.ctl) { try { copyCamTo(EXT.road.ctl.getCamera(), 0.1, 720); EXT.road.ctl.update(0.016); } catch (e2) {} }
     return true;
   };
   /* QA — 12시 필살기 《등불 심판의 낙하》 반투명 빛기둥·링·섬광 상태 프로브 */
@@ -10025,9 +10235,11 @@
     well_secret: { name: '우물 지하 비밀 수로', sub: '젖은 돌벽과 얕은 물결 — 우물 사다리 · 여관 비밀 계단 · 깊숙한 철문' },
     dungeon_wolf: { name: '버려진 늑대 굴', sub: '천장 채광 구멍 · 지하 개울 · 뿌리 아치' },
     dungeon_ore: { name: '숨겨진 광맥 굴', sub: '목재 지지대 · 곡선 광차 레일 · 푸른 마석 광맥' },
-    dungeon_crypt: { name: '잊혀진 지하 묘지', sub: '고딕 아치 열주 회랑 · 깨진 석관 · 푸른 달빛 제단' }
+    dungeon_crypt: { name: '잊혀진 지하 묘지', sub: '고딕 아치 열주 회랑 · 깨진 석관 · 푸른 달빛 제단' },
+    sunset_road: { name: '① 노을 가도', sub: '망루 너머 황혼의 완만한 흙길 — 부서진 교역 마차 · 전령의 흔적 · 강줄기 합류' },
+    gate_hill_road: { name: '② 성문 언덕길', sub: '완만한 돌길 언덕 — 왕실 화로와 깃발 · 남쪽 아래 강줄기 · 원경 아덴 내성과 대성당' }
   };
-  var CONTINUE_ZONE_ORDER = ['cabin', 'village', 'chief_house', 'east_field', 'inn', 'well_secret', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+  var CONTINUE_ZONE_ORDER = ['cabin', 'village', 'chief_house', 'east_field', 'sunset_road', 'gate_hill_road', 'inn', 'well_secret', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
 
   /** [새로 시작하기] — 기존 저장(메인 + .bak + 구 라우터 상태) 초기화 */
   function clearSaveForNewStart() {
@@ -10052,6 +10264,7 @@
     if (zoneId === 'chief_house') return { minX: -3.54, maxX: 3.54, minZ: -2.94, maxZ: 2.94 };
     if (zoneId === 'village') return { minX: -53, maxX: 45, minZ: -41, maxZ: 39 };
     if (zoneId === 'east_field') return ZONE_BOUNDS.east || { minX: 2.6, maxX: 133, minZ: -30, maxZ: 28 };
+    if (isRoadZone(zoneId)) return ZONE_BOUNDS[zoneId] || ZONE_BOUNDS.sunset_road;
     return ZONE_BOUNDS[zoneId] || null;
   }
   function continueDefaultSpawn(zoneId) {
@@ -10062,6 +10275,8 @@
     }
     if (zoneId === 'village') return { x: 0.0, z: 4.2, yaw: Math.PI };
     if (zoneId === 'east_field') return { x: 68.6, z: -1.4, yaw: 2.0707963267948966 };
+    if (zoneId === 'sunset_road') return { x: 5.2, z: 2.19, yaw: Math.PI / 2 };
+    if (zoneId === 'gate_hill_road') return { x: 5.2, z: 2.71, yaw: Math.PI / 2 };
     try {
       if (EXT.routerMod && typeof EXT.routerMod.resolveSpawn === 'function') {
         var sp = EXT.routerMod.resolveSpawn(zoneId, 'default');
