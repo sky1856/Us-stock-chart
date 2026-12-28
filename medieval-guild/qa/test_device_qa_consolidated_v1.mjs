@@ -1067,6 +1067,26 @@ function combinedWrapper(patch = {}) {
     '제외 범위 notIncluded: loot/equip, multi-floor',
     '저장 복원 대기', '복원 재시도 필요'], 'real-stage-scope');
 
+  // ⑨ 지표 행 DOM 회귀(DOT 8013909176): render()가 만든 tr이 tbody#rows에
+  // 실제로 append돼야 한다. dto.rows 수와 화면 행 수가 같아야 하며(6행),
+  // 재판정해도 replaceChildren으로 교체돼 중복 누적되지 않는다.
+  const dto = toUiDto(previewDeviceQaText(J(combinedWrapper())));
+  eq(dto.rows.length, 6, 'metric dto has 6 rows');
+  const h8 = await loadDashboard();
+  const $ = h8.$;
+  $('evidence').value = J(combinedWrapper());
+  $('run').click();
+  eq($('rows').children.length, dto.rows.length,
+    'rendered metric rows == dto.rows.length');
+  ok($('rows').children.every((tr) => tr.children.length === 4),
+    'each metric row has 4 cells');
+  for (const row of dto.rows) {
+    ok($('rows').textContent.includes(row.id),
+      `rendered metric rows show ${row.id}`);
+  }
+  $('run').click();
+  eq($('rows').children.length, dto.rows.length,
+    're-judge replaces metric rows without duplication');
 }
 
 // --- DOT 8001030080 실제 #644 stage/scope/restore 형태 ---
