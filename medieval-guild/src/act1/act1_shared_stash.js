@@ -384,7 +384,7 @@ function canonItemView(it) {
   } else if (SKILL_BOOK_CHOICE_CATALOG[it.itemId]) {
     const ch = SKILL_BOOK_CHOICE_CATALOG[it.itemId];
     name = '기본 스킬책 선택권 (' + RARITY_KO[ch.rarity] + ')'; rarity = ch.rarity; sub = '스킬 미지정 선택권';
-    icon = J().bookIconUrl(CHANGE_SCROLL_ITEM_ID);
+    icon = J().bookIconUrl(it.itemId);
   } else if (it.itemId === CHANGE_SCROLL_ITEM_ID) {
     name = '전직 변경권'; rarity = 'rare'; sub = '같은 직업 안에서 갈래 변경'; icon = J().bookIconUrl(CHANGE_SCROLL_ITEM_ID);
   }

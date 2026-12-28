@@ -181,7 +181,7 @@ def start_fixed_server(root):
 def static_checks():
     html = open(os.path.join(H.MG, 'act1.html'), encoding='utf-8').read()
     add('static-wired-scripts',
-        all(s in html for s in ['act1_job_change.js?v=1', 'act1_shared_stash.js?v=1', 'act1_job_change.css?v=1', 'act1_hud_v3.js?v=13']),
+        all(s in html for s in ['act1_job_change.js?v=2', 'act1_shared_stash.js?v=2', 'act1_job_change.css?v=1', 'act1_hud_v3.js?v=13']),
         'act1_job_change.js · act1_shared_stash.js · act1_job_change.css · hud v13')
     mods = ['job_promotion_tree_v1.mjs', 'skill_catalog_65_v1.mjs', 'skill_book_rules_v1.mjs', 'skill_shop_drop_ledger_v1.mjs', 'shared_stash_ledger_v1.mjs']
     base = os.path.join(H.MG, 'src', 'gemini', 'batch12_v1')
