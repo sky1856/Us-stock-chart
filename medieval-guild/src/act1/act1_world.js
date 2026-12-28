@@ -604,7 +604,7 @@
     var qParam = new URLSearchParams(location.search).get('v3dquality');
     /* 모바일 가로(짧은 변 < 560)와 헤드리스 QA(SwiftShader)는 경량 품질(그림자 1024·들밀도↓) — QA 캡처는 ?v3dquality=high 로 강제 가능 */
     VILLAGE.quality = (qParam === 'high' || qParam === 'low') ? qParam : ((shortSide < 560 || navigator.webdriver) ? 'low' : 'high');
-    import('./act1_hometown_darkengine.js?v=2').then(function (H) {
+    import('./act1_hometown_darkengine.js?v=3').then(function (H) {
       if (!H || typeof H.createHometown3D !== 'function' || typeof H.getHeight !== 'function') {
         VILLAGE.loading = false; VILLAGE.error = 'module-invalid'; return;
       }

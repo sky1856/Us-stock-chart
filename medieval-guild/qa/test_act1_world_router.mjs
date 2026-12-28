@@ -68,14 +68,16 @@ section('A. export 계약');
   check('MODULE_ID / MODULE_VERSION / ROUTER_VERSION', MODULE_ID === 'act1_world_router' && MODULE_VERSION === '1.0.0' && ROUTER_VERSION === 1);
   check('createWorldRouter 함수 · default 동일', typeof createWorldRouter === 'function' && R.default && R.default.createWorldRouter === createWorldRouter);
   check('필수 7노드 CORE_ZONE_IDS', Object.isFrozen(CORE_ZONE_IDS) && CORE_ZONE_IDS.join(',') === 'cabin,village,inn,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt');
-  check('전체 9노드 ACT1_ZONE_IDS (+chief_house · +well_secret 우물 지하 비밀 수로)', Object.isFrozen(ACT1_ZONE_IDS) && ACT1_ZONE_IDS.join(',') === 'cabin,village,inn,chief_house,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt,well_secret');
+  check('전체 11노드 ACT1_ZONE_IDS (+chief_house · +well_secret · +sunset_road · +gate_hill_road)', Object.isFrozen(ACT1_ZONE_IDS) && ACT1_ZONE_IDS.join(',') === 'cabin,village,inn,chief_house,east_field,dungeon_wolf,dungeon_ore,dungeon_crypt,well_secret,sunset_road,gate_hill_road');
   check('ACT1_ZONES 깊은 동결(노드·스폰·링크)', Object.isFrozen(ACT1_ZONES) && Object.isFrozen(ACT1_ZONES.village.spawns) && Object.isFrozen(ACT1_ZONES.village.links) && Object.isFrozen(ACT1_ZONES.village.safeArea) && Object.isFrozen(ACT1_ZONES.east_field.returnPortal));
   check('순수 도우미 export — resolveSpawn·resolveBgm·isPeaceZone·isSafeZone·isSafeAt·verifyMapContract·computeTransition·hydrateWorldState·serializeWorldState', ['resolveSpawn', 'resolveBgm', 'isPeaceZone', 'isSafeZone', 'isSafeAt', 'verifyMapContract', 'computeTransition', 'hydrateWorldState', 'serializeWorldState', 'findPath', 'analyzeGraph', 'normalizeYaw', 'yawToDir'].every((k) => typeof R[k] === 'function'));
   check('상수 — STORAGE_KEY · TOWN_PORTAL_SOURCE · FADE · CROSSFADE_MS 1400', STORAGE_KEY === 'act1_world_router_state_v1' && TOWN_PORTAL_SOURCE === 'archive/v93-legacy/src/town_portal_return.js' && FADE.outMs > 0 && FADE.inMs > 0 && CROSSFADE_MS === 1400);
-  check('BGM_TRACKS 8곡 — 정확한 키 순서', Object.isFrozen(BGM_TRACKS) && BGM_TRACKS.join(',') === 'village,village-night,inn,field,dungeon1,dungeon2,dungeon3,boss');
-  check('BGM 표 8곡 동결 · 파일 실존(assets/audio) · id/file/path/gain', BGM_TRACKS.every((k) => {
+  check('BGM_TRACKS 10곡(+프로시저럴 2곡) — 정확한 키 순서', Object.isFrozen(BGM_TRACKS) && BGM_TRACKS.join(',') === 'village,village-night,inn,field,dungeon1,dungeon2,dungeon3,boss,sunset-road,gate-hill');
+  check('BGM 표 10곡 동결 · mp3 8곡 파일 실존(assets/audio) + 프로시저럴 2곡 · id/file/path/gain', BGM_TRACKS.every((k) => {
     const b = BGM[k];
-    return b && b.id === k && Object.isFrozen(b) && typeof b.file === 'string' && b.path === 'assets/audio/' + b.file && exists(b.path) && b.gain > 0;
+    if (!b || b.id !== k || !Object.isFrozen(b) || !(b.gain > 0)) return false;
+    if (b.procedural) return b.file === null && b.path === null;
+    return typeof b.file === 'string' && b.path === 'assets/audio/' + b.file && exists(b.path);
   }));
   check('normalizeYaw(−π, π] · yawToDir = (sin, cos)', normalizeYaw(0) === 0 && near(normalizeYaw(Math.PI / 2), Math.PI / 2) && near(normalizeYaw(-Math.PI), Math.PI) && near(normalizeYaw(3 * Math.PI), Math.PI) && (() => { const d = yawToDir(Math.PI / 2); return near(d.x, 1, 1e-9) && near(d.z, 0, 1e-9); })());
   check('ACT1_MAP_V4 동결 · version v4 · 출처 v4 지도', Object.isFrozen(ACT1_MAP_V4) && ACT1_MAP_V4.version === 'v4' && ACT1_MAP_V4.source.includes('darksalt-full-world-map-v4.png'));
@@ -237,10 +239,10 @@ section('D. BGM 8곡 자동 매칭');
   check('boss 오버라이드 — east_field·던전 3종 = boss · 마을·여관은 boss 무시', resolveBgm('east_field', { boss: true }) === 'boss' && resolveBgm('dungeon_wolf', { boss: true }) === 'boss' && resolveBgm('dungeon_ore', { boss: true }) === 'boss' && resolveBgm('dungeon_crypt', { boss: true }) === 'boss' && resolveBgm('village', { boss: true, timeOfDay: 'day' }) === 'village' && resolveBgm('inn', { boss: true }) === 'inn');
   const allBgmKeys = [];
   for (const z of ACT1_ZONE_IDS) for (const tod of ['day', 'night']) for (const boss of [false, true]) allBgmKeys.push(resolveBgm(z, { timeOfDay: tod, boss }));
-  check('모든 존 × 낮/밤 × boss 조합 결과가 BGM_TRACKS 8곡 중 하나 · 8곡 모두 도달 가능', allBgmKeys.every((k) => BGM_TRACKS.includes(k)) && BGM_TRACKS.every((t) => allBgmKeys.includes(t)));
-  check('모르는 존 → null · 8곡 전부 해석(8/8)', resolveBgm('atlantis') === null && new Set(BGM_TRACKS.map((t) => bgmInfo(t) && bgmInfo(t).file)).size === 8);
-  check('bgmInfo — file·path·label·gain·crossfadeMs 1400 · 모르면 null', BGM_TRACKS.every((t) => { const i = bgmInfo(t); return i.id === t && i.crossfadeMs === 1400 && i.path === 'assets/audio/' + i.file && typeof i.label === 'string' && i.gain > 0; }) && bgmInfo('nope') === null);
-  check('BGM 파일 8개 디스크 실존 · act1_audio.js TRACKS 파일명과 1:1', BGM_TRACKS.every((t) => exists('assets/audio/' + BGM[t].file) && AUDIO.includes("'" + BGM[t].file + "'")));
+  check('모든 존 × 낮/밤 × boss 조합 결과가 BGM_TRACKS 10곡 중 하나 · 10곡 모두 도달 가능', allBgmKeys.every((k) => BGM_TRACKS.includes(k)) && BGM_TRACKS.every((t) => allBgmKeys.includes(t)));
+  check('모르는 존 → null · 10곡 전부 해석(10/10)', resolveBgm('atlantis') === null && new Set(BGM_TRACKS.map((t) => bgmInfo(t) && bgmInfo(t).id)).size === 10);
+  check('bgmInfo — file·path·label·gain·crossfadeMs 1400 · 모르면 null', BGM_TRACKS.every((t) => { const i = bgmInfo(t); return i.id === t && i.crossfadeMs === 1400 && (i.procedural ? i.path === null : i.path === 'assets/audio/' + i.file) && typeof i.label === 'string' && i.gain > 0; }) && bgmInfo('nope') === null);
+  check('BGM mp3 8곡 디스크 실존 · act1_audio.js TRACKS 파일명과 1:1 (+ 프로시저럴 2곡 키)', BGM_TRACKS.every((t) => BGM[t].procedural ? AUDIO.includes("'" + t + "':") : (exists('assets/audio/' + BGM[t].file) && AUDIO.includes("'" + BGM[t].file + "'"))));
 }
 
 /* ═══════════ E. 평화 구역 · 안전지대 플래그 ═══════════ */
@@ -397,7 +399,7 @@ section('G. 장소 전환 단일 파이프라인 — ①페이드아웃→②BGM
 
   /* computeTransition(무상태) — 전 존 */
   const allPlans = ACT1_ZONE_IDS.map((id) => computeTransition(id, 'default', { timeOfDay: 'day', prevTrack: 'village' }));
-  check('computeTransition(무상태) — 8존 모두 ok · 스폰 bounds 안 · BGM 키 8곡 중 · fade 상수', allPlans.every((p, i) => p.ok && isInBounds(ACT1_ZONES[ACT1_ZONE_IDS[i]].bounds, p.spawn.x, p.spawn.z) && BGM_TRACKS.includes(p.bgm.track) && p.bgm.file && p.fade.outMs === FADE.outMs && p.fade.inMs === FADE.inMs) && computeTransition('atlantis').ok === false);
+  check('computeTransition(무상태) — 전 존 ok · 스폰 bounds 안 · BGM 키 10곡 중 · fade 상수', allPlans.every((p, i) => p.ok && isInBounds(ACT1_ZONES[ACT1_ZONE_IDS[i]].bounds, p.spawn.x, p.spawn.z) && BGM_TRACKS.includes(p.bgm.track) && (p.bgm.file || p.bgm.procedural) && p.fade.outMs === FADE.outMs && p.fade.inMs === FADE.inMs) && computeTransition('atlantis').ok === false);
   check('computeTransition boss 옵션 — east_field boss → boss · 마을은 무시', computeTransition('east_field', 'fromVillage', { boss: true }).bgm.track === 'boss' && computeTransition('village', 'default', { boss: true }).bgm.track === 'village');
   void before;
 }
@@ -610,7 +612,7 @@ section('J. 소스 위생 · 격리 — 라우터 순수 모듈 (THREE·DOM 0) �
 /* ═══════════ K. BGM · config 단일 기준표 텍스트 대조 ═══════════ */
 section('K. BGM · config 단일 기준표 텍스트 대조');
 {
-  check('act1_audio.js — 8곡 파일명·라벨이 라우터 BGM 표와 1:1', BGM_TRACKS.every((t) => AUDIO.includes("file: '" + BGM[t].file + "'") && AUDIO.includes("label: '" + BGM[t].label + "'")));
+  check('act1_audio.js — BGM 10곡(파일명 8 + 프로시저럴 2) 라벨이 라우터 BGM 표와 1:1', BGM_TRACKS.every((t) => (BGM[t].procedural ? AUDIO.includes("'" + t + "':") : AUDIO.includes("file: '" + BGM[t].file + "'")) && AUDIO.includes("label: '" + BGM[t].label + "'")));
   check('act1_audio.js — CROSSFADE_SEC 1.4 = CROSSFADE_MS 1400/1000', /CROSSFADE_SEC:\s*1\.4\b/.test(AUDIO) && CROSSFADE_MS === 1400);
   check('act1_audio.js — resolveTrack 규약과 동일(cabin·chief·village→village/village-night · inn→inn · field→field)', AUDIO.includes("if (zone === 'cabin' || zone === 'chief' || zone === 'village') return A.timeOfDay() === 'night' ? 'village-night' : 'village';") && AUDIO.includes("if (zone === 'inn') return 'inn';") && AUDIO.includes("if (zone === 'field' || zone === 'east' || zone === 'north' || zone === 'homestead') return 'field';"));
   check('act1_config.js — WORLD.cabin wake/chestReturn · CHIEF_HOUSE.exit 원문과 라우터 값 일치', !!CFG_WAKE && !!CFG_CHEST_RETURN && !!CFG_CHIEF_EXIT && CFG.includes('wake: { x: 1.20, z: 0.00, yaw: -1.94 }') && CFG.includes('chestReturn: { x: -0.88, z: -0.42, yaw: 2.476 }') && CFG.includes('exit: { x: 1.86, z: -10.19, yaw: -0.134 }'));

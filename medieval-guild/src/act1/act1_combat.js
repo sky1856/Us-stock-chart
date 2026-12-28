@@ -2355,6 +2355,7 @@
   /* ------------------------------------------------------ 실외 상호작용 */
   function outdoorInteract() {
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) { enterPortal(); return; }
+    if (typeof WAYPOINT_SPOTS !== 'undefined' && dist(player.x, player.z, WAYPOINT_SPOTS.village.x, WAYPOINT_SPOTS.village.z) < WAYPOINT_REACH) { openWaypointUI('village'); return; }
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) { enterChiefHouse(); return; }
     if (dist(player.x, player.z, INN_DOOR.x, INN_DOOR.z) < INN_DOOR.r) { zoneTravel('inn', 'fromVillage', { via: 'inn_door' }); return; }
     var G = CFG.GODDESS;
@@ -2916,17 +2917,20 @@
     'cave:dungeon_ore': '숨겨진 광맥 굴 들어가기',
     'cave:dungeon_crypt': '잊혀진 지하 묘지 들어가기',
     dungeonExit: '동쪽 사냥터로 돌아가기',
-    dungeonPortal: '귀환 포탈로 나가기',
+    dungeonPortal: '귀환 포탈로 나가기 — 고향 마을',
     cryptDoor: '젖은 철문으로 돌아가기',
     /* #58 숨은 비밀상자(강아지가 찾아낸 뒤에만 열기 가능) · #60 요리 불 곁 */
     secretChest: '숨은 보물상자 열기',
     innHearth: '벽난로 앞에서 요리하기',
-    cookHearth: '벽난로 앞에서 요리하기'
+    cookHearth: '벽난로 앞에서 요리하기',
+    waypoint: '이동 포탈 열기'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
-    /* 주인공 개인 귀환 포탈(PR #821) — 가까이 있으면 상호작용으로 진입 */
+    /* 주인공 개인 귀환 포탈(#65) — 광장 서쪽 빈자리 · 가까이 있으면 상호작용으로 진입 */
     if (PORTAL.obj && PORTAL.mode && PORTAL.at && dist(player.x, player.z, PORTAL.at.x, PORTAL.at.z) < 2.4) return 'portal';
+    /* #65 거점 고정 이동 포탈 — 마을 광장 동쪽 사이드(9.4,-1.0) */
+    if (typeof WAYPOINT_SPOTS !== 'undefined' && dist(player.x, player.z, WAYPOINT_SPOTS.village.x, WAYPOINT_SPOTS.village.z) < WAYPOINT_REACH) return 'waypoint';
     if (W.chiefHouse && dist(player.x, player.z, W.chiefHouse.doorX, W.chiefHouse.doorZ) < W.chiefHouse.doorR) return 'chiefDoor';
     /* #55 6단계 — 대장장이 브란은 화덕 반경(2.35m) 안에 서 있으므로, 브란 바로 앞(2.0m 이내)에서는 화덕보다 브란과의 대화를 우선한다 */
     var npcPre = nearestOutdoorNpc(player.x, player.z);
@@ -2954,6 +2958,7 @@
     if (key === 'chief' || key === 'chiefAfter') return '대화';
     if (key === 'goddess') return '가호';
     if (key === 'portal') return '이동';
+    if (key === 'waypoint') return '이동';
     if (key === 'exit' || key === 'chiefDoorOut' || key === 'chiefExit' || key === 'innExit' || key === 'wellLadder' || key === 'wellStairs') return '나가기';
     if (key === 'cabin' || key === 'chiefDoor' || key === 'innDoor' || key === 'well' || key === 'innHatch') return '들어가기';
     if (key === 'chest' || key === 'door' || key === 'wellChest' || key === 'wellIronDoor' || key === 'forge') return '열기';
@@ -2984,6 +2989,7 @@
       A1.interactVisible = false;
     } else {
       var label = INTERACT_TEXT[key] || (key.indexOf('npc:') === 0 ? '말 걸기' : key);
+      if (key === 'waypoint') label = '이동 포탈 열기 — ' + (waypointCurrentId() === 'watchtower' ? '동쪽 망루' : '고향 마을');
       var shortLab = interactShortLabel(key);
       A1.interactLabel = shortLab;
       if (h) h.setInteract(true, shortLab); else if (btn) btn.classList.remove('a1-hidden');
@@ -3418,6 +3424,7 @@
   /* ── 2026-12-26: 평화 구역(오두막·촌장집·마을 안전지대) 판정 · 적 위협 감지 ── */
   function heroPeaceful() {
     if (A1.mode === 'east') return eastSafeNow(player.x, player.z);
+    if (A1.mode === 'road') return roadSafeNow(player.x, player.z);
     if (A1.mode === 'dungeon' || A1.mode === 'inn' || A1.mode === 'well') return true;
     if (A1.mode !== 'outdoor') return true;
     /* 마을 안전지대(목책 안·문 통로) · 오두막 마당·서쪽 농장·남쪽 냇가(homestead) · 촌장집 앞은 평화 구역.
@@ -3638,7 +3645,7 @@
           (pr.helpers || []).forEach(function (hid) { var hm = mobByAiId(hid); if (hm && hm.state !== 'dead') { hm.state = 'chase'; if (hm.barBg) { hm.barBg.visible = true; hm.barFg.visible = true; } } });
         }
       } catch (e) { /* AI 없으면 기존 규칙 */ }
-    } else if (mob.zone === 'east' && mob.aiId) {
+    } else if (isFieldZoneKey(mob.zone) && mob.aiId) {
       try { var ae2 = ensureFieldAI() && AI_CTL.enemies.get(mob.aiId); if (ae2) { var pr2 = AI_CTL.onPlayerAttack(mob.aiId, { x: player.x, z: player.z }); if (pr2 && pr2.engaged) mob.state = 'chase'; } } catch (e2) { /* noop */ }
     }
     var gx = mob.group.position.x, gy = mob.group.position.y + mob.cfg.height, gz = mob.group.position.z;
@@ -4054,7 +4061,11 @@
     d3_skeleton: { url: './assets/models/dungeons/mob-d3-crypt-skeleton-sf3d.glb', h: 1.95 },
     d1_boss: { url: './assets/models/dungeons/boss-d1-ashen-fang-sf3d.glb', h: 2.5 },
     d2_boss: { url: './assets/models/dungeons/boss-d2-pickaxe-giant-sf3d.glb', h: 3.6 },
-    d3_boss: { url: './assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', h: 3.05 }
+    d3_boss: { url: './assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb', h: 3.05 },
+    /* 2026-12-28 — 1→2막 연결 가도 2필드 전용 실사 몹: 들멧돼지 · 산적 잔당 · 아덴 석궁병 */
+    road_boar: { url: './assets/models/batch14/b14-mob-giant-boar-sf3d.glb', h: 1.45 },
+    road_bandit: { url: './assets/models/batch15/b15-mob-bandit-rogue-sf3d.glb', h: 1.85 },
+    arden_crossbow_guard: { url: './assets/models/batch24/b24-arden-crossbow-guard-sf3d.glb', h: 1.9 }
   };
   var MOB_GLB_CACHE = {};   // url → 'loading' | { scene } | 'err'
   var MOB_GLB_WAIT = {};    // url → [{ root, proc }] — 'loading' 중에 스폰된 같은 타입 몹들(로드 완료 시 일괄 교체)
@@ -4224,7 +4235,14 @@
       drops: [{ id: 'rustIron', chance: 0.85, qty: [1, 2] }, { id: 'roughLeather', chance: 0.5, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '떠돌이 고블린' },
     /* 2026-12-28 #55·#56 — 1막 최종 보스 「잿빛 깃발 · 정찰대장」 (Lv.10 · 망루 폐허 안뜰) */
     scout_captain: { name: '잿빛 깃발 · 정찰대장', lv: 10, hp: 880, atk: 34, def: 8, speed: 3.8, radius: 0.9, height: 2.92, aggro: 11.0, attackRange: 2.5, windup: 0.72, recover: 0.92, cd: 1.5, lunge: 0.65, exp: 420, gold: [220, 260],
-      drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true }
+      drops: [], color: '#3c4450', accent: '#c9a44c', label: '잿빛 깃발 · 정찰대장', aiType: 'scout_captain', boss: true },
+    /* 2026-12-28 — 1→2막 연결 가도 2필드 몹 (노을 가도: 들멧돼지·어린 늑대·산적 잔당 / 성문 언덕길: 아덴 석궁병·산적 잔당·어린 늑대) */
+    road_boar: { name: '들멧돼지', lv: 10, hp: 140, atk: 27, def: 5, speed: 3.5, radius: 0.62, height: 1.45, aggro: 8.0, attackRange: 1.9, windup: 0.62, recover: 0.82, cd: 1.35, lunge: 0.6, exp: 78, gold: [26, 40],
+      drops: [{ id: 'roughLeather', chance: 0.8, qty: [1, 2] }, { id: 'rawMeat', chance: 0.3, qty: [1, 1] }], color: '#5a4636', accent: '#c9a26a', label: '들멧돼지', aiType: 'road_boar' },
+    road_bandit: { name: '산적 잔당', lv: 10, hp: 155, atk: 29, def: 6, speed: 3.8, radius: 0.56, height: 1.85, aggro: 9.0, attackRange: 1.9, windup: 0.58, recover: 0.78, cd: 1.25, lunge: 0.6, exp: 86, gold: [34, 52],
+      drops: [{ id: 'rustIron', chance: 0.82, qty: [1, 2] }, { id: 'roughLeather', chance: 0.55, qty: [1, 1] }], color: '#3c3a36', accent: '#a3362c', label: '산적 잔당', aiType: 'road_bandit' },
+    arden_crossbow_guard: { name: '아덴 석궁병', lv: 11, hp: 172, atk: 32, def: 8, speed: 3.5, radius: 0.56, height: 1.9, aggro: 9.5, attackRange: 2.2, windup: 0.66, recover: 0.84, cd: 1.4, lunge: 0.5, exp: 96, gold: [40, 62],
+      drops: [{ id: 'rustIron', chance: 0.9, qty: [1, 2] }, { id: 'steelIngot', chance: 0.16, qty: [1, 1] }], color: '#2f3b52', accent: '#d9b063', label: '아덴 석궁병', aiType: 'arden_crossbow_guard' }
   };
   var COMBAT_TO_ENEMY_TYPE = { dog: 'young_wolf', slime: 'ash_slime', bandit: 'goblin' };
   /* ── 2026-12-27 — 던전 3종 전투 몹·대장 기준표 (던전 다크엔진 연출 GLB 를 그대로 전투 몹으로 승계) ──
@@ -4244,6 +4262,8 @@
   };
   var PASSIVE_FIELD_TYPES = { field_mouse: true, ash_slime: true };
   function isDungeonZone(z) { return typeof z === 'string' && z.indexOf('dungeon_') === 0; }
+  /* 2026-12-28 — 1막 필드 + 1→2막 연결 가도 2필드: 전투 몹 존 키 · AI 등록 · 영역 분리 */
+  function isFieldZoneKey(z) { return z === 'east' || z === 'sunset_road' || z === 'gate_hill_road'; }
   function mobCfgFor(type, enemyType) {
     if (enemyType && DUNGEON_MOB_CFG[enemyType]) return DUNGEON_MOB_CFG[enemyType];
     if (enemyType && EAST_MOB_CFG[enemyType]) return EAST_MOB_CFG[enemyType];
@@ -4254,7 +4274,7 @@
     var sz = zone || 'village';
     /* 사냥터(동쪽 초원)·던전에서만 전투 몹을 실제로 둔다 — 마을 안전지대·지붕 위 공중부양몹 0.
      * (마을 outdoor 에서는 activeMobZone() 이 null → 마을 존 몹은 절대 표시되지 않는다) */
-    var etype = enemyType || (sz === 'east' ? COMBAT_TO_ENEMY_TYPE[type] : null);
+    var etype = enemyType || (isFieldZoneKey(sz) ? COMBAT_TO_ENEMY_TYPE[type] : null);
     var cfg = mobCfgFor(type, etype);
     var aiType = cfg.aiType || etype || null;
     var sr = Math.max(0.3, cfg.radius || 0.45);
@@ -4281,7 +4301,7 @@
     };
     mobs.push(mob);
     /* 사냥터·던전 몹은 enemy_ai_balance 컨트롤러에 등록 */
-    if ((sz === 'east' || isDungeonZone(sz)) && aiType && wired() && wired().enemyAI) {
+    if ((isFieldZoneKey(sz) || isDungeonZone(sz)) && aiType && wired() && wired().enemyAI) {
       try { ensureFieldAI(); if (AI_CTL) AI_CTL.addEnemy({ id: mob.aiId, type: aiType, x: x, z: z, hp: mob.hp, maxHp: mob.maxHp }); } catch (e) { /* noop */ }
     }
     return mob;
@@ -4440,7 +4460,7 @@
   }
   function updateAutoAimRing() {
     var show = false;
-    if (A1.mode === 'east' || A1.mode === 'dungeon') {
+    if (A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon') {
       var rule = weaponRuleNow();
       var cand = nearestAutoTarget(rule.reach + 1.8);
       if (cand) {
@@ -4896,6 +4916,7 @@
 
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
+    if (typeof WPS !== 'undefined' && WPS.open) { closeWaypointUI(); return; }
     if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open || CHIEF_MEET.active) return;
     if (isNewZoneMode(A1.mode)) { zoneInteract(); return; }
     if (A1.mode === 'indoor') {
@@ -4978,6 +4999,11 @@
       }
       if (ORDER_POP.open) {
         if (e.code === 'Escape' || e.code === 'Enter' || e.code === 'Space' || (e.code === 'KeyE' && !e.repeat)) { closeOrderPopup(); e.preventDefault(); }
+        return;
+      }
+      /* #65 이동 포탈 창이 열려 있으면 Esc · Enter · E 로 닫기만 한다 */
+      if (WPS.open) {
+        if (e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat)) { closeWaypointUI(); e.preventDefault(); }
         return;
       }
       keys[e.code] = true;
@@ -5295,6 +5321,7 @@
   function combatUiWant() {
     if (A1.mode === 'dungeon') return true;
     if (A1.mode === 'east') return !eastSafeNow(player.x, player.z);   /* 사냥터 안의 마을 안전선(x<5)·모닥불 야영지도 안전 구역 */
+    if (A1.mode === 'road') return !roadSafeNow(player.x, player.z);   /* 노을 가도 · 성문 언덕길 — 진입로/쉼터/성문 경비초소 안전지대 */
     return false;
   }
   function syncCombatChrome(force) {
@@ -5322,8 +5349,10 @@
     return n;
   }
   function playerSafeNow() {
-    /* 동쪽 사냥터에서는 마을 안전선(x<5)·모닥불 야영지(68.6,−3.4 r7.4)가 안전지대다 */
+    /* 동쪽 사냥터에서는 마을 안전선(x<5)·모닥불 야영지(68.6,−3.4 r7.4)가 안전지대다.
+     * 2026-12-28 — 1→2막 연결 가도(road)는 필드별 안전선/순례 표식·경비초소 쉼터가 안전지대다. */
     if (A1.mode === 'east') return eastSafeNow(player.x, player.z);
+    if (A1.mode === 'road') return roadSafeNow(player.x, player.z);
     return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(player.x, player.z, 0));
   }
   function dropMobAggro(m, reason) {
@@ -5536,7 +5565,7 @@
       var rq = respawnQueue[r];
       rq.t -= dt;
       if (rq.t <= 0) {
-        if ((A1.mode === 'outdoor' || A1.mode === 'east') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
+        if ((A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
           rq.t = 0.5; rq.deferred = (rq.deferred || 0) + 1; AI.respawnsDeferred++;
           AI.respawnLastDeferred = { type: rq.type, x: Math.round(rq.x * 100) / 100, z: Math.round(rq.z * 100) / 100, d: Math.round(dist(player.x, player.z, rq.x, rq.z) * 10) / 10 };
           continue;
@@ -5718,7 +5747,7 @@
       var rq = respawnQueue[r];
       rq.t -= dt;
       if (rq.t <= 0) {
-        if ((A1.mode === 'outdoor' || A1.mode === 'east') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
+        if ((A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road') && !S.dead && dist(player.x, player.z, rq.x, rq.z) < RESPAWN_GUARD_RADIUS) {
           rq.t = 0.5; rq.deferred = (rq.deferred || 0) + 1; AI.respawnsDeferred++;
           AI.respawnLastDeferred = { type: rq.type, x: Math.round(rq.x * 100) / 100, z: Math.round(rq.z * 100) / 100, d: Math.round(dist(player.x, player.z, rq.x, rq.z) * 10) / 10 };
           continue;
@@ -5794,7 +5823,7 @@
         d.pillar.material.opacity = d.pillarStyle.opacity * (0.82 + 0.18 * Math.sin(d.t * 2.6));
       }
       var pd = dist(d.x, d.z, player.x, player.z);
-      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'dungeon')) {
+      if (pd < 3.4 && (A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon')) {
         /* 자석 */
         var dx = player.x - d.x, dzz = player.z - d.z;
         var dl = Math.sqrt(dx * dx + dzz * dzz) || 0.001;
@@ -6109,7 +6138,7 @@
     if (A1.mode === 'chief') return 'chief';
     if (A1.mode === 'inn') return 'inn';
     if (A1.mode === 'well') return 'well';
-    if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'east' || A1.mode === 'road') return 'east';
     if (A1.mode === 'dungeon') return 'dungeon';
     if (S.zone === 'homestead' || S.zone === 'cabin') return 'cabin';
     return 'village';
@@ -6335,6 +6364,7 @@
       },
       hitfeel: A1.hitfeelState(),
       portal: A1.portalState(),
+      waypoint: A1.waypointState(),
       zoneExt: A1.zoneState ? A1.zoneState() : null,
       npcTalk: A1.npcTalkState(),
       kills: S.kills,
@@ -6424,6 +6454,7 @@
       goddess: { awakened: !!(S.goddess && S.goddess.awakened), buffUntil: (S.goddess && S.goddess.buffUntil) || 0 },
       q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, pillarNotice: !!S.pillarNotice, act1Done: !!S.act1Done,
       storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null,
+      waypoints: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
       equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
       stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
       respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
@@ -6443,6 +6474,7 @@
       else if (A1.mode === 'chief') zid = 'chief_house';
       else if (A1.mode === 'outdoor') zid = 'village';
       else if (A1.mode === 'east') zid = 'east_field';
+      else if (A1.mode === 'road') zid = EXT.zoneId || null;
       else if (A1.mode === 'inn') zid = 'inn';
       else if (A1.mode === 'well') zid = 'well_secret';
       else if (A1.mode === 'dungeon') zid = EXT.zoneId || null;
@@ -6505,6 +6537,11 @@
     S.skillBooks = Array.isArray(p.skillBooks) ? p.skillBooks.slice() : [];
     S.bossReward = p.bossReward || null;
     if (S.bossReward && S.bossReward.claimed) { EXT.east.bossIntroDone = true; EXT.east.bossDefeated = true; }
+    if (p.waypoints) {
+      WPS.discovered.village = !!p.waypoints.village; WPS.discovered.watchtower = !!p.waypoints.watchtower;
+      if (WPS.portals.village) { try { WPS.portals.village.setAwake(!!WPS.discovered.village, true); } catch (e) {} }
+      if (WPS.portals.watchtower) { try { WPS.portals.watchtower.setAwake(!!WPS.discovered.watchtower, true); } catch (e2) {} }
+    }
     if (p.equipped) {
       S.equipped = makeEmptyEquipped();
       EQUIP_SLOT_IDS.forEach(function (k) { var it = itemByIdForSave(p.equipped[k]); if (it && it.slot === k) S.equipped[k] = it; });
@@ -6559,6 +6596,19 @@
   }
   function finishRespawn() {
     var W = wired();
+    /* 2026-12-28 — 연결 가도(노을 가도 · 성문 언덕길) 사망: 라우터 파이프라인으로 가도 입구에서 가벼운 부활 */
+    if (A1.mode === 'road') {
+      var rfid = EXT.zoneId || 'sunset_road';
+      S.hp = S.maxHp; S.mp = S.maxMp; S.dead = false;
+      try { if (W && W.respawn && W.respawn.respawn) { W.respawn.respawn({ hp: 0, maxHp: Math.ceil(S.maxHp), mp: 0, maxMp: Math.ceil(S.maxMp), x: player.x, z: player.z, yaw: player.yaw, gold: S.gold, dead: true, equipment: A1.equipmentSnapshot(), relics: S.relic ? [S.relic.id] : [], heirlooms: S.heirloom ? ['heirloom' + S.heirloom.stage] : [] }); } } catch (eR) {}
+      if (rfid === 'gate_hill_road') zoneTravel('sunset_road', 'fromGateHill', { via: 'respawn' });
+      else zoneTravel('east_field', 'fromSunsetRoad', { via: 'respawn' });
+      player.group.position.set(player.x, WORLD.groundY(player.x, player.z), player.z);
+      toast(icoSvg('lantern') + ' 가벼운 부활 — 연결 가도 입구에서 다시 일어났다 · 장비 · 유품 · 골드 손실 0');
+      autosave('checkpoint');
+      A1.updateHud();
+      return;
+    }
     var rx = 2, rz = 2.5, ry = 0, cp = null, rb = null;
     if (W && W.respawn && W.respawn.respawn) {
       try {
@@ -8207,6 +8257,7 @@
     if (A1.mode === 'chief') return 'chief';
     if (A1.mode === 'inn') return 'inn';
     if (A1.mode === 'east') return 'east';               /* resolveTrack('east') → 'field' */
+    if (A1.mode === 'road') return EXT.zoneId === 'gate_hill_road' ? 'gate_hill_road' : 'sunset_road';   /* ① 노을 가도 · ② 성문 언덕길 전용 BGM */
     if (A1.mode === 'dungeon') return EXT.zoneId === 'dungeon_ore' ? 'dungeon2' : (EXT.zoneId === 'dungeon_crypt' ? 'dungeon3' : 'dungeon1');
     if (A1.mode === 'well') return 'dungeon2';           /* 우물 지하 비밀 수로 — 숨겨진 지하 물길 곡 */
     if (!heroPeaceful()) return 'field';
@@ -8229,26 +8280,203 @@
   A1.audioZoneNow = audioZoneNow;
 
   /* ══════════════════════════════════════════════════════════════════════════
-   * PR #821 주인공 개인 귀환 포탈 (portal_diablo_darkengine.js) 본편 실연결
-   *  · 탐험 퀵슬롯(하단 4·5번칸) 또는 P 키 → 주인공 앞 1.45m에 푸른 차원 균열 소환(portal.open())
-   *  · 안으로 걸어 들어가면(isPlayerInside) 또는 상호작용 버튼 → 마을 광장 귀환 / 직전 사냥터 왕복
-   *    · 사냥터(마을 안전지대 밖)에서 소환 → 「고향 마을 귀환 포탈」 → 들어가면 광장 모닥불 앞 귀환
-   *    · 마을 안전지대 안에서 소환 → 「직전 사냥터로 돌아가는 포탈」 → 들어가면 직전 사냥터 좌표로 복귀
-   *  · 도착지에 쌍둥이 포탈이 함께 열리고 새 포탈을 소환하면 이전 포탈은 자동 소멸(dispose)
-   *  · r169 다크엔진 마을 씬(town.getScene())에 추가하고 매 프레임 카메라 포우즈를 넘겨 update(dt, cam)
+   * #65 (2026-12-28) 이동 포탈(웨이포인트) + 개인 귀환 포탈 — 완전 분리 개편
+   * ──────────────────────────────────────────────────────────────────────────
+   *  ① 거점 고정 포탈(푸른빛 룬 석조 아치 · act1_waypoint_darkengine.js · 시안 waypoint-portal-ui-mockup.png)
+   *     · 고향 마을 광장 **동쪽 사이드**(9.4, -1.0) / 동쪽 망루 **남동 사이드**(124.5, 9.0) — 시야 안 가리는 사이드
+   *     · 처음엔 꺼진 돌(잠들었다) → 밟으면 **푸른빛으로 깨어남** → 「이동 포탈」 창
+   *       · 1막 시점엔 연결된 타 지역이 아직 없으므로 「현재 위치」 줄 + 「미발견」 잠금 줄만 (군더더기 문구 0)
+   *       · 발걸음으로 발견한 거점은 [이동] 버튼으로 원터치 왕복 (작은 고향 마을 ↔ 동쪽 망루)
+   *     · 던전 보스 홀 복귀 포탈 → **마을 사이드 이동 포탈 앞** 귀환 (leaveDungeonByPortal)
+   *  ② 개인 귀환 포탈(보랏빛 차원 균열 소용돌이 · portal_diablo_darkengine.js — 별도 색·모양)
+   *     · 탐험 슬롯 4번(푸른 오브) / P 키 — 마을 광장 **서쪽 빈자리**(-9.8, 0.3 · 모닥불·여신·우물·NPC·고정 포탈과 겹침 0)에 임시 생성
+   *     · 사냥터에서 열면 방금 자리를 기억 → 광장 빈자리로 귀환 → 다시 밟으면 방금 자리 복귀 + 포탈 자동 소멸
+   *     · 마을에서 열면 광장 빈자리에 열림 → 밟으면 방금 자리로 복귀 + 자동 소멸 (재방문 가능)
+   * ══════════════════════════════════════════════════════════════════════════ */
+
+  /* ── 단일 좌표 기준표 (충돌체·여신 2.35·모닥불·우물·NPC 3종·파수견 순찰길·마을 길과 겹침 0 검증) ── */
+  var WAYPOINT_SPOTS = {
+    village: { id: 'village', name: '작은 고향 마을', x: 9.4, z: -1.0, yaw: -1.413, arrive: { x: 7.42, z: -0.68, yaw: 1.729 } },
+    watchtower: { id: 'watchtower', name: '동쪽 망루', x: 124.5, z: 9.0, yaw: -2.583, arrive: { x: 123.44, z: 7.31, yaw: 0.559 } }
+  };
+  var WAYPOINT_REACH = 2.6;
+  var PERSONAL_SPOT = { x: -9.8, z: 0.3, yaw: 1.550, arrive: { x: -7.80, z: 0.34, yaw: -1.592 } };
+
+  /* ── 거점 이동 포탈 상태 ── */
+  var WPS = {
+    mod: null, loading: false, error: null,
+    discovered: { village: false, watchtower: false },
+    portals: { village: null, watchtower: null },
+    inside: { village: false, watchtower: false },
+    ui: null, uiLoading: false, uiError: null,
+    open: false, current: null,
+    opens: 0, awakens: 0, travels: 0, lastTravel: null, lastAwaken: null
+  };
+  function loadWaypointMod() {
+    if (WPS.mod || WPS.loading) return;
+    WPS.loading = true;
+    import('./act1_waypoint_darkengine.js?v=1').then(function (M) { WPS.loading = false; WPS.mod = M; WPS.error = null; })
+      .catch(function (e) { WPS.loading = false; WPS.error = String((e && e.message) || e); });
+  }
+  function ensureWaypointUI() {
+    if (WPS.ui || WPS.uiLoading) return WPS.ui;
+    if (typeof document === 'undefined' || !el('a1WaypointUI')) return null;
+    WPS.uiLoading = true;
+    import('./act1_waypoint_ui.js?v=1').then(function (M) {
+      WPS.uiLoading = false; WPS.uiError = null;
+      WPS.ui = M.createWaypointUI({ onTravel: waypointTravel, onClose: waypointUiClosed });
+      if (WPS.open) WPS.ui.open({ current: WPS.current, discovered: WPS.discovered });
+    }).catch(function (e) { WPS.uiLoading = false; WPS.uiError = String((e && e.message) || e); });
+    return WPS.ui;
+  }
+  function waypointCurrentId() {
+    if (A1.mode === 'outdoor') return 'village';
+    if (A1.mode === 'east') return 'watchtower';
+    return null;
+  }
+  function waypointCreatePortal(id) {
+    var spot = WAYPOINT_SPOTS[id]; if (!spot) return null;
+    if (WPS.portals[id]) return WPS.portals[id];
+    var M = WPS.mod; if (!M || !M.createWaypointPortal) return null;
+    var scene = null, gy = 0;
+    if (id === 'village') {
+      var town = portalTown(); if (!town || !town.getScene) return null;
+      scene = town.getScene();
+      gy = (WORLD.village && WORLD.village.api && WORLD.village.api.getHeight) ? WORLD.village.api.getHeight(spot.x, spot.z) : 0;
+    } else if (id === 'watchtower') {
+      if (!EXT.east.ctl || !EXT.east.ctl.getScene) return null;
+      scene = EXT.east.ctl.getScene();
+      gy = (EXT.eastMod && EXT.eastMod.getHeight) ? EXT.eastMod.getHeight(spot.x, spot.z) : 0;
+    }
+    if (!scene) return null;
+    try {
+      var p = M.createWaypointPortal({
+        position: { x: spot.x, y: gy, z: spot.z }, rotationY: spot.yaw,
+        awake: !!WPS.discovered[id], seed: (id === 'village' ? 0x0d17a001 : 0x0d17a002)
+      });
+      scene.add(p.group);
+      WPS.portals[id] = p;
+      if (WPS.discovered[id]) { try { p.setAwake(true, true); } catch (e) {} }
+      return p;
+    } catch (e) { WPS.error = String((e && e.message) || e); return null; }
+  }
+  function waypointAwaken(id, silent) {
+    if (!WAYPOINT_SPOTS[id] || WPS.discovered[id]) return false;
+    WPS.discovered[id] = true;
+    WPS.awakens++; WPS.lastAwaken = { id: id, at: nowMs() };
+    var p = WPS.portals[id] || waypointCreatePortal(id);
+    if (p) { try { p.awaken(); } catch (e) {} }
+    if (!silent) { sfx('portal'); toast(icoSvg('lantern') + ' ' + WAYPOINT_SPOTS[id].name + ' 이동 포탈이 푸른빛으로 깨어났다'); }
+    autosave('waypoint');
+    return true;
+  }
+  function openWaypointUI(id) {
+    var cur = waypointCurrentId();
+    var wid = id || cur;
+    if (!wid || !WAYPOINT_SPOTS[wid]) return false;
+    if (!WPS.discovered[wid]) waypointAwaken(wid, false);
+    WPS.open = true; WPS.current = cur; WPS.opens++;
+    ensureWaypointUI();
+    if (WPS.ui) { try { WPS.ui.open({ current: cur, discovered: WPS.discovered }); } catch (e) { WPS.uiError = String((e && e.message) || e); } }
+    sfx('ui');
+    lastInteractKey = '@';
+    try { setInteract(null); } catch (e2) {}
+    return true;
+  }
+  function waypointRefreshInteract() {
+    try {
+      if (A1.mode === 'outdoor') setInteract(outdoorTarget());
+      else if (isNewZoneMode(A1.mode)) setInteract(zoneTarget());
+    } catch (e) {}
+  }
+  function closeWaypointUI() {
+    if (!WPS.open) return false;
+    WPS.open = false;
+    if (WPS.ui) { try { WPS.ui.close(); } catch (e) {} }
+    sfx('ui');
+    lastInteractKey = '@';
+    waypointRefreshInteract();
+    return true;
+  }
+  function waypointUiClosed() {
+    /* UI 모듈의 ✕·닫기 버튼 콜백 — 상태만 정리 */
+    if (WPS.open) { WPS.open = false; lastInteractKey = '@'; waypointRefreshInteract(); }
+  }
+  function waypointTravel(id) {
+    if (!WAYPOINT_SPOTS[id] || !WPS.discovered[id]) return false;
+    var cur = waypointCurrentId();
+    if (id === cur) return false;
+    WPS.open = false;
+    if (WPS.ui) { try { WPS.ui.close(); } catch (e) {} }
+    lastInteractKey = '@';
+    var ok = false;
+    if (id === 'village') ok = zoneTravel('village', 'waypoint', { via: 'waypoint' });
+    else if (id === 'watchtower') ok = zoneTravel('east_field', 'waypoint', { via: 'waypoint' });
+    if (ok) { WPS.travels++; WPS.lastTravel = { id: id, from: cur, at: nowMs() }; }
+    return ok;
+  }
+  function updateWaypointTag(id, spot, d) {
+    var tag = el('a1WaypointTag'); if (!tag) return;
+    if (d > 5.4) { if (tag.style.display !== 'none') tag.style.display = 'none'; return; }
+    var p = WPS.portals[id];
+    var topY = (p && p.group) ? p.group.position.y + 3.62 : ((WORLD.groundY ? WORLD.groundY(spot.x, spot.z) : 0) + 3.62);
+    var sp = toScreen(spot.x, topY, spot.z);
+    if (sp.behind) { tag.style.display = 'none'; return; }
+    tag.textContent = '이동 포탈 · ' + spot.name;
+    tag.style.left = sp.x.toFixed(1) + 'px'; tag.style.top = (sp.y - 4).toFixed(1) + 'px';
+    tag.style.display = 'block';
+  }
+  /** 고정 포탈 비주얼만 갱신(지연 생성 · 셰이더 · 빛 · 티끌) — 이동 포탈 창이 열려 루프가 잠시 멈춘 동안에도
+   *  밟는 순간의 「푸른빛 깨어남」 연출이 창 뒤에서 그대로 이어진다 */
+  function updateWaypointVisuals(dt) {
+    if (WPS.mod) {
+      if (!WPS.portals.village && A1.mode === 'outdoor' && portalTown() && portalTown().getScene) waypointCreatePortal('village');
+      if (!WPS.portals.watchtower && EXT.east.ctl && EXT.east.ctl.getScene) waypointCreatePortal('watchtower');
+    }
+    var camW = (WORLD && WORLD.cam) ? WORLD.cam : null;
+    if (WPS.portals.village) { try { WPS.portals.village.update(dt, camW); } catch (e) { WPS.error = String((e && e.message) || e); } }
+    if (WPS.portals.watchtower) {
+      var camE = (EXT.east.ctl && EXT.east.ctl.getCamera) ? EXT.east.ctl.getCamera() : camW;
+      try { WPS.portals.watchtower.update(dt, camE); } catch (e2) { WPS.error = String((e2 && e2.message) || e2); }
+    }
+  }
+  /** 매 프레임 — 고정 포탈 비주얼 + 밟으면 깨어남 + 이동 포탈 창 + 이름표 */
+  function updateWaypoints(dt) {
+    var curId = waypointCurrentId();
+    if (curId && !WPS.mod) loadWaypointMod();
+    updateWaypointVisuals(dt);
+    var tag = el('a1WaypointTag');
+    if (curId === null) { if (tag && tag.style.display !== 'none') tag.style.display = 'none'; return; }
+    var spot = WAYPOINT_SPOTS[curId];
+    var d = dist(player.x, player.z, spot.x, spot.z);
+    var R = (WPS.mod && WPS.mod.WAYPOINT_PORTAL_SPEC) ? WPS.mod.WAYPOINT_PORTAL_SPEC.triggerRadius : 1.45;
+    if (d <= R) {
+      if (!WPS.inside[curId]) {
+        WPS.inside[curId] = true;
+        if (!WPS.discovered[curId]) waypointAwaken(curId, false);
+        if (!WPS.open && !EXT.travel.busy) openWaypointUI(curId);
+      }
+    } else if (d > R + 0.85) {
+      WPS.inside[curId] = false;
+    }
+    updateWaypointTag(curId, spot, d);
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 개인 귀환 포탈 (portal_diablo_darkengine.js — 보랏빛 차원 균열 · 고정 포탈과 별도 색·모양)
+   *  · 탐험 슬롯 4번(푸른 오브) 또는 P 키 → 마을 광장 **서쪽 빈자리**(-9.8, 0.3)에 임시 생성
+   *  · 사냥터에서 열면: 방금 자리를 기억 → 광장 빈자리로 귀환 → 다시 밟으면 방금 자리 복귀 + 자동 소멸
+   *  · 마을에서 열면: 광장 빈자리에 열림 → 밟으면 방금 자리로 복귀 + 자동 소멸 (재방문 가능)
+   *  · r169 다크엔진 마을 씬(town.getScene())에 추가하고 매 프레임 update(dt, cam)
    * ══════════════════════════════════════════════════════════════════════════ */
   var PORTAL = {
     mod: null, loading: false, error: null,
-    obj: null, mode: null,          // 'toTown' | 'toField'
-    at: null,                       // {x, z} 현재 포탈 자리
-    anchor: null,                   // 직전 사냥터 좌표 {x, z, yaw}
-    casts: 0, enters: 0, trips: 0, lastTrip: null, graceT: 0
+    obj: null, mode: null,          // 'return' = 안으로 들어가면 방금 자리로 복귀
+    at: null,                       // {x, z} 현재 포탈 자리(항상 PERSONAL_SPOT)
+    anchor: null,                   // 방금 자리 {zone:'village'|'east_field', x, z, yaw}
+    casts: 0, enters: 0, trips: 0, lastTrip: null, graceT: 0, pendingReturn: null, disposes: 0
   };
-  var VILLAGE_PLAZA_RETURN = { x: 0.0, z: 4.2, yaw: Math.PI };
-  var FIELD_DEFAULT = { x: 19.5, z: 2.6, yaw: Math.PI / 2 };
   function portalTown() { return (WORLD.village && WORLD.village.town) || null; }
-  function portalInVillage(x, z) { return !!(WORLD.isInVillageSafeZone && WORLD.isInVillageSafeZone(x, z, 0)); }
-  function portalLabelFor(mode) { return mode === 'toTown' ? '고향 마을 귀환 포탈' : '직전 사냥터로 돌아가는 포탈'; }
   function loadPortalMod(cb) {
     if (PORTAL.mod) { cb(PORTAL.mod); return; }
     if (PORTAL.loading) { setTimeout(function () { loadPortalMod(cb); }, 80); return; }
@@ -8257,42 +8485,54 @@
       .catch(function (e) { PORTAL.loading = false; PORTAL.error = String((e && e.message) || e); cb(null); });
   }
   function disposePortal() {
-    if (PORTAL.obj) { try { PORTAL.obj.dispose(); } catch (e) {} PORTAL.obj = null; }
+    if (PORTAL.obj) { try { PORTAL.obj.dispose(); } catch (e) {} PORTAL.obj = null; PORTAL.disposes++; }
     PORTAL.mode = null; PORTAL.at = null; PORTAL.graceT = 0;
-    var t = el('a1PortalTag'); if (t) t.style.display = 'none';
+    var t = el('a1PortalTag'); if (t) { t.style.display = 'none'; t.classList.remove('is-personal'); }
   }
-  function setPortalTag(text) {
-    var t = el('a1PortalTag'); if (t) { t.textContent = text || ''; t.style.display = text ? 'block' : 'none'; }
+  function setPortalTag(text, personal) {
+    var t = el('a1PortalTag'); if (!t) return;
+    t.textContent = text || ''; t.style.display = text ? 'block' : 'none';
+    t.classList.toggle('is-personal', !!personal);
   }
   function portalSummon() {
     if (S.dead) return false;
-    if (A1.mode !== 'outdoor') { toast(icoSvg('lantern') + ' 차원 포탈은 야외에서만 열린다'); return false; }
+    if (A1.mode !== 'outdoor' && A1.mode !== 'east') { toast(icoSvg('lantern') + ' 개인 귀환 포탈은 마을과 사냥터에서만 열린다'); return false; }
+    if (EXT.travel.busy) return false;
+    if (PORTAL.obj && PORTAL.mode) {
+      if (A1.mode === 'outdoor') { toast(icoSvg('lantern') + ' 개인 귀환 포탈이 이미 광장 빈자리에 열려 있다 — 들어가면 방금 자리로 돌아간다'); return false; }
+      return false;
+    }
     var town0 = portalTown();
     if (!town0 || !town0.getScene) { toast(icoSvg('lantern') + ' 마을이 아직 깨어나지 않았다 — 잠시 후 다시'); return false; }
     loadPortalMod(function (M) {
       if (!M || !M.createDiabloPortal) { toast('포탈을 열지 못했다 — 잠시 후 다시'); return; }
       var town2 = portalTown(); if (!town2 || !town2.getScene) return;
-      if (PORTAL.obj) disposePortal();        /* 새 포탈 생성 시 이전 포탈 자동 소멸 */
-      var yaw = player.yaw;
-      var px = clamp(player.x + Math.sin(yaw) * 1.45, W.bounds.minX + 1, W.bounds.maxX - 1);
-      var pz = clamp(player.z + Math.cos(yaw) * 1.45, W.bounds.minZ + 1, W.bounds.maxZ - 1);
-      var gy = WORLD.groundY(px, pz);
-      var mode = portalInVillage(player.x, player.z) ? 'toField' : 'toTown';
-      if (mode === 'toTown') PORTAL.anchor = { x: player.x, z: player.z, yaw: player.yaw };
+      if (PORTAL.obj) disposePortal();
+      var gy = (WORLD.village && WORLD.village.api && WORLD.village.api.getHeight) ? WORLD.village.api.getHeight(PERSONAL_SPOT.x, PERSONAL_SPOT.z) : 0.03;
+      var obj;
       try {
-        var obj = M.createDiabloPortal({
-          position: { x: px, y: gy, z: pz }, rotationY: yaw + Math.PI, label: portalLabelFor(mode),
-          autoLoop: false, audio: true, labelDom: true, intensity: 1.0, seed: (0x0d1ab10 + PORTAL.casts) >>> 0
+        obj = M.createDiabloPortal({
+          position: { x: PERSONAL_SPOT.x, y: gy, z: PERSONAL_SPOT.z }, rotationY: PERSONAL_SPOT.yaw, label: '개인 귀환 포탈',
+          autoLoop: false, audio: true, labelDom: true, intensity: 1.0, seed: (0x0d1ab10 + PORTAL.casts) >>> 0,
+          tint: [0.98, 0.60, 1.36], lightColor: 0x9a6bff
         });
         town2.getScene().add(obj.group);
-        PORTAL.obj = obj; PORTAL.mode = mode; PORTAL.at = { x: px, z: pz }; PORTAL.graceT = 0.45;
-        obj.open();
-        setPortalTag(portalLabelFor(mode));
       } catch (e) { PORTAL.error = String((e && e.message) || e); toast('포탈을 열지 못했다'); return; }
+      PORTAL.obj = obj; PORTAL.mode = 'return'; PORTAL.at = { x: PERSONAL_SPOT.x, z: PERSONAL_SPOT.z };
+      PORTAL.graceT = 1.2;
+      obj.open();
+      setPortalTag('개인 귀환 포탈', true);
       PORTAL.casts++;
       sfx('portal');
       if (WORLD.village) WORLD.village.forceRender = true;
-      toast(icoSvg('lantern') + (mode === 'toTown' ? ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 마을 광장으로 귀환한다' : ' 차원 균열이 열렸다 — 안으로 걸어 들어가면 직전 사냥터로 돌아간다'));
+      if (A1.mode === 'east') {
+        PORTAL.anchor = { zone: 'east_field', x: player.x, z: player.z, yaw: player.yaw };
+        toast(icoSvg('lantern') + ' 개인 귀환 포탈이 광장 빈자리에 열렸다 — 다시 들어가면 방금 자리로 돌아간다');
+        zoneTravel('village', 'personal_portal', { via: 'personal_portal' });
+      } else {
+        PORTAL.anchor = { zone: 'village', x: player.x, z: player.z, yaw: player.yaw };
+        toast(icoSvg('lantern') + ' 개인 귀환 포탈이 광장 빈자리에 열렸다 — 들어가면 방금 자리로 돌아간다');
+      }
       A1.updateHud();
     });
     return true;
@@ -8300,50 +8540,47 @@
   function enterPortal() {
     if (!PORTAL.obj || !PORTAL.mode) return false;
     if (PORTAL.graceT > 0) return false;
-    var mode = PORTAL.mode;
-    var dest, label, zoneId, zoneName, zoneSub;
-    if (mode === 'toTown') {
-      dest = VILLAGE_PLAZA_RETURN; zoneId = 'village'; zoneName = '작은 고향 마을'; zoneSub = '광장 모닥불 곱 — 차원 포탈로 귀환했다';
-      label = portalLabelFor('toField');
-    } else {
-      dest = PORTAL.anchor || FIELD_DEFAULT; zoneId = 'east'; zoneName = '동쪽 초원 사냥터'; zoneSub = '차원 포탈 앞 — 직전 사냥터로 돌아왔다';
-      label = portalLabelFor('toTown');
-    }
+    var anchor = PORTAL.anchor;
+    if (!anchor) { toast(icoSvg('lantern') + ' 아직 돌아갈 자리가 없다'); return false; }
     try { PORTAL.obj.playEnterSound(); } catch (e) {}
     sfx('portal');
+    PORTAL.enters++; PORTAL.trips++;
+    PORTAL.lastTrip = { from: waypointCurrentId() || 'village', to: anchor.zone, at: nowMs() };
+    /* 자동 소멸 — 들어가면 포탈은 닫히며 사라진다(재방문은 슬롯을 다시 누르면 새로 열림) */
+    var obj = PORTAL.obj;
+    try { obj.close(); } catch (e2) {}
+    PORTAL.obj = null; PORTAL.mode = null; PORTAL.at = null; PORTAL.anchor = null; PORTAL.graceT = 0;
+    setPortalTag('', false);
+    setTimeout(function () { try { obj.dispose(); } catch (e3) {} PORTAL.disposes++; }, 520);
+    if (anchor.zone === 'east_field' && A1.mode !== 'east') {
+      /* 마을에서 다시 들어감 → 방금 전 사냥터 자리로 복귀 */
+      PORTAL.pendingReturn = { zone: 'east_field', x: anchor.x, z: anchor.z, yaw: anchor.yaw };
+      var ok = zoneTravel('east_field', 'fromVillage', { via: 'personal_portal_return' });
+      if (!ok) PORTAL.pendingReturn = null;
+      return ok;
+    }
+    /* 같은 월드(마을) 안 — 방금 자리로 직접 복귀 */
     var fade = el('a1PortalFade'); if (fade) fade.classList.add('is-on');
-    player.x = dest.x; player.z = dest.z; if (dest.yaw != null) player.yaw = dest.yaw;
+    player.x = anchor.x; player.z = anchor.z; if (anchor.yaw != null) player.yaw = anchor.yaw;
     player.group.position.set(player.x, WORLD.groundY(player.x, player.z), player.z);
     player.group.rotation.y = player.yaw;
-    /* 도착지 앞에 쌍둥이 포탈 — 모드 반전 + 재진입 유예 */
-    var yaw = player.yaw;
-    var nx = clamp(player.x + Math.sin(yaw) * 1.7, W.bounds.minX + 1, W.bounds.maxX - 1);
-    var nz = clamp(player.z + Math.cos(yaw) * 1.7, W.bounds.minZ + 1, W.bounds.maxZ - 1);
-    try {
-      PORTAL.obj.group.position.set(nx, WORLD.groundY(nx, nz), nz);
-      PORTAL.obj.group.rotation.y = yaw + Math.PI;
-      PORTAL.obj.setOpenness(1);
-      PORTAL.obj.setLabel(label);
-    } catch (e) {}
-    PORTAL.mode = mode === 'toTown' ? 'toField' : 'toTown';
-    PORTAL.at = { x: nx, z: nz };
-    PORTAL.graceT = 1.1;
-    setPortalTag(label);
-    PORTAL.enters++; PORTAL.trips++;
-    PORTAL.lastTrip = { from: mode === 'toTown' ? 'field' : 'village', to: mode === 'toTown' ? 'village' : 'field', at: nowMs() };
     if (WORLD.village) WORLD.village.forceRender = true;
-    setZone(zoneId, zoneName, zoneSub);
-    toast(icoSvg('lantern') + (mode === 'toTown' ? ' 고향 마을 광장으로 귀환했다' : ' 직전 사냥터로 돌아왔다'));
+    toast(icoSvg('lantern') + ' 방금 있던 자리로 돌아왔다');
     A1.updateHud();
     setTimeout(function () { var f = el('a1PortalFade'); if (f) f.classList.remove('is-on'); }, 260);
     return true;
   }
   function updatePortal(dt) {
-    if (!PORTAL.obj) return;
+    if (!PORTAL.obj) {
+      var tag0 = el('a1PortalTag'); if (tag0 && tag0.style.display !== 'none') tag0.style.display = 'none';
+      return;
+    }
     if (PORTAL.graceT > 0) PORTAL.graceT = Math.max(0, PORTAL.graceT - dt);
     var town = portalTown();
     if (!town || !town.getCamera) return;
-    try { PORTAL.obj.update(dt, town.getCamera()); } catch (e) { PORTAL.error = String((e && e.message) || e); }
+    /* 사냥터(다른 존)에서는 포탈이 마을 씬에만 있으므로 카메라를 넘기지 않는다(라벨 자동 숨김) */
+    var camFor = (A1.mode === 'outdoor') ? town.getCamera() : null;
+    try { PORTAL.obj.update(dt, camFor); } catch (e) { PORTAL.error = String((e && e.message) || e); }
     /* 한글 명패를 포탈 머리 위(2.75m)에 투영 — act1 탑다운 카메라에서도 이름이 또렷하게 */
     var tag = el('a1PortalTag');
     if (tag && PORTAL.at) {
@@ -8359,13 +8596,14 @@
   A1.portalSummon = portalSummon;
   A1.portalEnter = enterPortal;
 
+
   /* ══════════════════════════════════════════════════════════════════════════
    * PR #843-3 군마(탈것) 실연결 — mount_system.js (호루라기·탑승 175%·하차·질주 210%·마상 베기·안장 가방 +12칸)
    *  · H 키 / 하단 탐험 슬롯 5번 호루라기 → 소환 → 도착하면 탑승(175%) ↔ 하차
    *  · 탑승 중 회피(Shift) → 질주 돌진(210% · 넉백 4m · 기절 0.7s) · 기본 공격 → 마상 베기(부채꼴 120°)
    *  · 군마가 곁에 있으면(소환 완료·탑승) 안장 가방 +12칸(24 → 36칸)
    * ══════════════════════════════════════════════════════════════════════════ */
-  function mountIsOutdoorNow() { return A1.mode === 'outdoor' || A1.mode === 'east'; }
+  function mountIsOutdoorNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road'; }
   function bagCapacityNow() {
     var W = wired();
     if (W && W.mount && typeof W.mount.getSaddleBagBonus === 'function') { try { return GRID_CELLS + (W.mount.getSaddleBagBonus() || 0); } catch (e) {} }
@@ -8513,12 +8751,48 @@
       loaded: !!PORTAL.mod, loading: !!PORTAL.loading, error: PORTAL.error,
       open: !!(o && o.state === 'open'), phase: o ? o.state : 'closed', openness: o ? Math.round(o.openness * 1000) / 1000 : 0,
       mode: PORTAL.mode, at: PORTAL.at, anchor: PORTAL.anchor, label: o && o.getLabel ? o.getLabel() : null,
+      spot: { x: PERSONAL_SPOT.x, z: PERSONAL_SPOT.z, yaw: PERSONAL_SPOT.yaw, arrive: PERSONAL_SPOT.arrive },
       inside: !!(o && PORTAL.at && o.isPlayerInside && o.isPlayerInside({ x: player.x, z: player.z })),
       graceT: Math.round(PORTAL.graceT * 100) / 100,
       casts: PORTAL.casts, enters: PORTAL.enters, trips: PORTAL.trips, lastTrip: PORTAL.lastTrip,
+      pendingReturn: PORTAL.pendingReturn ? { zone: PORTAL.pendingReturn.zone, x: PORTAL.pendingReturn.x, z: PORTAL.pendingReturn.z } : null,
       info: info ? { phase: info.phase, openness: info.openness, sparks: info.sparks, triangles: info.triangles, lightIntensity: info.lightIntensity, position: info.position } : null,
       scene: !!(o && o.group && o.group.parent)
     };
+  };
+  A1.waypointState = function () {
+    var defs = (WPS.ui && WPS.ui.defs) ? WPS.ui.defs : [
+      { id: 'village', name: '작은 고향 마을' }, { id: 'watchtower', name: '동쪽 망루' },
+      { id: 'arden_outer', name: '아덴 외성 대도시' }, { id: 'arden_inner', name: '아덴 내성 (성채)' }
+    ];
+    var cur = waypointCurrentId();
+    var list = [];
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      list.push({ id: d.id, name: d.name, discovered: !!WPS.discovered[d.id], state: d.id === cur ? 'current' : (WPS.discovered[d.id] ? 'go' : 'locked') });
+    }
+    var pv = WPS.portals.village, pt = WPS.portals.watchtower;
+    return {
+      loaded: !!WPS.mod, loading: !!WPS.loading, error: WPS.error, uiReady: !!WPS.ui, uiError: WPS.uiError,
+      open: WPS.open, current: cur, opens: WPS.opens, awakens: WPS.awakens, travels: WPS.travels, lastTravel: WPS.lastTravel, lastAwaken: WPS.lastAwaken,
+      discovered: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
+      spots: WAYPOINT_SPOTS, inside: { village: !!WPS.inside.village, watchtower: !!WPS.inside.watchtower },
+      portals: {
+        village: pv ? Object.assign({ inScene: !!(pv.group && pv.group.parent) }, pv.getState()) : null,
+        watchtower: pt ? Object.assign({ inScene: !!(pt.group && pt.group.parent) }, pt.getState()) : null
+      },
+      list: list, ui: WPS.ui ? WPS.ui.state() : null
+    };
+  };
+  A1.waypointOpen = function (id) { return openWaypointUI(id || waypointCurrentId() || 'village'); };
+  A1.waypointClose = closeWaypointUI;
+  A1.waypointTravel = waypointTravel;
+  A1.waypointAwaken = function (id, silent) { return waypointAwaken(id, !!silent); };
+  A1.waypointDebugReset = function () {
+    WPS.discovered.village = false; WPS.discovered.watchtower = false;
+    for (var k in WPS.portals) if (WPS.portals[k]) { try { WPS.portals[k].setAwake(false, true); } catch (e) {} }
+    WPS.inside.village = false; WPS.inside.watchtower = false;
+    return true;
   };
 
   /* ══════════════════════════════════════════════════════════════════════════
@@ -8540,6 +8814,9 @@
     east: { ctl: null, loading: false, ready: false, error: null, readyError: null, preset: null, subZone: null, mobsSpawned: false, readyInfo: null, quality: null, renderScale: null,
       bossIntroActive: false, bossIntroStarted: 0, bossIntroDone: false, bossSpawned: false, bossMobId: null, bossDefeated: false, bossRewardAt: 0 },
     eastMod: null, dgMod: null, innMod: null, wellMod: null,
+    /* 2026-12-28 — 1→2막 연결 가도 2필드(노을 가도 · 성문 언덕길) 단일 씬 컨트롤러 */
+    road: { ctl: null, loading: false, ready: false, error: null, readyError: null, field: null, mobsSpawned: {}, gateNoticeAt: 0, readyInfo: null, quality: null, renderScale: null },
+    roadMod: null,
     interior: { renderer: null, scene: null, camera: null, container: null, NS: null },
     interiorKind: null, interiorZone: null, forceRender: false,
     inn: { inst: null, loading: false, error: null, hatch: null, hatchLight: null, hatchGlow: null },
@@ -8575,13 +8852,16 @@
     dungeon_wolf: { minX: -25.6, maxX: 9.2, minZ: -33.8, maxZ: 14.6 },
     dungeon_ore: { minX: -12, maxX: 22.4, minZ: -34.2, maxZ: 14.2 },
     dungeon_crypt: { minX: -17.2, maxX: 9.8, minZ: -43.6, maxZ: 13.2 },
-    well_secret: { minX: -8.35, maxX: 8.35, minZ: -5.85, maxZ: 5.85 }
+    well_secret: { minX: -8.35, maxX: 8.35, minZ: -5.85, maxZ: 5.85 },
+    sunset_road: { minX: 2.6, maxX: 173, minZ: -30, maxZ: 30 },
+    gate_hill_road: { minX: 2.6, maxX: 163.6, minZ: -30, maxZ: 26 }
   };
   var ZONE_CAMS = {
     east: { yaw: 0.62, dist: 11.5, height: 8.6 },
     inn: { yaw: 0.72, dist: 9.2, height: 5.6 },
     well: { yaw: 0.72, dist: 9.2, height: 5.4 },
-    dungeon: { yaw: 0.62, dist: 11.5, height: 9.6 }
+    dungeon: { yaw: 0.62, dist: 11.5, height: 9.6 },
+    road: { yaw: -1.18, dist: 11.8, height: 8.4 }
   };
   var NOTE_POP = { open: false, closed: 0 };
   var NOTE_TEXT = {
@@ -8590,15 +8870,17 @@
   };
   var EAST_GATE = { x: 19.2301686298415, z: 2.5669594240622247, dirX: 0.9875195605548709, dirZ: 0.1574964047891717, halfW: 2.15, depth: 2.6 };
 
-  function isNewZoneMode(m) { return m === 'inn' || m === 'east' || m === 'dungeon' || m === 'well'; }
+  function isNewZoneMode(m) { return m === 'inn' || m === 'east' || m === 'road' || m === 'dungeon' || m === 'well'; }
   function isOutdoorLike(m) { return m === 'outdoor' || isNewZoneMode(m); }
-  function canFightNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'dungeon'; }
+  function canFightNow() { return A1.mode === 'outdoor' || A1.mode === 'east' || A1.mode === 'road' || A1.mode === 'dungeon'; }
+  function isRoadZone(z) { return z === 'sunset_road' || z === 'gate_hill_road'; }
   function mobZoneOf(m) { return (m && m.zone) || 'village'; }
   /* 2026-12-26 — 마을 안전지대에서는 필드 몹을 표시하지 않는다(지붕 위·하늘 회색 임시 몹 0).
    * 전투 몹은 동쪽 사냥터 존(east)에서만 활성 — 마을 outdoor 는 null(마을 존 몹 숨김) */
   /* 2026-12-27 — 전투 몹 활성 존: 동쪽 사냥터(east) + 던전(zoneId). 마을 outdoor 는 null(마을 존 몹 숨김) */
   function activeMobZone() {
     if (A1.mode === 'east') return 'east';
+    if (A1.mode === 'road') return EXT.zoneId || null;   /* sunset_road · gate_hill_road 각자의 몹 존 */
     if (A1.mode === 'dungeon' && EXT.zoneId) return EXT.zoneId;
     return null;
   }
@@ -8608,6 +8890,7 @@
   function modeForZone(zoneId) {
     if (zoneId === 'village') return 'outdoor';
     if (zoneId === 'east_field') return 'east';
+    if (isRoadZone(zoneId)) return 'road';
     if (zoneId === 'inn') return 'inn';
     if (zoneId === 'well_secret') return 'well';
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return 'dungeon';
@@ -8616,6 +8899,7 @@
   function zoneKeyNow() { return A1.mode === 'east' ? 'east' : (EXT.zoneId || (A1.mode === 'outdoor' ? 'village' : A1.mode)); }
   function zoneBoundsNow() {
     if (A1.mode === 'east') return ZONE_BOUNDS.east;
+    if (A1.mode === 'road') return ZONE_BOUNDS[EXT.zoneId] || ZONE_BOUNDS.sunset_road;
     if (A1.mode === 'inn') return ZONE_BOUNDS.inn;
     if (A1.mode === 'well') return ZONE_BOUNDS.well_secret;
     if (A1.mode === 'dungeon') return ZONE_BOUNDS[EXT.zoneId] || ZONE_BOUNDS.dungeon_crypt;
@@ -8635,15 +8919,22 @@
     var id = DUNGEON_IDS_BY_ZONE[EXT.zoneId] || 'forgotten_crypt';
     return EXT.dgMod.getHeight(x, z, id);
   }
+  function roadGroundY(x, z) {
+    if (EXT.road.ctl) return EXT.road.ctl.getTerrainHeight(x, z);
+    if (EXT.roadMod) return EXT.roadMod.getTerrainHeight(EXT.zoneId || 'sunset_road', x, z);
+    return 0;
+  }
   function groundFnFor(zoneId) {
     if (!zoneId || zoneId === 'village') return villageGroundY;
     if (zoneId === 'east_field') return eastGroundY;
+    if (isRoadZone(zoneId)) return roadGroundY;
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return dungeonGroundY;
     return function () { return 0; };   // inn · well_secret — 평평한 실내 바닥
   }
   function zoneGroundY(zoneName) {
     if (zoneName === 'east') return eastGroundY;
     if (zoneName === 'village') return villageGroundY;
+    if (isRoadZone(zoneName)) return roadGroundY;
     if (DUNGEON_IDS_BY_ZONE[zoneName]) return function (x, z) { return EXT.dgMod ? EXT.dgMod.getHeight(x, z, DUNGEON_IDS_BY_ZONE[zoneName]) : 0; };
     return function () { return 0; };
   }
@@ -8652,6 +8943,22 @@
     if (x < 5.0) return true;                                // EF.VILLAGE_SAFE_X
     var dx = x - 68.6, dz = z + 3.4, rr = 7.4 + (r > 0 ? r : 0);   // EF.ZONES.pinehill.safeZone (68.6, −3.4, r 7.4)
     return dx * dx + dz * dz <= rr * rr;
+  }
+  /* 2026-12-28 — 노을 가도 · 성문 언덕길 안전지대 (act1_arden_road_darkengine.SAFE_AREA 와 1:1) */
+  var ROAD_SAFE = {
+    sunset_road: { safeLineX: 7.5, camps: [{ x: 36.0, z: -3.596, r: 6.0 }] },
+    gate_hill_road: { safeLineX: 7.5, camps: [{ x: 148.0, z: -6.13, r: 6.4 }, { x: 157.0, z: 1.4, r: 8.0 }] }
+  };
+  function roadSafeNow(x, z, r) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return true;
+    var sa = ROAD_SAFE[EXT.zoneId] || ROAD_SAFE.sunset_road;
+    if (x < sa.safeLineX) return true;
+    var pad = r > 0 ? r : 0;
+    for (var i = 0; i < sa.camps.length; i++) {
+      var c = sa.camps[i], dx = x - c.x, dz = z - c.z, rr = c.r + pad;
+      if (dx * dx + dz * dz <= rr * rr) return true;
+    }
+    return false;
   }
   function showLayer3D(which) {
     var map = { east: 'a1East3D', zone: 'a1Zone3D' };
@@ -8683,7 +8990,7 @@
   function ensureRouter() {
     if (EXT.router || EXT.routerLoading) return;
     EXT.routerLoading = true;
-    import('./act1_world_router.js?v=2').then(function (R) {
+    import('./act1_world_router.js?v=3').then(function (R) {
       EXT.routerMod = R;
       EXT.router = R.createWorldRouter({ hooks: ROUTER_HOOKS, initialZone: 'village', initialSpawn: 'default' });
       EXT.routerLoading = false; EXT.routerError = null;
@@ -8752,10 +9059,55 @@
   function applyZoneScene(zoneId) {
     if (zoneId === 'village') return Promise.resolve(true);
     if (zoneId === 'east_field') return ensureEastScene();
+    if (isRoadZone(zoneId)) return ensureRoadScene(zoneId);
     if (zoneId === 'inn') return ensureInnScene();
     if (zoneId === 'well_secret') return ensureWellScene();
     if (typeof zoneId === 'string' && zoneId.indexOf('dungeon_') === 0) return ensureDungeonScene(zoneId);
     return Promise.resolve(false);
+  }
+
+  /* ── 2026-12-28 — 1→2막 연결 가도 2필드(노을 가도 · 성문 언덕길) 단일 씬 로더 ──
+   *  act1_arden_road_darkengine.js 하나가 두 필드를 모두 들고 있어 필드 전환은 setField 로 즉시 전환된다. */
+  function ensureRoadScene(zoneId) {
+    if (EXT.road.ctl) return Promise.resolve(true);
+    if (EXT.road.loading) return EXT.road.pendingPromise;
+    EXT.road.loading = true;
+    /* r169 렌더러·컨텍스트를 사냥터 씬과 공유한다(#a1East3D 안 WebGL 컨텍스트 하나) — 먼저 사냥터 씬을 보장 */
+    EXT.road.pendingPromise = ensureEastScene().catch(function () { return false; }).then(function () {
+      return import('./act1_arden_road_darkengine.js?v=1');
+    }).then(function (RM) {
+      EXT.roadMod = RM;
+      var container = el('a1East3D');
+      if (!container) throw new Error('no-a1East3D');
+      var qual = extQuality(), rs = extRenderScale();
+      var sharedR = (EXT.east.ctl && EXT.east.ctl.getRenderer) ? EXT.east.ctl.getRenderer() : null;
+      var ctl = RM.createArdenRoadScene({
+        container: container, renderer: sharedR || undefined, field: isRoadZone(zoneId) ? zoneId : 'sunset_road', quality: qual, reducedMotion: prefersReduced(),
+        manualLoop: true, externalCamera: true, shadows: !navigator.webdriver, renderScale: rs, pixelRatioCap: 2
+      });
+      EXT.road.ctl = ctl; EXT.road.quality = qual; EXT.road.renderScale = rs; EXT.road.error = null; EXT.road.ready = false; EXT.road.sharedRenderer = !!sharedR; EXT.road.ownCanvas = !sharedR;
+      ctl.ready.then(function (r) { EXT.road.ready = true; EXT.road.readyInfo = r || null; EXT.forceRender = true; })
+        .catch(function (e) { EXT.road.readyError = String(e && e.message || e); });
+      EXT.road.loading = false;
+      return true;
+    }).catch(function (e) { EXT.road.loading = false; EXT.road.error = String(e && e.message || e); return false; });
+    return EXT.road.pendingPromise;
+  }
+  function spawnRoadMobs(zoneId) {
+    if (!isRoadZone(zoneId) || EXT.road.mobsSpawned[zoneId]) return;
+    EXT.road.mobsSpawned[zoneId] = true;
+    var list = (EXT.roadMod && EXT.roadMod.SPAWNS && EXT.roadMod.SPAWNS[zoneId] && EXT.roadMod.SPAWNS[zoneId].monsters) || [];
+    list.forEach(function (sp) {
+      if (!sp || !sp.type) return;
+      spawnMob(sp.type, sp.x, sp.z, zoneId, sp.enemyType || null);
+    });
+  }
+  function setRoadCanvasVisible(on) {
+    /* 사냥터 r169 렌더러 캔버스를 그대로 공유하므로 별도 캔버스 토글은 없다(공유 실패 폴백일 때만) */
+    try {
+      if (!EXT.road.ownCanvas || !EXT.road.ctl) return;
+      var c = EXT.road.ctl.getRenderer(); if (c && c.domElement) c.domElement.style.display = on ? '' : 'none';
+    } catch (e) {}
   }
 
   /* ── r169 THREE · 사냥터 · 공용 실내 렌더러 · 여관 · 비밀 수로 · 던전 ── */
@@ -9076,8 +9428,9 @@
     var bossDead = !!(st && st.bossDefeated);
     try { var rec = dungeonRec(zid); if (rec && rec.inst && rec.inst.returnToTown) rec.inst.returnToTown({ via: 'portal' }); } catch (e) {}
     if (bossDead) resetDungeon(zid, 'portal_after_boss');   /* 대장 처치 완료 후 포탈 이탈 → 전체 리셋 */
-    A1.lastPortalLeave = { zoneId: zid, bossDead: bossDead, progressKept: !bossDead, at: nowMs() };
-    return zoneTravel('east_field', DUNGEON_CAVE_KEY[zid] || 'fromVillage', { via: bossDead ? 'dungeon_portal_reset' : 'dungeon_portal_keep' });
+    A1.lastPortalLeave = { zoneId: zid, bossDead: bossDead, progressKept: !bossDead, to: 'village', at: nowMs() };
+    /* #65 (2026-12-28) — 던전 보스 홀 복귀 포탈을 타면 고향 마을 「사이드 이동 포탈」 앞으로 귀환 */
+    return zoneTravel('village', 'waypoint', { via: bossDead ? 'dungeon_portal_reset' : 'dungeon_portal_keep' });
   }
   A1.dungeonState = function () {
     var zid = (A1.mode === 'dungeon') ? EXT.zoneId : null;
@@ -9121,18 +9474,29 @@
     if (!mode) return false;
     EXT.zoneId = (zoneId === 'village') ? null : zoneId;
     A1.mode = mode;
-    if (zoneId === 'village') { WORLD.mode = 'outdoor'; showLayer3D(null); setInteriorActive(null, null); }
+    if (zoneId === 'village') {
+      WORLD.mode = 'outdoor'; showLayer3D(null); setInteriorActive(null, null);
+      /* #65 (2026-12-28) — 실내(오두막·촌장집)에서 라우터로 바로 마을에 들어올 때도 r169 실내 레이어(#a1Cabin3D·#a1Chief3D)를 끄기
+       * (r147 투명 오버레이 #a1Canvas 뒤 #a1Village3D 마을이 그대로 비치도록 — WORLD.exitToOutdoor 와 동일한 레이어 정리) */
+      var _cab = el('a1Cabin3D'); if (_cab) _cab.classList.add('a1-hidden');
+      var _chf = el('a1Chief3D'); if (_chf) _chf.classList.add('a1-hidden');
+    }
     else {
       WORLD.mode = 'zone';
-      showLayer3D(mode === 'east' ? 'east' : 'zone');
+      showLayer3D((mode === 'east' || mode === 'road') ? 'east' : 'zone');
+      /* 2026-12-28 — 가도(road)는 사냥터의 r169 렌더러·캔버스를 공유한다(별도 캔버스 없음) */
+      setRoadCanvasVisible(mode === 'road');
     }
     WORLD.groundY = groundFnFor(zoneId);
     /* 2026-12-27 — 새 존(사냥터·여관·던전·수로) r147 오버레이 카메라를 야외 카메라로 고정(실내에서 바로 진입해도 시점이 캐빈 카메라에 머물지 않게) */
     if (WORLD.cam && WORLD.camera !== WORLD.cam) WORLD.camera = WORLD.cam;
-    /* 안전지대 판정 단일 기준 — 동쪽 사냥터는 EF 안전선/야영지 원 · 던전은 안전지대 없음 · 마을 복귀 시 원복 */
+    /* 안전지대 판정 단일 기준 — 동쪽 사냥터/가도는 안전선·캠프 원 · 던전은 안전지대 없음 · 마을 복귀 시 원복 */
     if (mode === 'east') {
       if (!EXT._origVillageSafe) EXT._origVillageSafe = WORLD.isInVillageSafeZone;
       WORLD.isInVillageSafeZone = function (x, z, r) { return eastSafeNow(x, z, r); };
+    } else if (mode === 'road') {
+      if (!EXT._origVillageSafe) EXT._origVillageSafe = WORLD.isInVillageSafeZone;
+      WORLD.isInVillageSafeZone = function (x, z, r) { return roadSafeNow(x, z, r); };
     } else if (mode === 'village' && EXT._origVillageSafe) {
       WORLD.isInVillageSafeZone = EXT._origVillageSafe;
     } else if (mode === 'dungeon') {
@@ -9141,6 +9505,13 @@
       WORLD.isInVillageSafeZone = function () { return true; };
     }
     player.x = to.x; player.z = to.z; player.yaw = (typeof to.yaw === 'number' ? to.yaw : Math.PI);
+    /* #65 개인 귀환 포탈로 돌아오면 — 방금 전 사냥터 자리로 정확히 복귀 */
+    if (PORTAL.pendingReturn && PORTAL.pendingReturn.zone === zoneId) {
+      var _pr = PORTAL.pendingReturn; PORTAL.pendingReturn = null;
+      player.x = _pr.x; player.z = _pr.z; if (typeof _pr.yaw === 'number') player.yaw = _pr.yaw;
+    }
+    if (zoneId === 'village') WPS.inside.village = false;
+    if (zoneId === 'east_field') WPS.inside.watchtower = false;
     if (player.group && player.group.parent !== WORLD.scene) WORLD.scene.add(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
     setPlayerBlobVisibleExt(mode !== 'inn');
@@ -9154,6 +9525,14 @@
       spawnEastMobs();
       EXT.east.subZone = null;
       try { applyEastAtmosphere(); } catch (e) {}
+    } else if (mode === 'road') {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길: 필드 씬 전환(setField) → 몹 스폰 → 대기 */
+      if (EXT.road.ctl) {
+        try { EXT.road.ctl.setField(zoneId, { instant: true }); EXT.road.ctl.resize(); } catch (e2) { EXT.road.error = String(e2 && e2.message || e2); }
+        EXT.road.field = zoneId;
+      }
+      spawnRoadMobs(zoneId);
+      EXT.road.subZone = null;
     } else if (mode === 'inn') setInteriorActive('inn', zoneId);
     else if (mode === 'well') setInteriorActive('well', zoneId);
     else if (mode === 'dungeon') { setInteriorActive('dungeon', zoneId); ensureDungeonMobs(zoneId); }
@@ -9192,6 +9571,7 @@
      *  오두막·촌장집 → 마을 / 마을 → 사냥터·여관 / 여관 → 비밀 수로 / 수로 → 여관 / 사냥터 → 던전 3종 / 던전 → 사냥터 */
     if (m === 'indoor' || m === 'chief') return ['village'];
     if (m === 'east') return ['dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+    if (m === 'road') return ['gate_hill_road', 'sunset_road', 'east_field', 'village'].filter(function (z) { return z !== EXT.zoneId; }).slice(0, 2);
     if (m === 'inn') return ['well_secret'];
     if (m === 'well') return ['inn'];
     if (m === 'dungeon') return ['east_field'];
@@ -9245,6 +9625,12 @@
         var r = ctl.getRenderer && ctl.getRenderer(), sc = ctl.getScene && ctl.getScene(), cam = ctl.getCamera && ctl.getCamera();
         if (!r || !sc || !cam) return false;
         r.compile(sc, cam);
+      } else if (isRoadZone(zoneId)) {
+        var rctl = EXT.road.ctl;
+        if (!rctl || !EXT.road.ready) return false;
+        var rr = rctl.getRenderer && rctl.getRenderer(), rsc = rctl.getScene && rctl.getScene(), rcam = rctl.getCamera && rctl.getCamera();
+        if (!rr || !rsc || !rcam) return false;
+        rr.compile(rsc, rcam);
       } else {
         var it = EXT.interior;
         if (!it || !it.renderer || !it.scene || !it.camera) return false;
@@ -9270,6 +9656,9 @@
       PRELOAD.prepared[zoneId] = true;
       if (zoneId === 'east_field') {
         return preloadWait(function () { return EXT.east.ctl && EXT.east.ready; }, 30000);
+      }
+      if (isRoadZone(zoneId)) {
+        return preloadWait(function () { return EXT.road.ctl && EXT.road.ready; }, 30000);
       }
       if (isDungeonZone(zoneId)) {
         return preloadWait(function () { var rec = EXT.dungeons[zoneId]; return rec && rec.inst && rec.glb && !rec.glbError; }, 30000).catch(function () { return false; });
@@ -9550,6 +9939,20 @@
         if (!pushed) break;
       }
       x = clamp(x, b.minX + PLAYER_R + 0.1, b.maxX - PLAYER_R - 0.1); z = clamp(z, b.minZ + PLAYER_R + 0.1, b.maxZ - PLAYER_R - 0.1);
+    } else if (A1.mode === 'road' && EXT.roadMod) {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길 충돌: 필드별 bounds + 원형 충돌체(문주·마차·바위·화로·깃발·강줄기·성문) */
+      var RM = EXT.roadMod, RC = RM.COLLISION[EXT.zoneId] || RM.COLLISION.sunset_road, rb = RC.bounds;
+      x = clamp(x, rb.minX + PLAYER_R + 0.1, rb.maxX - PLAYER_R - 0.1); z = clamp(z, rb.minZ + PLAYER_R + 0.1, rb.maxZ - PLAYER_R - 0.1);
+      var rcs = RC.circles;
+      for (var rit = 0; rit < 3; rit++) {
+        var rpushed = false;
+        for (var ri = 0; ri < rcs.length; ri++) {
+          var rc = rcs[ri], rox = x - rc.x, roz = z - rc.z, rrr = rc.r + PLAYER_R + 0.001, rd2 = rox * rox + roz * roz;
+          if (rd2 < rrr * rrr) { var rd = Math.sqrt(rd2) || 0.001; x = rc.x + rox / rd * rrr; z = rc.z + roz / rd * rrr; rpushed = true; hit = true; }
+        }
+        if (!rpushed) break;
+      }
+      x = clamp(x, rb.minX + PLAYER_R + 0.1, rb.maxX - PLAYER_R - 0.1); z = clamp(z, rb.minZ + PLAYER_R + 0.1, rb.maxZ - PLAYER_R - 0.1);
     } else if (A1.mode === 'inn' && EXT.innMod) {
       var INN = EXT.innMod, bi = INN.COLLISION.bounds, R = 0.32;
       x = clamp(x, bi.minX + R, bi.maxX - R); z = clamp(z, bi.minZ + R, bi.maxZ - R);
@@ -9622,6 +10025,8 @@
       return null;
     }
     if (A1.mode === 'east') {
+      /* #65 동쪽 망루 거점 이동 포탈 — 망루 남동 사이드(124.5, 9.0) */
+      if (dist(px, pz, WAYPOINT_SPOTS.watchtower.x, WAYPOINT_SPOTS.watchtower.z) < WAYPOINT_REACH) return 'waypoint';
       for (var i = 0; i < EAST_CAVES.length; i++) {
         var c = EAST_CAVES[i];
         if (dist(px, pz, c.x, c.z) < 2.6) return 'cave:' + c.zone;
@@ -9656,6 +10061,7 @@
     if (tgt === 'cryptDoor') { zoneTravel('well_secret', 'fromCryptDoor', { via: 'iron_door' }); return; }
     if (tgt === 'dungeonExit') { resetDungeon(EXT.zoneId, 'entrance'); zoneTravel('east_field', DUNGEON_CAVE_KEY[EXT.zoneId] || 'fromVillage', { via: 'entrance' }); return; }
     if (tgt === 'dungeonPortal') { leaveDungeonByPortal(); return; }
+    if (tgt === 'waypoint') { openWaypointUI('watchtower'); return; }
     if (tgt.indexOf('cave:') === 0) { zoneTravel(tgt.slice(5), 'fromField', { via: 'cave' }); return; }
   }
   function openNotePopup() {
@@ -9722,8 +10128,28 @@
         var col = m.type === 'bandit' ? '#e0533c' : (m.type === 'slime' ? '#9ab8d0' : '#d25548');
         dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
       });
+    } else if (A1.mode === 'road') {
+      /* 2026-12-28 — 노을 가도 · 성문 언덕길 미니맵: 길 실루엣 + 강줄기 + 웨이포인트 예약 표식 + 성문 + 몹 */
+      var RF = EXT.roadMod, rfid = EXT.zoneId || 'sunset_road';
+      var rxMax = rfid === 'gate_hill_road' ? 160 : 170;
+      ctx.save(); ctx.strokeStyle = 'rgba(244,228,190,.34)'; ctx.lineWidth = Math.max(1.2, 1.6 * u); ctx.lineCap = 'round'; ctx.setLineDash([6 * u, 4.5 * u]);
+      ctx.beginPath();
+      for (var rx = 4; rx <= rxMax; rx += 8) { var rz = RF ? RF.pathZ(rfid, rx) : 1.5; if (rx === 4) ctx.moveTo(X(rx), Z(rz)); else ctx.lineTo(X(rx), Z(rz)); }
+      ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+      if (RF) {
+        ctx.save(); ctx.strokeStyle = 'rgba(110,170,220,.55)'; ctx.lineWidth = Math.max(2.0, 2.4 * u); ctx.lineCap = 'round'; ctx.beginPath();
+        for (var wx = 4; wx <= rxMax + 8; wx += 8) { var wz = RF.riverCenterZ(rfid, wx); if (wx === 4) ctx.moveTo(X(wx), Z(wz)); else ctx.lineTo(X(wx), Z(wz)); }
+        ctx.stroke(); ctx.restore();
+        var wp = RF.WAYPOINTS_RESERVED[rfid]; if (wp) dot(X(wp.x), Z(wp.z), 5.4 * u, '#6fb8ff', '#17120b');
+        if (rfid === 'gate_hill_road') dot(X(166.6), Z(1.2), 6.4 * u, '#d9b063', '#17120b');
+      }
+      mobs.forEach(function (m) {
+        if (m.state === 'dead' || !mobInActiveZone(m)) return;
+        var gx = m.group.position.x, gz = m.group.position.z;
+        var col = m.type === 'bandit' ? '#e0533c' : '#d25548';
+        dot(X(gx), Z(gz), (m.type === 'bandit' ? 6 : 5) * u, col, '#17120b');
+      });
     } else if (A1.mode === 'dungeon') {
-      var sp = dungeonSpawnNow(); if (sp) dot(X(sp.x), Z(sp.z), 5.2 * u, '#c9a44c', '#17120b');
       if (EXT.zoneId === 'dungeon_crypt') dot(X(0), Z(-11.4), 5.2 * u, '#7fb6ff', '#17120b');
     }
   }
@@ -9740,10 +10166,41 @@
     if (EXT.travel.busy) return;
     if (A1.mode === 'east') {
       /* 서쪽 문 안쪽(EF gate x 1.6) → 마을 복귀 */
-      if (player.x < 3.3 && Math.abs(player.z - 1.4) < 2.8) zoneTravel('village', 'fromField', { via: 'west_gate' });
+      if (player.x < 3.3 && Math.abs(player.z - 1.4) < 2.8) { zoneTravel('village', 'fromField', { via: 'west_gate' }); return; }
+      /* 2026-12-28 — 동필 망루 너머: 사냥터 동쪽 경계(x>131.2) → ① 노을 가도 */
+      if (player.x > 131.2 && Math.abs(player.z - 1.5) < 4.6) zoneTravel('sunset_road', 'fromWatchtower', { via: 'east_road' });
+      return;
+    }
+    if (A1.mode === 'road') {
+      var fid = EXT.zoneId || 'sunset_road';
+      var pc = (EXT.roadMod && EXT.roadMod.pathZ) ? EXT.roadMod.pathZ(fid, player.x) : player.z;
+      if (fid === 'sunset_road') {
+        if (player.x < 4.0 && Math.abs(player.z - pc) < 4.2) { zoneTravel('east_field', 'fromSunsetRoad', { via: 'west_gate' }); return; }
+        if (player.x > 169.6 && Math.abs(player.z - pc) < 4.2) { zoneTravel('gate_hill_road', 'fromSunsetRoad', { via: 'east_road' }); return; }
+      } else if (fid === 'gate_hill_road') {
+        if (player.x < 4.0 && Math.abs(player.z - pc) < 4.2) { zoneTravel('sunset_road', 'fromGateHill', { via: 'west_gate' }); return; }
+        /* 아덴 외성 성문 — 경비병 통제 (2막 arden_outer 예약) */
+        if (player.x > 161.0 && Math.abs(player.z - 1.2) < 5.0) {
+          var nowT = nowMs();
+          if (nowT - (EXT.road.gateNoticeAt || 0) > 6000) {
+            EXT.road.gateNoticeAt = nowT;
+            toast(icoSvg('lantern') + ' 아덴 외성 성문 — 경비병이 통행을 통제한다 · 성문 너머로 아덴 대도시가 펼쳐진다 (2막 개방 예정)');
+          }
+        }
+      }
     }
   }
   function zoneZoneLabel() {
+    if (A1.mode === 'road' && EXT.roadMod) {
+      var fid = EXT.zoneId || 'sunset_road';
+      var rg = EXT.roadMod.getRegionAt(fid, player.x);
+      if (rg && rg.id !== EXT.road.subZone) {
+        EXT.road.subZone = rg.id;
+        var rm = EXT.roadMod.FIELD_META[fid];
+        if (rm) setZone('road:' + rg.id, rm.name + ' · ' + rg.name, rg.tagline || '');
+      }
+      return;
+    }
     if (A1.mode !== 'east' || !EXT.eastMod) return;
     var z = EXT.eastMod.getZoneAt(player.x, player.z);
     if (z && z !== EXT.east.subZone) {
@@ -9786,6 +10243,16 @@
           copyCamTo(ctl.getCamera(), 0.1, 760);
           try { ctl.update(dt); } catch (e) { EXT.east.error = String(e && e.message || e); }
         }
+      }
+      return;
+    }
+    if (A1.mode === 'road' && EXT.road.ctl) {
+      var rdue = !navigator.webdriver || (EXT.frames % 3 === 0) || EXT.forceRender;
+      if (rdue) {
+        EXT.forceRender = false;
+        var rctl = EXT.road.ctl;
+        copyCamTo(rctl.getCamera(), 0.1, 720);
+        try { rctl.update(dt); } catch (e) { EXT.road.error = String(e && e.message || e); }
       }
       return;
     }
@@ -9876,13 +10343,14 @@
   A1.zoneTravel = zoneTravel;
   A1.zoneState = function () {
     var t = EXT.travel;
-    var ef = EXT.east, inn = EXT.inn, well = EXT.well, ch = EXT.chief;
+    var ef = EXT.east, inn = EXT.inn, well = EXT.well, ch = EXT.chief, rd = EXT.road;
     return {
       mode: A1.mode, zoneId: EXT.zoneId, zoneName: S.zoneName, zone: S.zone, x: Math.round(player.x * 100) / 100, z: Math.round(player.z * 100) / 100,
       router: { loaded: !!EXT.router, loading: !!EXT.routerLoading, error: EXT.routerError, seq: EXT.router ? EXT.router.getState().seq : 0, state: EXT.router ? EXT.router.getState().zoneId : null },
       travel: { busy: t.busy, seq: t.seq, last: t.last, lastError: t.lastError, lastReject: t.lastReject || null, lastFadeIn: t.lastFadeIn || null, settled: t.settled, settledCount: t.settledCount, failures: t.failures, history: t.history.slice(-12) },
       layers: { east: !!el('a1East3D') && !el('a1East3D').classList.contains('a1-hidden'), zone: !!el('a1Zone3D') && !el('a1Zone3D').classList.contains('a1-hidden') },
       east: { built: !!ef.ctl, ready: !!ef.ready, error: ef.error, readyError: ef.readyError || null, preset: ef.preset, subZone: ef.subZone, mobsSpawned: !!ef.mobsSpawned, readyInfo: ef.readyInfo, stats: ef.ctl ? (ef.ctl.getStats ? ef.ctl.getStats() : null) : null, creaturesHidden: ef.ctl ? ((ef.ctl.context.creatures || []).every(function (c) { return !c.root || c.root.visible === false; })) : false },
+      road: { built: !!rd.ctl, ready: !!rd.ready, loading: !!rd.loading, error: rd.error, readyError: rd.readyError || null, field: rd.field, subZone: rd.subZone || null, mobsSpawned: Object.assign({}, rd.mobsSpawned), readyInfo: rd.readyInfo || null, state: rd.ctl ? rd.ctl.getState() : null, stats: rd.ctl ? rd.ctl.getStats() : null },
       inn: { built: !!inn.inst, error: inn.error, hatch: !!inn.hatch, stats: inn.inst ? inn.inst.getStats() : null, anchors: inn.inst ? { hatch: INN_HATCH, exit: INN_EXIT } : null },
       well: { built: !!well.inst, error: well.error, chestOpened: !!well.chestOpened, noteTaken: !!well.noteTaken, state: well.inst ? well.inst.getState() : null, stats: well.inst ? well.inst.getStats() : null },
       dungeons: Object.keys(EXT.dungeons).reduce(function (o, k) { var r = EXT.dungeons[k]; o[k] = { built: !!(r && r.inst), error: r ? r.error : null, stats: r && r.inst ? r.inst.getStats() : null, glb: r ? r.glb : null }; return o; }, {}),
@@ -9896,6 +10364,7 @@
     if (A1.mode === 'outdoor' && WORLD.forceVillageRender) WORLD.forceVillageRender();
     zoneExtTick(0.016, rafT || 0);
     if (A1.mode === 'east' && EXT.east.ctl) { try { copyCamTo(EXT.east.ctl.getCamera(), 0.1, 760); EXT.east.ctl.update(0.016); } catch (e) {} }
+    if (A1.mode === 'road' && EXT.road.ctl) { try { copyCamTo(EXT.road.ctl.getCamera(), 0.1, 720); EXT.road.ctl.update(0.016); } catch (e2) {} }
     return true;
   };
   /* QA — 12시 필살기 《등불 심판의 낙하》 반투명 빛기둥·링·섬광 상태 프로브 */
@@ -9945,6 +10414,8 @@
      * 아래 chief 모드 브랜치가 카메라·WORLD.tick(다크엔진 촌장집 렌더)·r147 오버레이 렌더를 그대로 이어 간다. */
     /* 2026-12-26 — 마을 NPC 대화창이 열려 있으면 가방과 같은 방식으로 세계를 잠시 멈춘다 */
     if (NPC_TALK.open) { LOOP_LOCK = 'npctalk'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
+    /* #65 이동 포탈 창이 열려 있으면 세계를 잠시 멈춘다 — 단, 포탈의 푸른빛 깨어남 연출은 창 뒤에서 계속 */
+    if (WPS.open) { LOOP_LOCK = 'waypoint'; updateWaypointVisuals(dt); WORLD.renderer.render(interiorScene, WORLD.camera); return; }
     /* 여신 강림 시네마 재생 중 — 풀블리드 영상 오버레이 뒤 세계를 잠시 멈춘다(종료·Skip → 재개) */
     var cin = (window.ACT1_HOOKS && window.ACT1_HOOKS.cinemaState) ? window.ACT1_HOOKS.cinemaState() : null;
     if (cin && cin.active && cin.kind === 'goddess') { LOOP_LOCK = 'goddess'; WORLD.renderer.render(interiorScene, WORLD.camera); return; }
@@ -9988,7 +10459,8 @@
     }
     var dkLoop = dogKit(); if (dkLoop && dkLoop.update) dkLoop.update(dt, rafT);   /* #18·#58·#60 — 동행 강아지 추적·비밀상자 탐지·요리 버프 */
     updateFx(dt);
-    updatePortal(dt);        /* PR #821 주인공 귀환 포탈 — 매 프레임 셰이더/진입 판정 */
+    updatePortal(dt);        /* #65 개인 귀환 포탈(광장 서쪽 빈자리) — 매 프레임 셰이더/진입 판정 */
+    updateWaypoints(dt);     /* #65 거점 고정 이동 포탈 — 생성·셰이더/빛·밟으면 깨어남 + 이동 포탈 창 */
     WORLD.tick(rafT, dt);
     zoneExtTick(dt, rafT);   /* 2026-12-26: 새 존(여관·사냥터·던전·비밀 수로) r169 3D 레이어 갱신·렌더 + 마을 촌장님 NPC */
     updateFanCooldown();   // v3 쿨타임 원형 게이지(--cd) · 잔여 초
@@ -10025,9 +10497,11 @@
     well_secret: { name: '우물 지하 비밀 수로', sub: '젖은 돌벽과 얕은 물결 — 우물 사다리 · 여관 비밀 계단 · 깊숙한 철문' },
     dungeon_wolf: { name: '버려진 늑대 굴', sub: '천장 채광 구멍 · 지하 개울 · 뿌리 아치' },
     dungeon_ore: { name: '숨겨진 광맥 굴', sub: '목재 지지대 · 곡선 광차 레일 · 푸른 마석 광맥' },
-    dungeon_crypt: { name: '잊혀진 지하 묘지', sub: '고딕 아치 열주 회랑 · 깨진 석관 · 푸른 달빛 제단' }
+    dungeon_crypt: { name: '잊혀진 지하 묘지', sub: '고딕 아치 열주 회랑 · 깨진 석관 · 푸른 달빛 제단' },
+    sunset_road: { name: '① 노을 가도', sub: '망루 너머 황혼의 완만한 흙길 — 부서진 교역 마차 · 전령의 흔적 · 강줄기 합류' },
+    gate_hill_road: { name: '② 성문 언덕길', sub: '완만한 돌길 언덕 — 왕실 화로와 깃발 · 남쪽 아래 강줄기 · 원경 아덴 내성과 대성당' }
   };
-  var CONTINUE_ZONE_ORDER = ['cabin', 'village', 'chief_house', 'east_field', 'inn', 'well_secret', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
+  var CONTINUE_ZONE_ORDER = ['cabin', 'village', 'chief_house', 'east_field', 'sunset_road', 'gate_hill_road', 'inn', 'well_secret', 'dungeon_wolf', 'dungeon_ore', 'dungeon_crypt'];
 
   /** [새로 시작하기] — 기존 저장(메인 + .bak + 구 라우터 상태) 초기화 */
   function clearSaveForNewStart() {
@@ -10052,6 +10526,7 @@
     if (zoneId === 'chief_house') return { minX: -3.54, maxX: 3.54, minZ: -2.94, maxZ: 2.94 };
     if (zoneId === 'village') return { minX: -53, maxX: 45, minZ: -41, maxZ: 39 };
     if (zoneId === 'east_field') return ZONE_BOUNDS.east || { minX: 2.6, maxX: 133, minZ: -30, maxZ: 28 };
+    if (isRoadZone(zoneId)) return ZONE_BOUNDS[zoneId] || ZONE_BOUNDS.sunset_road;
     return ZONE_BOUNDS[zoneId] || null;
   }
   function continueDefaultSpawn(zoneId) {
@@ -10062,6 +10537,8 @@
     }
     if (zoneId === 'village') return { x: 0.0, z: 4.2, yaw: Math.PI };
     if (zoneId === 'east_field') return { x: 68.6, z: -1.4, yaw: 2.0707963267948966 };
+    if (zoneId === 'sunset_road') return { x: 5.2, z: 2.19, yaw: Math.PI / 2 };
+    if (zoneId === 'gate_hill_road') return { x: 5.2, z: 2.71, yaw: Math.PI / 2 };
     try {
       if (EXT.routerMod && typeof EXT.routerMod.resolveSpawn === 'function') {
         var sp = EXT.routerMod.resolveSpawn(zoneId, 'default');
@@ -10318,6 +10795,9 @@
       setZone('cabin', '외진 오두막', '아버지가 남긴 집 — 등불 하나가 켜져 있다');
       /* 2026-12-26 1막 본편 개통 — 단일 월드 라우터(act1_world_router.js) 부트 + 마을 촌장님.glb 준비 */
       ensureRouter();
+      /* #65 이동 포탈(웨이포인트) 모듈·UI 미리 준비 — 첫 발걸음에 깨어나는 연출이 바로 뜨게 */
+      ensureWaypointUI();
+      loadWaypointMod();
       try { window.addEventListener('resize', function () { resizeZone3D(); }); } catch (e) {}
       if (WORLD.village && WORLD.village.town) ensureChiefNpc();
 

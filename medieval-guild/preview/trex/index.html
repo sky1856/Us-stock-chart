@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#0e1219" />
+<title>🦖 옵시디언 알파 티라노 v2 — 움직임 테스트</title>
+<style>
+  :root {
+    --gold: #e6be75;
+    --gold-dim: rgba(230, 190, 117, 0.38);
+    --bg: #0e1219;
+    --panel: rgba(16, 20, 28, 0.82);
+    --text: #f6efe2;
+    --muted: #a9b4c6;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+    font-family: Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
+
+  .hud-top { position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; pointer-events: none; z-index: 10; }
+  .badge { pointer-events: auto; background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 14px; padding: 8px 12px;
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+  .title { font-size: 14px; font-weight: 800; color: var(--gold); letter-spacing: -0.2px; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .stats { text-align: right; font-size: 10.5px; color: var(--muted); line-height: 1.5; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .stats b { color: var(--gold); }
+
+  .dock { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom));
+    width: min(680px, calc(100vw - 20px)); background: var(--panel); border: 1px solid var(--gold-dim); border-radius: 18px;
+    padding: 10px 12px 12px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5); z-index: 10; }
+  .clips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .clip { appearance: none; border: 1px solid rgba(230,190,117,0.35); background: rgba(255,255,255,0.05); color: var(--text);
+    border-radius: 12px; padding: 11px 4px; font-size: 14px; font-weight: 700; font-family: inherit; cursor: pointer;
+    transition: background .15s, border-color .15s, transform .08s; }
+  .clip small { display: block; font-size: 9.5px; font-weight: 500; color: var(--muted); margin-top: 3px; }
+  .clip:active { transform: scale(0.97); }
+  .clip.on { background: linear-gradient(180deg, #f0cd8b, #c99b4a); color: #1b120b; border-color: #f0cd8b; }
+  .clip.on small { color: rgba(27,18,11,0.75); }
+
+  .jawrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+  .jawlab { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .jawlab b { color: var(--gold); font-variant-numeric: tabular-nums; }
+  input[type=range].jaw { -webkit-appearance: none; appearance: none; flex: 1; height: 30px; background: transparent; touch-action: none; }
+  input[type=range].jaw::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(90deg, #6d5a35, #e6be75); }
+  input[type=range].jaw::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; background: #f6efe2;
+    border: 2px solid #c99b4a; margin-top: -10px; box-shadow: 0 2px 8px rgba(0,0,0,0.5); }
+  input[type=range].jaw::-moz-range-track { height: 6px; border-radius: 99px; background: #6d5a35; }
+  input[type=range].jaw::-moz-range-thumb { width: 24px; height: 24px; border-radius: 50%; background: #f6efe2; border: 2px solid #c99b4a; }
+  .auto { appearance: none; border: 1px solid rgba(230,190,117,0.35); background: rgba(255,255,255,0.05); color: var(--text);
+    border-radius: 10px; padding: 8px 10px; font-size: 11.5px; font-weight: 700; font-family: inherit; cursor: pointer; white-space: nowrap; }
+  .auto.on { background: rgba(230,190,117,0.22); border-color: var(--gold); color: var(--gold); }
+
+  .hint { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 132px);
+    font-size: 11px; color: rgba(246,239,226,0.62); text-shadow: 0 2px 6px rgba(0,0,0,0.9); pointer-events: none; white-space: nowrap; z-index: 9; }
+
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 10px;
+    background: radial-gradient(circle at 50% 45%, #1a2230, #0b0e14 70%); z-index: 20; transition: opacity .4s; font-size: 13px; color: var(--muted); }
+  #loading.hide { opacity: 0; pointer-events: none; }
+  .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(230,190,117,0.25); border-top-color: var(--gold); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #err { color: #ff8f8f; font-size: 12px; max-width: 86vw; text-align: center; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "../../vendor/three/three.module.min.js", "three/addons/": "../../vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<canvas id="gl" aria-label="옵시디언 알파 티라노 v2 3D 뷰어"></canvas>
+
+<div class="hud-top">
+  <div class="badge">
+    <div class="title">🦖 옵시디언 알파 티라노 v2</div>
+    <div class="sub">드래그 = 360° 회전 · 두 손가락 / 휠 = 확대 · 더블탭 = 시점 리셋</div>
+  </div>
+  <div class="badge stats" id="stats">로딩…</div>
+</div>
+
+<div class="hint" id="hint">한 손가락으로 돌리고 · 두 손가락으로 당겨 확대</div>
+
+<div class="dock">
+  <div class="clips">
+    <button class="clip" data-clip="idle_breath">호흡<small>idle_breath 4.0s</small></button>
+    <button class="clip" data-clip="walk">걷기<small>walk 1.4s 루프</small></button>
+    <button class="clip" data-clip="neck_look">목 회전<small>neck_look 4.4s</small></button>
+    <button class="clip" data-clip="roar_open_jaw">포효<small>roar 3.2s</small></button>
+  </div>
+  <div class="jawrow">
+    <span class="jawlab">턱 벌림 <b id="jawval">자동</b></span>
+    <input class="jaw" id="jaw" type="range" min="0" max="34" step="1" value="0" aria-label="턱 벌림 각도" />
+    <button class="auto on" id="jawauto">자동</button>
+  </div>
+</div>
+
+<div id="loading"><div class="spinner"></div><div id="loadtxt">trex-obsidian-alpha-rigged-v2.glb 불러오는 중…</div><div id="err"></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1c2230');
+scene.fog = new THREE.Fog('#1c2230', 7, 16);
+
+const hemi = new THREE.HemisphereLight(0xdfe8ff, 0x2a241c, 1.1); scene.add(hemi);
+const key = new THREE.DirectionalLight(0xfff1d8, 2.4); key.position.set(3, 5, 4);
+key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.left = -1.5; key.shadow.camera.right = 1.5; key.shadow.camera.top = 1.5; key.shadow.camera.bottom = -1.5;
+key.shadow.bias = -0.0005; scene.add(key);
+const rim = new THREE.DirectionalLight(0x8fb8ff, 1.3); rim.position.set(-4, 2, -3); scene.add(rim);
+const fill = new THREE.DirectionalLight(0xffe0c0, 0.45); fill.position.set(-1, 1.5, 4); scene.add(fill);
+
+const ground = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ color: 0x2b3342, roughness: 0.95 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = 0.0005; ground.receiveShadow = true; scene.add(ground);
+
+const cam = new THREE.PerspectiveCamera(30, 1, 0.01, 200);
+
+// ---------------------------------------------------------------- orbit / pinch state
+const HOME = { az: -0.52, el: 0.10, dist: 1.92, target: [0, 0.27, 0], fov: 30 };
+const view = { ...HOME, target: [...HOME.target] };
+
+function fitDistance() {
+  // keep the whole animal in frame for any orientation: long (≈1.0 m) body in a tall phone viewport
+  const aspect = Math.max(0.3, window.innerWidth / Math.max(1, window.innerHeight));
+  const tan = Math.tan(THREE.MathUtils.degToRad(HOME.fov / 2));
+  const dH = 0.40 / tan;                 // vertical fit
+  const dW = 0.60 / (tan * aspect);      // horizontal fit
+  return Math.min(6.5, Math.max(1.35, Math.max(dH, dW)));
+}
+
+function applyCamera() {
+  const t = view.target;
+  cam.position.set(
+    t[0] + Math.cos(view.el) * Math.sin(view.az) * view.dist,
+    t[1] + Math.sin(view.el) * view.dist,
+    t[2] + Math.cos(view.el) * Math.cos(view.az) * view.dist
+  );
+  cam.lookAt(t[0], t[1], t[2]);
+}
+
+const pointers = new Map();
+let pinchDist = 0, lastTap = 0;
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  if (e.pointerType === 'touch' && e.isPrimary) {
+    const now = performance.now();
+    if (now - lastTap < 280) resetView();
+    lastTap = now;
+  }
+});
+canvas.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 1) {
+    view.az -= dx * 0.0062;
+    view.el = Math.max(-0.25, Math.min(1.35, view.el + dy * 0.0052));
+  } else if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0 && d > 0) { view.dist = Math.max(0.45, Math.min(4.6, view.dist * (pinchDist / d))); userZoomed = true; }
+    pinchDist = d;
+  }
+});
+function endPointer(e) { pointers.delete(e.pointerId); pinchDist = 0; }
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  view.dist = Math.max(0.45, Math.min(4.6, view.dist * Math.exp(e.deltaY * 0.0012)));
+  userZoomed = true;
+}, { passive: false });
+canvas.addEventListener('dblclick', () => resetView());
+
+function resetView() { view.az = HOME.az; view.el = HOME.el; view.dist = fitDistance(); view.target = [...HOME.target]; userZoomed = false; }
+view.dist = fitDistance();
+
+// ---------------------------------------------------------------- load GLB
+const statsEl = document.getElementById('stats');
+const loadingEl = document.getElementById('loading');
+const errEl = document.getElementById('err');
+const hintEl = document.getElementById('hint');
+
+let mixer = null, actions = {}, current = null, clipNames = [], jawBone = null;
+let jawManual = null;               // null → jaw follows the clip; number → manual degrees
+const jawSlider = document.getElementById('jaw');
+const jawVal = document.getElementById('jawval');
+const jawAutoBtn = document.getElementById('jawauto');
+const clipBtns = [...document.querySelectorAll('.clip')];
+
+function setJawUI() {
+  const manual = jawManual !== null;
+  jawAutoBtn.classList.toggle('on', !manual);
+  if (manual) { jawVal.textContent = `${jawManual}°`; } else { jawVal.textContent = '자동'; jawSlider.value = 0; }
+}
+
+jawSlider.addEventListener('input', () => {
+  jawManual = Number(jawSlider.value);
+  setJawUI();
+});
+jawAutoBtn.addEventListener('click', () => { jawManual = null; setJawUI(); });
+
+function setActiveBtn(name) {
+  clipBtns.forEach((b) => b.classList.toggle('on', b.dataset.clip === name));
+}
+
+function fadeTo(name, dur = 0.28) {
+  const next = actions[name];
+  if (!next) return;
+  if (next === current) {
+    // same button pressed again → restart from the top
+    next.reset().play();
+    setActiveBtn(name);
+    return;
+  }
+  next.reset();
+  next.enabled = true;
+  next.setEffectiveTimeScale(1);
+  next.setEffectiveWeight(1);
+  next.play();
+  if (current) current.crossFadeTo(next, dur, false);
+  current = next;
+  setActiveBtn(name);
+  hintEl.style.opacity = '0';
+}
+
+clipBtns.forEach((b) => b.addEventListener('click', () => fadeTo(b.dataset.clip, 0.28)));
+
+const loader = new GLTFLoader();
+loader.load('./trex-obsidian-alpha-rigged-v2.glb', (gltf) => {
+  const root = gltf.scene;
+  scene.add(root);
+  root.traverse((o) => {
+    if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; }
+    if (o.isBone && o.name === 'jaw') jawBone = o;
+  });
+  mixer = new THREE.AnimationMixer(root);
+  const loopOnce = new Set(['neck_look', 'roar_open_jaw']);
+  gltf.animations.forEach((c) => {
+    const a = mixer.clipAction(c);
+    if (loopOnce.has(c.name)) { a.setLoop(THREE.LoopOnce, 1); a.clampWhenFinished = true; }
+    actions[c.name] = a;
+    clipNames.push(c.name);
+  });
+  // start with idle_breath
+  if (actions['idle_breath']) { actions['idle_breath'].play(); current = actions['idle_breath']; setActiveBtn('idle_breath'); }
+
+  let tris = 0, meshes = 0;
+  root.traverse((o) => { if (o.isMesh) { meshes++; tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; } });
+  statsEl.innerHTML = `<b>${clipNames.length}</b> clips · <b>${tris.toLocaleString()}</b> tris<br><b>19</b> joints · ${meshes} meshes`;
+  loadingEl.classList.add('hide');
+  document.title = 'READY 🦖 옵시디언 알파 티라노 v2';
+  window.__trex = { view, fadeTo, mixer, actions, get jawManual() { return jawManual; }, set jawManual(v) { jawManual = v; setJawUI(); },
+                    setJaw(v) { jawSlider.value = v; jawManual = v; setJawUI(); }, resetView };
+}, (ev) => {
+  if (ev && ev.total) document.getElementById('loadtxt').textContent = `trex-obsidian-alpha-rigged-v2.glb 불러오는 중… ${Math.round(ev.loaded / ev.total * 100)}%`;
+}, (e) => {
+  errEl.textContent = '로드 실패: ' + (e && e.message ? e.message : e);
+  document.title = 'ERR';
+});
+
+// ---------------------------------------------------------------- resize + loop
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h; cam.updateProjectionMatrix();
+  if (!userZoomed) view.dist = fitDistance();
+}
+let userZoomed = false;
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', () => setTimeout(resize, 120));
+resize();
+
+const clock = new THREE.Clock();
+const ZAXIS = new THREE.Vector3(0, 0, 1);
+const jawQ = new THREE.Quaternion();
+
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (mixer) {
+    mixer.update(dt);
+    if (jawBone && jawManual !== null) {
+      // manual jaw: override the animated jaw rotation (pitch about local Z; + = open)
+      jawQ.setFromAxisAngle(ZAXIS, THREE.MathUtils.degToRad(jawManual));
+      jawBone.quaternion.copy(jawQ);
+    }
+  }
+  applyCamera();
+  renderer.render(scene, cam);
+}
+tick();
+</script>
+</body>
+</html>

@@ -83,11 +83,24 @@ export const ENEMY_PROFILES = Object.freeze({
   dungeon_boss: Object.freeze({
     id: 'dungeon_boss', nameKo: '던전 보스', aggroMode: AGGRO_MODE.AGGRESSIVE, aggroRadius: 11.0,
     leashRadius: 14, attackRange: 2.6, attackCooldownMs: 1600, moveSpeed: 3.2, group: 'dungeon'
+  }),
+  /* 2026-12-28 — 1→2막 연결 가도 2필드 몹 (노을 가도 · 성문 언덕길) */
+  road_boar: Object.freeze({
+    id: 'road_boar', nameKo: '들멧돼지', aggroMode: AGGRO_MODE.AGGRESSIVE, aggroRadius: 8.0,
+    leashRadius: 12, attackRange: 1.9, attackCooldownMs: 1350, moveSpeed: 3.5, group: 'field'
+  }),
+  road_bandit: Object.freeze({
+    id: 'road_bandit', nameKo: '산적 잔당', aggroMode: AGGRO_MODE.AGGRESSIVE, aggroRadius: 9.0,
+    leashRadius: 13, attackRange: 1.9, attackCooldownMs: 1250, moveSpeed: 3.8, group: 'field'
+  }),
+  arden_crossbow_guard: Object.freeze({
+    id: 'arden_crossbow_guard', nameKo: '아덴 석궁병', aggroMode: AGGRO_MODE.AGGRESSIVE, aggroRadius: 9.5,
+    leashRadius: 13, attackRange: 2.2, attackCooldownMs: 1400, moveSpeed: 3.5, group: 'field'
   })
 });
-export const ENEMY_TYPE_ORDER = Object.freeze(['field_mouse', 'ash_slime', 'young_wolf', 'goblin', 'scout_captain', 'dungeon_elite', 'dungeon_boss']);
+export const ENEMY_TYPE_ORDER = Object.freeze(['field_mouse', 'ash_slime', 'young_wolf', 'goblin', 'scout_captain', 'dungeon_elite', 'dungeon_boss', 'road_boar', 'road_bandit', 'arden_crossbow_guard']);
 export const PASSIVE_TYPES = Object.freeze(['field_mouse', 'ash_slime']);
-export const AGGRESSIVE_TYPES = Object.freeze(['young_wolf', 'goblin', 'scout_captain', 'dungeon_elite', 'dungeon_boss']);
+export const AGGRESSIVE_TYPES = Object.freeze(['young_wolf', 'goblin', 'scout_captain', 'dungeon_elite', 'dungeon_boss', 'road_boar', 'road_bandit', 'arden_crossbow_guard']);
 
 const TYPE_ALIASES = Object.freeze({
   field_mouse: 'field_mouse', mouse: 'field_mouse', rat: 'field_mouse', '들쥐': 'field_mouse',
@@ -96,7 +109,10 @@ const TYPE_ALIASES = Object.freeze({
   goblin: 'goblin', wander_goblin: 'goblin', '떠돌이 고블린': 'goblin', '고블린': 'goblin',
   scout_captain: 'scout_captain', captain: 'scout_captain', '정찰대장': 'scout_captain', '잿빛 깃발 · 정찰대장': 'scout_captain',
   dungeon_elite: 'dungeon_elite', elite: 'dungeon_elite', '던전 정예': 'dungeon_elite', '정예': 'dungeon_elite',
-  dungeon_boss: 'dungeon_boss', '던전 보스': 'dungeon_boss', '보스': 'dungeon_boss'
+  dungeon_boss: 'dungeon_boss', '던전 보스': 'dungeon_boss', '보스': 'dungeon_boss',
+  road_boar: 'road_boar', boar: 'road_boar', '들멧돼지': 'road_boar', '멧돼지': 'road_boar',
+  road_bandit: 'road_bandit', '산적 잔당': 'road_bandit', '산적': 'road_bandit',
+  arden_crossbow_guard: 'arden_crossbow_guard', crossbow_guard: 'arden_crossbow_guard', '아덴 석궁병': 'arden_crossbow_guard', '석궁병': 'arden_crossbow_guard'
 });
 
 /** 몬스터 종류(정규 키·한글 이름·별칭) → 정규 키. 모르면 null. */
