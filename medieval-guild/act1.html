@@ -157,11 +157,15 @@ body.hv3-skill-open #a1CamToggle, body.hv3-skill-open #a1Quests{opacity:0;pointe
 /* ── 강화 버튼 ── */
 #a1Upgrade{position:fixed;left:50%;bottom:calc(92px + var(--safe-bottom));transform:translateX(-50%);z-index:42;padding:7px 16px;font-size:12.5px;font-family:var(--serif);letter-spacing:.05em;display:flex;align-items:center;gap:6px;white-space:nowrap;}
 #a1Upgrade .a1-svg{width:15px;height:15px;}
-/* ── 토스트 ── */
-#a1Toast{position:fixed;left:50%;top:19%;transform:translateX(-50%);z-index:50;display:grid;gap:8px;justify-items:center;pointer-events:none;}
-.a1-toast{padding:8px 18px;font-size:12.5px;font-family:var(--serif);color:var(--a1-gold-hi);letter-spacing:.03em;animation:a1toast 2.6s ease forwards;display:flex;align-items:center;gap:6px;}
-.a1-toast .a1-svg{width:14px;height:14px;}
-@keyframes a1toast{0%{opacity:0;transform:translateY(10px);}12%{opacity:1;transform:none;}80%{opacity:1;}100%{opacity:0;transform:translateY(-8px);}}
+/* ── 토스트 (#88① 2026-12-29) — 상단 골드(0 G) 바로 아래 얇은 1줄 소형 알림 배너 · 동시 최대 1개 ──
+ *   화면 한가운데 캐릭터·여신을 가리던 2줄 대형 가로줄 제거 → 글래스 알약 1줄(넘치면 말줄임) · 순차 표시 */
+#a1Toast{position:fixed;left:50%;top:calc(var(--safe-top, 0px) + 34px);transform:translateX(-50%);z-index:59;display:flex;justify-content:center;width:max-content;max-width:min(58vw, 620px);pointer-events:none;}
+.a1-toast{display:block;max-width:100%;padding:3px 14px 3px 11px;border-radius:999px;font-family:var(--serif);font-size:11px;line-height:1.35;letter-spacing:.02em;color:var(--a1-gold-hi);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:linear-gradient(180deg, rgba(26,21,15,.84) 0%, rgba(10,8,6,.88) 100%);border:1px solid rgba(226,190,120,.42);box-shadow:0 2px 8px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,236,190,.12);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);animation:a1toastIn .2s ease both;}
+.a1-toast.is-out{animation:a1toastOut .26s ease forwards;}
+.a1-toast .a1-svg{display:inline-block;vertical-align:-2px;width:11px;height:11px;margin-right:4px;}
+@keyframes a1toastIn{0%{opacity:0;transform:translateY(3px);}100%{opacity:1;transform:none;}}
+@keyframes a1toastOut{0%{opacity:1;transform:none;}100%{opacity:0;transform:translateY(2px);}}
+@media (max-width:960px){#a1Toast{top:calc(var(--safe-top, 0px) + 31px);max-width:min(56vw, 520px);}.a1-toast{padding:2px 12px 2px 9px;font-size:10.5px;letter-spacing:.01em;}.a1-toast .a1-svg{width:10px;height:10px;margin-right:3px;}}
 /* ── 데미지 숫자 — 타격감 5대 공식: 일반(작은 흰색) · 치명타(큰 노랑/주황 바운스) · 필살기 강조 ── */
 .a1-dmg{position:fixed;z-index:26;font-family:var(--serif);font-weight:800;font-size:17px;color:#f6e6b8;text-shadow:0 2px 4px rgba(0,0,0,.9),0 0 10px rgba(201,164,76,.5);pointer-events:none;animation:a1dmg .8s ease-out forwards;}
 .a1-dmg.normal{color:#fff9ec;font-size:14px;font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.96),0 0 8px rgba(255,240,200,.38);animation:a1dmg .72s ease-out forwards;}
@@ -540,7 +544,7 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=11">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=12">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=5">
 <!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
@@ -1044,8 +1048,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=9"></script>
-<script src="./src/act1/act1_world.js?v=13"></script>
-<script src="./src/act1/act1_hero_mixamo.js?v=11"></script>
+<script src="./src/act1/act1_world.js?v=14"></script>
+<script src="./src/act1/act1_hero_mixamo.js?v=12"></script>
 <!-- #16 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 동적 로더 · 의미 이름 번역 · 보폭 동기화 -->
 <script src="./src/act1/act1_class_motion.js?v=2"></script>
 <!-- 타 직업 3종 전용 시작 외형·무기 3D (궁수 활+화살통 · 마법사 지팡이 · 도적 쌍단검 · 직업 색) — 본편·가방·캐릭터 창 공통 -->
@@ -1059,7 +1063,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=2">
 <script src="./src/act1/act1_dog_kitchen.js?v=5"></script>
-<script src="./src/act1/act1_combat.js?v=29"></script>
+<script src="./src/act1/act1_combat.js?v=30"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1299,6 +1303,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
   }
 
   /* 공개 제어 — QA·자동 캡처용 */
+  /* #88④ 2026-12-29 — 메뉴 클릭 즉시 열림: 게임이 뜬 뒤 한가할 때 미리 장면/렌더러/리그를 만들어 둔다(첫 열림 로딩 0). */
+  P.warm = function () { if (P.renderer && P.rig) return true; try { ensureScene(); ensureRig(); return true; } catch (e) { P.error = String((e && e.message) || e); return false; } };
   P.open = openPreview;
   P.close = closePreview;
   P.setYaw = function (v) { P.yaw = +v || 0; if (P.rig && P.rig.group) P.rig.group.rotation.y = P.yaw; return P.yaw; };
@@ -1328,7 +1334,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 })();
 </script>
 <!-- #74 캐릭터 창 v3 — 우상단 2번째 투구 메달리온(hud-helm.png) → 3D 360° 회전 · 11칸 · 칭호 선택 · 스탯 [-][+] 미리보기 → [확정]/[취소] -->
-<script src="./src/act1/act1_char_window.js?v=4"></script>
+<script src="./src/act1/act1_char_window.js?v=5"></script>
 <!-- Batch 12 (PR #868) 본편 통합 — 10갈래 고정 전직 · 스킬책 65종 카탈로그/상점/드랍/학습 · 계정 공유 창고 (격리 정본 모듈 src/gemini/batch12_v1 배선 · 기존 파일 최소 수정) -->
 <script type="module" src="./src/act1/act1_job_change.js?v=4"></script>
 <script type="module" src="./src/act1/act1_shared_stash.js?v=4"></script>
@@ -1341,7 +1347,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_village_growth.js?v=2"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=16';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=17';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
@@ -1360,7 +1366,9 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=16';
     onMenu: function () { call('toggleMenu', 'menu'); },
     onSlot: function (i) { call('onSlot', i); },
     onJoystick: function (v) { call('onHudJoystick', v); },
-    onAutoHuntToggle: function (on) { call('setAutoHunt', !!on); }
+    onAutoHuntToggle: function (on) { call('setAutoHunt', !!on); },
+    onOverlayOpen: function (kind) { call('cancelMoveInput', kind || 'hud'); },   /* #88⑤ 창·패널 오픈 순간 플레이어 이동 즉시 취소 */
+    onUiTap: function () { call('noteUiTap'); }   /* #88⑤ HUD 버튼 탭 — 터치 관통·자동 문 오발동 차단 */
   }, { initial: { level: 1, hp: 100, maxHp: 100, mp: 60, maxMp: 60, gold: 0, expPct: 0, quest: { index: 0, total: 10, title: '오두막의 참나무 상자' }, potions: { hp: 2, mp: 1 }, interact: false } });
   window.A1Hud = hud;
   try { window.dispatchEvent(new CustomEvent('a1-hud-mounted')); } catch (e) {}
@@ -1369,5 +1377,31 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=16';
 <!-- 🤝 1막 1번 동료 동행 AI & 2막 2번 동료 · 용병 고용소 기반 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_companions.css?v=1">
 <script src="./src/act1/act1_companions.js?v=1"></script>
+<script>
+/* #88④ 2026-12-29 — 우상단 메뉴(가방·캐릭터·스킬) 클릭 시 로딩/버벅임 제거: 게임 부팅·기상 컷신이 끝나고
+ *  한가해지면 가방 3D 프리뷰 → 캐릭터 창 3D 프리뷰 순서로 미리 렌더러·리그를 만들어 둔다(처음 열어도 로딩 0). */
+(function () {
+  var warmed = false;
+  function warmAll() {
+    if (warmed) return; warmed = true;
+    try { if (window.Act1BagHeroPreview && typeof window.Act1BagHeroPreview.warm === 'function') window.Act1BagHeroPreview.warm(); } catch (e) {}
+    setTimeout(function () { try { if (window.Act1CharWindow && typeof window.Act1CharWindow.warm === 'function') window.Act1CharWindow.warm(); } catch (e2) {} }, 1800);
+  }
+  function whenIdle() {
+    var done = false;
+    function check() {
+      if (done) return;
+      try {
+        var A = window.A1;
+        var o = (A && typeof A.opening === 'function') ? A.opening() : null;
+        if (A && A.booted && (!o || !o.wake || o.wake.done === true)) { done = true; setTimeout(warmAll, 2500); return; }
+      } catch (e) {}
+      setTimeout(check, 900);
+    }
+    check();
+  }
+  window.addEventListener('a1-hud-mounted', whenIdle);
+})();
+</script>
 </body>
 </html>

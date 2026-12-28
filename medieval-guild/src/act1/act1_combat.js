@@ -707,14 +707,14 @@
     { id: 'generalMerchant', name: '잡화상 마를렌', role: '잡화상', x: 8.394, z: 5.397 },
     { id: 'innkeeper', name: '여관 주인 헬레나', role: '여관 주인', x: -6.956, z: -5.913 }
   ];
-  var NPC_SHOP = { hp: { price: 25, name: 'HP 물약', effect: 'HP +40' }, mp: { price: 20, name: 'MP 물약', effect: 'MP +30' } };
+  var NPC_SHOP = { hp: { price: 25, name: '생명력 물약', effect: 'HP +40' }, mp: { price: 20, name: '마나 물약', effect: 'MP +30' } };
   var NPC_TALK = { open: false, id: null, last: null, opens: 0, closes: 0, buys: 0, buysBy: { hp: 0, mp: 0 }, upgrades: 0, bagOpens: 0, innInfos: 0, lastAction: null, lastOpenedAt: 0 };
   var REST = { active: false, count: 0, lastHeal: null, timers: [], startedAt: 0, lastEndAt: 0 };
   var NPC_TALK_TEXT = {
     blacksmith: { role: '대장장이', chip: '무기 강화 · 수리',
       line: '화덕 앞에 선 이상 무기를 보여 주게. 네 아버지의 유품이라면… 쇠는 녹슬어도 심장은 아직 살아 있지. 칼날이 상했어도, 재료만 모인다면 내 화덕에서 은빛으로 다시 벼려 주겠네.' },
     generalMerchant: { role: '잡화상', chip: '물약 상점',
-      line: '어서 오게, 나그네. 산나물·양초·쇠못까지 없는 게 없는 만물상이지. 먼 길 떠나기 전에 HP 물약과 MP 물약을 넉넉히 챙겨 두게나.' },
+      line: '어서 오게, 나그네. 산나물·양초·쇠못까지 없는 게 없는 만물상이지. 먼 길 떠나기 전에 생명력 물약과 마나 물약을 넉넉히 챙겨 두게나.' },
     innkeeper: { role: '여관 주인', chip: '여관 · 휴식',
       line: '어서 오게. 여관 「잿빛 멧돼지」의 불은 밤새 꺼지지 않지. 여관 실내와 2층 다락방은 2막에서 문을 활짝 열 예정이네 — 그때는 푹신한 침대에서 자고 가게. 지금은 불곁에서 몸을 녹이며 쉬어 가게나.' },
     chief: { role: '마을 촌장', chip: '촌장님 · 마을 안내',
@@ -887,7 +887,7 @@
     var panel = el('a1Quests'), tog = el('a1QuestToggle');
     if (!panel || !tog) return false;
     var open = typeof force === 'boolean' ? force : panel.classList.contains('a1-hidden');
-    if (open) positionQuestPanel();
+    if (open) { cancelMoveInput('quest'); positionQuestPanel(); }
     panel.classList.toggle('a1-hidden', !open);
     tog.setAttribute('aria-expanded', open ? 'true' : 'false');
     A1.questOpen = open;
@@ -981,19 +981,66 @@
     }
     return false;
   }
+  /* #88① 2026-12-29 — 화면 한가운데 2줄 대형 가로줄 제거 → 상단(골드 0 G 바로 아래) 얇은 1줄 소형 알림 배너.
+   *  · 동시 최대 1개만 표시(새 토스트는 큐에 넣고 앞의 것이 사라진 뒤 순차 표시) · 캐릭터·여신 시야 가림 0 */
+  var TOAST_Q = [], TOAST_CUR = null, toastLifeTimer = 0, toastOutTimer = 0, toastShowCount = 0;
   function clearToasts() {
+    TOAST_Q.length = 0;
+    clearTimeout(toastLifeTimer); clearTimeout(toastOutTimer);
+    TOAST_CUR = null;
     var host = el('a1Toast');
-    if (!host) return;
+    if (host) while (host.firstChild) host.removeChild(host.firstChild);
+  }
+  function toastNext() {
+    var host = el('a1Toast'); if (!host) return;
+    clearTimeout(toastLifeTimer); clearTimeout(toastOutTimer);
+    TOAST_CUR = null;
     while (host.firstChild) host.removeChild(host.firstChild);
+    if (!TOAST_Q.length) return;
+    var html = TOAST_Q.shift();
+    var d = document.createElement('div');
+    d.className = 'a1-toast';
+    d.innerHTML = html;   /* 미니멀 SVG 아이콘 + 한글 — OS 이모지 0 */
+    host.appendChild(d);
+    placeToastHost(host, d);
+    TOAST_CUR = d; toastShowCount++;
+    toastLifeTimer = setTimeout(function () {
+      d.classList.add('is-out');
+      toastOutTimer = setTimeout(function () {
+        if (d.parentNode) d.parentNode.removeChild(d);
+        if (TOAST_CUR === d) TOAST_CUR = null;
+        toastNext();
+      }, 240);
+    }, 2200);
+  }
+  /* 토스트 기둥 높이 — 기본은 골드(0 G) 칩 바로 아래 · 지역 안내 배너(#a1Zone)가 떠 있는 동안에는 배너 아래로 내려 글자 겹침 0 */
+  function placeToastHost(host, d) {
+    if (!host) return;
+    var gEl = document.querySelector('#a1HudV3 [data-hv3id="gold"]');
+    var gb = gEl ? gEl.getBoundingClientRect() : null;
+    var top = (gb && gb.height > 0) ? gb.bottom + 3 : 33;
+    var zone = el('a1Zone');
+    if (zone) {
+      var op = 0; try { op = parseFloat(getComputedStyle(zone).opacity || '0') || 0; } catch (e) { op = 0; }
+      if (op > 0.05) { var zr = zone.getBoundingClientRect(); if (zr.height > 0) top = Math.max(top, zr.bottom + 2); }
+    }
+    host.style.top = Math.round(top) + 'px';
+    /* 토스트가 우상단 [📷 2/3] 알약 왼쪽 끝까지 닿으면 그 아래로 살짝 내려겹침 0 */
+    if (d && d.getBoundingClientRect) {
+      var cam = el('a1CamToggle');
+      if (cam) {
+        var r = d.getBoundingClientRect(), cr = cam.getBoundingClientRect();
+        if (cr.width > 1 && r.right > cr.left - 4 && r.left < cr.right) host.style.top = Math.round(Math.max(top, cr.bottom + 3)) + 'px';
+      }
+    }
   }
   function toast(html) {
     if (receivePopupOpen()) return;   /* 수령 팝업이 획득을 알리는 중 — 중복 가로줄 금지 */
-    var d = document.createElement('div');
-    d.className = 'a1-toast a1-glass';
-    d.innerHTML = html;   /* 미니멀 SVG 아이콘 + 한글 — OS 이모지 0 */
-    el('a1Toast').appendChild(d);
-    setTimeout(function () { d.remove(); }, 2700);
+    TOAST_Q.push(html);
+    if (TOAST_Q.length > 5) TOAST_Q.splice(0, TOAST_Q.length - 5);
+    if (!TOAST_CUR) toastNext();
   }
+  A1.toast = toast;   /* #88① 다른 모듈(여관 소문·전직·공유 창고·마을 성장)도 같은 1줄 토스트 큐를 쓰게 단일 배출구 제공 */
 
   function setZone(id, name, sub) {
     if (S.zone === id) return;
@@ -2397,18 +2444,45 @@
     var ex = CH.exit || { x: 1.86, z: -10.19 };
     var di = CH.doorIn || { x: 4.0, z: 1.515 };
     return {
-      cabinIn: { x: W.cabin.door.x, z: W.cabin.door.z, r: 0.95, mode: 'indoor', kind: 'cabin-out', rearm: { mode: 'indoor', x: W.cabin.door.x, z: W.cabin.door.z, r: 2.30 } },
-      chiefIn: { x: di.x, z: di.z, r: 0.88, mode: 'chief', kind: 'chief-out', rearm: { mode: 'chief', x: di.x, z: di.z, r: 2.17 } },
-      innOut: { x: INN_EXIT.x, z: INN_EXIT.z, r: 0.80, mode: 'inn', kind: 'inn-out', rearm: { mode: 'inn', x: INN_EXIT.x, z: INN_EXIT.z, r: 2.02 } },
-      /* 마을 외관 — 건물 충돌체 밖 문턱(촌장집은 충돌체 때문에 문 정면 닻 = 퇴장 스폰 자리) */
-      cabinExt: { x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 0.90, mode: 'outdoor', kind: 'cabin-in', rearm: { mode: 'outdoor', x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 2.21 } },
-      chiefExt: { x: ex.x, z: ex.z, r: 1.15, mode: 'outdoor', kind: 'chief-in', rearm: { mode: 'outdoor', x: ex.x, z: ex.z, r: 2.69 } },
-      innExt: { x: INN_DOOR.x, z: INN_DOOR.z, r: 0.95, mode: 'outdoor', kind: 'inn-in', rearm: { mode: 'outdoor', x: INN_DOOR.x, z: INN_DOOR.z, r: 2.30 } }
+      /* #88⑥ 2026-12-29 박지훈 님 "촌장집 입구문에 먼데도 촌장집으로 들어감" — 자동 문 진입 반경을 문진 앞 코앞(~0.6m)으로
+       *  대폭 축소(기존 0.8~1.15m) · 재무장 반경은 진입 반경보다 충분히 큰 값으로 정합 유지(나가서 벗어나야 다시 무장). */
+      cabinIn: { x: W.cabin.door.x, z: W.cabin.door.z, r: 0.62, mode: 'indoor', kind: 'cabin-out', rearm: { mode: 'indoor', x: W.cabin.door.x, z: W.cabin.door.z, r: 1.70 } },
+      chiefIn: { x: di.x, z: di.z, r: 0.62, mode: 'chief', kind: 'chief-out', rearm: { mode: 'chief', x: di.x, z: di.z, r: 1.70 } },
+      innOut: { x: INN_EXIT.x, z: INN_EXIT.z, r: 0.58, mode: 'inn', kind: 'inn-out', rearm: { mode: 'inn', x: INN_EXIT.x, z: INN_EXIT.z, r: 1.60 } },
+      /* 마을 외관 — 건물 충돌체 밖 문진(촌장집은 충돌체 때문에 문 정면 닻 = 퇴장 스폰 자리) */
+      cabinExt: { x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 0.62, mode: 'outdoor', kind: 'cabin-in', rearm: { mode: 'outdoor', x: W.cabinExterior.doorX, z: W.cabinExterior.doorZ, r: 1.85 } },
+      chiefExt: { x: ex.x, z: ex.z, r: 0.66, mode: 'outdoor', kind: 'chief-in', rearm: { mode: 'outdoor', x: ex.x, z: ex.z, r: 2.00 } },
+      innExt: { x: INN_DOOR.x, z: INN_DOOR.z, r: 0.62, mode: 'outdoor', kind: 'inn-in', rearm: { mode: 'outdoor', x: INN_DOOR.x, z: INN_DOOR.z, r: 1.85 } }
     };
   }
+  /* #88⑤ (2026-12-29) HUD 버튼/메뉴·창이 열린 동안의 이동·자동 문 차단 */
+  var UI_TAP = { lastAt: -1e9, count: 0 };
+  function hudModalBlockingNow() {
+    if (typeof MENU_POP !== 'undefined' && MENU_POP && MENU_POP.open) return true;
+    if (A1.questOpen) return true;
+    var h = hudApi();
+    return !!(h && h.isModalOpen && h.isModalOpen());   /* 스킬 선택창 · 전체 지도 모달 */
+  }
+  function cancelMoveInput(reason) {
+    moveVec.x = 0; moveVec.y = 0;
+    keys = {};
+    var h = hudApi();
+    if (h && h.releaseJoystick) { try { h.releaseJoystick(); } catch (e) {} }
+    if (JOYSTAT) JOYSTAT.wasActive = false;
+    A1.lastMoveCancel = { at: nowMs(), reason: reason || 'ui' };
+    return true;
+  }
+  A1.cancelMoveInput = cancelMoveInput;
+  function noteUiTap() {
+    UI_TAP.lastAt = nowMs(); UI_TAP.count++;
+    if (moveVec.x || moveVec.y) { moveVec.x = 0; moveVec.y = 0; var h = hudApi(); if (h && h.releaseJoystick) { try { h.releaseJoystick(); } catch (e) {} } }
+  }
+  A1.noteUiTap = noteUiTap;
   function doorAutoBlocked() {
     if (BOOTWAIT.active || S.dead) return true;
     if (A1.bagOpen || A1.charWinOpen || A1.letterOpen || NPC_TALK.open || WPS.open || A1.ardenGateOpen) return true;
+    if (hudModalBlockingNow()) return true;   /* 메뉴·퀘스트·스킬·지도 열림 중 자동 문 미발동 (#88⑤) */
+    if (nowMs() - UI_TAP.lastAt < 500) return true;   /* HUD 버튼 탭 직후 0.5초 — 터치 관통으로 문에 빨려 들어가지 않게 */
     if (LETTER_POP.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open) return true;
     if (CHIEF_MEET.active || WAKE.active || CHEST_CINE.active || FLASH.active) return true;
     if (EXT.travel.busy) return true;
@@ -3340,7 +3414,7 @@
   /* ------------------------------------------------------ 마을 NPC 3종 말 걸기 대화창 (2026-12-26 · PR #807 NPC 3종 실배치 연결)
    *  · 3.8m 이내 → E 키 / 우하단 tAct(interactNow) → openNpcTalk(id) → #a1NpcTalk
    *  · 대장장이 브란  : 유품 무기 강화/수리 안내 + 강화 가능 여부 표시 · [유품 연마 · 강화] · [가방 열기]
-   *  · 잡화상 마를렌  : HP/MP 물약 골드 구매 — 실제 G 차감 + S.potions +1 · 골드 부족 시 버튼 비활성/안내
+   *  · 잡화상 마를렌  : 생명력/마나 물약 골드 구매 — 실제 G 차감 + S.potions +1 · 골드 부족 시 버튼 비활성/안내
    *  · 여관 주인 헬레나: 휴식(HP·MP 100% + 짧은 암전 #a1RestFade + 효과음) + 2막/여관 실내 안내 대사 */
   function npcTalkEsc(v) { return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function npcTalkBtn(id, primary, ico, label, sub, disabled) {
@@ -3399,12 +3473,12 @@
       var hpP = NPC_SHOP.hp.price, mpP = NPC_SHOP.mp.price;
       var hpN = S.potions.hp || 0, mpN = S.potions.mp || 0;
       var canHp = S.gold >= hpP, canMp = S.gold >= mpP;
-      note = 'HP 물약 <b>×' + hpN + '</b> (' + NPC_SHOP.hp.effect + ' · ' + hpP + ' G) · MP 물약 <b>×' + mpN + '</b> (' + NPC_SHOP.mp.effect + ' · ' + mpP + ' G)';
+      note = '생명력 물약 <b>×' + hpN + '</b> (' + NPC_SHOP.hp.effect + ' · ' + hpP + ' G) · 마나 물약 <b>×' + mpN + '</b> (' + NPC_SHOP.mp.effect + ' · ' + mpP + ' G)';
       if (!canHp || !canMp) {
         note += '<br><span class="ng">골드 부족</span> — 보유 ' + S.gold + ' G' +
-          (!canHp ? ' · HP 물약에 ' + (hpP - S.gold) + ' G 부족' : '') + (!canMp ? ' · MP 물약에 ' + (mpP - S.gold) + ' G 부족' : '') + ' — 들판 몬스터를 사냥해 골드를 모으게나.';
+          (!canHp ? ' · 생명력 물약에 ' + (hpP - S.gold) + ' G 부족' : '') + (!canMp ? ' · 마나 물약에 ' + (mpP - S.gold) + ' G 부족' : '') + ' — 들판 몬스터를 사냥해 골드를 모으게나.';
       }
-      actions = npcTalkBtn('npcActBuyHp', canHp, 'potion-hp', 'HP 물약 구매', hpP + ' G · HP +40', !canHp) + npcTalkBtn('npcActBuyMp', canMp, 'potion-mp', 'MP 물약 구매', mpP + ' G · MP +30', !canMp);
+      actions = npcTalkBtn('npcActBuyHp', canHp, 'potion-hp', '생명력 물약 구매', hpP + ' G · HP +40', !canHp) + npcTalkBtn('npcActBuyMp', canMp, 'potion-mp', '마나 물약 구매', mpP + ' G · MP +30', !canMp);
     } else if (id === 'innkeeper') {
       var full = S.hp >= S.maxHp && S.mp >= S.maxMp;
       note = 'HP <b>' + Math.ceil(S.hp) + '/' + Math.ceil(S.maxHp) + '</b> · MP <b>' + Math.floor(S.mp) + '/' + Math.floor(S.maxMp) + '</b> — 여관에서 쉬면 HP·MP가 100% 회복된다.' +
@@ -3501,7 +3575,7 @@
     if (A1.openBag) A1.openBag();
     return true;
   }
-  /* 잡화상 마를렌 — HP/MP 물약 골드 구매 */
+  /* 잡화상 마를렌 — 생명력/마나 물약 골드 구매 */
   function npcBuy(kind) {
     if (!NPC_TALK.open || NPC_TALK.id !== 'generalMerchant') return false;
     var item = NPC_SHOP[kind]; if (!item) return false;
@@ -4402,7 +4476,7 @@
       dmgNumber(d.x, dy, d.z, '+' + d.val + 'G', 'gold');
     } else if (d.kind === 'pot') {
       S.potions[d.val] = (S.potions[d.val] || 0) + 1;
-      dmgNumber(d.x, dy, d.z, '+ ' + (d.val === 'hp' ? 'HP 물약' : 'MP 물약'), 'heal');
+      dmgNumber(d.x, dy, d.z, '+ ' + (d.val === 'hp' ? '생명력 물약' : '마나 물약'), 'heal');
     } else if (d.kind === 'gear') {
       var git = cloneCatalog(d.val);
       if (git) {
@@ -5132,7 +5206,7 @@
 
   /* 물약 1탭 복용 */
   function usePotion(kind) {
-    if ((S.potions[kind] || 0) <= 0) { toast(kind === 'hp' ? 'HP 물약이 없다' : 'MP 물약이 없다'); return; }
+    if ((S.potions[kind] || 0) <= 0) { toast(kind === 'hp' ? '생명력 물약이 없다' : '마나 물약이 없다'); return; }
     S.potions[kind]--;
     if (kind === 'hp') {
       var before = S.hp;
@@ -5591,6 +5665,8 @@
     if (BOOTWAIT.active) return;
     /* #75 문 자동 출입 페이드 중에는 이동잠금 */
     if (DOOR_AUTO.fade.active) { updateHeroRig(dt, false); return; }
+    /* #88⑤ 2026-12-29 — 우상단 메뉴·퀘스트·스킬창·전체지도가 열려 있으면 플레이어 이동·공격 입력을 멈춘다(터치 관통으로 문에 빨려 들어감 방지) */
+    if (hudModalBlockingNow()) { updateHeroRig(dt, false); return; }
     /* ①② 오프닝 컷신 중에는 조작 대신 연출 타임라인만 진행한다 */
     if (WAKE.active) { advanceWake(dt); if (WAKE.active) updateHeroRig(dt, false); return; }
     if (CHEST_CINE.active) { advanceChestCinema(dt); updateHeroRig(dt, false); return; }
@@ -6516,10 +6592,18 @@
       var info = hudRectInfo(id, grp); if (info) HUD.fan.push(info);
     });
     ['pBtnHp', 'pBtnMp'].forEach(function (id) { var info = hudRectInfo(id, 'tray'); if (info) { HUD.tray.push(info); HUD.fan.push(info); } });
-    /* 프롬프트·강화 버튼 — 하단 퀵슬롯 8칸 바로 위(겹침 0) */
+    /* 프롬프트·강화 버튼 — 하단 퀵슬롯 8칸 + 그룹 라벨(요리·비약·탐험) 위에 둔다.
+     *  #88② 2026-12-29 — "여신 초코에게 기도하기" 칩이 '비약' 슬롯·라벨을 덮던 겹침 제거(라벨 높이 ~17px만큼 더 올림) */
     var above = Math.round(m.safe.bottom + m.slotsBottom + m.slotSize + 8);
-    var pr = el('a1Prompt'); if (pr) pr.style.bottom = above + 'px';
-    var up = el('a1Upgrade'); if (up) up.style.bottom = (above + 36) + 'px';
+    var pr = el('a1Prompt'); if (pr) pr.style.bottom = (above + 16) + 'px';
+    var up = el('a1Upgrade'); if (up) up.style.bottom = (above + 50) + 'px';
+    /* #88① 토스트 — 상단 골드(0 G) 칩 바로 아래 얇은 1줄 배너로 배치 */
+    var tst = el('a1Toast');
+    if (tst) {
+      var gEl = document.querySelector('#a1HudV3 [data-hv3id="gold"]');
+      var gb = gEl ? gEl.getBoundingClientRect() : null;
+      tst.style.top = Math.round((gb && gb.height > 0 ? gb.bottom : m.safe.top + 30) + 3) + 'px';
+    }
     if (A1.questOpen) positionQuestPanel();
     return HUD;
   }
@@ -7438,7 +7522,7 @@
   };
   /* ═══ 다크판타지 스킬 아이콘(인라인 SVG · 다층 그라데이션·하이라이트) — 외부 CDN 0 · iOS Safari 선명 ═══
    * 공격=광택 강철 검날+앤틱골드 가드 · 강공격=불꽃/황금 호 내려지기 · 회피=바람·잔상 궤적 ·
-   * HP 물약=루비 유리 플라스크 반사광 · MP 물약=사파이어 유리 플라스크 반사광.
+   * 생명력 물약=루비 유리 플라스크 반사광 · 마나 물약=사파이어 유리 플라스크 반사광.
    * 그라데이션 id 는 @U → 인스턴스별 고유 suffix 로 중복 id 충돌을 막는다. */
   var _icoSeq = 0;
   var SKILL_PATHS = {
@@ -7614,8 +7698,8 @@
     html += menuRow('dodge', '주력 스킬 · ' + (sd2 ? sd2.name : ''), sd2 ? (sd2.desc + ' · 쿨 ' + sd2.cd + '초') : '', TOUCH_UI ? '10시' : '10시');
     html += menuRow('dodge', '회피', '거리 ' + c.dodge.dist + 'm · 무적 ' + c.dodge.iframes + '초', TOUCH_UI ? '회피' : 'Shift');
     html += menuRow('lantern', '필살기 · 등불 각성기', S.unlocked.ult ? ('등불 불씨 ' + Math.round(S.ultGauge) + '% · 100%에 「' + ULT_DEF.castName + '」') : '잠김 — 광장 성소의 《여신의 등불》', TOUCH_UI ? '12시' : '12시');
-    html += menuRow('potion-hp', 'HP 물약 ×' + (S.potions.hp || 0), 'HP +40', '1');
-    html += menuRow('potion-mp', 'MP 물약 ×' + (S.potions.mp || 0), 'MP +30', '2');
+    html += menuRow('potion-hp', '생명력 물약 ×' + (S.potions.hp || 0), 'HP +40', '1');
+    html += menuRow('potion-mp', '마나 물약 ×' + (S.potions.mp || 0), 'MP +30', '2');
     return html;
   }
   function menuSkillsHtml() {
@@ -7769,6 +7853,7 @@
     if (MENU_POP.open === kind) return A1.closeMenu();
     if (A1.charWinOpen && A1.closeCharWin) { try { A1.closeCharWin(); } catch (e) { /* noop */ } }
     if (A1.questOpen) toggleQuests(false);
+    cancelMoveInput('menu');   /* #88⑤ 메뉴 팝오버 오픈 순간 플레이어 이동 즉시 취소 */
     MENU_POP.open = kind;
     renderMenuPop(kind);
     el('a1MenuPop').classList.remove('a1-hidden');
@@ -8169,8 +8254,8 @@
     if (S.relic && !PREVIEW.active) { var relicIt = relicBagItem(); if (relicIt) items.push(relicIt); }
     if (S.mats.rustIron > 0) items.push({ kind: 'mat', id: 'rustIron', ico: 'iron', glb: (BAG_ICONS && BAG_ICONS.MAT_GLB.rustIron) || 'b14-cargo-iron-ingots', name: '녹슨 철조각', qty: S.mats.rustIron, rarity: 'uncommon', desc: '오래된 쇠에서 떨어져 나온 녹슨 철조각. 아버지의 유품을 벼릴 재료다.', sig: '단조 재료', opt: null });
     if (S.mats.roughLeather > 0) items.push({ kind: 'mat', id: 'roughLeather', ico: 'leather', glb: (BAG_ICONS && BAG_ICONS.MAT_GLB.roughLeather) || 'b12-cloak-wolf-fur', name: '거친 가죽', qty: S.mats.roughLeather, rarity: 'uncommon', desc: '두께가 고른 거친 가죽. 칼자루를 감거나 유품을 손질할 때 쓴다.', sig: '단조 재료', opt: null });
-    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.hp) || 'con-hp-potion', name: 'HP 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
-    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.mp) || 'con-mp-potion', name: 'MP 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
+    if (S.potions.hp > 0) items.push({ kind: 'pot', id: 'hp', ico: 'potion-hp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.hp) || 'con-hp-potion', name: '생명력 물약', qty: S.potions.hp, rarity: 'rare', desc: '마을 약초로 우려낸 붉은 물약. 마시면 상처가 아물어 HP가 40 회복된다.', sig: 'HP +40', opt: null });
+    if (S.potions.mp > 0) items.push({ kind: 'pot', id: 'mp', ico: 'potion-mp', glb: (BAG_ICONS && BAG_ICONS.POT_GLB.mp) || 'con-mp-potion', name: '마나 물약', qty: S.potions.mp, rarity: 'rare', desc: '푸른 마력 결정을 녹인 물약. 마시면 마력이 30까지 차오른다.', sig: 'MP +30', opt: null });
     /* #60 요리 재료 · 완성 요리 */
     var dkBag = dogKit(); if (dkBag && dkBag.bagItems) { try { var dkList = dkBag.bagItems(); for (var dbi = 0; dbi < dkList.length; dbi++) items.push(dkList[dbi]); } catch (e) {} }
     return items;
@@ -8692,6 +8777,15 @@
   };
   A1.recalcStats = function () { recalcStats(); return S.sheet || null; };
 
+  /* #88④ 2026-12-29 — 가방 열림 속도: 마지막으로 그린 상태와 같으면 DOM 전체 재빌드 생존 */
+  var bagLastSig = null;
+  function bagViewSig() {
+    var items = bagItems(), ks = '';
+    for (var i = 0; i < items.length; i++) { var it = items[i]; ks += (itemKey(it) || '') + ':' + (it.qty || '') + ':' + (it.eq ? 1 : 0) + ':' + (it.stage || '') + ','; }
+    var eq = '';
+    for (var j = 0; j < EQUIP_SLOT_IDS.length; j++) { var k = EQUIP_SLOT_IDS[j], e = S.equipped[k]; eq += (e ? (e.id || e.name || 'y') : '-') + '|'; }
+    return [ks, eq, S.gold, S.upgraded ? 1 : 0, S.heirloom ? S.heirloom.stage : 0, S.level, S.classId, S.potions.hp, S.potions.mp, PREVIEW.active ? 1 : 0, bagFilter.rarity, bagFilter.slot, bagFilter.page, bagSelKey || '', (S.sheet ? JSON.stringify(S.sheet) : '')].join('#');
+  }
   function renderBag() {
     renderBagHeader();
     renderCharSheet();
@@ -8700,6 +8794,7 @@
     renderBagGrid();
     renderBagSalvage();
     renderBagDetail();
+    bagLastSig = bagViewSig();
   }
   bindCharSheet();
 
@@ -8851,10 +8946,11 @@
 
   A1.openBag = function () {
     if (A1.charWinOpen && A1.closeCharWin) { try { A1.closeCharWin(); } catch (e0) { /* noop */ } }
+    cancelMoveInput('bag');   /* #88⑤ 가방 오픈 순간 플레이어 이동 즉시 취소 */
     A1.bagOpen = true;
     if (!PREVIEW.active) { bagSelKey = null; bagFilter.page = 0; }
     if (A1.closeMenu) A1.closeMenu();
-    renderBag();
+    if (bagLastSig !== bagViewSig()) renderBag();   /* #88④ 같은 상태면 DOM 재빌드 생존 → 즉시 열림 */
     el('a1Bag').classList.remove('a1-hidden');
     return A1.bagState();
   };
@@ -10521,7 +10617,7 @@
     /* ── 터치 제스처 — 두 손가락 핀치 줌 · 한 손가락 드래그 360° 회전(조이스틱/스킬 버튼 위 제외) ── */
     var ts = { mode: 0, pinch0: 0, dragId: null, lastX: 0, lastY: 0, moved: 0 };
     function camUiBlocked(t) {
-      return !!(t && t.closest && t.closest('button, a, input, .hv3-minimap, .hv3-quest, .hv3-gold, .hv3-slot, .hv3-slots, #a1NpcTalk, #a1Bag, #a1NotePop, #a1SkillBookPop, #a1RelicPop, #a1LetterPop, #a1ItemPop, [role="dialog"]'));
+      return !!(t && t.closest && t.closest('.hv3, button, a, input, select, textarea, #a1NpcTalk, #a1Bag, #a1CharWin, #a1MenuPop, #a1Quests, #a1NotePop, #a1SkillBookPop, #a1RelicPop, #a1LetterPop, #a1ItemPop, #a1OrderPop, [role="dialog"]'));
     }
     function inJoyZone(x, y) {
       var vw = window.innerWidth, vh = window.innerHeight;
@@ -10804,7 +10900,7 @@
     if (EXT.well.inst) EXT.well.inst.setChestOpen(1);
     S.gold += 120; S.mats.rustIron = (S.mats.rustIron || 0) + 4; S.potions.hp = (S.potions.hp || 0) + 1;
     sfx('chest'); sfx('gold'); sfx('level');
-    toast(icoSvg('chest') + ' 낡은 보물상자 — ' + icoSvg('coin') + ' 120 G · ' + icoSvg('iron') + ' 녹슨 철조각 ×4 · ' + icoSvg('potion-hp') + ' HP 물약 ×1');
+    toast(icoSvg('chest') + ' 낡은 보물상자 — ' + icoSvg('coin') + ' 120 G · ' + icoSvg('iron') + ' 녹슨 철조각 ×4 · ' + icoSvg('potion-hp') + ' 생명력 물약 ×1');
     lastInteractKey = '@';
     A1.updateHud();
     return true;

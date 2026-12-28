@@ -644,6 +644,7 @@
       if (A1.bagOpen && A1.closeBag) { try { A1.closeBag(); } catch (e) { /* noop */ } }
       if (A1.closeMenu) { try { A1.closeMenu(); } catch (e2) { /* noop */ } }
       if (A1.questOpen && A1.toggleQuests) { try { A1.toggleQuests(false); } catch (e3) { /* noop */ } }
+      if (A1.cancelMoveInput) { try { A1.cancelMoveInput('charwin'); } catch (e5) { /* noop */ } }   /* #88⑤ 창 오픈 순간 이동 즉시 취소 */
       A1.charWinOpen = true;
     }
     UI.open = true;
@@ -710,6 +711,8 @@
   /* ── 공개 API ── */
   var API = {
     version: P.version, open: open, close: close, toggle: toggle, refresh: refresh, state: state, info: info,
+    /* #88④ 미리 데우기 — 숨김 상태에서 렌더러·장면·리그만 미리 생성(첫 열림 로딩 0) */
+    warm: function () { if (P.renderer && P.rig) return true; try { ensureScene(); ensureRig(); return true; } catch (e) { P.error = String((e && e.message) || e); return false; } },
     pending: function () { return { str: UI.pending.str, dex: UI.pending.dex, int: UI.pending.int, vit: UI.pending.vit }; },
     step: onStatStep, confirm: confirmPending, cancel: cancelPending, setTitlePop: setTitlePop,
     /* QA·절전 — 3D 루프 잠시 멈춤/재개 (실제 화면에서는 열림 동안 계속 돈다) */

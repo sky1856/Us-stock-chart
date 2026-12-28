@@ -203,7 +203,7 @@ def desktop_pass(pw, base):
     add('door-glow-cabin-visible-state', g1['door']['spots'] is not None and g1['iv'] is False, '문 시그니파이어 상태 · interactVisible=%s' % g1['iv'])
     # ── 오두막 실내 → 문에 닿으면 자동 퇴장 (0.3초 페이드) ──
     t_before = pg.evaluate("() => A1.doorAutoState()")
-    teleport(pg, 2.55, 1.45)
+    teleport(pg, 3.05, 1.45)
     set_ts(pg, 0.2)
     pg.wait_for_function("() => A1.doorAutoState().triggers > %d" % t_before['triggers'], timeout=60000, polling=50)
     mid = pg.evaluate("() => ({ door: A1.doorAutoState(), fadeCls: document.getElementById('a1TravelFade').className, mode: A1.mode })")
@@ -229,7 +229,7 @@ def desktop_pass(pw, base):
     pg.wait_for_timeout(400)
     add('door-auto-cabin-in', pg.evaluate("() => A1.mode") == 'indoor', '자동 입장 완료')
     # ── 오두막 → 촌장집: 문 자동 입장 + 3D 클로즈업 대사 ──
-    teleport(pg, 2.55, 1.45)
+    teleport(pg, 3.05, 1.45)
     wait_fn(pg, "() => A1.mode === 'outdoor'", timeout=60000, ts=3, label='cabin-out again')
     pg.wait_for_timeout(300)
     teleport(pg, 1.86, -7.6); pg.wait_for_timeout(500)
@@ -289,7 +289,7 @@ def desktop_pass(pw, base):
     teleport(pg, 0.4, 0.3); pg.wait_for_timeout(600)   # 문 반경 밖(책상 앞)으로 이동 → 재장전
     arm_ch = pg.evaluate("() => A1.doorAutoState().arm")
     add('door-chief-rearm-after-leaving', arm_ch is True, 'arm=%s' % arm_ch)
-    teleport(pg, 3.35, 1.515)
+    teleport(pg, 3.70, 1.515)
     wait_fn(pg, "() => A1.mode === 'outdoor'", timeout=60000, ts=3, label='chief-out')
     pg.wait_for_timeout(400)
     c5 = pg.evaluate("() => ({ mode: A1.mode, pos: [Math.round(A1.player.x*100)/100, Math.round(A1.player.z*100)/100], door: A1.doorAutoState(), qbar: [document.getElementById('a1QCnt').textContent, document.getElementById('a1QCur').textContent] })")

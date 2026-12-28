@@ -4407,17 +4407,23 @@ function drawResidentBubble(rec, text) {
   if (g.roundRect) g.roundRect(6, 6, W - 12, boxH - 10, 26); else g.rect(6, 6, W - 12, boxH - 10);
   g.fillStyle = 'rgba(14,11,8,0.88)'; g.fill();
   g.lineWidth = 3; g.strokeStyle = 'rgba(226,196,132,0.85)'; g.stroke();
-  /* 이름 (앤틱 골드) */
+  /* 이름 (앤틱 골드) — #88③ 2026-12-29 모바일 실기기에서 살짝 더 잘 읽히게 ~1.2× 확대 */
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = '700 27px ' + NPC_LABEL_FONT; g.fillStyle = '#f2d79a';
-  g.fillText(rec.name, W / 2, 44);
-  /* 대사 (한두 줄 · 한글 세리프) */
-  g.font = '600 31px ' + NPC_LABEL_FONT; g.fillStyle = '#f7f1e4';
-  const lines = wrapBubbleText(g, text, W - 70);
-  const baseY = lines.length > 1 ? 96 : 118;
+  g.font = '700 30px ' + NPC_LABEL_FONT; g.fillStyle = '#f2d79a';
+  g.fillText(rec.name, W / 2, 46);
+  /* 대사 (한두 줄 · 한글 세리프) — 31px → 38px(+22.6%) · 두 줄에 안 들어가면 최소 34px 까지만 자동 축소 */
+  const maxW = W - 60;
+  let fs = 38, lines = null;
+  for (; fs >= 34; fs--) {
+    g.font = '600 ' + fs + 'px ' + NPC_LABEL_FONT;
+    lines = wrapBubbleText(g, text, maxW);
+    if (lines.length < 2 || g.measureText(lines[1]).width <= maxW) break;
+  }
+  g.fillStyle = '#f7f1e4';
+  const baseY = lines.length > 1 ? 96 : 124;
   for (let i = 0; i < lines.length; i++) {
-    g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 6; g.strokeText(lines[i], W / 2, baseY + i * 42);
-    g.fillText(lines[i], W / 2, baseY + i * 42);
+    g.strokeStyle = 'rgba(0,0,0,0.85)'; g.lineWidth = 6; g.strokeText(lines[i], W / 2, baseY + i * 46);
+    g.fillText(lines[i], W / 2, baseY + i * 46);
   }
   if (rec.bubbleTex) rec.bubbleTex.needsUpdate = true;
 }
@@ -4462,16 +4468,16 @@ function placeVillageResidents(ctx, keys, results) {
         pivot.rotation.y = rec.yaw;
         pivot.userData.residentId = def.id;
         ctx.scene.add(pivot);
-        /* 말풍선 스프라이트 — 640×200 캔버스(이름 + 한두 줄 대사) · 평소 투명 비표시 */
+        /* 말풍선 스프라이트 — 720×224 캔버스(이름 + 한두 줄 대사 · #88③ 글자 +22% 확대에 맞춰 캔버스도 1.12×) · 평소 투명 비표시 */
         let cvs = null, tex = null, sp = null;
         if (typeof document !== 'undefined') {
-          cvs = document.createElement('canvas'); cvs.width = 640; cvs.height = 200;
+          cvs = document.createElement('canvas'); cvs.width = 720; cvs.height = 224;
           tex = new THREE.CanvasTexture(cvs); tex.colorSpace = THREE.SRGBColorSpace; tex.needsUpdate = true;
           ctx.track(tex);
           const mat = ctx.track(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false, fog: false, toneMapped: false }));
           mat.name = 'residentBubble:' + def.id;
           sp = new THREE.Sprite(mat); sp.name = 'ResidentBubble:' + def.id;
-          sp.scale.set(3.3, 1.03, 1); sp.renderOrder = 9; sp.visible = false;
+          sp.scale.set(3.7125, 1.1536, 1); sp.renderOrder = 9; sp.visible = false;
           sp.position.y = def.height + 1.0;
           pivot.add(sp);
         }
