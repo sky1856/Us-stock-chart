@@ -1051,6 +1051,25 @@
     if (WORLD.renderer && WORLD.camera) WORLD.renderer.render(WORLD.scene, WORLD.camera);
     return true;
   };
+  /* #88-b (2026-12-29) — 다른 존(사냥터·실내)에 있을 때 마을 다크엔진을 미리 1프레임 그려 둔다.
+   *  마을로 돌아오는 전환 페이드 뒤에서 호출 → 첫 프레임의 셰이더·그림자맵 지연 제거(되돌아오자마자 허공이 비치지 않게). */
+  WORLD.warmVillage = function () {
+    if (!villageLive()) return false;
+    if (WORLD.mode === 'outdoor') return true;
+    try {
+      var town = VILLAGE.town, gc = town && town.getCamera && town.getCamera();
+      if (gc) {
+        /* 지금 카메라는 다른 존을 보고 있으니 — 마을 광장을 내려다보는 임시 포즈로 1프레임 */
+        gc.position.set(2.0, 22.0, 24.0); gc.lookAt(0, 1.5, 0);
+        gc.fov = 46; gc.aspect = (window.innerWidth || 1280) / Math.max(1, window.innerHeight || 720);
+        gc.updateProjectionMatrix(); gc.updateMatrixWorld(true);
+      }
+      town.update(0.016);
+      syncVillageCamera();   /* WORLD.cam 포즈로 원복(다음 프레임부터 평소처럼 동기화) */
+      VILLAGE.forceRender = true;
+      return true;
+    } catch (e) { return false; }
+  };
   WORLD.forceCabinRender = function () {
     if (!cabinLive()) return false;
     renderCabin(0.016);

@@ -357,6 +357,7 @@
    * classGearMode = true 면 전사 기본 장검(gearRoot.sword)은 숨기고 직업 무기는 그 모듈이 손 소켓에 단다.
    * 전사(classGearMode=false)는 기존 경로 100% 그대로다. */
   let classGearMode = false;
+  let shieldGearHidden = false;   /* #88⑧ 타 직업(궁수·마법사·도적) — 방패 없음. 전사 대체 무기(classGearMode)는 방패 유지 */
   const CLASS_STYLE = { id: 'warrior' };   /* 직업 색 팔레트(천옷·망토) — 'warrior' = 기본값 그대로 */
   const STYLE_BASE = { ready: false };
   /* 2026-12-26 장비 슬롯(실제 장착 상태) — act1 은 rig.setEquipment() 로 S.equipped 를 그대로 넘긴다.
@@ -517,7 +518,7 @@
   };
   const SHIELD_SHEATH_SPEC = sheathSpec(SHIELD_SHEATH, SHIELD_MOUNT.scale, [0, 1, 0], [0, 0, -1]);
   function shieldSheathSpecNow() {
-    if (classGearMode) return null;   /* 타 직업(궁수 화살통 · 마법사 마법서 등) — 방패 없음 */
+    if (shieldGearHidden) return null;   /* 타 직업(궁수 화살통 · 마법사 마법서 등) — 방패 없음 */
     return SHIELD_SHEATH_SPEC;
   }
   let _swordTwoCache = { sig: null, two: false };
@@ -1303,7 +1304,7 @@
     /* 2026-12-26 장비 슬롯 기준 — 검=무기 슬롯 · 방패=보조 슬롯 · 망토=망토 슬롯 · 천옷/갑옷=갑옷 슬롯.
      * 빈 슬롯(null)이면 3D 메시도 보이지 않는다(가림용 꼼수가 아니라 실제 장착 상태를 그대로 반영). */
     if (gearRoot.sword) gearRoot.sword.visible = on && equipOn.weapon && gearOn.sword && !classGearMode;
-    if (gearRoot.shield) gearRoot.shield.visible = on && equipOn.offhand && gearOn.shield;
+    if (gearRoot.shield) gearRoot.shield.visible = on && equipOn.offhand && gearOn.shield && !shieldGearHidden;
     const capeVis = on && equipOn.cape && gearOn.cape;
     if (capeOuterMesh) capeOuterMesh.visible = capeVis;
     if (capeInnerMesh) capeInnerMesh.visible = capeVis;
@@ -2743,6 +2744,8 @@
       return classGearMode;
     };
     rig.classGearMode = function () { return classGearMode; };
+    /* #88⑧ — 방패 숨김 플래그(타 직업 전용) · 전사 대체 무기는 classGearMode 만 켜고 방패는 그대로 보인다 */
+    rig.setShieldHidden = function (v) { v = !!v; if (shieldGearHidden === v) return v; shieldGearHidden = v; applyGearVisibility(); return shieldGearHidden; };
     /* 직업 무기 .glb 재질이 쓰는 스튜디오 환경맵(전사 장검 buildWeaponRoot 와 같은 것) */
     rig.weaponEnvMap = function () { if (!envTex) envTex = makeStudioEnv(); return envTex; };
     rig.setEquipment = function (eq) {

@@ -28,25 +28,28 @@
   var THREE = window.THREE;
   if (!THREE) return;
 
-  var VERSION = '1.0.0-act1';
+  var VERSION = '1.1.0-act1';
 
-  /* ── 게임이 보내는 의미 이름 → 동작 슬롯 (act1_combat.js 호출 지점 그대로) ──
-   *  기본 공격: 근접 Mx_Slash_Down · 원거리 Mx_Cast_Spell / 강공격: Mx_Slash_Power(도적 Mx_Slash_Combo)
-   *  스킬(SKILL_DEFS.anim): Mx_Slash_Combo · Mx_Slash_Power · Mx_Cast_Spell · Mx_Slash_Cross · Mx_Slash_Down
-   *  필살기: Mx_Slash_Power · 마상 베기: Mx_Slash_Combo · 회피: Roll · 피격: Mx_Impact · 사망: Mx_Death_Back */
+  /* ── 게임이 보내는 의미 이름 → 동작 슬롯 (#88⑨ 2026-12-29 — 스킬 1:1 고유 동작 슬롯 확장)
+   *  · 기본 공격 'Mx_Slash_Down'(attack) · 강공격 'Mx_Slash_Power'(heavy)
+   *  · 스킬1 'Mx_Skill1' · 스킬2 'Mx_Skill2' · 필살기 'Mx_Ult' — 각 팩이 서로 다른 클립으로 번역한다
+   *  · 기존 이름(Mx_Slash_Cross·Mx_Slash_Combo·Mx_Cast_Spell·Mx_Attack_High·Mx_Attack_Low)은 하위 호환 유지 */
   var SEMANTIC = {
     'Mx_Slash_Down': 'attack',
     'Mx_Slash_Cross': 'attack2',
     'Mx_Slash_Combo': 'combo',
     'Mx_Slash_Power': 'heavy',
     'Mx_Cast_Spell': 'cast',
-    'Mx_Attack_High': 'attack',
-    'Mx_Attack_Low': 'attack',
+    'Mx_Attack_High': 'attackHigh',
+    'Mx_Attack_Low': 'attackLow',
+    'Mx_Skill1': 'skill1',
+    'Mx_Skill2': 'skill2',
+    'Mx_Ult': 'ult',
     'Mx_Impact': 'hurt',
     'Mx_Death_Back': 'death',
     'Roll': 'dodge'
   };
-  var SLOTS = ['attack', 'attack2', 'combo', 'heavy', 'cast', 'dodge', 'hurt', 'death'];
+  var SLOTS = ['attack', 'attack2', 'combo', 'heavy', 'cast', 'attackHigh', 'attackLow', 'skill1', 'skill2', 'ult', 'dodge', 'hurt', 'death'];
 
   /* ── 보행 동기화 기본값(PR #880 전사 GAIT · act1_hero_mixamo.js 와 1:1) ── */
   var GAIT_KNIGHT = {
@@ -73,7 +76,8 @@
       id: 'knight', label: '전사', prefix: 'Mx_', builtin: true,
       json: './assets/anim/mixamo/knight-mixamo-retarget.json?v=11',
       idle: 'Mx_Idle', walk: 'Mx_Walk', run: 'Mx_Run',
-      actions: { attack: 'Mx_Slash_Down', attack2: 'Mx_Slash_Cross', combo: 'Mx_Slash_Combo', heavy: 'Mx_Slash_Power', cast: 'Mx_Cast_Spell', dodge: 'Roll', hurt: 'Mx_Impact', death: 'Mx_Death_Back' },
+      actions: { attack: 'Mx_Slash_Down', attack2: 'Mx_Slash_Cross', combo: 'Mx_Slash_Combo', heavy: 'Mx_Slash_Power', cast: 'Mx_Cast_Spell', attackHigh: 'Mx_Attack_High', attackLow: 'Mx_Attack_Low',
+        skill1: 'Mx_Slash_Combo', skill2: 'Mx_Attack_High', ult: 'Mx_Cast_Spell', dodge: 'Roll', hurt: 'Mx_Impact', death: 'Mx_Death_Back' },
       gait: GAIT_KNIGHT
     },
     archer: {
@@ -81,11 +85,16 @@
       json: './assets/anim/mixamo/archer-mixamo-retarget.json?v=1',
       idle: 'Ax_Idle', walk: 'Ax_Walk', run: 'Ax_Run',
       actions: {
-        attack: 'Ax_Aim_Recoil',          /* 발사 반동(0.70s) — 원거리 기본기·스킬 */
+        attack: 'Ax_Aim_Recoil',          /* 발사 반동(0.70s) — 원거리 기본기 */
         attack2: 'Ax_Aim_Recoil',
         cast: 'Ax_Aim_Recoil',
-        heavy: 'Ax_Draw_Arrow',           /* 시위 당김(1.03s) — 관통 사격 강공격 */
+        attackHigh: 'Ax_Aim_Hold',
+        attackLow: 'Ax_Aim_Recoil',
+        heavy: 'Ax_Draw_Arrow',           /* 시위 당김(1.03s) — 꿰뚫는 관통 화살 강공격 */
         combo: 'Ax_Draw_Arrow',           /* 마상 베기 */
+        skill1: { clip: 'Ax_Aim_Hold', trim: [0.40, 2.20] },   /* 관통 사격 — 길게 조준하는 자세 */
+        skill2: { clip: 'Ax_Aim_Recoil', trim: [0.0, 0.42] },  /* 연속 사격 — 짧은 반동 3연발 */
+        ult: 'Ax_Equip_Bow',              /* 등불 각성기 — 활을 하늘로 치켜들기 */
         dodge: 'Ax_Dodge_Forward',        /* 전방 회피(1.00s → 0.55s) */
         hurt: { clip: 'Ax_Impact', trim: [0.05, 0.72] },
         death: 'Ax_Death_Back'
@@ -97,11 +106,16 @@
       json: './assets/anim/mixamo/mage-mixamo-retarget.json?v=1',
       idle: 'Mg_Idle', walk: 'Mg_Walk', run: 'Mg_Run',
       actions: {
-        attack: { clip: 'Mg_1H_Attack1', trim: [0.32, 1.65] },   /* 지팡이 전방 찌르기(2.30s → 1.33s) — 기본기·스킬 */
+        attack: { clip: 'Mg_1H_Attack1', trim: [0.32, 1.65] },   /* 지팡이 전방 찌르기(2.30s → 1.33s) — 기본기 */
         attack2: { clip: 'Mg_1H_Attack2', trim: [0.32, 1.65] },
-        cast: { clip: 'Mg_1H_Attack1', trim: [0.32, 1.65] },
-        heavy: { clip: 'Mg_Area01', trim: [0.45, 1.78] },        /* 광역 마법(2.97s → 1.33s) — 화염구 강공격·필살기 */
+        cast: { clip: 'Mg_Cast_1H', trim: [0.35, 1.60] },
+        attackHigh: { clip: 'Mg_2H_Attack2', trim: [0.45, 1.80] },
+        attackLow: { clip: 'Mg_Area02', trim: [0.45, 1.90] },
+        heavy: { clip: 'Mg_Area01', trim: [0.45, 1.78] },        /* 광역 마법(2.97s → 1.33s) — 화염구 강공격 */
         combo: { clip: 'Mg_2H_Attack1', trim: [0.45, 1.85] },    /* 양손 지팡이 공격 */
+        skill1: { clip: 'Mg_Cast_1H', trim: [0.35, 1.60] },      /* 화염 폭발 — 한손 주문 시전 */
+        skill2: { clip: 'Mg_Area02', trim: [0.45, 1.90] },       /* 서리 파동 — 양손 광역 방출 */
+        ult: { clip: 'Mg_2H_Attack3', trim: [0.80, 2.40] },      /* 등불 각성기 — 대형 양손 의식 */
         dodge: 'Mg_Sprint',                                      /* 패키지에 회피 클립이 없어 전력 질주(0.567s)로 대신한다 */
         hurt: { clip: 'Mg_Impact', trim: [0.05, 0.75] },
         death: 'Mg_Death'
@@ -113,11 +127,16 @@
       json: './assets/anim/mixamo/rogue-mixamo-retarget.json?v=1',
       idle: 'Rg_Idle', walk: 'Rg_Walk', run: 'Rg_Run',
       actions: {
-        attack: { clip: 'Rg_Dagger_Stab', trim: [0.85, 2.15] },     /* 쌍단검 찌르기(3.07s → 1.30s) — 0.32s 연격 리듬에 맞춰 구간 단축 */
-        attack2: { clip: 'Rg_Reverse_Stab', trim: [0.55, 1.95] },   /* 역수 찌르기 — 그림자 연격 */
+        attack: { clip: 'Rg_Dagger_Stab', trim: [0.85, 2.15] },     /* 쌍단검 찌르기(3.07s → 1.30s) — 기본기 */
+        attack2: { clip: 'Rg_Reverse_Stab', trim: [0.55, 1.95] },   /* 역수 찌르기 */
         cast: { clip: 'Rg_Reverse_Stab', trim: [0.55, 1.95] },
+        attackHigh: { clip: 'Rg_Backflip', trim: [0.20, 1.35] },
+        attackLow: { clip: 'Rg_Dagger_Stab', trim: [0.45, 2.50] },
         combo: { clip: 'Rg_Dagger_Stab', trim: [0.45, 2.50] },      /* 강공격 십자 연격 */
-        heavy: { clip: 'Rg_Dagger_Stab', trim: [0.45, 2.50] },
+        heavy: { clip: 'Rg_Reverse_Stab', trim: [0.45, 2.20] },     /* 강공격 — 역수 십자 베기 */
+        skill1: { clip: 'Rg_Dagger_Stab', trim: [0.25, 2.70] },     /* 그림자 연격 — 긴 쌍단검 연격 */
+        skill2: { clip: 'Rg_Reverse_Stab', trim: [0.15, 1.30] },    /* 독 단검 투척 — 짧고 빠른 손놀림 */
+        ult: { clip: 'Rg_Backflip', trim: [0.20, 1.60] },           /* 등불 각성기 — 공중 회전 도약 */
         dodge: 'Rg_Sprint_Roll',                                    /* 질주 앞구르기(1.17s → 0.55s) */
         hurt: { clip: 'Rg_Dodge_Back', trim: [0.50, 1.20] },        /* 패키지에 피격 반동이 없어 뒤로 젖히는 회피 앞구간으로 대신 */
         death: 'Mx_Death_Back'                                      /* 패키지에 사망 클립이 없어 같은 뼈대의 Mixamo 사망(뒤로) 재사용 */
@@ -131,9 +150,14 @@
       actions: {
         attack: { clip: 'Gs_Slash_1', trim: [0.12, 1.05] },        /* 가로 베기(1.27s → 0.93s) */
         attack2: { clip: 'Gs_Slash_2', trim: [0.30, 1.35] },       /* 내려 베기 */
-        cast: { clip: 'Gs_Slash_1', trim: [0.12, 1.05] },
-        combo: { clip: 'Gs_Spin_Attack', trim: [0.25, 1.50] },     /* 회전 베기 — 회전 베기(스킬1)·마상 베기 */
-        heavy: { clip: 'Gs_Jump_Attack', trim: [0.75, 2.00] },     /* 도약 내려찍기 — 강공격·돌진 강타 */
+        cast: { clip: 'Gs_Slash_3', trim: [0.30, 1.45] },
+        attackHigh: { clip: 'Gs_Slash_2', trim: [0.30, 1.35] },
+        attackLow: { clip: 'Gs_Slash_3', trim: [0.30, 1.45] },
+        combo: { clip: 'Gs_Spin_Attack', trim: [0.25, 1.50] },     /* 회전 베기 — 마상 베기 */
+        heavy: { clip: 'Gs_Jump_Attack', trim: [0.75, 2.00] },     /* 도약 내려찍기 — 강공격 */
+        skill1: { clip: 'Gs_Spin_Attack', trim: [0.25, 1.50] },    /* 회전 베기 — 360° 회전 강타 */
+        skill2: { clip: 'Gs_Slash_2', trim: [0.30, 1.35] },        /* 돌진 강타 — 내려 찍기 */
+        ult: { clip: 'Gs_Slash_3', trim: [0.30, 1.45] },           /* 등불 각성기 — 대검 기합 일섬 */
         dodge: 'Gs_Run',                                            /* 패키지에 회피 클립이 없어 짧은 질주(0.60s)로 대신 */
         hurt: { clip: 'Gs_Impact', trim: [0.05, 0.60] },
         death: 'Gs_Death'
@@ -146,12 +170,15 @@
     return clip + '@t' + Math.round(trim[0] * 100) + '-' + Math.round(trim[1] * 100);
   }
   /** 의미 이름을 현재 팩의 실제 클립 이름으로 — 팩에 없는 슬롯이면 null */
-  function actionClip(packKey, semantic) {
-    var pack = PACKS[packKey]; if (!pack || !pack.actions) return null;
-    var slot = SEMANTIC[semantic]; if (!slot) return null;
+  function actionClipBySlot(packKey, slot) {
+    var pack = PACKS[packKey]; if (!pack || !pack.actions || !slot) return null;
     var a = pack.actions[slot]; if (!a) return null;
     if (typeof a === 'string') return a;
     return a.trim ? trimName(a.clip, a.trim) : (a.clip || null);
+  }
+  function actionClip(packKey, semantic) {
+    var slot = SEMANTIC[semantic]; if (!slot) return null;
+    return actionClipBySlot(packKey, slot);
   }
 
   /** 직업 + 무기 종류(spd) → 모션 팩 키 */
@@ -336,7 +363,7 @@
       return applyPack(want);
     }
 
-    /* ── 의미 이름(Mx_*) 번역 래퍼 — knight 는 원래 이름 그대로 통과 ── */
+    /* ── 의미 이름(Mx_*) 번역 래퍼 — 전 팩 공통(knight 도 같은 표로 번역: 스킬 슬롯 Mx_Skill1/2·Mx_Ult) ── */
     rig.setBase = function (name, timeScale) {
       var nm = name;
       if (S.active !== 'knight') {
@@ -347,11 +374,9 @@
       return orig.setBase(nm, timeScale);
     };
     rig.playOnce = function (name, seconds, o) {
-      if (S.active !== 'knight') {
-        var m = actionClip(S.active, name);
-        if (m) return orig.playOnce(m, seconds, o);
-        if (name === 'Roll') return orig.playOnce(PACKS[S.active].actions.dodge, seconds, o);
-      }
+      var m = actionClip(S.active, name);
+      if (m) return orig.playOnce(m, seconds, o);
+      if (name === 'Roll') return orig.playOnce(PACKS[S.active].actions.dodge, seconds, o);
       return orig.playOnce(name, seconds, o);
     };
     rig.setGait = function (speed, o) {
@@ -398,7 +423,7 @@
     var g = null;
     try { g = S.rig.gaitInfo ? S.rig.gaitInfo() : null; } catch (e) {}
     var acts = {};
-    SLOTS.forEach(function (slot) { acts[slot] = actionClip(S.active, slotToSemantic(slot)); });
+    SLOTS.forEach(function (slot) { acts[slot] = actionClipBySlot(S.active, slot); });
     return {
       version: VERSION, pack: S.active, packLabel: pack.label, wanted: S.key,
       classId: S.lastClassId, weaponSpd: S.lastWeaponSpd, translated: S.active !== 'knight',
@@ -434,6 +459,7 @@
     GAIT_KNIGHT: GAIT_KNIGHT,
     resolvePack: resolvePack,
     actionClip: actionClip,
+    actionClipBySlot: actionClipBySlot,
     trimName: trimName,
     attach: attach,
     state: state
