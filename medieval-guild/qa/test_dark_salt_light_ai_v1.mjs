@@ -1284,7 +1284,7 @@ check('squad hostile inputs + event dedupe + serialize/restore roundtrip', () =>
   assert.equal(ai.memoryOf('sq1').memory.eventsSeen, 2);
   // serialize/restore keeps squad roster, leader, memory; tamper rejected
   const snap = ai.serialize().snapshot;
-  assert.equal(snap.version, '2.2.0');
+  assert.equal(snap.version, '2.3.0');
   const ai2 = readyAi();
   assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
   assert.deepEqual(ai2.squadInfo('sq1').memberIds, ['t1', 't2', 't3']);
@@ -1364,6 +1364,63 @@ check('bench distinct lists: 128 actors, per-actor hostiles/allies arrays, stead
     'ms mean ' + mean.toFixed(3) + 'ms max ' + times[times.length - 1].toFixed(3) + 'ms (node, not device FPS)');
   assert.ok(p50 < 8, 'p50 ' + p50);
   assert.ok(p95 < 16, 'p95 ' + p95);
+});
+
+check('hold8154230764a: restore revision monotonic, old snapshot cannot roll back history', () => {
+  const src = readyAi();
+  src.attach('c1', companionProfile);
+  const oldSnap = src.serialize().snapshot;
+  for (let i = 0; i < 8; i++) {
+    assert.equal(src.recordEvent({ eventId: 'ev' + i, type: 'player_helped', characterId: 'c1', targetId: null, amount: 0.5, tick: i }).ok, true);
+  }
+  const snap = src.serialize();
+  assert.ok(snap.revision >= 9, 'rev ' + snap.revision);
+  const fresh = readyAi();
+  const r = fresh.restore({ snapshot: snap.snapshot, expectedRevision: 0 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(r.revision > snap.revision, 'revision must not downgrade: ' + r.revision);
+  assert.equal(fresh.memoryOf('c1').memory.eventsSeen, 8);
+  const back = fresh.restore({ snapshot: oldSnap, expectedRevision: fresh.attachedIds().revision });
+  assert.equal(back.ok, false);
+  assert.equal(fresh.memoryOf('c1').memory.eventsSeen, 8);
+  assert.equal(fresh.recordEvent({ eventId: 'ev0', type: 'player_helped', characterId: 'c1', targetId: null, amount: 0.5, tick: 0 }).duplicate, true);
+});
+check('hold8154230764b: same-length event type change is canonical conflict', () => {
+  const ai = readyAi();
+  ai.attach('c1', companionProfile);
+  const ev = { eventId: 'e1', type: 'player_helped', characterId: 'c1', targetId: null, amount: 0.5, tick: 0 };
+  assert.equal(ai.recordEvent(ev).ok, true);
+  assert.equal(ai.recordEvent({ ...ev, type: 'player_healed' }).reason, 'EVENT_ID_CONFLICT');
+  assert.equal(ai.recordEvent(ev).duplicate, true);
+  const ai2 = readyAi();
+  ai2.attach('c1', companionProfile);
+  const st = { tick: 0, characters: [char('c1', 100, 100, 0, 0)], events: [ev], squad: null, boss: null };
+  assert.equal(ai2.update(1 / 60, st).ok, true);
+  const st2 = { tick: 1, characters: [char('c1', 100, 100, 0, 0)], events: [{ ...ev, type: 'player_healed' }], squad: null, boss: null };
+  assert.equal(ai2.update(1 / 60, st2).reason, 'EVENT_ID_CONFLICT');
+});
+check('hold8154230764c: tick regression cannot re-emit executed batch', () => {
+  let emits = 0;
+  const ai = makeAi();
+  ai.init({ hostId: 'h', emitIntent: () => { emits += 1; } });
+  ai.attach('m1', monsterProfile);
+  const chars = [char('m1', 100, 100, 0, 0, [ent('p1', 50, 50, 1, 0)])];
+  const r0 = ai.update(1 / 60, { tick: 0, characters: chars });
+  assert.equal(r0.ok, true); assert.equal(r0.replayed, false);
+  assert.equal(ai.update(1 / 60, { tick: 1, characters: chars }).ok, true);
+  const back = ai.update(1 / 60, { tick: 0, characters: chars });
+  assert.equal(back.ok, false);
+  assert.ok(['BATCH_ALREADY_EXECUTED', 'TICK_REGRESSION'].includes(back.reason), back.reason);
+  assert.equal(emits, 2);
+  // reconnect: snapshot carries receipts/lastTick, old tick stays blocked
+  const snap = ai.serialize().snapshot;
+  const ai2 = makeAi();
+  let emits2 = 0;
+  ai2.init({ hostId: 'h', emitIntent: () => { emits2 += 1; } });
+  assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
+  assert.equal(ai2.update(1 / 60, { tick: 0, characters: chars }).ok, false);
+  assert.equal(emits2, 0);
+  assert.equal(ai2.update(1 / 60, { tick: 2, characters: chars }).ok, true);
 });
 
 console.log('\n' + passed + '/' + passed + ' PASS');
