@@ -6,13 +6,14 @@
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads):
-  act2-arden-live-front.png       데스크톱 1440×900 정면(도시→성문·해자·도개교·운하)  ← 정본 시안 v2 구도
-  act2-arden-live-overview.png    데스크톱 1440×900 전체뷰(외성 대도시 + 내성 성채)
-  act2-arden-live-gate.png        성문 근경(쇠사슬 도개교 · 내려진 쇠창살 · 경비병)
-  act2-arden-live-waterway.png    성벽 밑 지하수로 출구(녹슨 쇠창살)
-  act2-arden-live-canal.png       운하 · 인도교 · 나룻배
-  act2-arden-live-market.png      시장 광장(노점·게시판·대장장이 화덕)
-  act2-arden-live-mobile.png      모바일 844×390 (HUD·미니맵·조이스틱)
+  act2-arden-v2-front.png        데스크톱 1440×900 정면(도시→성문·해자·도개교·운하)  ← 정본 시안 v2 구도
+  act2-arden-v2-overview.png     데스크톱 1440×900 전체뷰(외성 대도시 + 내성 성채)
+  act2-arden-v2-gate.png         성문 근경(쇠사슬 도개교 · 내려진 쇠창살 · 경비병)
+  act2-arden-v2-waterway.png     성벽 밑 지하수로 출구(녹슨 쇠창살 + 터널 암흑 + 물결)
+  act2-arden-v2-canal.png        운하 · 인도교 · 나룻배 물결
+  act2-arden-v2-market.png       시장 광장(노점·게시판·대장장이 화덕 + 판석 돌길)
+  act2-arden-v2-player.png       플레이어 시점 1/3
+  act2-arden-v2-mobile.png       모바일 844×390 (HUD·미니맵·조이스틱)
   /workspace/work/arden_act2_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -33,14 +34,14 @@ PAGE = 'act2_arden.html'
 
 SHOTS = [
     # id, cam preset, w, h, mobile, filename
-    ('front', 'front', 1440, 900, False, 'act2-arden-live-front'),
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-live-overview'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-live-gate'),
-    ('waterway', 'waterway', 1440, 900, False, 'act2-arden-live-waterway'),
-    ('canal', 'canal', 1440, 900, False, 'act2-arden-live-canal'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-live-market'),
-    ('player', '1', 1440, 900, False, 'act2-arden-live-player'),
-    ('mobile', 'front', 844, 390, True, 'act2-arden-live-mobile'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-v2-front'),
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-v2-overview'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-v2-gate'),
+    ('waterway', 'waterway', 1440, 900, False, 'act2-arden-v2-waterway'),
+    ('canal', 'canal', 1440, 900, False, 'act2-arden-v2-canal'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-v2-market'),
+    ('player', '1', 1440, 900, False, 'act2-arden-v2-player'),
+    ('mobile', 'front', 844, 390, True, 'act2-arden-v2-mobile'),
 ]
 
 
