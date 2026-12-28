@@ -293,6 +293,45 @@ export async function runQA(){
    check('no dependent work',!f.events.includes('begin:child')&&!f.installed.size);
   }
  }
+ for(const mode of ['cancel','timeout']){
+  for(const fail of [false,true]){
+   const f=fixture({rollbackFail:fail?'base':null}),begin=f.host.begin;
+   let tick=0;
+   let executor;
+   f.host.begin=request=>{
+    const tx=begin(request);
+    if(mode==='cancel')executor.cancel();else tick=30000;
+    return tx;
+   };
+   executor=createIntegrationWaveExecutor(manifest,f.host,{partitions,now:()=>tick});
+   const result=await executor.run(),drained=await executor.drain();
+   check('stop during begin',result.stopKind===mode&&result.drainRequired);
+   check('only first transaction opened and cleaned',f.events.join(',')==='begin:base,rollback:base');
+   check('unstarted peer does not mask cleanup',drained.status===(fail?'cleanup-hold':'replan-required'));
+   const [base,peer]=drained.waves[0].rollbackReceipts;
+   check('first acknowledgement preserved',base.beginAttempted===true&&base.rollbackAck===!fail);
+   check('peer requires no rollback',peer.beginAttempted===false&&peer.rollbackAck===null&&peer.rollbackError===null);
+   const row=drained.rows.find(x=>x.id==='peer');
+   check('peer remains held',row.status==='hold'&&row.reason==='not-started'&&!row.failure);
+   const retry=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+   check('stop retains reconciliation hold',retry.incident?.stage==='host-reconciliation');
+  }
+ }
+ {
+  const f=fixture({verifyFail:'peer'}),begin=f.host.begin;
+  f.host.begin=async request=>{
+   const tx=await begin(request),rollback=tx.rollback;
+   let reads=0;
+   Object.defineProperty(tx,'rollback',{get(){
+    if(++reads>2)throw Error('duplicate rollback lookup');
+    return function(){return this===tx&&rollback.call(this);};
+   }});
+   return tx;
+  };
+  const r=await createIntegrationWaveExecutor(manifest,f.host,{partitions}).run();
+  check('rollback lookup once per cleanup with receiver',r.status==='replan-required'&&
+    f.events.slice(-2).join(',')==='rollback:peer,rollback:base');
+ }
  return n;
 }
 console.log('Dark Salt wave executor QA: '+await runQA()+' PASS');

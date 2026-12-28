@@ -95,11 +95,11 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
     const fresh=await coordinator.plan();checkpoint();
     if(wave.ids.some(k=>fresh.rows.find(r=>r.id===k)?.status!=='candidate'))throw Error('candidate changed');
     const before=new Map(installed),working=new Map(installed);
-    const recs=wave.ids.map(k=>({id:k,tx:null,stage:'begin',failure:null,prepared:false,committed:false}));
+    const recs=wave.ids.map(k=>({id:k,beginAttempted:false,tx:null,stage:'begin',failure:null,prepared:false,committed:false}));
     async function prepare(r){
      const mod=modules.get(r.id);
      try{
-      checkpoint();r.tx=await beginFn(Object.freeze({build:m.build,id:r.id,version:mod.version,scope:'isolated'}));checkpoint();
+      checkpoint();r.beginAttempted=true;r.tx=await beginFn(Object.freeze({build:m.build,id:r.id,version:mod.version,scope:'isolated'}));checkpoint();
       if(!r.tx||!['stage','verify','commit','rollback'].every(k=>typeof r.tx[k]==='function'))throw Error('transaction contract');
       checkpoint();r.stage='stage';if(await dispatch(r.tx,'stage')!==true)throw Error('stage not acknowledged');checkpoint();
       r.stage='verify';const binding=createEngineReleaseBinding({build:m.build,id:r.id,requirements:[{id:'regression',target:'isolated',scenario:'module-regression',source:'host'}]});
@@ -125,19 +125,30 @@ export function createIntegrationWaveExecutor(manifest,host,{partitions=[],maxWi
      // Begin failure without a returned transaction is never assumed clean.
      for(const r of recs.slice().reverse()){
       r.rollbackAck=null;r.rollbackError=null;
-      try{if(!r.tx||typeof r.tx.rollback!=='function'){r.rollbackError='rollback unavailable';}else{r.rollbackAck=await r.tx.rollback()===true;if(!r.rollbackAck)r.rollbackError='rollback not acknowledged';}}catch(e){r.rollbackAck=false;r.rollbackError=err(e)||'empty exception';}
+      // A sibling can stop the wave before this transaction is dispatched.
+      // Only an attempted begin with no transaction has unknown side effects.
+      if(!r.beginAttempted)continue;
+      try{
+       const rollback=r.tx?.rollback;
+       if(typeof rollback!=='function')r.rollbackError='rollback unavailable';
+       else{
+        r.rollbackAck=await Reflect.apply(rollback,r.tx,[])===true;
+        if(!r.rollbackAck)r.rollbackError='rollback not acknowledged';
+       }
+      }catch(e){r.rollbackAck=false;r.rollbackError=err(e)||'empty exception';}
       observeDeadline();if(r.rollbackAck!==true)clean=false;
      }
      try{await assertState(before);inventoryRestored=true;}catch{clean=false;}observeDeadline();
      for(const r of recs){
       const row=rows.find(x=>x.id===r.id);
+      if(!r.beginAttempted){row.status='hold';row.reason='not-started';continue;}
       const stage=r.failure!==null?r.stage:sharedFailure?'wave-inventory':'wave-aborted';
       const reason=(r.failure!==null?r.failure:sharedFailure?problem:'peer failure; wave rolled back')||'empty exception';
       row.status=clean?'failed-rolled-back':'failed-quarantined';row.reason=stage;
       row.failure=Object.freeze({key:m.build+':'+r.id+':'+modules.get(r.id).version+':'+stage,stage,reason,rollbackOk:clean,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError,inventoryRestored});
      }
      for(const row of rows)if(row.status==='candidate'){row.status='hold';row.reason=clean?'replan-required':'rollback-failed';}
-     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem,inventoryRestored,rollbackReceipts:Object.freeze(recs.map(r=>Object.freeze({id:r.id,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError})))});
+     waves.push({index:wave.index,mode:wave.mode,ids:wave.ids,status:clean?'rolled-back':'quarantined',error:problem,inventoryRestored,rollbackReceipts:Object.freeze(recs.map(r=>Object.freeze({id:r.id,beginAttempted:r.beginAttempted,rollbackAck:r.rollbackAck,rollbackError:r.rollbackError})))});
      lease.hold();
      return report(clean?'replan-required':'cleanup-hold',rows,waves,problem,sharedFailure?incident('wave-inventory',problem):null);
     }
