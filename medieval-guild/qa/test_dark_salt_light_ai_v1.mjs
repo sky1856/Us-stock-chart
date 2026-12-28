@@ -1285,7 +1285,7 @@ check('squad hostile inputs + event dedupe + serialize/restore roundtrip', () =>
   assert.equal(ai.memoryOf('sq1').memory.eventsSeen, 2);
   // serialize/restore keeps squad roster, leader, memory; tamper rejected
   const snap = ai.serialize().snapshot;
-  assert.equal(snap.version, '2.4.0');
+  assert.equal(snap.version, '2.5.0');
   const ai2 = readyAi();
   assert.equal(ai2.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
   assert.deepEqual(ai2.squadInfo('sq1').memberIds, ['t1', 't2', 't3']);
@@ -1518,6 +1518,140 @@ check('hold8155461862c: failed restore is atomic (ledger full, state identical)'
   assert.equal(host.recordEvent({ eventId: 'a0', type: 'player_helped', characterId: 'm1',
     targetId: null, amount: 0.5, tick: 0 }).duplicate, true);
   assert.equal(host.update(1 / 60, { tick: 0, characters: [char('m1', 100, 100, 0, 0)] }).ok, true);
+});
+
+check('hold8156158512: 4097+ emit failures keep receipts capped, serialize/restore, tick authority', () => {
+  assert.equal(BLOCK_META.version, '2.5.0');
+  const chars = [char('m1', 100, 100, 0, 0)];
+  let emits = 0;
+  const ai = makeAi();
+  ai.init({ hostId: 'h', emitIntent: () => { emits += 1; throw new Error('host died'); } });
+  ai.attach('m1', monsterProfile);
+  for (let tick = 0; tick < 4200; tick++) {
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    assert.equal(r.reason, 'HOST_EMIT_FAILED', 'tick ' + tick);
+  }
+  assert.equal(emits, 4200);
+  const snap = ai.serialize().snapshot;
+  assert.equal(snap.version, '2.5.0');
+  assert.ok(snap.batchReceipts.length <= 4096, 'receipts ' + snap.batchReceipts.length);
+  assert.equal(snap.lastTick, 4199);
+  let emits2 = 0;
+  const fresh = makeAi();
+  fresh.init({ hostId: 'h', emitIntent: () => { emits2 += 1; } });
+  assert.equal(fresh.restore({ snapshot: snap, expectedRevision: 0 }).ok, true);
+  assert.equal(fresh.update(1 / 60, { tick: 4198, characters: chars }).ok, false); // previous tick blocked
+  assert.equal(fresh.update(1 / 60, { tick: 4199, characters: chars }).reason, 'BATCH_ALREADY_EXECUTED'); // lastTick exact dup
+  assert.equal(emits2, 0);
+  assert.equal(fresh.update(1 / 60, { tick: 4200, characters: chars }).ok, true); // next tick allowed
+  assert.equal(emits2, 1);
+  // original keeps failing forward without breaking its own snapshot
+  assert.equal(ai.update(1 / 60, { tick: 4200, characters: chars }).reason, 'HOST_EMIT_FAILED');
+  const snap2 = ai.serialize().snapshot;
+  assert.ok(snap2.batchReceipts.length <= 4096);
+  const fresh2 = readyAi();
+  assert.equal(fresh2.restore({ snapshot: snap2, expectedRevision: 0 }).ok, true);
+});
+check('hold8156158512 sibling: same-tick cap authority, both emit paths, merge overflow atomic', () => {
+  // v2.4+ one execution per tick: same-tick distinct batches never reach
+  // the cap; they are blocked with no emit and no event applied.
+  for (const throws of [false, true]) {
+    let emits = 0;
+    const ai = makeAi();
+    ai.init({ hostId: 'h', emitIntent: () => { emits += 1; if (throws) throw new Error('host died'); } });
+    ai.attach('m1', monsterProfile);
+    const first = ai.update(1 / 60, { tick: 0, characters: [char('m1', 100, 100, 0, 0)] });
+    assert.equal(first.ok, !throws);
+    if (throws) assert.equal(first.reason, 'HOST_EMIT_FAILED');
+    const seenBefore = ai.memoryOf('m1').memory.eventsSeen;
+    const variant = ai.update(1 / 60, { tick: 0, characters: [char('m1', 100, 100, 1, 0)],
+      events: [{ eventId: 'same-tick', type: 'player_helped', characterId: 'm1', targetId: null, amount: 1, tick: 0 }],
+      squad: null, boss: null });
+    assert.equal(variant.reason, 'BATCH_ALREADY_EXECUTED');
+    assert.equal(emits, 1);
+    assert.equal(ai.memoryOf('m1').memory.eventsSeen, seenBefore);
+    const next = ai.update(1 / 60, { tick: 1, characters: [char('m1', 100, 100, 1, 0)] });
+    assert.equal(next.ok, !throws); // advancing the tick is allowed again
+    assert.ok(ai.serialize().snapshot.batchReceipts.length <= 4096);
+  }
+  // ledger exactly at cap (4096 receipts at lastTick) restores, blocks
+  // that tick, and prunes once the tick advances
+  const fnv = (text) => { let h = 2166136261 >>> 0;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+    return ('00000000' + h.toString(16)).slice(-8); };
+  const resign = (snap, patch) => { const { checksum, ...body } = JSON.parse(JSON.stringify(snap));
+    Object.assign(body, patch); return { ...body, checksum: fnv(JSON.stringify(body)) }; };
+  const base = readyAi(); base.attach('m1', monsterProfile);
+  base.update(1 / 60, { tick: 5, characters: [char('m1', 100, 100, 0, 0)] });
+  const baseSnap = base.serialize().snapshot;
+  const full = Array.from({ length: 4096 }, (_, i) =>
+    '5:' + i.toString(16).padStart(16, '0')).sort();
+  const capped = readyAi();
+  assert.equal(capped.restore({ snapshot: resign(baseSnap, { batchReceipts: full }),
+    expectedRevision: 0 }).ok, true);
+  assert.equal(capped.serialize().snapshot.batchReceipts.length, 4096);
+  assert.equal(capped.update(1 / 60, { tick: 5, characters: [char('m1', 100, 100, 9, 9)] }).reason,
+    'BATCH_ALREADY_EXECUTED');
+  assert.equal(capped.update(1 / 60, { tick: 6, characters: [char('m1', 100, 100, 9, 9)] }).ok, true);
+  assert.ok(capped.serialize().snapshot.batchReceipts.length <= 4096);
+  // merge overflow at lastTick: BATCH_LEDGER_FULL before mutation, unchanged
+  const victim = readyAi(); victim.attach('m1', monsterProfile);
+  victim.update(1 / 60, { tick: 5, characters: [char('m1', 100, 100, 3, 3)] });
+  const before = victim.serialize().snapshot;
+  assert.equal(victim.restore({ snapshot: resign(baseSnap, { batchReceipts: full }),
+    expectedRevision: victim.attachedIds().revision }).reason, 'BATCH_LEDGER_FULL');
+  const after = victim.serialize().snapshot;
+  assert.equal(after.revision, before.revision);
+  assert.equal(after.lastTick, before.lastTick);
+  assert.deepEqual(after.batchReceipts, before.batchReceipts);
+  assert.equal(victim.update(1 / 60, { tick: 6, characters: [char('m1', 100, 100, 3, 3)] }).ok, true);
+});
+check('hold8156158512 sibling: restore merge capped, forged receipts rejected, legacy compat', () => {
+  const fnv = (text) => { let h = 2166136261 >>> 0;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619) >>> 0;
+    return ('00000000' + h.toString(16)).slice(-8); };
+  const resign = (snap, patch) => { const { checksum, ...body } = JSON.parse(JSON.stringify(snap));
+    Object.assign(body, patch); return { ...body, checksum: fnv(JSON.stringify(body)) }; };
+  // merge of two 3000-receipt lineages prunes below lastTick, stays restorable
+  const src = readyAi(); src.attach('m1', monsterProfile);
+  for (let tick = 0; tick < 3000; tick++) src.update(1 / 60, { tick, characters: [char('m1', 100, 100, 0, 0)] });
+  const dst = readyAi(); dst.attach('m1', monsterProfile);
+  for (let tick = 0; tick < 3000; tick++) dst.update(1 / 60, { tick, characters: [char('m1', 100, 100, 1, 1)] });
+  assert.equal(dst.restore({ snapshot: src.serialize().snapshot,
+    expectedRevision: dst.attachedIds().revision }).ok, true);
+  const merged = dst.serialize().snapshot;
+  assert.ok(merged.batchReceipts.length <= 4096, 'merged ' + merged.batchReceipts.length);
+  assert.equal(merged.lastTick, 2999);
+  const fresh = readyAi();
+  assert.equal(fresh.restore({ snapshot: merged, expectedRevision: 0 }).ok, true);
+  assert.equal(dst.update(1 / 60, { tick: 2998, characters: [char('m1', 100, 100, 1, 1)] }).ok, false);
+  assert.equal(dst.update(1 / 60, { tick: 2999, characters: [char('m1', 100, 100, 1, 1)] }).reason, 'BATCH_ALREADY_EXECUTED');
+  assert.equal(dst.update(1 / 60, { tick: 3000, characters: [char('m1', 100, 100, 1, 1)] }).ok, true);
+  // forged receipt shapes / authority inconsistencies fail closed
+  const base = readyAi(); base.attach('m1', monsterProfile);
+  base.update(1 / 60, { tick: 5, characters: [char('m1', 100, 100, 0, 0)] });
+  const baseSnap = base.serialize().snapshot;
+  const hash = '0123456789abcdef';
+  for (const bad of [['garbage'], ['6:' + hash], ['1:5:' + hash], ['05:' + hash],
+    ['0:05:' + hash], ['5:' + hash, '0:5:' + hash]]) {
+    const ai = readyAi();
+    assert.equal(ai.restore({ snapshot: resign(baseSnap, { batchReceipts: bad }),
+      expectedRevision: 0 }).reason, 'INVALID_SNAPSHOT', bad.join(','));
+  }
+  // v2.4.0 and v2.3.0 snapshots still restore, keep lastTick duplicate authority
+  for (const version of ['2.4.0', '2.3.0']) {
+    const legacy = readyAi();
+    assert.equal(legacy.restore({ snapshot: resign(baseSnap, { version }),
+      expectedRevision: 0 }).ok, true, version);
+    assert.equal(legacy.update(1 / 60, { tick: 5, characters: [char('m1', 100, 100, 0, 0)] }).reason,
+      'BATCH_ALREADY_EXECUTED');
+    assert.equal(legacy.update(1 / 60, { tick: 6, characters: [char('m1', 100, 100, 0, 0)] }).ok, true);
+  }
+  // epoch ceiling: restore that would mint an unrestorable epoch fails closed
+  const epochAi = readyAi();
+  assert.equal(epochAi.restore({ snapshot: resign(baseSnap, { epoch: 1000000, batchReceipts: [] }),
+    expectedRevision: 0 }).reason, 'EPOCH_EXHAUSTED');
+  assert.deepEqual(epochAi.attachedIds().ids, []);
 });
 
 console.log('\n' + passed + '/' + passed + ' PASS');
