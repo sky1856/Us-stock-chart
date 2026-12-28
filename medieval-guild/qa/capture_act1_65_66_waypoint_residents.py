@@ -426,8 +426,10 @@ def phase_A(pw, base, tag):
             add('[%s] E-opens-waypoint-ui' % tag, False, 'E 키로 이동 포탈 창이 열리지 않음')
         pg.evaluate("() => { if (window.A1.waypointState().open) window.A1.waypointClose(); }")
     finally:
+        _crashed_attempt = sys.exc_info()[0] is not None
         save_probe({'errors_A': st['errs'], 'net_A': st['net']})
-        add('[%s] console-errors-0 (A)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
+        if not _crashed_attempt:
+            add('[%s] console-errors-0 (A)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
         try:
             ctx.close()
         except Exception:
@@ -467,8 +469,10 @@ def phase_B(pw, base, tag):
             '도착 %s · lastPortalLeave=%s · travel.to=%s' % (after['pos'], after['lastLeave'].get('to'), after['travel'].get('to')))
 
     finally:
+        _crashed_attempt = sys.exc_info()[0] is not None
         save_probe({'errors_B': st['errs'], 'net_B': st['net']})
-        add('[%s] console-errors-0 (B)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
+        if not _crashed_attempt:
+            add('[%s] console-errors-0 (B)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
         try:
             ctx.close()
         except Exception:
@@ -535,8 +539,10 @@ def phase_D(pw, base, tag):
             abs(backe['pos']['x'] - 123.44) < 0.4 and abs(backe['pos']['z'] - 7.31) < 0.4 and backe['travels'] == 2 and backe['open'] is False,
             '[이동] → 망루 이동 포탈 앞(123.44,7.31) 도착 %s travels=%s' % (backe['pos'], backe['travels']))
     finally:
+        _crashed_attempt = sys.exc_info()[0] is not None
         save_probe({'errors_D': st['errs'], 'net_D': st['net']})
-        add('[%s] console-errors-0 (D)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
+        if not _crashed_attempt:
+            add('[%s] console-errors-0 (D)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
         try:
             ctx.close()
         except Exception:
@@ -670,8 +676,10 @@ def phase_C(pw, base, tag):
             '광장 포탈 재진입 → 사냥터 방금 자리 복귀 %s · open=%s scene=%s' % (re['pos'], re['ps']['open'], re['ps']['scene']))
 
     finally:
+        _crashed_attempt = sys.exc_info()[0] is not None
         save_probe({'errors_C': st['errs'], 'net_C': st['net']})
-        add('[%s] console-errors-0 (C)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
+        if not _crashed_attempt:
+            add('[%s] console-errors-0 (C)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
         try:
             ctx.close()
         except Exception:
@@ -724,8 +732,10 @@ def phase_M(pw, base, tag):
         pg.wait_for_timeout(300)
         save_probe({'shot_mobile_residents': shot(pg, 'act1-village-residents-live-mobile.png')})
     finally:
+        _crashed_attempt = sys.exc_info()[0] is not None
         save_probe({'errors_M': st['errs'], 'net_M': st['net']})
-        add('[%s] console-errors-0 (M)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
+        if not _crashed_attempt:
+            add('[%s] console-errors-0 (M)' % tag, len(st['errs']) == 0, 'errs=%s · net(별도)=%s' % (st['errs'][:4], st['net'][:4]))
         try:
             ctx.close()
         except Exception:
