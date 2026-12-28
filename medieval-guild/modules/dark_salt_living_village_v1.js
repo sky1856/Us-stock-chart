@@ -6,8 +6,11 @@
 // 평판·교류보다 우선, 위치는 고정 ID+호스트 등록 목적지만, restore 완전 검증·원자 복원
 // (action·seed·설정 보존, 비정상 입력 fail-closed), 소문 만료+bounded 중복 ledger,
 // 밀집·소문 동시 최악 케이스 관계/전파 예산 상한.
+// v1.2.0 (닷 HOLD 8158521701): 모든 mutator 공유 busy/generation fence. 입력
+// descriptor Proxy trap의 동기 재진입 mutator는 REENTRANT 거부, dispose는 deferred로
+// 기록해 외곽 commit을 중단한 뒤 적용한다(폐기 객체 재생성·revision 역행 방지).
 export const MODULE_ID = 'dark_salt_living_village_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: MODULE_VERSION, kind: 'lifecycle', deps: Object.freeze([]) });
 // maxWaitTicks: 기본 예산(16, 라운드로빈 예약 8)에서 256 NPC 기준 최대 대기 상한.
 // 예산을 줄이면 상한은 ceil(npc수/예약슬롯)으로 커지며 tick 결과 waitBoundTicks로 보고한다.
@@ -158,6 +161,22 @@ export function createLivingVillage(rawOpts = {}) {
   // 실제 상한 강제: 64를 넣어도 16이다.
   let maxThink = clamp(opts.maxThinkPerTick === undefined ? PERF_BUDGET.maxThinkPerTick : opts.maxThinkPerTick, 1, PERF_BUDGET.maxThinkPerTick);
   let disposed = false, revision = 0, lastTick = -1;
+  let busy = false, generation = 0, disposePending = false;
+  const fenceAlive = (gen) => !disposed && !disposePending && gen === generation;
+  function applyDispose() {
+    disposed = true; disposePending = false;
+    npcs.clear(); relations.clear(); rumors.clear(); rumorLedger.clear();
+    lastTickResult = null; lastTickDigest = null;
+  }
+  // 모든 mutator는 이 fence를 통과한다. trap 안 중첩 호출은 상태 변경 없이 거부되고,
+  // 중첩 dispose는 generation을 올려 외곽이 commit 직전 재검사에서 중단하게 한다.
+  function runMutator(fn) {
+    if (disposed) return fail('DISPOSED');
+    if (busy) return fail('REENTRANT');
+    busy = true;
+    const gen = generation;
+    try { return fn(gen); } finally { busy = false; if (disposePending) applyDispose(); }
+  }
   let thinkSeq = 0, addCounter = 0;              // 라운드로빈 순서 (복원 시 보존)
   let lastTickDigest = null, lastTickRevision = -1, lastTickResult = null;
   let restoredBarrier = -1;                      // restore 후 동일 tick 차단
@@ -168,10 +187,11 @@ export function createLivingVillage(rawOpts = {}) {
   const relKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
   const affinityOf = (a, b) => relations.get(relKey(a, b)) || 0;
 
-  function addNpc(raw) {
+  function addNpcInner(raw, gen) {
     if (disposed) return fail('DISPOSED');
     if (revision >= Number.MAX_SAFE_INTEGER - 1 || addCounter >= Number.MAX_SAFE_INTEGER - 1) return fail('REVISION_OVERFLOW');
     const input = readPlain(raw, new Set(['id', 'job', 'traits', 'home']));
+    if (!fenceAlive(gen)) return fail('DISPOSED');
     if (!input) return fail('BAD_NPC');
     const { id, job } = input;
     if (!isId(id)) return fail('BAD_ID');
@@ -180,6 +200,7 @@ export function createLivingVillage(rawOpts = {}) {
     if (typeof job !== 'string' || !Object.prototype.hasOwnProperty.call(JOBS, job)) return fail('BAD_JOB');
     const traits = {};
     const t = input.traits === undefined ? {} : readPlain(input.traits, new Set(TRAITS));
+    if (!fenceAlive(gen)) return fail('DISPOSED');
     if (!t) return fail('BAD_TRAITS');
     for (const k of TRAITS) {
       const v = t[k] === undefined ? (hashStr(id + k + seed) % 4) : t[k];
@@ -188,6 +209,7 @@ export function createLivingVillage(rawOpts = {}) {
     }
     const home = input.home === undefined ? 'home_' + id : input.home;
     if (!isId(home)) return fail('BAD_HOME');
+    if (!fenceAlive(gen)) return fail('DISPOSED'); // commit 직전 재검사
     npcs.set(id, {
       id, job, traits, home, location: home, action: null, mood: 0,
       lastLineId: null, lineCooldownUntil: -1,
@@ -197,10 +219,11 @@ export function createLivingVillage(rawOpts = {}) {
     return Object.freeze({ ok: true, id, job, verified: false, applied: false });
   }
 
-  function injectRumor(raw) {
+  function injectRumorInner(raw, gen) {
     if (disposed) return fail('DISPOSED');
     if (revision >= Number.MAX_SAFE_INTEGER - 1) return fail('REVISION_OVERFLOW');
     const input = readPlain(raw, new Set(['id', 'topic', 'valence', 'strength', 'sourceId']));
+    if (!fenceAlive(gen)) return fail('DISPOSED');
     if (!input) return fail('BAD_RUMOR');
     const { id, topic, valence, strength, sourceId } = input;
     if (!isId(id)) return fail('BAD_RUMOR_ID');
@@ -218,6 +241,7 @@ export function createLivingVillage(rawOpts = {}) {
       ? Object.freeze({ ok: true, replayed: true, expired: true, verified: false, applied: false })
       : fail('RUMOR_ID_CONFLICT');
     if (rumors.size >= PERF_BUDGET.maxRumors) return fail('RUMOR_CAP');
+    if (!fenceAlive(gen)) return fail('DISPOSED'); // commit 직전 재검사
     rumors.set(id, { id, topic, valence, strength, knownBy: new Set([sourceId]), canonical, sourceId, createdTick: lastTick, spreadCursor: 0 });
     revision++;
     return Object.freeze({ ok: true, replayed: false, expired: false, verified: false, applied: false });
@@ -285,10 +309,11 @@ export function createLivingVillage(rawOpts = {}) {
     return Object.freeze({ npcId: npc.id, action, location, mood: npc.mood, dialogue });
   }
 
-  function tick(raw) {
+  function tickInner(raw, gen) {
     if (disposed) return fail('DISPOSED');
     if (revision >= Number.MAX_SAFE_INTEGER - 1 || thinkSeq >= Number.MAX_SAFE_INTEGER - PERF_BUDGET.maxThinkPerTick) return fail('REVISION_OVERFLOW');
     const input = readPlain(raw, new Set(['tick', 'hour', 'weather', 'event', 'reputation', 'playerLocation', 'playerNearIds', 'talkTargetId']));
+    if (!fenceAlive(gen)) return fail('DISPOSED');
     if (!input) return fail('BAD_TICK');
     const t = input.tick;
     if (!Number.isSafeInteger(t) || t < 0) return fail('BAD_TICK_ID');
@@ -319,6 +344,7 @@ export function createLivingVillage(rawOpts = {}) {
       if (!list) return fail('BAD_NEAR');
       for (const id of list) { if (typeof id !== 'string' || !npcs.has(id)) return fail('BAD_NEAR_ID'); near.add(id); }
     }
+    if (!fenceAlive(gen)) return fail('DISPOSED'); // 입력 snapshot 완료 직후·commit 전 재검사
     // #926 계약: 동일 tick+동일 정규화 payload = replay(무부작용, 캐시 결과),
     // 변형 payload 또는 중간 상태 변경 = conflict, restore 후 동일 tick = 차단.
     const digest = JSON.stringify([t, hour + 0, weather, event, reputation + 0, playerLocation, [...near].sort(), talkTargetId]);
@@ -450,6 +476,7 @@ export function createLivingVillage(rawOpts = {}) {
 
   function serialize() {
     if (disposed) return fail('DISPOSED');
+    if (busy) return fail('REENTRANT'); // trap 안 부분 상태 snapshot 금지
     return Object.freeze({
       ok: true, version: MODULE_VERSION, revision, lastTick,
       seed, maxThinkPerTick: maxThink, destinations: [...destinations],
@@ -470,11 +497,13 @@ export function createLivingVillage(rawOpts = {}) {
     });
   }
 
-  function restore(raw) {
+  function restoreInner(raw, gen) {
     if (disposed) return fail('DISPOSED');
+    const startRevision = revision, startLastTick = lastTick;
     // 완전 검증 후에만 교체하는 원자 복원. 어떤 비정상 입력도 throw 없이 fail-closed.
     try {
       const snap = readPlain(raw, new Set(['ok', 'version', 'revision', 'lastTick', 'seed', 'maxThinkPerTick', 'destinations', 'thinkSeq', 'addCounter', 'npcs', 'relations', 'rumors', 'rumorLedger', 'verified', 'applied']));
+      if (!fenceAlive(gen)) return fail('DISPOSED');
       if (!snap || snap.version !== MODULE_VERSION) return fail('BAD_SNAPSHOT');
       if ((snap.ok !== undefined && snap.ok !== true) || (snap.verified !== undefined && snap.verified !== false) || (snap.applied !== undefined && snap.applied !== false)) return fail('BAD_SNAPSHOT');
       if (!Number.isSafeInteger(snap.revision) || snap.revision < 0 || snap.revision >= Number.MAX_SAFE_INTEGER) return fail('BAD_SNAPSHOT_REVISION');
@@ -596,6 +625,9 @@ export function createLivingVillage(rawOpts = {}) {
         if (!Number.isFinite(strength) || strength <= 0 || strength > 1 || String(strength) !== parts[3]) return fail('BAD_SNAPSHOT_LEDGER_CANONICAL');
         newLedger.set(e[0], e[1]);
       }
+      // commit 직전: trap 재진입으로 disposed/revision/lastTick이 바뀌었으면 교체 금지.
+      if (!fenceAlive(gen)) return fail('DISPOSED');
+      if (revision !== startRevision || lastTick !== startLastTick) return fail('REENTRANT_STATE_CHANGED');
       // 전부 통과한 뒤에만 교체한다.
       npcs.clear(); for (const [k, v] of newNpcs) npcs.set(k, v);
       relations.clear(); for (const [k, v] of newRelations) relations.set(k, v);
@@ -617,9 +649,21 @@ export function createLivingVillage(rawOpts = {}) {
   }
 
   return Object.freeze({
-    addNpc, injectRumor, tick, serialize, restore,
+    addNpc: (raw) => runMutator((gen) => addNpcInner(raw, gen)),
+    injectRumor: (raw) => runMutator((gen) => injectRumorInner(raw, gen)),
+    tick: (raw) => runMutator((gen) => tickInner(raw, gen)),
+    serialize,
+    restore: (raw) => runMutator((gen) => restoreInner(raw, gen)),
     affinityOf: (a, b) => (typeof a === 'string' && typeof b === 'string' && npcs.has(a) && npcs.has(b) ? affinityOf(a, b) : null),
-    dispose() { if (disposed) return Object.freeze({ ok: true, already: true }); disposed = true; npcs.clear(); relations.clear(); rumors.clear(); rumorLedger.clear(); lastTickResult = null; lastTickDigest = null; return Object.freeze({ ok: true }); },
+    dispose() {
+      if (disposed) return Object.freeze({ ok: true, already: true });
+      if (busy) { // lifecycle 안전 deferred: 외곽 중단 후 runMutator finally에서 적용
+        if (!disposePending) { disposePending = true; generation++; }
+        return Object.freeze({ ok: true, deferred: true });
+      }
+      applyDispose();
+      return Object.freeze({ ok: true });
+    },
     get size() { return npcs.size; },
   });
 }

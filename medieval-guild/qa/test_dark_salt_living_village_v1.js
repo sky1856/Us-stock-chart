@@ -311,6 +311,69 @@ t('after dispose fail', v.tick({ tick: 99 }).ok === false);
   t('H5 worst-case bench < 3000ms', ms < 3000);
   console.log('bench worst dense+rumors 256 NPC x600 tick:', ms, 'ms maxPairs', maxPairs, 'maxRumorChecks', maxChecks, '(node, not device)');
 }
+
+// 닷 HOLD 8158521701: descriptor Proxy trap 동기 재진입 fence (4개 반례 + 형제 경로)
+{
+  const ownKeysTrap = (obj, fn) => new Proxy(obj, { ownKeys(t2) { fn(); return Reflect.ownKeys(t2); } });
+  // 1) addNpc ownKeys dispose: ok 금지, 폐기 객체 재생성 금지
+  let w = createLivingVillage({ seed: 1 });
+  let rr = w.addNpc(ownKeysTrap({ id: 'a', job: 'farmer' }, () => w.dispose()));
+  t('R1 addNpc ownKeys dispose rejected', rr.ok === false && rr.reason === 'DISPOSED' && w.size === 0);
+  t('R1 disposed stays disposed', w.addNpc({ id: 'b', job: 'guard' }).ok === false && w.size === 0);
+  // 2) tick ownKeys dispose
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' });
+  rr = w.tick(ownKeysTrap({ tick: 0, hour: 12 }, () => w.dispose()));
+  t('R2 tick ownKeys dispose rejected', rr.ok === false && rr.reason === 'DISPOSED' && w.size === 0);
+  // 3) restore ownKeys dispose
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' }); w.addNpc({ id: 'b', job: 'guard' });
+  const snap3 = JSON.parse(JSON.stringify(w.serialize()));
+  rr = w.restore(ownKeysTrap(snap3, () => w.dispose()));
+  t('R3 restore ownKeys dispose rejected', rr.ok === false && rr.reason === 'DISPOSED' && w.size === 0);
+  // 4) restore 중 nested NPC ownKeys addNpc+tick99: 중첩 거부, 외곽 snapshot 그대로 (size/lastTick/revision 역행 없음)
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' }); w.addNpc({ id: 'b', job: 'guard' });
+  w.tick({ tick: 5, hour: 12 });
+  const snap4 = JSON.parse(JSON.stringify(w.serialize()));
+  const revBefore = w.serialize().revision;
+  let nestedAdd; let nestedTick; let nestedRumor; let nestedRestore; let nestedSerialize;
+  snap4.npcs[0] = ownKeysTrap(snap4.npcs[0], () => {
+    nestedAdd = w.addNpc({ id: 'new', job: 'elder' });
+    nestedTick = w.tick({ tick: 99, hour: 12 });
+    nestedRumor = w.injectRumor({ id: 'rx', topic: 'hero', valence: 1, strength: 1, sourceId: 'a' });
+    nestedRestore = w.restore(snap4);
+    nestedSerialize = w.serialize();
+  });
+  rr = w.restore(snap4);
+  t('R4 nested mutators REENTRANT', [nestedAdd, nestedTick, nestedRumor, nestedRestore, nestedSerialize].every((x) => x && x.ok === false && x.reason === 'REENTRANT'));
+  t('R4 outer restore intact', rr.ok === true && w.size === 2 && w.serialize().lastTick === 5 && w.serialize().revision === revBefore + 1);
+  // 형제: injectRumor ownKeys dispose
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' });
+  rr = w.injectRumor(ownKeysTrap({ id: 'r1', topic: 'hero', valence: 1, strength: 1, sourceId: 'a' }, () => w.dispose()));
+  t('R5 injectRumor ownKeys dispose rejected', rr.ok === false && w.size === 0);
+  // 형제: addNpc traits nested proxy dispose
+  w = createLivingVillage({ seed: 1 });
+  rr = w.addNpc({ id: 'a', job: 'farmer', traits: ownKeysTrap({ sociability: 1 }, () => w.dispose()) });
+  t('R6 traits nested dispose rejected', rr.ok === false && w.size === 0);
+  // 형제: tick playerNearIds 배열 proxy dispose
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' });
+  rr = w.tick({ tick: 0, hour: 12, playerNearIds: ownKeysTrap(['a'], () => w.dispose()) });
+  t('R7 nearIds array dispose rejected', rr.ok === false && w.size === 0);
+  // 형제: restore 깊은 nested(rumor knownBy 배열) dispose
+  w = createLivingVillage({ seed: 1 }); w.addNpc({ id: 'a', job: 'farmer' });
+  w.injectRumor({ id: 'r1', topic: 'hero', valence: 1, strength: 1, sourceId: 'a' });
+  const snap8 = JSON.parse(JSON.stringify(w.serialize()));
+  snap8.rumors[0].knownBy = ownKeysTrap(snap8.rumors[0].knownBy, () => w.dispose());
+  rr = w.restore(snap8);
+  t('R8 restore deep nested dispose rejected', rr.ok === false && w.size === 0);
+  // 형제: getOwnPropertyDescriptor trap 재진입
+  w = createLivingVillage({ seed: 1 });
+  let nested9;
+  rr = w.addNpc(new Proxy({ id: 'a', job: 'farmer' }, {
+    getOwnPropertyDescriptor(t2, k) { nested9 = w.tick({ tick: 0, hour: 12 }); return Reflect.getOwnPropertyDescriptor(t2, k); },
+  }));
+  t('R9 descriptor trap nested REENTRANT, outer ok', rr.ok === true && nested9.ok === false && nested9.reason === 'REENTRANT' && w.size === 1);
+  // dispose 멱등/deferred 후 정상 dispose
+  t('R10 dispose after fence idempotent', w.dispose().ok === true && w.dispose().already === true && w.size === 0);
+}
 // 모듈 크기 예산
 const bytes = readFileSync(new URL('../modules/dark_salt_living_village_v1.js', import.meta.url)).length;
 t('module bytes cap', bytes <= PERF_BUDGET.moduleBytesCap);
