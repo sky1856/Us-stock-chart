@@ -7,6 +7,9 @@
 //  ④ 인스턴스 업로드: r169 멀티 범위(addUpdateRange) · 레거시 단일 범위(updateRange) · 전체 업로드 폴백 · prefix 모드 · 중복 슬롯 · 예외 폴백 · dispose 원복
 //  ⑤ 셰이더 변형 중복 제거: 같은 변형 그룹→대표 1개 · 재방문 스킵 · 소스/캐시키 변경 재계획 · enqueue 실패 재시도 · 컨텍스트 에포크 재계획
 //  ⑥ dungeon3d/브리지 소스 계약(실제 훅 연결 확인)
+import {createFrameWorkScheduler} from '../src/dungeon/astra_frame_work_scheduler_v49.js';
+import {createAstraFrameBudgetAdapter} from '../src/dungeon/darkchoco_astra_core_adapter_v49.js';
+import {createShaderPrewarm} from '../src/dungeon/darkchoco_weather_aura_prewarm_v49.js';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -1025,6 +1028,78 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
   }
   opt.dispose();
   check(mode+' disposed',opt.debug().prewarm.inflight===0);
+}
+// Exercise the bridge functions with the real v49 material queue and a controlled scheduler.
+{
+  const source=readFileSync(path.join(MG,'src/dungeon/darkchoco_v49_bridge.js'),'utf8');
+  const functions=source.slice(source.indexOf('  function prewarmV93Verify('),source.indexOf('  function update(dt)',source.indexOf('  function prewarmEnqueue(')));
+  const bindBridge=new Function('m','astra',`
+    const disposed=false,prewarmV93Jobs=[],prewarmV93Status=new Map(),mark=()=>{};
+    const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+    let prewarmV93Rejected=0,prewarmV93Enqueued=0,prewarmSeq=0,prewarmLastEnqueue;
+    ${functions}
+    return prewarmEnqueue;
+  `);
+  {
+    let compiles=0;
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:1});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{});
+    const queue=createShaderPrewarm(THREE,{compile(){compiles++;}});
+    const enqueuePrewarm=bindBridge({prewarm:queue},{frameBudget});
+    const scene=new THREE.Scene();
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial()));
+    const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,enqueuePrewarm});
+    const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+    check('fill actual scheduler',scheduler.submit({id:'occupied',estimateMs:0.1,run:()=>({done:true})}).ok);
+    for(let i=0;i<100;i++)opt.onFloorBuilt('full');
+    check('capacity rejection leaves no phantom reservations',opt.debug().prewarm.rejected===100&&
+      opt.debug().prewarm.inflight===0&&queue.remaining()===0&&compiles===0);
+    scheduler.runFrame({budgetMs:2});
+    check('free actual scheduler',scheduler.forget('occupied'));
+    check('resume without context reset',opt.onFloorBuilt('retry').enqueued===1);
+    frameBudget.runFrame({budgetMs:2});
+    const done=opt.onFloorBuilt('settled');
+    check('single compile after capacity returns',compiles===1&&done.confirmed===1&&done.inflight===0);
+    opt.dispose();frameBudget.dispose();queue.dispose();scheduler.close();
+  }
+  for(const mode of ['refuse','cancel-false','cancel-throw','submit-throw','submit-null','no-scheduler']){
+    const scene=new THREE.Scene(),mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
+    scene.add(mesh);
+    const queue=createShaderPrewarm(THREE,{compile(){}});
+    let attempts=0,recovered=false;
+    const scheduler={submitPrewarm(){
+      if(recovered)return {ok:true};
+      if(mode==='submit-throw')throw Error('no receipt');
+      if(mode==='submit-null')return null;
+      return {ok:false};
+    }};
+    const astra={frameBudget:mode==='no-scheduler'?null:scheduler};
+    const prewarm={...queue,cancel(id){
+      if(mode==='cancel-throw')throw Error('cancel unknown');
+      if(mode==='cancel-false')return false;
+      return queue.cancel(id);
+    }};
+    const enqueue=bindBridge({prewarm},astra);
+    const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,
+      enqueuePrewarm(...args){attempts++;return enqueue(...args);}});
+    const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+    for(let i=0;i<100;i++){
+      mesh.material=new THREE.MeshBasicMaterial();
+      opt.onFloorBuilt('queue');
+    }
+    const released=mode==='refuse'||mode==='no-scheduler',s=opt.debug().prewarm;
+    console.log('bridge',mode,attempts,queue.remaining(),s.inflight);
+    check(mode+' slot accounting',attempts===(released?100:24)&&s.inflight===(released?0:24));
+    check(mode+' real queue',queue.remaining()===(mode.startsWith('cancel-')?24:0));
+    if(released){
+      recovered=true;astra.frameBudget=scheduler;
+      const retry=opt.onFloorBuilt('retry');
+      check(mode+' retry after recovery',retry.enqueued===1&&queue.remaining()===1);
+      queue.tickFrame();
+      check(mode+' completed once',opt.onFloorBuilt('settled').confirmed===1&&queue.remaining()===0);
+    }
+    opt.dispose();queue.dispose();
+  }
 }
 if (fails.length) {
   console.log('\nFAILED ' + fails.length + ' / PASS ' + pass);
