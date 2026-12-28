@@ -353,6 +353,12 @@
   const REST_BONE_NAMES = ['DEF-head', 'DEF-spine.003', 'DEF-spine.002', 'DEF-spine.001', 'DEF-hips', 'DEF-hand.R', 'DEF-forearm.L', 'DEF-hand.L'];
   let restBoneWorlds = {};
   const gearOn = { master: true, sword: true, shield: true, cape: true };
+  /* 2026-12-28 act1_class_gear_visual.js — 타 직업(궁수·마법사·도적) 전용 무기 장착 모드.
+   * classGearMode = true 면 전사 기본 장검(gearRoot.sword)은 숨기고 직업 무기는 그 모듈이 손 소켓에 단다.
+   * 전사(classGearMode=false)는 기존 경로 100% 그대로다. */
+  let classGearMode = false;
+  const CLASS_STYLE = { id: 'warrior' };   /* 직업 색 팔레트(천옷·망토) — 'warrior' = 기본값 그대로 */
+  const STYLE_BASE = { ready: false };
   /* 2026-12-26 장비 슬롯(실제 장착 상태) — act1 은 rig.setEquipment() 로 S.equipped 를 그대로 넘긴다.
    * 망토·검·방패·투구·갑옷은 이 값이 true/장착일 때만 보인다. viewer-apose 단독 사용 호환을 위해 기본값은 모두 true,
    * act1 전투 모듈은 생성 직후 setEquipment() 를 호출해 '천 상의·천 바지·천 신발 3종만' 상태로 덮어쓴다. */
@@ -1089,7 +1095,7 @@
     const on = gearOn.master;
     /* 2026-12-26 장비 슬롯 기준 — 검=무기 슬롯 · 방패=보조 슬롯 · 망토=망토 슬롯 · 천옷/갑옷=갑옷 슬롯.
      * 빈 슬롯(null)이면 3D 메시도 보이지 않는다(가림용 꼼수가 아니라 실제 장착 상태를 그대로 반영). */
-    if (gearRoot.sword) gearRoot.sword.visible = on && equipOn.weapon && gearOn.sword;
+    if (gearRoot.sword) gearRoot.sword.visible = on && equipOn.weapon && gearOn.sword && !classGearMode;
     if (gearRoot.shield) gearRoot.shield.visible = on && equipOn.offhand && gearOn.shield;
     const capeVis = on && equipOn.cape && gearOn.cape;
     if (capeOuterMesh) capeOuterMesh.visible = capeVis;
@@ -2411,6 +2417,51 @@
     rig.setOutfit = function (mode) { setOutfit(mode); };
     /* ── 2026-12-26: 장비 슬롯 반영 — act1_combat 의 S.equipped 하나만 보고 외형을 갱신한다.
      *    eq = { weapon, offhand, cape, helm, pants, boots: boolean, armor: 'cloth' | 'armor' | null } ── */
+    /* ── 2026-12-28 타 직업 전용 외형 — 직업 색 팔레트(천 상의·숄·울 바지·망토) ──
+     *  style = null/'warrior' → 기본값 복원 · style.linen/shawl/wool/boots/lace = 색 문자열 · capeOut/capeIn=[base,dark,light,alpha] 직물 텍스처.
+     *  리그 인스턴스마다 재료가 따로 있어(클로저) 가방·캐릭터 창·본편이 서로 섞이지 않는다. */
+    rig.setClassStyle = function (style) {
+      const id = (style && style.id) || 'warrior';
+      if (CLASS_STYLE.id === id) return id;
+      CLASS_STYLE.id = id;
+      ensureGearMaterials(); ensureClothMaterials();
+      if (!STYLE_BASE.ready) {
+        STYLE_BASE.ready = true;
+        STYLE_BASE.capeOutMap = MAT.capeOut.map; STYLE_BASE.capeInMap = MAT.capeIn.map;
+        STYLE_BASE.capeRim = MAT.capeRim.color.getHex();
+        STYLE_BASE.linen = AM.linen.color.getHex(); STYLE_BASE.shawl = AM.linenShawl.color.getHex();
+        STYLE_BASE.wool = AM.wool.color.getHex(); STYLE_BASE.boots = AM.bootLeather.color.getHex(); STYLE_BASE.lace = AM.laceCord.color.getHex();
+      }
+      if (!style || id === 'warrior') {
+        MAT.capeOut.map = STYLE_BASE.capeOutMap; MAT.capeOut.color.set(0xffffff); MAT.capeOut.needsUpdate = true;
+        MAT.capeIn.map = STYLE_BASE.capeInMap; MAT.capeIn.color.set(0xffffff); MAT.capeIn.needsUpdate = true;
+        MAT.capeRim.color.setHex(STYLE_BASE.capeRim);
+        AM.linen.color.setHex(STYLE_BASE.linen); AM.linenShawl.color.setHex(STYLE_BASE.shawl);
+        AM.wool.color.setHex(STYLE_BASE.wool); AM.bootLeather.color.setHex(STYLE_BASE.boots); AM.laceCord.color.setHex(STYLE_BASE.lace);
+      } else {
+        if (style.capeOut) { MAT.capeOut.map = makeWeaveTex(style.capeOut[0], style.capeOut[1], style.capeOut[2], style.capeOut[3]); MAT.capeOut.map.repeat.set(4, 6); MAT.capeOut.map.needsUpdate = true; MAT.capeOut.color.set(0xffffff); MAT.capeOut.needsUpdate = true; }
+        if (style.capeIn) { MAT.capeIn.map = makeWeaveTex(style.capeIn[0], style.capeIn[1], style.capeIn[2], style.capeIn[3]); MAT.capeIn.map.repeat.set(4, 6); MAT.capeIn.map.needsUpdate = true; MAT.capeIn.color.set(0xffffff); MAT.capeIn.needsUpdate = true; }
+        if (style.capeRim) MAT.capeRim.color.set(style.capeRim);
+        if (style.linen) AM.linen.color.set(style.linen);
+        if (style.shawl) AM.linenShawl.color.set(style.shawl);
+        if (style.wool) AM.wool.color.set(style.wool);
+        if (style.boots) AM.bootLeather.color.set(style.boots);
+        if (style.lace) AM.laceCord.color.set(style.lace);
+      }
+      return id;
+    };
+    rig.classStyleId = function () { return CLASS_STYLE.id; };
+    /* 타 직업 무기 모드 — true 면 전사 기본 장검 숨김 · rig.weaponRoot() 는 null(직업 무기 루트는 모듈이 반환하도록 감쌈) */
+    rig.setClassGearMode = function (on) {
+      on = !!on;
+      if (classGearMode === on) return classGearMode;
+      classGearMode = on;
+      applyGearVisibility();
+      return classGearMode;
+    };
+    rig.classGearMode = function () { return classGearMode; };
+    /* 직업 무기 .glb 재질이 쓰는 스튜디오 환경맵(전사 장검 buildWeaponRoot 와 같은 것) */
+    rig.weaponEnvMap = function () { if (!envTex) envTex = makeStudioEnv(); return envTex; };
     rig.setEquipment = function (eq) {
       eq = eq || {};
       equipOn.weapon = !!eq.weapon; equipOn.offhand = !!eq.offhand; equipOn.cape = !!eq.cape; equipOn.helm = !!eq.helm;
@@ -2461,7 +2512,7 @@
       };
     };
     /* 2026-12-27 (#24/#28) — 본편 무기 소켓(DEF-hand.R)에 장착된 실제 무기 루트. glb_toolkit v2.4 attachWeaponFX() 부착 대상 */
-    rig.weaponRoot = function () { return gearRoot.sword || null; };
+    rig.weaponRoot = function () { return classGearMode ? null : (gearRoot.sword || null); };
     rig.weaponRootInfo = function () {
       var r = gearRoot.sword;
       return r ? { name: r.name || null, parent: r.parent ? r.parent.name || null : null, visible: !!r.visible, children: r.children ? r.children.length : 0 } : null;
