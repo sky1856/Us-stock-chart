@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>class gear mount probe</title></head>
+<body>
+<script src="../vendor/viewer-apose/three.min.js"></script>
+<script src="../vendor/viewer-apose/GLTFLoader.r147.js"></script>
+<script>
+/* QA 계측 전용 — 타 직업(궁수·마법사·도적) Mixamo 클립 자세에서 손 본(DEF-hand.L/R)의
+ * 히어로 공간 쿼터니언·위치를 읽는다. 부착 행렬(cols) 유도는 호출측(Python)이 한다.
+ * (act1_class_gear_visual.js 부착 행렬 유도 근거 · 게임 코드 아님) */
+window.__probeAll = async function (queries) {
+  const MODEL_URL = '../assets/models/test/warrior-apose-rigged.glb?v=4';
+  const gltf = await new Promise((resolve, reject) => new THREE.GLTFLoader().load(MODEL_URL, resolve, undefined, reject));
+  const root = gltf.scene; root.updateMatrixWorld(true);
+  const bones = {}; root.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+  const findBone = (name) => bones[name] || bones[name.replace(/\./g, '')] || null;
+  function decI16(b64, scale) { const bin = atob(b64); const u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); const i16 = new Int16Array(u8.buffer); const out = new Float32Array(i16.length); for (let i = 0; i < i16.length; i++) out[i] = i16[i] / scale; return out; }
+  const cache = {};
+  const mixer = new THREE.AnimationMixer(root);
+  const out = [];
+  for (const qy of queries) {
+    const pack = qy.pack, clipName = qy.clip, tFrac = qy.t == null ? 0.5 : qy.t;
+    if (!cache[pack]) cache[pack] = await (await fetch('../assets/anim/mixamo/' + pack + '-mixamo-retarget.json')).json();
+    const dat = cache[pack];
+    const c = dat.clips[clipName]; if (!c) { out.push({ error: 'no clip ' + clipName }); continue; }
+    const qScale = dat.qScale || 32767, posScale = dat.posScale || 20000;
+    const n = c.frames; const times = new Float32Array(n); for (let i = 0; i < n; i++) times[i] = c.duration * i / (n - 1);
+    const tracks = [];
+    c.bones.forEach((t) => { const bone = findBone(t.bone); if (!bone) return; const qarr = (typeof t.q === 'string') ? decI16(t.q, qScale) : new Float32Array(t.q); tracks.push(new THREE.QuaternionKeyframeTrack(bone.name + '.quaternion', times, qarr)); });
+    const hips = findBone('DEF-hips'); if (hips && c.hips) { const pv = (typeof c.hips === 'string') ? decI16(c.hips, posScale) : new Float32Array(c.hips); tracks.push(new THREE.VectorKeyframeTrack(hips.name + '.position', times, pv)); }
+    const clip = new THREE.AnimationClip(c.name, c.duration, tracks);
+    mixer.stopAllAction(); const act = mixer.clipAction(clip); act.reset(); act.setLoop(THREE.LoopOnce, 1); act.play();
+    mixer.setTime(Math.max(0, Math.min(c.duration - 0.001, c.duration * tFrac))); root.updateMatrixWorld(true);
+    const row = { pack, clip: clipName, tFrac, duration: +c.duration.toFixed(3), bones: {}, quats: {}, absent: [] };
+    for (const bn of ['DEF-hand.R', 'DEF-hand.L', 'DEF-forearm.R', 'DEF-forearm.L', 'DEF-spine.003', 'DEF-head', 'DEF-hips', 'DEF-upper_arm.R', 'DEF-upper_arm.L']) {
+      const b = findBone(bn); if (!b) { row.absent.push(bn); continue; }
+      const p = new THREE.Vector3(); b.getWorldPosition(p);
+      const q = new THREE.Quaternion(); b.getWorldQuaternion(q);
+      row.bones[bn] = p.toArray().map((v) => +v.toFixed(3));
+      row.quats[bn] = [q.x, q.y, q.z, q.w].map((v) => +v.toFixed(5));
+    }
+    out.push(row);
+    act.stop();
+  }
+  return out;
+};
+</script>
+</body></html>

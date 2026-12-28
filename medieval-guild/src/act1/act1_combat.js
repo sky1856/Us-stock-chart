@@ -4323,6 +4323,86 @@
   }
 
   /* ------------------------------------------------------ 투사체 */
+  /* ── 마법 투사체 고급화 (타 직업 전용 외형 · ②) ──────────────────────────────
+   *  기존: MeshBasicMaterial 원 하나(Sphere 0.13) → 실화면에서 '흰 동그라미'로 보였다.
+   *  지금: ① 속성 글로우 코어(뜨거운 심 + 가산 광휘 스프라이트 3층 + 회전하는 수정 파편)
+   *        ② 꼬리 파편(트레일) — 비행 경로에 짧게 남아 사라지는 속성 빛조각
+   *        ③ 피격 마법 파문 — 작은 확산 파문(가산 구 껍질 + 순간 섬광 + 지면 링)
+   *  대상: 'arcane'(마법사 기본기) · 'fireorb'(화염구 강공격·스킬) — 화살/관통/강철은 기존 그대로. */
+  var SPELL = { fired: 0, trails: 0, ripples: 0, lastKind: null, lastAt: 0 };
+  var _spellFxGeo = null;
+  var _glowTexCache = null;
+  function glowSpriteTex() {
+    if (_glowTexCache) return _glowTexCache;
+    var c = document.createElement('canvas'); c.width = c.height = 128;
+    var g = c.getContext('2d');
+    var grd = g.createRadialGradient(64, 64, 1, 64, 64, 64);
+    grd.addColorStop(0.0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.22, 'rgba(255,255,255,0.82)');
+    grd.addColorStop(0.5, 'rgba(255,255,255,0.3)');
+    grd.addColorStop(0.8, 'rgba(255,255,255,0.07)');
+    grd.addColorStop(1.0, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
+    _glowTexCache = new T.CanvasTexture(c);
+    return _glowTexCache;
+  }
+  function spellSprite(color, opacity, size) {
+    var sm = new T.SpriteMaterial({ map: glowSpriteTex(), color: color, transparent: true, opacity: opacity, blending: T.AdditiveBlending, depthWrite: false, depthTest: true });
+    var sp = new T.Sprite(sm);
+    sp.scale.set(size, size, 1);
+    return sp;
+  }
+  function buildSpellProjectile(kind, pal) {
+    var g = new T.Group();
+    g.name = kind === 'fireorb' ? 'SpellProjectile_fireorb' : 'SpellProjectile_arcane';
+    var k = kind === 'fireorb' ? 1.7 : 1.0;
+    /* ① 글로우 코어 — 바깥 오라(어두운 속성색) → 몸통 광휘(속성 대표색) → 뜨거운 심 (가산 3층 합이 하얗게 날아가지 않게 절제) */
+    var halo = spellSprite(pal.dark, 0.42, 1.05 * k); halo.name = 'spellHalo';
+    var glow = spellSprite(pal.main, 0.52, 0.60 * k); glow.name = 'spellGlow';
+    var core = spellSprite(pal.hot, 0.75, 0.21 * k); core.name = 'spellCoreGlow';
+    g.add(halo); g.add(glow); g.add(core);
+    /* ② 중심 수정 파편(팔면체) — 비행하며 회전 · 주위를 도는 작은 파편 3개 */
+    if (!_spellFxGeo) _spellFxGeo = { gem: new T.OctahedronGeometry(0.075, 0), shard: new T.TetrahedronGeometry(0.034, 0) };
+    var gem = new T.Mesh(_spellFxGeo.gem, new T.MeshBasicMaterial({ color: pal.main, transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false }));
+    gem.name = 'spellGem'; gem.scale.setScalar(k); g.add(gem);
+    var shards = [];
+    for (var i = 0; i < 3; i++) {
+      var sh = new T.Mesh(_spellFxGeo.shard, new T.MeshBasicMaterial({ color: i === 0 ? pal.hot : pal.main, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
+      sh.name = 'spellShard' + i; sh.scale.setScalar(k);
+      g.add(sh); shards.push(sh);
+    }
+    g.userData.spell = { kind: kind, k: k, pal: pal, halo: halo, glow: glow, core: core, gem: gem, shards: shards, phase: Math.random() * 6.283 };
+    return g;
+  }
+  /** 꼬리 파편 — 비행 경로에 짧게 남아 사라지는 속성 빛조각(가산 스프라이트) */
+  function spawnSpellTrail(p) {
+    var sp = p.mesh && p.mesh.userData && p.mesh.userData.spell; if (!sp) return;
+    var pal = sp.pal, k = sp.k;
+    var s = spellSprite(Math.random() < 0.4 ? pal.hot : (Math.random() < 0.5 ? pal.main : pal.dark), 0.62, 0.34 * k * rnd(0.8, 1.3));
+    s.name = 'SpellTrail';
+    s.position.set(p.mesh.position.x + rnd(-0.05, 0.05) * k, p.mesh.position.y + rnd(-0.06, 0.06) * k, p.mesh.position.z + rnd(-0.05, 0.05) * k);
+    WORLD.scene.add(s);
+    fx.push({ mesh: s, t: 0, dur: rnd(0.24, 0.36), kind: 'trail', baseOp: 0.62, s0: 0.36 * k * rnd(0.8, 1.3), vx: -p.dx * rnd(0.6, 1.8) + rnd(-0.3, 0.3), vy: rnd(0.05, 0.5), vz: -p.dz * rnd(0.6, 1.8) + rnd(-0.3, 0.3), element: pal.key });
+    SPELL.trails++;
+  }
+  /** 피격 마법 파문 — 작은 확산 파문(가산 구 껍질 + 순간 섬광 + 지면 링) */
+  function spellImpactRipple(x, y, z, pal, k) {
+    try {
+      k = k || 1; pal = pal || elementDef('lightning');
+      var shell = new T.Mesh(new T.SphereGeometry(1, 16, 12), new T.MeshBasicMaterial({ color: pal.main, transparent: true, opacity: 0.30, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      shell.name = 'SpellRipple'; shell.renderOrder = 7;
+      shell.position.set(x, y, z); shell.scale.setScalar(0.14 * k);
+      WORLD.scene.add(shell);
+      fx.push({ mesh: shell, t: 0, dur: 0.36, kind: 'spellRipple', r0: 0.14 * k, r1: 1.05 * k, baseOp: 0.30, element: pal.key });
+      var fl = spellSprite(pal.hot, 0.62, 0.6 * k); fl.name = 'SpellRippleFlash';
+      fl.position.set(x, y, z);
+      WORLD.scene.add(fl);
+      fx.push({ mesh: fl, t: 0, dur: 0.20, kind: 'trail', baseOp: 0.62, s0: 0.8 * k, vx: 0, vy: 0.2, vz: 0, element: pal.key });
+      fxRing(x, z, 1.15 * k, pal.ring, 0.30, pal.key);
+      SPELL.ripples++; SPELL.lastKind = 'ripple'; SPELL.lastAt = nowMs();
+    } catch (e) {}
+  }
+
   function fireProjectile(kind, dmg, aoe, pierce, hitOpts) {
     hitOpts = hitOpts || {};
     var dir = new T.Vector3(Math.sin(player.yaw), 0, Math.cos(player.yaw));
@@ -4333,6 +4413,9 @@
     if (kind === 'arrow' || kind === 'pierce') {
       mesh = new T.Mesh(new T.BoxGeometry(0.045, 0.045, kind === 'pierce' ? 1.1 : 0.62), new T.MeshBasicMaterial({ color: color }));
       mesh.rotation.x = Math.PI / 2;
+    } else if (kind === 'arcane' || kind === 'fireorb') {
+      mesh = buildSpellProjectile(kind, palP);
+      SPELL.fired++; SPELL.lastKind = kind; SPELL.lastAt = nowMs();
     } else {
       mesh = new T.Mesh(new T.SphereGeometry(kind === 'fireorb' ? 0.22 : 0.13, 8, 7), new T.MeshBasicMaterial({ color: color }));
     }
@@ -4346,7 +4429,8 @@
       dx: dir.x, dz: dir.z, speed: CFG.CLASSES[S.classId].attack.speed,
       range: (hitOpts && Number.isFinite(hitOpts.range)) ? hitOpts.range : (kind === 'pierce' ? CFG.CLASSES[S.classId].heavy.range : CFG.CLASSES[S.classId].attack.range + 1),
       traveled: 0, dmg: dmg, aoe: aoe || 0, pierce: pierce || 0, hitSet: {},
-      hitKind: hitOpts.kind || 'light', hitKnock: hitOpts.knock == null ? 1.2 : hitOpts.knock, hitElem: elKey
+      hitKind: hitOpts.kind || 'light', hitKnock: hitOpts.knock == null ? 1.2 : hitOpts.knock, hitElem: elKey,
+      spell: !!(mesh.userData && mesh.userData.spell), age: 0, trailT: 0
     });
   }
 
@@ -4358,6 +4442,10 @@
       var ix = p.mesh ? p.mesh.position.x : p.x, iz = p.mesh ? p.mesh.position.z : p.z;
       fxRing(ix, iz, p.aoe, elementDef(pel).ring, 0.38, pel);
       burstSparks(ix, WORLD.groundY(ix, iz) + 0.8, iz, 'skill', false, pel, p.dx, p.dz);
+      if (p.mesh && p.mesh.userData && p.mesh.userData.spell) {
+        var spA = p.mesh.userData.spell;
+        spellImpactRipple(ix, (p.mesh.position ? p.mesh.position.y : (WORLD.groundY(ix, iz) + 1.0)), iz, spA.pal, 1.9 * spA.k);
+      }
       mobs.forEach(function (m) {
         if (mobInActiveZone(m) && m.state !== 'dead' && dist(m.group.position.x, m.group.position.z, p.x, p.z) < p.aoe + m.cfg.radius) hitMob(m, p.dmg, { knock: kn, kind: hk, element: pel });
       });
@@ -5807,15 +5895,40 @@
           if (m.state === 'dead' || p.hitSet[j] || !mobInActiveZone(m)) continue;
           if (dist(m.group.position.x, m.group.position.z, p.mesh.position.x, p.mesh.position.z) < m.cfg.radius + 0.3) {
             p.hitSet[j] = 1;
+            /* 마법 투사체 피격 파문 — 직접 명중 순간(광역은 projectileHit 에서 폭발 파문으로 한 번) */
+            if (p.spell && !(p.aoe > 0)) { var spH = p.mesh.userData.spell; spellImpactRipple(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, spH.pal, (p.pierce > 0 ? 0.75 : 1.0) * spH.k); }
             hitMob(m, p.dmg, { knock: 0.6, kind: p.hitKind || 'light', element: p.hitElem || 'steel' });
             if (p.aoe > 0) { dead = projectileHit(p); break; }
             if (p.pierce > 0) { p.pierce--; continue; }
             dead = true; break;
           }
         }
-        if (!dead && p.traveled >= p.range) { dead = projectileHit(p) || true; }
+        if (!dead && p.traveled >= p.range) {
+          dead = projectileHit(p) || true;
+          /* 사거리 끝 소멸 — 마법 탄은 작은 잔향 파문(비광역) */
+          if (!p.aoe && p.spell) { var spE = p.mesh.userData.spell; spellImpactRipple(p.mesh.position.x, p.mesh.position.y, p.mesh.position.z, spE.pal, 0.65 * spE.k); }
+        }
       }
-      if (!dead) p.mesh.position.y = WORLD.groundY(p.mesh.position.x, p.mesh.position.z) + 1.15;
+      if (!dead) {
+        p.mesh.position.y = WORLD.groundY(p.mesh.position.x, p.mesh.position.z) + 1.15;
+        if (p.spell) {
+          /* ① 글로우 코어 맥동 · 수정 파편 회전 · 주위 파편 궤도 ② 꼬리 파편(트레일) 생성 */
+          p.age = (p.age || 0) + dt;
+          var spV = p.mesh.userData.spell, kk = spV.k;
+          var pulse = 1 + Math.sin(p.age * 22 + spV.phase) * 0.09;
+          spV.halo.scale.set(1.05 * kk * (2 - pulse), 1.05 * kk * (2 - pulse), 1);
+          spV.glow.scale.set(0.60 * kk * pulse, 0.60 * kk * pulse, 1);
+          spV.core.scale.set(0.21 * kk * (1.6 - pulse * 0.6), 0.21 * kk * (1.6 - pulse * 0.6), 1);
+          spV.gem.rotation.x += dt * 7.5; spV.gem.rotation.y += dt * 9.0;
+          for (var si = 0; si < spV.shards.length; si++) {
+            var a = p.age * 9.5 + spV.phase + si * 2.094;
+            spV.shards[si].position.set(Math.cos(a) * 0.17 * kk, Math.sin(a * 1.3 + si) * 0.07 * kk, Math.sin(a) * 0.17 * kk);
+            spV.shards[si].rotation.x += dt * 6; spV.shards[si].rotation.y += dt * 5;
+          }
+          p.trailT = (p.trailT || 0) - dt;
+          if (p.trailT <= 0) { p.trailT = 0.026; spawnSpellTrail(p); }
+        }
+      }
       if (dead) {
         WORLD.scene.remove(p.mesh);
         projectiles.splice(i, 1);
@@ -5902,10 +6015,21 @@
       } else if (f.kind === 'beam') {
         f.mesh.material.opacity = 0.9 * (1 - k);
         f.mesh.scale.x = 1 + k * 0.7; f.mesh.scale.z = 1 + k * 0.7;
+      } else if (f.kind === 'trail') {
+        /* 마법 투사체 꼬리 파편·피격 섬광(가산 스프라이트) — 살짝 남으며 작아지고 사라진다 */
+        f.mesh.position.x += (f.vx || 0) * dt; f.mesh.position.y += (f.vy || 0) * dt; f.mesh.position.z += (f.vz || 0) * dt;
+        f.mesh.material.opacity = (f.baseOp == null ? 0.72 : f.baseOp) * (1 - k) * (1 - k);
+        var tsz = (f.s0 || 0.36) * (1 - 0.55 * k);
+        f.mesh.scale.set(tsz, tsz, 1);
+      } else if (f.kind === 'spellRipple') {
+        /* 피격 마법 파문 — 가산 반투명 구 껍질이 빠르게 부풀다 가라앉는다 */
+        var rEase = 1 - Math.pow(1 - k, 2.2);
+        f.mesh.scale.setScalar((f.r0 || 0.14) + ((f.r1 || 1.0) - (f.r0 || 0.14)) * rEase);
+        f.mesh.material.opacity = (f.baseOp == null ? 0.42 : f.baseOp) * Math.pow(1 - k, 1.7);
       }
       if (k >= 1) {
         WORLD.scene.remove(f.mesh);
-        if (f.mesh.geometry && f.kind !== 'spark') { try { f.mesh.geometry.dispose(); } catch (e) {} }
+        if (f.mesh.geometry && f.kind !== 'spark' && !f.mesh.isSprite) { try { f.mesh.geometry.dispose(); } catch (e) {} }
         if (f.mesh.material && f.mesh.material.dispose) { try { f.mesh.material.dispose(); } catch (e) {} }
         fx.splice(i, 1);
       }
@@ -6263,6 +6387,8 @@
       sfx: { total: HF.sfx.total, last: HF.sfx.last, counts: Object.assign({}, HF.sfx.counts), stages: Object.assign({}, HF.sfx.stages), byFamily: Object.assign({}, HF.sfx.byFamily), byElement: Object.assign({}, HF.sfx.byElement), detail: Object.assign({}, HF.sfx.detail), lastDetail: HF.sfx.lastDetail, combo: HF.sfx.combo, pitchLog: HF.sfx.pitchLog.slice(), muted: !!(window.Act1Audio && window.Act1Audio.isMuted && window.Act1Audio.isMuted()) },
       gauge: { value: Math.round(S.ultGauge * 10) / 10, max: HF.gauge.max, lastGain: HF.gauge.lastGain, lastSpend: HF.gauge.lastSpend, fills: HF.gauge.fills },
       fxActive: fx.length, projectiles: projectiles.length,
+      spellProjectile: { fired: SPELL.fired, trails: SPELL.trails, ripples: SPELL.ripples, lastKind: SPELL.lastKind, lastAt: SPELL.lastAt,
+        live: projectiles.filter(function (p) { return !!p.spell; }).length, liveKind: (function () { for (var q = 0; q < projectiles.length; q++) if (projectiles[q].spell) return projectiles[q].mesh.userData.spell.kind; return null; })() },
       weaponFamily: weaponFamilyNow(), currentElement: attackElement('light')
     };
   };

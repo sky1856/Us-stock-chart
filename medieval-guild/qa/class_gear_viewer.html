@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>class gear viewer — QA</title>
+<style>html,body{margin:0;background:#15110e;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script src="../vendor/viewer-apose/three.min.js"></script>
+<script src="../vendor/viewer-apose/GLTFLoader.r147.js"></script>
+<script>
+/* QA 전용 경량 뷰어 — 본편 act1.html 없이 Act1HeroMixamo 리그 + Act1ClassMotion + Act1ClassGearVisual 만으로
+ * 직업 외형·무기 부착(소켓·방향·관통)을 빠르게 검수한다. (게임 코드 아님 · 렌더는 호출 시 1회만 — 헤드리스 부하 최소) */
+window.Act1ClassGearVisualBase = '../';
+window.A1 = {
+  S: {
+    classId: 'ranger', gender: 'm', heirloom: { stage: 1 },
+    equipped: { weapon: { kind: 'heirloom', id: 'heirloom', slot: 'weapon', name: '유품' }, offhand: null, armor: { id: 'cloth_top', armorMode: 'cloth' }, pants: { id: 'cloth_pants' }, boots: { id: 'cloth_boots' }, cape: null }
+  },
+  weaponRules: function () {
+    return {
+      rules: { one_hand_sword: { spd: 'one_hand_sword' }, two_hand: { spd: 'greatsword' }, dagger: { spd: 'dagger' }, twin_dagger: { spd: 'twin_dagger' }, bow: { spd: 'bow' }, crossbow: { spd: 'bow' }, wand: { spd: 'wand' }, staff: { spd: 'staff' } },
+      heirloomClass: { warrior: 'one_hand_sword', mage: 'staff', rogue: 'twin_dagger', ranger: 'bow' },
+      classByGlb: { 'wpn-bow': 'bow', 'wpn-dagger': 'dagger', 'wpn-staff': 'staff', 'wpn-wand': 'wand' }
+    };
+  }
+};
+</script>
+<script src="../src/act1/act1_hero_mixamo.js"></script>
+<script src="../src/act1/act1_class_motion.js"></script>
+<script src="../src/act1/act1_class_gear_visual.js"></script>
+<script>
+(function () {
+  var THREE = window.THREE;
+  var W = 640, H = 800;
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+  renderer.setSize(W, H); renderer.setPixelRatio(1); renderer.outputEncoding = THREE.sRGBEncoding;
+  document.body.appendChild(renderer.domElement);
+  var scene = new THREE.Scene(); scene.background = new THREE.Color('#2b2620');
+  scene.add(new THREE.HemisphereLight(0xffe2c0, 0x6b5238, 0.85));
+  var key = new THREE.DirectionalLight(0xffd2a4, 1.05); key.position.set(1.8, 2.6, 3.4); scene.add(key);
+  var fill = new THREE.DirectionalLight(0x9db8e0, 0.42); fill.position.set(-2.4, 1.6, 1.8); scene.add(fill);
+  var rim = new THREE.DirectionalLight(0xffb46a, 0.55); rim.position.set(-1.2, 2.2, -3.2); scene.add(rim);
+  scene.add(new THREE.AmbientLight(0x6a5648, 0.32));
+  var ground = new THREE.Mesh(new THREE.CircleGeometry(2.2, 40), new THREE.MeshStandardMaterial({ color: 0x4b4136, roughness: 1 }));
+  ground.rotation.x = -Math.PI / 2; scene.add(ground);
+  var grid = new THREE.GridHelper(4, 8, 0x6b5a45, 0x3a3027); grid.position.y = 0.005; scene.add(grid);
+  var camera = new THREE.PerspectiveCamera(30, W / H, 0.1, 40);
+
+  var S = { rig: null, yaw: 0.5, camDist: 3.5, camY: 1.05, camLookY: 0.98, playing: false, base: true };
+
+  function renderOnce() {
+    if (!S.rig) return false;
+    S.rig.group.rotation.y = S.yaw;
+    camera.position.set(0, S.camY, S.camDist); camera.lookAt(0, S.camLookY, 0);
+    renderer.render(scene, camera);
+    return true;
+  }
+
+  window.__viewer = {
+    ready: false, error: null,
+    create: function () {
+      S.rig = window.Act1HeroMixamo.create({ maxAnisotropy: 2, basePath: '../', onReady: function (r) {
+        scene.add(r.group); r.setScene(scene);
+        r.setEquipment({ weapon: !!window.A1.S.equipped.weapon, offhand: false, cape: !!window.A1.S.equipped.cape, helm: false, armor: 'cloth', pants: true, boots: true });
+        r.setBase('Mx_Idle', 1);
+        if (r.setStandIdle) r.setStandIdle(false);
+        window.__viewer.ready = true;
+      } });
+      return true;
+    },
+    getRig: function () { return S.rig; },
+    setClass: function (cls) { window.A1.S.classId = cls; var g = S.rig && S.rig.classGear; if (g && g.refresh) g.refresh(); return cls; },
+    setWeapon: function (kind) {
+      var eq = window.A1.S.equipped;
+      if (kind === 'none') eq.weapon = null;
+      else if (kind === 'heirloom') eq.weapon = { kind: 'heirloom', id: 'heirloom', slot: 'weapon', name: '유품' };
+      else eq.weapon = { kind: 'gear', id: kind, slot: 'weapon', glb: kind, name: kind };
+      if (S.rig) S.rig.setEquipment({ weapon: !!eq.weapon, offhand: false, cape: !!eq.cape, helm: false, armor: 'cloth', pants: true, boots: true });
+      var g = S.rig && S.rig.classGear; if (g && g.refresh) g.refresh();
+      return eq.weapon;
+    },
+    setCape: function (on) {
+      window.A1.S.equipped.cape = on ? { id: 'cape' } : null;
+      if (S.rig) S.rig.setEquipment({ weapon: !!window.A1.S.equipped.weapon, offhand: false, cape: !!on, helm: false, armor: 'cloth', pants: true, boots: true });
+      var g = S.rig && S.rig.classGear; if (g && g.refresh) g.refresh();
+      return !!on;
+    },
+    play: function (clipName, seconds) {
+      S.playing = true; S.base = false;
+      S.rig.playOnce(clipName, seconds || 1, {});
+      return { clip: S.rig.clip ? S.rig.clip() : null };
+    },
+    base: function () { S.playing = false; S.base = true; if (S.rig.releaseOneShot) S.rig.releaseOneShot(); S.rig.setBase('Mx_Idle', 1); return S.rig.clip ? S.rig.clip() : null; },
+    /* 결정적 시간 진행 — 렌더 없이 리그만 dt 씩 갱신(헤드리스 부하 최소) */
+    advance: function (seconds, dt) {
+      dt = dt || 0.016; var n = Math.max(1, Math.round((seconds || 0.1) / dt));
+      for (var i = 0; i < n; i++) { if (S.base) S.rig.setBase('Mx_Idle', 1); S.rig.update(dt); }
+      return { clip: S.rig.clip ? S.rig.clip() : null, oneShot: S.rig.isOneShot ? S.rig.isOneShot() : null };
+    },
+    setYaw: function (v) { S.yaw = +v || 0; return S.yaw; },
+    setCam: function (dist, camY, lookY) { S.camDist = dist || 3.5; S.camY = camY == null ? 1.05 : camY; S.camLookY = lookY == null ? 0.98 : lookY; return true; },
+    render: function () { return renderOnce(); },
+    info: function () {
+      var st = S.rig ? S.rig.state() : null, cg = S.rig && S.rig.classGear ? S.rig.classGear.state() : null;
+      var cm = (window.Act1ClassMotion && window.Act1ClassMotion.state) ? window.Act1ClassMotion.state() : null;
+      return { ready: window.__viewer.ready, clip: S.rig && S.rig.clip ? S.rig.clip() : null, pack: cm ? cm.pack : null, cmClip: cm ? cm.clip : null, classGear: cg, rig: st ? { grip: st.grip, equipped: st.equipped, swordVisible: st.swordVisible } : null, style: S.rig && S.rig.classStyleId ? S.rig.classStyleId() : null, gearMode: S.rig && S.rig.classGearMode ? S.rig.classGearMode() : null };
+    }
+  };
+  window.__viewer.create();
+})();
+</script>
+</body></html>
