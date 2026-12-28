@@ -2101,13 +2101,18 @@ export function mountHudV3(root, callbacks, options) {
     if (typeof cb.onJoystick === 'function') { try { cb.onJoystick({ active: false, x: 0, y: 0, dx: 0, dy: 0, len: 0 }); } catch (e) {} }
   }
 
+  /* #88⑤ (2026-12-29) 우상단 HUD 버튼 터치 관통 차단 — HUD/오버레이(가방·캐릭터 창·퀘스트·메뉴·스킬·지도·NPC 대화)의
+   *  모든 터치는 조이스틱·카메라·월드 입력으로 새지 않는다. 모달이 열려 있으면 조이스틱 자체를 시작하지 않는다. */
   function isUiTarget(t) {
     if (!t || !t.closest) return false;
-    return !!t.closest('button, a, input, .hv3-minimap, .hv3-quest, .hv3-gold, .hv3-slot, .hv3-slots');
+    if (t.closest('.hv3')) return true;   /* HUD v3 루트 내부(버튼·오버레이·팝오버 전부) */
+    return !!t.closest('button, a, input, select, textarea, [role="dialog"], #a1Bag, #a1CharWin, #a1MenuPop, #a1Quests, #a1NpcTalk, #a1SkillBookPop, #a1RelicPop, #a1ItemPop, #a1LetterPop, #a1NotePop, #a1OrderPop, #a1Waypoint, #a1ArdenGate, #a1OpenReplay');
   }
+  function overlayOpenNow() { return !!(skillsOpen || mapOpen); }
   function onPointerDown(e) {
     if (e.pointerType === 'mouse' && !opt.pointerJoystick) return;
     if (joy.active) return;
+    if (overlayOpenNow()) return;   /* 스킬창·전체지도 모달 중에는 조이스틱 미개입 */
     var vw = window.innerWidth, vh = window.innerHeight;
     if (e.clientX > vw * (metrics && metrics.desk ? 0.42 : 0.5)) return;
     if (e.clientY < vh * 0.2) return;
@@ -2116,6 +2121,19 @@ export function mountHudV3(root, callbacks, options) {
       if (e.cancelable) e.preventDefault();
     }
   }
+  /* #88⑤ — HUD 버튼/오버레이에서 시작한 pointerdown · touchstart · click 이 document·window 로 버블되지 않게 차단 */
+  ['pointerdown', 'touchstart', 'click'].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (!isUiTarget(e.target)) return;
+      if (type === 'pointerdown' && typeof cb.onUiTap === 'function') { try { cb.onUiTap(); } catch (err2) {} }   /* #88⑤ HUD 탭 시각 기록 · 이동 취소 */
+      try { e.stopPropagation(); } catch (err) {}
+    }, type === 'touchstart' ? { passive: true } : false);
+  });
+  function notifyOverlayOpen(kind) {
+    try { if (joy.active) joyRelease(); } catch (e0) {}
+    if (typeof cb.onOverlayOpen === 'function') { try { cb.onOverlayOpen(kind || 'hud'); } catch (e) {} }
+  }
+  function releaseJoystick() { if (joy.active) joyRelease(); return true; }
   function onPointerMove(e) {
     if (!joy.active || e.pointerId !== joy.id) return;
     joyMove(e.clientX, e.clientY);
@@ -2180,6 +2198,7 @@ export function mountHudV3(root, callbacks, options) {
     if (!els.mapModal) return api;
     if (skillsOpen) closeSkills();
     mapOpen = true;
+    notifyOverlayOpen('map');
     syncMapPin();
     els.mapModal.classList.add('is-open');
     els.mapModal.setAttribute('aria-hidden', 'false');
@@ -2429,6 +2448,7 @@ export function mountHudV3(root, callbacks, options) {
     if (!els.skillPanel) return api;
     if (mapOpen) closeMap();
     skillsOpen = true;
+    notifyOverlayOpen('skills');
     swFlash = '';
     var info = getSwInfo();
     /* 열 때마다 9시 슬롯(기본 자리)을 대상으로, 그 슬롯의 스킬을 선택 상태로 시작 */
@@ -2930,6 +2950,8 @@ export function mountHudV3(root, callbacks, options) {
     joyEngage: joyEngage,
     joyMove: joyMove,
     joyRelease: joyRelease,
+    releaseJoystick: releaseJoystick,
+    isModalOpen: overlayOpenNow,
     /* 자동 먹기 API — ↓ 스와이프/길게 누르기/우클릭과 같은 상태 · localStorage 저장 */
     setAutoUse: setAutoUse,
     toggleAutoUse: toggleAutoUse,

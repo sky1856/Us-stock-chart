@@ -508,6 +508,18 @@
     back:   { bone: 'DEF-spine.003', cape: true,  p: sheathBackPoint(0.070, 0.240, 0.085), tip: [-0.515, -0.8529, -0.0856], nrm: [0.0, 0.0998, -0.995] }
   };
   const SWORD_SHEATH_SPECS = { waistL: sheathSpec(SWORD_SHEATH.waistL, 1.06), back: sheathSpec(SWORD_SHEATH.back, 1.06) };
+  /* 2026-12-29 #88⑦ — 방패 등 수납 규격: 안전 구역에서는 DEF-spine.003 등 중앙에 사선(상단 왼어깨 위 → 하단 오른허리 아래)으로
+   *  얹고, 전투 구역으로 나가면 즉시 왼팔(DEF-forearm.L)로 복원한다. 방패 모델 = -Z 문장 정면 · +Y 상단 · 뒷면 중심이 원점. */
+  const SHIELD_SHEATH = {
+    bone: 'DEF-spine.003', cape: true,
+    p: sheathBackPoint(0.010, 0.330, 0.030),
+    tip: [0.360, 0.932, -0.030], nrm: [0.0, 0.0998, -0.995]
+  };
+  const SHIELD_SHEATH_SPEC = sheathSpec(SHIELD_SHEATH, SHIELD_MOUNT.scale, [0, 1, 0], [0, 0, -1]);
+  function shieldSheathSpecNow() {
+    if (classGearMode) return null;   /* 타 직업(궁수 화살통 · 마법사 마법서 등) — 방패 없음 */
+    return SHIELD_SHEATH_SPEC;
+  }
   let _swordTwoCache = { sig: null, two: false };
   /** 전사 장착 무기가 양손(two_hand) 인가 — A1.weaponRules() 표(act1_combat)와 같은 분류 */
   function warriorTwoHandNow() {
@@ -694,6 +706,7 @@
     gearRoot[key].name = 'gear-' + key;
     bone.add(gearRoot[key]);
     if (key === 'sword') registerSheathRoot(gearRoot[key], { key: 'sword', getSpec: swordSheathSpecNow });
+    if (key === 'shield') registerSheathRoot(gearRoot[key], { key: 'shield', getSpec: shieldSheathSpecNow });
     applyGearVisibility();
   }
 
@@ -2098,10 +2111,16 @@
     return found ? best : null;
   }
 
+  function shieldSheathOnNow() {
+    for (let i = 0; i < SHEATH.entries.length; i++) { const e = SHEATH.entries[i]; if (e.key === 'shield' && e.on) return true; }
+    return false;
+  }
   // 방패를 항상 수직(끝이 아래)으로 세우고, 전완·손의 가장 앞쪽 표면에 2~10mm로 밀착시킨다.
+  //  (#88⑦ 안전 구역 등 수납 중에는 updateSheath 가 DEF-spine.003 등 사선 자리를 담당 → 이 함수는 건너뛴다)
   function updateShieldUpright() {
     const root = gearRoot.shield;
     if (!root || !root.parent) return;
+    if (shieldSheathOnNow()) return;
     const body = bodySkinned;
     if (!body || !body.skeleton || !_restBoneAll) return;
     if (!_shieldArmPts) buildShieldArmSamples();
@@ -2674,9 +2693,9 @@
       applyArmTwistClamp();
       applyShieldGuard();
       heroRoot.updateMatrixWorld(true);
-      updateShieldUpright();
+      updateSheath(dt);   /* 2026-12-28 — 안전 구역 수납 / 전투 구역 발도 (손 그립 행렬은 그대로 복원) · #88⑦ 방패 등 수납 포함 */
+      updateShieldUpright();   /* #88⑦ 수납 중에는 내부에서 건너뜀 — 발도 복원 직후 같은 프레임에 왼팔 밀착 재계산 */
       if (gearOn.master && equipOn.cape && gearOn.cape) updateCape(dt);
-      updateSheath(dt);   /* 2026-12-28 — 안전 구역 수납 / 전투 구역 발도 (손 그립 행렬은 그대로 복원) */
     };
     rig.setOutfit = function (mode) { setOutfit(mode); };
     /* ── 2026-12-26: 장비 슬롯 반영 — act1_combat 의 S.equipped 하나만 보고 외형을 갱신한다.

@@ -149,6 +149,8 @@ function saveState() {
    ═══════════════════════════════════════════════════════════════════════════ */
 function toast(text) {
   try {
+    var A = win.A1 || null;
+    if (A && typeof A.toast === 'function') { A.toast(text); return; }   /* #88① 공용 1줄 토스트 큐 */
     var host = doc && doc.getElementById('a1Toast'); if (!host) return;
     var d = doc.createElement('div'); d.className = 'a1-toast a1-glass'; d.textContent = text;
     host.appendChild(d);
