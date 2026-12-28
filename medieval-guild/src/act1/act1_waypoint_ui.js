@@ -16,15 +16,24 @@
  *     ui.close(); ui.isOpen(); ui.state();
  * ========================================================================== */
 export const MODULE_ID = 'act1_waypoint_ui';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 /** 4대 거점 — 순서 고정(시안과 동일: 고향 마을 → 동쪽 망루 → 아덴 외성 → 아덴 내성) */
 export const WAYPOINT_DEFS = Object.freeze([
   Object.freeze({ id: 'village', name: '작은 고향 마을', zone: 'village', short: '고향 마을' }),
   Object.freeze({ id: 'watchtower', name: '동쪽 망루', zone: 'east_field', short: '동쪽 망루' }),
-  Object.freeze({ id: 'arden_outer', name: '아덴 외성 대도시', zone: null, short: '아덴 외성' }),
+  /* 2026-12-28 — 아덴 외성 거점: ② 성문 언덕길 성문 경비병 대화로 열리면 [이동] → 2막 페이지 */
+  Object.freeze({ id: 'arden_outer', name: '아덴 외성 대도시', zone: null, short: '아덴 외성', page: 'act2_arden.html', url: './act2_arden.html', road: 'gate_hill_road' }),
   Object.freeze({ id: 'arden_inner', name: '아덴 내성 (성채)', zone: null, short: '아덴 내성' })
 ]);
+
+/** PR #901 예약 이동 포탈 좌표 정합(2026-12-28) — act1_world_router.ROAD_WAYPOINT_RESERVED ·
+ *  act1_arden_road_darkengine.WAYPOINTS_RESERVED 와 1:1 (고대 순례 표식 36.0/−3.596 · 성문 경비초소 등불 표식 148.0/−6.13).
+ *  길(노을 가도·성문 언덕길)의 이동 포탈 자리 — 아직 실포탈은 아니고 좌표 계약만 유지한다. */
+export const ROAD_WAYPOINT_RESERVED = Object.freeze({
+  sunset_road: Object.freeze({ id: 'sunset_road_waypoint', x: 36.0, z: -3.596, side: 'road-north-side', reserved: true }),
+  gate_hill_road: Object.freeze({ id: 'gate_hill_road_waypoint', x: 148.0, z: -6.13, side: 'road-north-side', reserved: true })
+});
 
 const LOCK_SVG = '<svg class="a1-wp-lockico" viewBox="0 0 16 16" aria-hidden="true"><rect x="3.2" y="7" width="9.6" height="7.2" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.4 7V5.3a2.6 2.6 0 0 1 5.2 0V7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="8" cy="10.5" r="1.1" fill="currentColor"/></svg>';
 
@@ -95,7 +104,7 @@ export function createWaypointUI(opts = {}) {
     for (let i = 0; i < WAYPOINT_DEFS.length; i++) {
       const def = WAYPOINT_DEFS[i];
       const rs = rowState(def);
-      rows.push({ id: def.id, name: def.name, state: rs, discovered: isDiscovered(def.id), current: def.id === st.current });
+      rows.push({ id: def.id, name: def.name, state: rs, discovered: isDiscovered(def.id), current: def.id === st.current, page: def.page || null });
     }
     return {
       open: st.open, current: st.current, discovered: Object.assign({}, st.discovered), rows: rows,

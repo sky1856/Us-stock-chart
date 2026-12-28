@@ -1085,10 +1085,13 @@ export function mountHudV3(root, callbacks, options) {
       if (ic) { var isz = Math.max(10, Math.round((bi === 0 ? m.hpH : m.mpH) * 0.86)); ic.style.width = isz + 'px'; ic.style.height = isz + 'px'; }
     });
 
-    /* ① 오른쪽 — #54 《등불의 가호》 원형 링 (HP/MP 바 끝에서 ~14px · 팝오버는 링 아래) */
+    /* ① 오른쪽 — #54 《등불의 가호》 원형 링 (HP/MP 바 끝에서 ~14px · 팝오버는 링 아래)
+     *  2026-12-28 — 🐾 강아지 배지(48px · 바 끝 +14px)가 보이면 가호 링은 그 오른쪽으로 비켜 앉는다(겹침 0). */
     if (els.buff) {
       var bsz = m.buffSize;
-      var bl = Math.round(m.stLeft + m.lvD - 3 + m.barW + m.buffGap);
+      var dkBadgeOn = false;
+      try { var dkEl = document.getElementById('dkBadge'); dkBadgeOn = !!(dkEl && !dkEl.classList.contains('dk-hidden')); } catch (eDk) {}
+      var bl = Math.round(m.stLeft + m.lvD - 3 + m.barW + m.buffGap + (dkBadgeOn ? 48 + 10 : 0));
       var bt = Math.round(m.stTop + (m.lvD - bsz) / 2);
       m.buffLeft = bl; m.buffTop = bt; m.buffSize = bsz;
       els.buff.style.left = bl + 'px'; els.buff.style.top = bt + 'px';

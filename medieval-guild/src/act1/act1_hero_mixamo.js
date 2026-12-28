@@ -27,7 +27,7 @@
     var BASE = opts.basePath || './';
 
     var rig = {
-      version: '12.1.0-act1', ready: false, error: null, diag: [],
+      version: '12.2.0-act1', ready: false, error: null, diag: [],
       group: new THREE.Group(), clipNames: [], built: false
     };
     rig.group.name = 'Act1HeroMixamo';
@@ -62,6 +62,7 @@
      *  저속·실내(기본 2.04 m/s → Mx_Walk ×1.457)는 Walk, 2.6 m/s 이상(야외 기본 3.4 m/s → Mx_Run ×0.907)은 Run.
      *  ※ 이전에는 항상 Mx_Walk ×1.3(발 속도 1.82 m/s)으로 4.2~5.67 m/s를 이동해 비율 2.3~3.1배 = "스케이트보드" 원인. */
     const GAIT = {
+      idleClip: 'Mx_Idle',   /* 2026-12-28 — 타 직업 팩(act1_class_motion.js)이 setGaitPack() 으로 갈아끼운다. 전사 기본값은 그대로 Mx_* */
       walk: { clip: 'Mx_Walk', natSpeed: 1.40, minScale: 0.25, maxScale: 1.90 },
       run: { clip: 'Mx_Run', natSpeed: 3.75, minScale: 0.60, maxScale: 1.90 },
       runEnterSpeed: 2.6, runExitSpeed: 2.3, idleSpeed: 0.15
@@ -654,6 +655,16 @@
     diag('기사 맘토 등 프로브 ' + list.length + '개 · 다리 프로브 ' + lower.length + '개');
   }
 
+  /* 2026-12-28 — 타 직업 Mixamo 팩(act1_class_motion.js) 클립도 전사 Mx_* 와 같은 망토 바람 분류로 반영 */
+  const CAPE_KIND = {
+    Ax_Walk: 'walk', Mg_Walk: 'walk', Rg_Walk: 'walk', Gs_Walk: 'walk', Ax_Aim_Walk: 'walk',
+    Ax_Run: 'run', Mg_Run: 'run', Mg_Sprint: 'run', Rg_Run: 'run', Gs_Run: 'run',
+    Ax_Aim_Recoil: 'light', Ax_Draw_Arrow: 'light', Mg_1H_Attack1: 'light', Mg_1H_Attack2: 'light', Rg_Dagger_Stab: 'light', Rg_Reverse_Stab: 'light',
+    Gs_Slash_1: 'light', Gs_Slash_2: 'light', Gs_Slash_3: 'light',
+    Mg_2H_Attack1: 'heavy', Mg_Area01: 'heavy', Mg_Area02: 'heavy', Gs_Spin_Attack: 'heavy', Gs_Jump_Attack: 'heavy',
+    Ax_Impact: 'impact', Mg_Impact: 'impact', Gs_Impact: 'impact', Rg_Dodge_Back: 'impact',
+    Ax_Death_Back: 'death', Mg_Death: 'death', Gs_Death: 'death'
+  };
   function updateCape(dt) {
     if (!capeBone || !capeInvRest || !capeOuterMesh) return;
     dt = Math.max(1 / 240, Math.min(0.05, dt || 0.016));
@@ -681,16 +692,17 @@
     const clipObj = clips.get(currentClipName);
     const dur = clipObj ? Math.max(0.2, clipObj.duration) : 1.3;
     const nm = currentClipName;
+    const nmk = CAPE_KIND[nm.split('@')[0]] || '';
     const at = (currentAction && currentAction.time) || 0;
     let speedTarget = 0.14, gaitP = 0, gaitS = 0, rippleTarget = 0.006;
     if (!restMode) {
-      if (nm === 'Mx_Walk' || nm === 'Walk_Loop' || nm === 'Walk_Formal_Loop') { speedTarget = 0.54; gaitP = 0.030; gaitS = 0.035; rippleTarget = 0.020; }
-      else if (nm === 'Mx_Run' || nm === 'Sprint_Loop') { speedTarget = 1.00; gaitP = 0.022; gaitS = 0.028; rippleTarget = 0.055; }   // v10: Mixamo 질주 — 망토 ~42° 어깨 밀착
+      if (nm === 'Mx_Walk' || nm === 'Walk_Loop' || nm === 'Walk_Formal_Loop' || nmk === 'walk') { speedTarget = 0.54; gaitP = 0.030; gaitS = 0.035; rippleTarget = 0.020; }
+      else if (nm === 'Mx_Run' || nm === 'Sprint_Loop' || nmk === 'run') { speedTarget = 1.00; gaitP = 0.022; gaitS = 0.028; rippleTarget = 0.055; }   // v10: Mixamo 질주 — 망토 ~42° 어깨 밀착
       else if (nm === 'Jog_Fwd_Loop') { speedTarget = 0.72; gaitP = 0.026; gaitS = 0.030; rippleTarget = 0.034; }
-      else if (nm === 'Mx_Slash_Down' || nm === 'Mx_Slash_Cross' || nm === 'Sword_Attack') { speedTarget = 0.34; rippleTarget = 0.022; }
-      else if (nm === 'Mx_Slash_Power' || nm === 'Mx_Slash_Combo' || nm === 'Mx_Attack_High' || nm === 'Mx_Attack_Low') { speedTarget = 0.44; rippleTarget = 0.030; }   // v11: 강공격·연속 베기 — 망토 ~18°
-      else if (nm === 'Mx_Impact' || nm === 'Mx_Block_Idle' || nm === 'Mx_Impact_Blocked' || nm === 'Mx_Impact_Head' || nm === 'Mx_Cast_Spell' || nm === 'Mx_Block_Enter' || nm === 'Mx_Block_Exit') { speedTarget = 0.20; rippleTarget = 0.010; }
-      else if (nm === 'Mx_Death_Back') { speedTarget = 0.16; rippleTarget = 0.008; }   // v11: 뒤로 사망 — 망토 정지에 가깝게
+      else if (nm === 'Mx_Slash_Down' || nm === 'Mx_Slash_Cross' || nm === 'Sword_Attack' || nmk === 'light') { speedTarget = 0.34; rippleTarget = 0.022; }
+      else if (nm === 'Mx_Slash_Power' || nm === 'Mx_Slash_Combo' || nm === 'Mx_Attack_High' || nm === 'Mx_Attack_Low' || nmk === 'heavy') { speedTarget = 0.44; rippleTarget = 0.030; }   // v11: 강공격·연속 베기 — 망토 ~18°
+      else if (nm === 'Mx_Impact' || nm === 'Mx_Block_Idle' || nm === 'Mx_Impact_Blocked' || nm === 'Mx_Impact_Head' || nm === 'Mx_Cast_Spell' || nm === 'Mx_Block_Enter' || nm === 'Mx_Block_Exit' || nmk === 'impact') { speedTarget = 0.20; rippleTarget = 0.010; }
+      else if (nm === 'Mx_Death_Back' || nmk === 'death') { speedTarget = 0.16; rippleTarget = 0.008; }   // v11: 뒤로 사망 — 망토 정지에 가깝게
     }
     capeSim.speed += (speedTarget - capeSim.speed) * Math.min(1, dt * 5.0);
     capeSim.ripple += (rippleTarget - capeSim.ripple) * Math.min(1, dt * 4.0);
@@ -2120,7 +2132,8 @@
     /* ══════════════════════════════════════════════════════════════════════
      * 리그 구동 — 클립 전환 · 업데이트 · 마운트 (viewer-apose 재생 루프 이식)
      * ══════════════════════════════════════════════════════════════════════ */
-    const HOLD_CLIPS = { 'Mx_Death_Back': 1, 'Death01': 1 };
+    /* 타 직업 Mixamo 팩 사망 클립도 마지막 프레임 유지(2026-12-28 · act1_class_motion.js) */
+    const HOLD_CLIPS = { 'Mx_Death_Back': 1, 'Death01': 1, 'Ax_Death_Back': 1, 'Mg_Death': 1, 'Gs_Death': 1 };
     function playClipBase(name, o) {
       o = o || {};
       if (!mixer || !clips.has(name)) return false;
@@ -2180,7 +2193,7 @@
     /* 속도(m/s) → 걷기/달리기 클립 + timeScale 동기화. 반환값은 검증용 스냅샷(비율 = speed ÷ (natSpeed × timeScale)). */
     function gaitSnap(o) {
       const r3 = (v) => Math.round(v * 1000) / 1000;
-      if (o.idle) return { clip: 'Mx_Idle', speed: r3(o.speed), natSpeed: 0, timeScale: 1, rawScale: 0, ratio: 1, run: false, clamped: false, mounted: !!o.mounted };
+      if (o.idle) return { clip: GAIT.idleClip || 'Mx_Idle', speed: r3(o.speed), natSpeed: 0, timeScale: 1, rawScale: 0, ratio: 1, run: false, clamped: false, mounted: !!o.mounted };
       const spec = o.spec;
       return {
         clip: spec.clip, speed: r3(o.speed), natSpeed: spec.natSpeed, timeScale: r3(o.ts), rawScale: r3(o.raw),
@@ -2193,7 +2206,7 @@
       const sp = Number.isFinite(speed) ? Math.max(0, speed) : 0;
       if (sp < GAIT.idleSpeed) {
         gaitState = gaitSnap({ idle: true, speed: sp, mounted: o.mounted });
-        rig.setBase('Mx_Idle', 1);
+        rig.setBase(GAIT.idleClip || 'Mx_Idle', 1);
         return gaitState;
       }
       const run = (o.run != null) ? !!o.run : (gaitState.run ? sp >= GAIT.runExitSpeed : sp >= GAIT.runEnterSpeed);
@@ -2204,6 +2217,23 @@
       rig.setBase(spec.clip, ts);
       return gaitState;
     };
+    /* 2026-12-28 — 직업별 걷기·달리기 클립/자연 속도 교체(act1_class_motion.js 전용). 인자 없이 부르면 전사 기본값 복원. */
+    const GAIT_DEFAULT = { idleClip: 'Mx_Idle', walk: { clip: 'Mx_Walk', natSpeed: 1.40, minScale: 0.25, maxScale: 1.90 }, run: { clip: 'Mx_Run', natSpeed: 3.75, minScale: 0.60, maxScale: 1.90 }, runEnterSpeed: 2.6, runExitSpeed: 2.3, idleSpeed: 0.15 };
+    rig.setGaitPack = function (g) {
+      g = g || GAIT_DEFAULT;
+      GAIT.idleClip = g.idleClip || 'Mx_Idle';
+      ['walk', 'run'].forEach(function (k) {
+        var s = g[k]; if (!s) return;
+        if (s.clip) GAIT[k].clip = s.clip;
+        if (Number.isFinite(s.natSpeed)) GAIT[k].natSpeed = s.natSpeed;
+        if (Number.isFinite(s.minScale)) GAIT[k].minScale = s.minScale;
+        if (Number.isFinite(s.maxScale)) GAIT[k].maxScale = s.maxScale;
+      });
+      if (Number.isFinite(g.runEnterSpeed)) GAIT.runEnterSpeed = g.runEnterSpeed;
+      if (Number.isFinite(g.runExitSpeed)) GAIT.runExitSpeed = g.runExitSpeed;
+      if (Number.isFinite(g.idleSpeed)) GAIT.idleSpeed = g.idleSpeed;
+      return { idleClip: GAIT.idleClip, walk: { clip: GAIT.walk.clip, natSpeed: GAIT.walk.natSpeed, maxScale: GAIT.walk.maxScale }, run: { clip: GAIT.run.clip, natSpeed: GAIT.run.natSpeed, maxScale: GAIT.run.maxScale } };
+    };
     rig.gaitInfo = function () { return gaitState; };
     rig.actionTimeScale = function () { return currentAction ? Math.round(currentAction.timeScale * 1000) / 1000 : null; };
     rig.releaseOneShot = function () {
@@ -2213,6 +2243,20 @@
     };
     rig.isOneShot = function () { return !!oneShotName; };
     rig.clip = function () { return currentClipName; };
+    /* 2026-12-28 — 타 직업 Mixamo 팩(궁수·마법사·도적·양손 대검 · act1_class_motion.js) 클립 주입 API.
+     *  클립은 팩 고유 이름(Ax_/Mg_/Rg_/Gs_ · 구간 트림본은 '클립@t00-000')으로 같은 clips 맵에 등록한다.
+     *  의미 이름(Mx_*) → 실제 클립 이름 번역·보행 동기화·팩 전환은 act1_class_motion.js 가 맡는다. */
+    rig.injectClips = function (list) {
+      if (!list || !list.length) return 0;
+      var added = 0;
+      for (var i = 0; i < list.length; i++) {
+        var c = list[i];
+        if (c && c.name && !clips.has(c.name)) { clips.set(c.name, c); added++; }
+      }
+      rig.clipNames = Array.from(clips.keys());
+      diag('clip-inject: +' + added + ' / ' + clips.size);
+      return added;
+    };
 
     /* ---- 8) 2026-12-27: 오두막 침대 기상 — 관절별 절차 포즈 오버레이 ----------------------------------
      *  박지훈 님 "침대에서 일어날때 자연스럽게 일어나야지" · "나무작대기처럼 일어나네"
@@ -2551,5 +2595,5 @@
     return rig;
   }
 
-  window.Act1HeroMixamo = { VERSION: '12.1.0-act1', create: createRig };
+  window.Act1HeroMixamo = { VERSION: '12.2.0-act1', create: createRig };
 })();

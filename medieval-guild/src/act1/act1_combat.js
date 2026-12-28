@@ -296,6 +296,7 @@
     rogue: { heavy: './assets/skills/rogue_slam.png', skill1: './assets/skills/rogue_shadow.png', skill2: './assets/skills/poison_dagger.png' },
     ranger: { heavy: './assets/skills/ranger_slam.png', skill1: './assets/skills/ranger_pierce.png', skill2: './assets/skills/multishot.png' }
   };
+  A1.classMotionState = function () { return (window.Act1ClassMotion && typeof window.Act1ClassMotion.state === 'function') ? window.Act1ClassMotion.state() : null; };
   A1.classSkillIcons = function () { return CLASS_SKILL_ICONS[S.classId] || CLASS_SKILL_ICONS.warrior; };
   /* ── 스킬 패널(우상단 3번째 책 메달리온 = 스킬, 2026-12-28 확정) 데이터 — 현재 직업·장착 스킬 목록 ── */
   function skillPanelInfo() {
@@ -2923,7 +2924,9 @@
     secretChest: '숨은 보물상자 열기',
     innHearth: '벽난로 앞에서 요리하기',
     cookHearth: '벽난로 앞에서 요리하기',
-    waypoint: '이동 포탈 열기'
+    waypoint: '이동 포탈 열기',
+    /* 2026-12-28 — 1→2막 연결: ② 성문 언덕길 아덴 외성 성문 경비병 (act1_arden_road_darkengine.ARDEN_GATE_LINK) */
+    ardenGate: '성문 경비병과 대화'
   };
   var lastInteractKey = '@';
   function outdoorTarget() {
@@ -2959,6 +2962,7 @@
     if (key === 'goddess') return '가호';
     if (key === 'portal') return '이동';
     if (key === 'waypoint') return '이동';
+    if (key === 'ardenGate') return '대화';
     if (key === 'exit' || key === 'chiefDoorOut' || key === 'chiefExit' || key === 'innExit' || key === 'wellLadder' || key === 'wellStairs') return '나가기';
     if (key === 'cabin' || key === 'chiefDoor' || key === 'innDoor' || key === 'well' || key === 'innHatch') return '들어가기';
     if (key === 'chest' || key === 'door' || key === 'wellChest' || key === 'wellIronDoor' || key === 'forge') return '열기';
@@ -3395,6 +3399,16 @@
       onReady: function (r) { onHeroReady(r); }
     });
     player.heroRig = rig;
+    /* 2026-12-28 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 배선. 의미 이름(Mx_*)은 그대로 두고
+     *  act1_class_motion.js 가 현재 직업/무기에 맞는 팩을 불러와 번역·보폭 동기화한다(전사는 기존 경로 그대로). */
+    if (window.Act1ClassMotion && typeof window.Act1ClassMotion.attach === 'function') {
+      try {
+        window.Act1ClassMotion.attach(rig, {
+          getClassId: function () { return S.classId; },
+          getWeaponSpd: function () { var r = weaponRuleNow(); return (r && r.spd) || ''; }
+        });
+      } catch (e) { A1._classMotionError = String((e && e.message) || e); }
+    }
     syncHeroEquipment();   // 초기 장비(천옷 1벌만 · 나머지 빈 슬롯)를 3D 리그에 그대로 반영
     rig.group.visible = false;   // 준비 전에는 빈 그룹
     player.group.add(rig.group);
@@ -3475,6 +3489,7 @@
     st.error = st.error || rig.error || null;
     st.peaceful = heroPeaceful();
     /* 2026-12-27 보폭 동기화 검증 스냅샷 — 의도 속도(m/s) · 실측 이동 속도(m/s) · 클립/ timeScale / 비율 */
+    st.classMotion = (window.Act1ClassMotion && typeof window.Act1ClassMotion.state === 'function') ? window.Act1ClassMotion.state() : null;
     st.moveSpeed = {
       speed: Math.round((S.speed || 0) * 1000) / 1000,
       intended: Math.round((player.moveSpeedIntent || 0) * 100) / 100,
@@ -4917,7 +4932,7 @@
   /* ------------------------------------------------------ 상호작용 라우팅 */
   function doInteract() {
     if (typeof WPS !== 'undefined' && WPS.open) { closeWaypointUI(); return; }
-    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open || CHIEF_MEET.active) return;
+    if (S.dead || FLASH.active || A1.bagOpen || LETTER_POP.open || WAKE.active || CHEST_CINE.active || NPC_TALK.open || SKILLBOOK_POP.open || RELIC_POP.open || NOTE_POP.open || ORDER_POP.open || CHIEF_MEET.active || A1.ardenGateOpen) return;
     if (isNewZoneMode(A1.mode)) { zoneInteract(); return; }
     if (A1.mode === 'indoor') {
       var tgt = WORLD.indoorTarget(player.x, player.z, INDOOR_STATE.chestDone);
@@ -5004,6 +5019,11 @@
       /* #65 이동 포탈 창이 열려 있으면 Esc · Enter · E 로 닫기만 한다 */
       if (WPS.open) {
         if (e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat)) { closeWaypointUI(); e.preventDefault(); }
+        return;
+      }
+      /* 2026-12-28 — 성문 경비병 대화(1→2막 연결)가 열려 있으면 Esc · Enter · E 로 닫기만 */
+      if (A1.ardenGateOpen) {
+        if (e.code === 'Escape' || e.code === 'Enter' || (e.code === 'KeyE' && !e.repeat)) { ardenGateClose(); e.preventDefault(); }
         return;
       }
       keys[e.code] = true;
@@ -6454,7 +6474,7 @@
       goddess: { awakened: !!(S.goddess && S.goddess.awakened), buffUntil: (S.goddess && S.goddess.buffUntil) || 0 },
       q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, pillarNotice: !!S.pillarNotice, act1Done: !!S.act1Done,
       storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null,
-      waypoints: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
+      waypoints: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower, ardenOuter: !!WPS.ardenOuter },
       equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
       stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
       respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
@@ -6538,7 +6558,7 @@
     S.bossReward = p.bossReward || null;
     if (S.bossReward && S.bossReward.claimed) { EXT.east.bossIntroDone = true; EXT.east.bossDefeated = true; }
     if (p.waypoints) {
-      WPS.discovered.village = !!p.waypoints.village; WPS.discovered.watchtower = !!p.waypoints.watchtower;
+      WPS.discovered.village = !!p.waypoints.village; WPS.discovered.watchtower = !!p.waypoints.watchtower; WPS.ardenOuter = !!p.waypoints.ardenOuter;
       if (WPS.portals.village) { try { WPS.portals.village.setAwake(!!WPS.discovered.village, true); } catch (e) {} }
       if (WPS.portals.watchtower) { try { WPS.portals.watchtower.setAwake(!!WPS.discovered.watchtower, true); } catch (e2) {} }
     }
@@ -8306,6 +8326,7 @@
   var WPS = {
     mod: null, loading: false, error: null,
     discovered: { village: false, watchtower: false },
+    ardenOuter: false,          /* 2026-12-28 — 성문 경비병 대화 후 아덴 외성(act2_arden.html) 거점 열림 */
     portals: { village: null, watchtower: null },
     inside: { village: false, watchtower: false },
     ui: null, uiLoading: false, uiError: null,
@@ -8318,14 +8339,18 @@
     import('./act1_waypoint_darkengine.js?v=1').then(function (M) { WPS.loading = false; WPS.mod = M; WPS.error = null; })
       .catch(function (e) { WPS.loading = false; WPS.error = String((e && e.message) || e); });
   }
+  /* 이동 포탈 UI 에 넘기는 발견 상태 — 기존 {village,watchtower} 계약 유지 + 아덴 외성(2막 페이지) 거점 */
+  function waypointDiscovered() {
+    return { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower, arden_outer: !!WPS.ardenOuter };
+  }
   function ensureWaypointUI() {
     if (WPS.ui || WPS.uiLoading) return WPS.ui;
     if (typeof document === 'undefined' || !el('a1WaypointUI')) return null;
     WPS.uiLoading = true;
-    import('./act1_waypoint_ui.js?v=1').then(function (M) {
+    import('./act1_waypoint_ui.js?v=2').then(function (M) {
       WPS.uiLoading = false; WPS.uiError = null;
       WPS.ui = M.createWaypointUI({ onTravel: waypointTravel, onClose: waypointUiClosed });
-      if (WPS.open) WPS.ui.open({ current: WPS.current, discovered: WPS.discovered });
+      if (WPS.open) WPS.ui.open({ current: WPS.current, discovered: waypointDiscovered() });
     }).catch(function (e) { WPS.uiLoading = false; WPS.uiError = String((e && e.message) || e); });
     return WPS.ui;
   }
@@ -8377,7 +8402,7 @@
     if (!WPS.discovered[wid]) waypointAwaken(wid, false);
     WPS.open = true; WPS.current = cur; WPS.opens++;
     ensureWaypointUI();
-    if (WPS.ui) { try { WPS.ui.open({ current: cur, discovered: WPS.discovered }); } catch (e) { WPS.uiError = String((e && e.message) || e); } }
+    if (WPS.ui) { try { WPS.ui.open({ current: cur, discovered: waypointDiscovered() }); } catch (e) { WPS.uiError = String((e && e.message) || e); } }
     sfx('ui');
     lastInteractKey = '@';
     try { setInteract(null); } catch (e2) {}
@@ -8403,6 +8428,15 @@
     if (WPS.open) { WPS.open = false; lastInteractKey = '@'; waypointRefreshInteract(); }
   }
   function waypointTravel(id) {
+    /* 2026-12-28 — 아덴 외성 거점(성문 경비병 대화로 열림) → 2막 act2_arden.html 로 이동 */
+    if (id === 'arden_outer') {
+      if (!WPS.ardenOuter) return false;
+      WPS.open = false;
+      if (WPS.ui) { try { WPS.ui.close(); } catch (e0) {} }
+      lastInteractKey = '@';
+      WPS.travels++; WPS.lastTravel = { id: id, from: waypointCurrentId(), at: nowMs() };
+      return ardenGateNavigate('waypoint');
+    }
     if (!WAYPOINT_SPOTS[id] || !WPS.discovered[id]) return false;
     var cur = waypointCurrentId();
     if (id === cur) return false;
@@ -8769,13 +8803,14 @@
     var list = [];
     for (var i = 0; i < defs.length; i++) {
       var d = defs[i];
-      list.push({ id: d.id, name: d.name, discovered: !!WPS.discovered[d.id], state: d.id === cur ? 'current' : (WPS.discovered[d.id] ? 'go' : 'locked') });
+      list.push({ id: d.id, name: d.name, discovered: d.id === 'arden_outer' ? !!WPS.ardenOuter : !!WPS.discovered[d.id], state: d.id === cur ? 'current' : ((d.id === 'arden_outer' ? !!WPS.ardenOuter : !!WPS.discovered[d.id]) ? 'go' : 'locked') });
     }
     var pv = WPS.portals.village, pt = WPS.portals.watchtower;
     return {
       loaded: !!WPS.mod, loading: !!WPS.loading, error: WPS.error, uiReady: !!WPS.ui, uiError: WPS.uiError,
       open: WPS.open, current: cur, opens: WPS.opens, awakens: WPS.awakens, travels: WPS.travels, lastTravel: WPS.lastTravel, lastAwaken: WPS.lastAwaken,
       discovered: { village: !!WPS.discovered.village, watchtower: !!WPS.discovered.watchtower },
+      ardenOuter: !!WPS.ardenOuter,
       spots: WAYPOINT_SPOTS, inside: { village: !!WPS.inside.village, watchtower: !!WPS.inside.watchtower },
       portals: {
         village: pv ? Object.assign({ inScene: !!(pv.group && pv.group.parent) }, pv.getState()) : null,
@@ -8789,11 +8824,76 @@
   A1.waypointTravel = waypointTravel;
   A1.waypointAwaken = function (id, silent) { return waypointAwaken(id, !!silent); };
   A1.waypointDebugReset = function () {
-    WPS.discovered.village = false; WPS.discovered.watchtower = false;
+    WPS.discovered.village = false; WPS.discovered.watchtower = false; WPS.ardenOuter = false;
     for (var k in WPS.portals) if (WPS.portals[k]) { try { WPS.portals[k].setAwake(false, true); } catch (e) {} }
     WPS.inside.village = false; WPS.inside.watchtower = false;
     return true;
   };
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 1→2막 연결 — ② 성문 언덕길 아덴 외성 성문 경비병 대화 → [아덴 외성 구경하기 →] → act2_arden.html
+   *   · 단일 기준표: act1_arden_road_darkengine.ARDEN_GATE_LINK (좌표 · 대사 · 버튼 이름 · 페이지 URL)
+   *   · PR #901 잠금 대사 유지: 정찰대장 토벌 전에는 「경비병이 통행을 통제한다 · 2막 개방 예정」 + [아덴 외성 구경하기 →],
+   *     정찰대장 토벌(quest[8].done) 후에는 성문 개방 대사 + [아덴 외성으로 들어가기 →] — 둘 다 같은 2막 페이지로 간다.
+   *   · 대화를 마치면 아덴 외성 이동 포탈 거점이 열려(waypointDiscovered) 마을·망루 「이동 포탈」 창에서도 [이동] 가능.
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var ARDEN_GATE = { open: false, mod: null, loading: false, error: null, navigations: 0, lastNav: null, opens: 0, closes: 0 };
+  function ardenGateSpec() { return (EXT.roadMod && EXT.roadMod.ARDEN_GATE_LINK) || null; }
+  function ardenGateQuestOpen() { return !!(S.quest && S.quest[8] && S.quest[8].done); }
+  function ardenGateUrl() { var sp = ardenGateSpec(); return (sp && sp.url) || './act2_arden.html'; }
+  function ardenGateNavigate(via) {
+    ARDEN_GATE.navigations++; ARDEN_GATE.lastNav = { via: via || 'gate', url: ardenGateUrl(), at: nowMs() };
+    WPS.ardenOuter = true;                 /* 아덴 외성 거점 열림 → 이동 포탈 창 [이동] */
+    try { if (A1.saveNow) A1.saveNow(); } catch (e) {}
+    try { setTravelFade(true, 240); } catch (e2) {}
+    setTimeout(function () { try { location.href = ardenGateUrl(); } catch (e3) {} }, 260);
+    return true;
+  }
+  function ardenGateClosedByUi() {
+    if (!ARDEN_GATE.open) return;
+    ARDEN_GATE.open = false; A1.ardenGateOpen = false; ARDEN_GATE.closes++; lastInteractKey = '@';
+  }
+  function ardenGateClose() {
+    if (ARDEN_GATE.mod && ARDEN_GATE.mod.close) { try { ARDEN_GATE.mod.close(); } catch (e) {} }
+    ardenGateClosedByUi();
+  }
+  function openArdenGateDialog() {
+    if (ARDEN_GATE.open) return true;
+    if (S.dead || FLASH.active || A1.bagOpen || NPC_TALK.open || WPS.open || CHIEF_MEET.active) return false;
+    var ready = function (mod) {
+      ARDEN_GATE.mod = mod;
+      ARDEN_GATE.open = true; A1.ardenGateOpen = true; ARDEN_GATE.opens++;
+      /* 대화 중에는 하단 프롬프트·tAct 문구를 가린다 (NPC 대화창과 동일) */
+      try { setInteract(null); } catch (e0) {}
+      var pr0 = el('a1Prompt'); if (pr0) pr0.classList.add('a1-hidden');
+      var hg = hudApi(); if (hg) hg.setInteract(false, '');
+      mod.open({ open: ardenGateQuestOpen() });
+      try { sfx('ui'); } catch (e) {}
+      lastInteractKey = '';
+    };
+    if (ARDEN_GATE.mod) { ready(ARDEN_GATE.mod); return true; }
+    if (ARDEN_GATE.loading) return true;
+    ARDEN_GATE.loading = true;
+    import('./act1_arden_gate.js?v=1').then(function (M) {
+      ARDEN_GATE.loading = false; ARDEN_GATE.error = null;
+      if (!ARDEN_GATE.mod) ARDEN_GATE.mod = M.createArdenGate({ getSpec: ardenGateSpec, onGo: function (isOpen) { ardenGateNavigate(isOpen ? 'gate_open' : 'gate_visit'); }, onClose: ardenGateClosedByUi });
+      ready(ARDEN_GATE.mod);
+    }).catch(function (e) { ARDEN_GATE.loading = false; ARDEN_GATE.error = String(e && e.message || e); });
+    return true;
+  }
+  A1.ardenGateState = function () {
+    var sp = ardenGateSpec();
+    return {
+      open: !!ARDEN_GATE.open, opens: ARDEN_GATE.opens, closes: ARDEN_GATE.closes,
+      navigations: ARDEN_GATE.navigations, lastNav: ARDEN_GATE.lastNav, error: ARDEN_GATE.error,
+      questOpen: ardenGateQuestOpen(), waypointUnlocked: !!WPS.ardenOuter, url: ardenGateUrl(),
+      guard: sp && sp.guard ? { x: sp.guard.x, z: sp.guard.z, radius: sp.guard.radius, name: sp.guard.name } : null,
+      ui: ARDEN_GATE.mod && ARDEN_GATE.mod.state ? ARDEN_GATE.mod.state() : null
+    };
+  };
+  A1.ardenGateOpenDialog = function () { return openArdenGateDialog(); };
+  A1.ardenGateClose = function () { return ardenGateClose(); };
+  A1.ardenGateGo = function () { return ardenGateNavigate('qa'); };
 
   /* ══════════════════════════════════════════════════════════════════════════
    * 2026-12-26 1막 본편 완전 개통 — 촌장님.glb + 우물/여관 지하 비밀 수로 + 사냥터·던전 직통 연결
@@ -8990,7 +9090,7 @@
   function ensureRouter() {
     if (EXT.router || EXT.routerLoading) return;
     EXT.routerLoading = true;
-    import('./act1_world_router.js?v=3').then(function (R) {
+    import('./act1_world_router.js?v=4').then(function (R) {
       EXT.routerMod = R;
       EXT.router = R.createWorldRouter({ hooks: ROUTER_HOOKS, initialZone: 'village', initialSpawn: 'default' });
       EXT.routerLoading = false; EXT.routerError = null;
@@ -9074,7 +9174,7 @@
     EXT.road.loading = true;
     /* r169 렌더러·컨텍스트를 사냥터 씬과 공유한다(#a1East3D 안 WebGL 컨텍스트 하나) — 먼저 사냥터 씬을 보장 */
     EXT.road.pendingPromise = ensureEastScene().catch(function () { return false; }).then(function () {
-      return import('./act1_arden_road_darkengine.js?v=1');
+      return import('./act1_arden_road_darkengine.js?v=2');
     }).then(function (RM) {
       EXT.roadMod = RM;
       var container = el('a1East3D');
@@ -10033,6 +10133,13 @@
       }
       return null;
     }
+    if (A1.mode === 'road') {
+      /* 2026-12-28 — ② 성문 언덕길 아덴 외성 성문 경비병 → [아덴 외성 구경하기 →] (act2_arden.html) */
+      if (ARDEN_GATE.open) return null;   /* 대화창 열림 동안 프롬프트 숨김 유지 */
+      var agl = (EXT.roadMod && EXT.roadMod.ARDEN_GATE_LINK) || null;
+      if (EXT.zoneId === 'gate_hill_road' && agl && agl.guard && dist(px, pz, agl.guard.x, agl.guard.z) < agl.guard.radius) return 'ardenGate';
+      return null;
+    }
     if (A1.mode === 'dungeon') {
       var dzp = dungeonPortalNow();
       if (dzp && dist(px, pz, dzp.x, dzp.z) < (dzp.radius || 1.5) + 0.45) return 'dungeonPortal';
@@ -10062,6 +10169,7 @@
     if (tgt === 'dungeonExit') { resetDungeon(EXT.zoneId, 'entrance'); zoneTravel('east_field', DUNGEON_CAVE_KEY[EXT.zoneId] || 'fromVillage', { via: 'entrance' }); return; }
     if (tgt === 'dungeonPortal') { leaveDungeonByPortal(); return; }
     if (tgt === 'waypoint') { openWaypointUI('watchtower'); return; }
+    if (tgt === 'ardenGate') { openArdenGateDialog(); return; }
     if (tgt.indexOf('cave:') === 0) { zoneTravel(tgt.slice(5), 'fromField', { via: 'cave' }); return; }
   }
   function openNotePopup() {
@@ -10184,7 +10292,7 @@
           var nowT = nowMs();
           if (nowT - (EXT.road.gateNoticeAt || 0) > 6000) {
             EXT.road.gateNoticeAt = nowT;
-            toast(icoSvg('lantern') + ' 아덴 외성 성문 — 경비병이 통행을 통제한다 · 성문 너머로 아덴 대도시가 펼쳐진다 (2막 개방 예정)');
+            toast(icoSvg('lantern') + ' 아덴 외성 성문 — 경비병이 통행을 통제한다 · 성문 너머로 아덴 대도시가 펼쳐진다 · E — 경비병과 대화');
           }
         }
       }
