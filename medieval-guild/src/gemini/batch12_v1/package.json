@@ -1,0 +1,9 @@
+{
+  "name": "darksalt-gemini-batch12-v1",
+  "version": "1.6.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node --test qa/test_batch12.mjs"
+  }
+}

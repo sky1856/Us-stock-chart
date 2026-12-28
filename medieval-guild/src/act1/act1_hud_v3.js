@@ -241,6 +241,27 @@ const DROP_ICON =
   '<path d="M6 10.4c.2 1.5 1.1 2.4 2.4 2.6" fill="none" stroke="rgba(224,244,255,.75)" stroke-width="1.1" stroke-linecap="round"/>' +
   '</svg>';
 
+/* ── 퀘스트 스트립(반투명 다크 글래스 + 골드 세공) — 2026-12-28 확정 시안 ──
+ *  · QUEST_MARK_SVG  : 문구 왼쪽 작은 골드 다이아 ◈ (겹선 마름모 + 밝은 속 다이아)
+ *  · QUEST_ORN_SVG   : 오른쪽 끝 세로 헤어라인에 걸친 앤틱 골드 다이아 필리그리(반쪽 마름모 겹선) */
+const QUEST_MARK_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">' +
+  '<defs><linearGradient id="hv3-qmark-g" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0" stop-color="#fff3c4"/><stop offset=".52" stop-color="#e6c47e"/><stop offset="1" stop-color="#b08a45"/>' +
+  '</linearGradient></defs>' +
+  '<path d="M12 1.8 L22.2 12 L12 22.2 L1.8 12 Z" fill="rgba(20,15,9,.30)" stroke="url(#hv3-qmark-g)" stroke-width="1.9" stroke-linejoin="miter"/>' +
+  '<path d="M12 6.6 L17.4 12 L12 17.4 L6.6 12 Z" fill="#ffefb4"/>' +
+  '</svg>';
+const QUEST_ORN_SVG =
+  '<svg viewBox="0 0 18 30" preserveAspectRatio="xMaxYMid meet" aria-hidden="true" focusable="false">' +
+  '<defs><linearGradient id="hv3-qorn-g" x1="0" y1="0" x2="0" y2="1">' +
+    '<stop offset="0" stop-color="#f2d89a" stop-opacity=".55"/><stop offset=".5" stop-color="#ffefc2"/><stop offset="1" stop-color="#f2d89a" stop-opacity=".55"/>' +
+  '</linearGradient></defs>' +
+  '<path d="M17.4 4 L2.6 15 L17.4 26" fill="none" stroke="url(#hv3-qorn-g)" stroke-width="1.35" stroke-linejoin="miter"/>' +
+  '<path d="M17.4 7.8 L9.6 15 L17.4 22.2" fill="none" stroke="#f0d494" stroke-opacity=".58" stroke-width=".9" stroke-linejoin="miter"/>' +
+  '<path d="M17.4 4 L17.4 9.4 M17.4 26 L17.4 20.6" fill="none" stroke="#ffe9b8" stroke-opacity=".8" stroke-width="1.15"/>' +
+  '</svg>';
+
 function lineSvg(inner, cls) {
   return '<svg class="hv3-ic' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true" focusable="false">' + inner + '</svg>';
 }
@@ -307,7 +328,7 @@ const DEFAULT_STATE = {
   mp: 60, maxMp: 60,
   gold: 0,
   expPct: 0,
-  quest: { index: 1, total: 4, title: '촌장님의 편지' },
+  quest: { index: 1, total: 4, title: '촌장님의 편지', done: false },
   potions: { hp: 2, mp: 1 },
   portrait: '',
   interact: false
@@ -468,7 +489,7 @@ export function mountHudV3(root, callbacks, options) {
     mp: DEFAULT_STATE.mp, maxMp: DEFAULT_STATE.maxMp,
     gold: DEFAULT_STATE.gold,
     expPct: DEFAULT_STATE.expPct,
-    quest: { index: DEFAULT_STATE.quest.index, total: DEFAULT_STATE.quest.total, title: DEFAULT_STATE.quest.title },
+    quest: { index: DEFAULT_STATE.quest.index, total: DEFAULT_STATE.quest.total, title: DEFAULT_STATE.quest.title, done: !!DEFAULT_STATE.quest.done },
     potions: { hp: DEFAULT_STATE.potions.hp, mp: DEFAULT_STATE.potions.mp },
     portrait: '', interact: false, interactLabel: '',
     buff: { active: false, remainMs: 0, totalMs: 0, label: '등불의 가호' }, buffPopOpen: false,
@@ -483,7 +504,7 @@ export function mountHudV3(root, callbacks, options) {
     if (ini.maxMp != null) state.maxMp = ini.maxMp;
     if (ini.gold != null) state.gold = ini.gold;
     if (ini.expPct != null) state.expPct = ini.expPct;
-    if (ini.quest) state.quest = { index: ini.quest.index != null ? ini.quest.index : 1, total: ini.quest.total != null ? ini.quest.total : 4, title: ini.quest.title != null ? ini.quest.title : '' };
+    if (ini.quest) state.quest = { index: ini.quest.index != null ? ini.quest.index : 1, total: ini.quest.total != null ? ini.quest.total : 4, title: ini.quest.title != null ? ini.quest.title : '', done: !!ini.quest.done };
     if (ini.potions) state.potions = { hp: ini.potions.hp != null ? ini.potions.hp : 0, mp: ini.potions.mp != null ? ini.potions.mp : 0 };
     if (ini.portrait) state.portrait = String(ini.portrait);
     if (ini.interact) state.interact = !!ini.interact;
@@ -553,8 +574,15 @@ export function mountHudV3(root, callbacks, options) {
       '<button type="button" class="hv3-mbtn" id="a1MenuQuests" data-hv3="skills" aria-label="스킬" title="스킬">' + menuIcon('codex') + '</button>' +
       '<button type="button" class="hv3-mbtn" id="a1MenuSettings" data-hv3="menu" aria-label="메뉴">' + menuIcon('menu') + '</button>' +
     '</div>' +
+    /* 퀘스트 스트립(2026-12-28 확정 시안) — 반투명 스모크 다크 글래스 + 좌측 골드 다이아 ◈
+     *  + 흰색 퀘스트 문구 + 작은 골드 '진행 중'/'완료' 서브 라벨 + 오른쪽 끝 앤틱 골드 세공 헤어라인 */
     '<button type="button" class="hv3-quest" id="a1QuestToggle" data-hv3id="quest" aria-label="퀘스트 추적기">' +
-      '<b id="a1QCnt">1/10</b><span id="a1QCur">오두막의 참나무 상자</span>' +
+      '<span class="hv3-quest__row">' +
+        '<span class="hv3-quest__mark" aria-hidden="true">' + QUEST_MARK_SVG + '</span>' +
+        '<b id="a1QCnt">1/10</b><span class="hv3-quest__title" id="a1QCur">오두막의 참나무 상자</span>' +
+      '</span>' +
+      '<i class="hv3-quest__sub" id="a1QSub">진행 중</i>' +
+      '<span class="hv3-quest__orn" aria-hidden="true">' + QUEST_ORN_SVG + '</span>' +
     '</button>' +
     '<div class="hv3-slots" id="hv3SlotRow" data-hv3id="slots" aria-label="퀵슬롯"></div>' +
     '<svg class="hv3-cluster-ring" id="hv3ClusterRing" aria-hidden="true" focusable="false"></svg>' +
@@ -655,7 +683,7 @@ export function mountHudV3(root, callbacks, options) {
     swTabs: $('hv3SwTabs'), swDetail: $('hv3SwDetail'), swSlots: $('hv3SwSlots'), swNote: $('hv3SwNote'), swHint: $('hv3SwHint'),
     gold: dom.querySelector('[data-hv3id="gold"]'), goldCoin: $('hv3GoldCoin'), goldNum: $('a1Gold'),
     menu: $('a1MiniWrap'), menuBtns: Array.prototype.slice.call(dom.querySelectorAll('.hv3-mbtn')),
-    quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'),
+    quest: $('a1QuestToggle'), qCnt: $('a1QCnt'), qCur: $('a1QCur'), qSub: $('a1QSub'),
     autoHunt: $('hv3AutoHunt'),
     slotRow: $('hv3SlotRow'), slots: [], groups: {}, seps: [],
     ring: $('hv3ClusterRing'),
@@ -917,13 +945,17 @@ export function mountHudV3(root, callbacks, options) {
       m.menuSvg = Math.round(m.menuBtn * 0.60);   /* #63 다크 에스프레소 메달리온 안 앤틱 골드 글리프 */
       m.menuGap = Math.max(4, Math.round(59 * u - m.menuBtn));
       m.menuRight = Math.max(6, Math.round(s.right + 45 * u - m.menuBtn / 2));
+      /* 퀘스트 스트립(2줄 — 문구 + '진행 중' 서브 라벨): 확정 시안 비율 — 높이 ≈ 메달리온 지름×1.6 · 문구 18u · 서브 12u · 왼쪽 페이드 여백 포함 */
       m.questTop = Math.round(s.top + 92 * u);
-      m.questH = Math.round(44 * u);
-      m.questFont = Math.round(19 * u);
-      m.questPadL = Math.round(18 * u);
-      m.questPadR = Math.round(20 * u);
+      m.questH = Math.round(64 * u);
+      m.questFont = Math.round(18 * u);
+      m.questSubFont = Math.max(9, Math.round(12 * u));
+      m.questPadL = Math.round(38 * u);
+      m.questPadR = Math.round(24 * u);
       m.questGap = Math.round(8 * u);
       m.questMinW = Math.round(250 * u);
+      m.questOrnW = Math.round(11 * u);
+      m.questOrnH = Math.round(17 * u);
       m.slotSize = Math.round(41 * u);
       m.slotGap = Math.round(10 * u);
       m.slotsBottom = Math.round(26 * u);
@@ -978,12 +1010,15 @@ export function mountHudV3(root, callbacks, options) {
       m.menuGap = Math.round(4 * k);
       m.menuRight = Math.round(s.right + 6 * k);
       m.questTop = Math.round(s.top + 50 * k);
-      m.questH = Math.round(32 * k);
+      m.questH = Math.round(38 * k);
       m.questFont = Math.round(14 * k);
-      m.questPadL = Math.round(12 * k);
-      m.questPadR = Math.round(14 * k);
-      m.questGap = Math.round(6 * k);
+      m.questSubFont = Math.max(9, Math.round(10 * k));
+      m.questPadL = Math.round(15 * k);
+      m.questPadR = Math.round(12 * k);
+      m.questGap = Math.round(5 * k);
       m.questMinW = 0;
+      m.questOrnW = Math.round(9 * k);
+      m.questOrnH = Math.round(13 * k);
       m.slotSize = Math.round(34 * k);
       m.slotGap = Math.round(6 * k);
       m.slotsBottom = Math.round(8 * k);
@@ -1132,14 +1167,17 @@ export function mountHudV3(root, callbacks, options) {
       els.menuBtns[i].style.width = m.menuBtn + 'px';
       els.menuBtns[i].style.height = m.menuBtn + 'px';
     }
-    /* ③ 아래 — 퀘스트 1줄 스트립 */
+    /* ③ 아래 — 퀘스트 스트립(반투명 다크 글래스 + 골드 세공) */
     els.quest.style.top = m.questTop + 'px';
     els.quest.style.right = m.safe.right + 'px';
     els.quest.style.height = m.questH + 'px';
     els.quest.style.fontSize = m.questFont + 'px';
     els.quest.style.padding = '0 ' + m.questPadR + 'px 0 ' + m.questPadL + 'px';
-    els.quest.style.gap = m.questGap + 'px';
     els.quest.style.minWidth = m.questMinW + 'px';
+    els.quest.style.setProperty('--qgap', m.questGap + 'px');
+    els.quest.style.setProperty('--qsub', m.questSubFont + 'px');
+    els.quest.style.setProperty('--qornw', m.questOrnW + 'px');
+    els.quest.style.setProperty('--qornh', m.questOrnH + 'px');
 
     /* ⑤ 퀵슬롯 — 3그룹 × 2칸(요리 · 비약 · 탐험) + 그룹 사이 앤틱 골드 헤어라인 */
     els.slotRow.style.bottom = (m.safe.bottom + m.slotsBottom) + 'px';
@@ -1329,8 +1367,15 @@ export function mountHudV3(root, callbacks, options) {
     els.txtExp.textContent = 'EXP ' + Math.round(state.expPct) + '%';
   }
   function renderQuest() {
+    var done = !!state.quest.done;
     els.qCnt.textContent = String(state.quest.index) + '/' + String(state.quest.total);
     els.qCur.textContent = String(state.quest.title || '');
+    if (els.qSub) els.qSub.textContent = done ? '완료' : '진행 중';
+    if (els.quest) {
+      els.quest.classList.toggle('is-done', done);
+      els.quest.setAttribute('data-quest-state', done ? 'done' : 'progress');
+      els.quest.setAttribute('aria-label', '퀘스트 추적기 — ' + (done ? '완료' : '진행 중') + ' ' + (state.quest.title || ''));
+    }
   }
   function renderPotions() {
     var hp = $('pCntHp'), mp = $('pCntMp');
@@ -1588,7 +1633,7 @@ export function mountHudV3(root, callbacks, options) {
   }
   function swFind(info, id) {
     if (!info || !id) return null;
-    var pools = [info.classSkills || [], info.auras || []];
+    var pools = [info.classSkills || [], info.auras || [], info.branchCatalog || []];
     for (var p = 0; p < pools.length; p++) for (var i = 0; i < pools[p].length; i++) if (pools[p][i].id === id) return pools[p][i];
     if (info.ult && info.ult.skill && info.ult.skill.id === id) return info.ult.skill;
     if (info.attackKey && info.attackKey.skill && info.attackKey.skill.id === id) return info.attackKey.skill;
@@ -1624,7 +1669,7 @@ export function mountHudV3(root, callbacks, options) {
   }
   function renderSwGrid(info) {
     if (!els.skillList) return;
-    var cards = (swTab === 'aura') ? (info.auras || []) : (info.classSkills || []);
+    var cards = (swTab === 'aura') ? (info.auras || []) : ((swTab === 'branches' && info.branchCatalog) ? info.branchCatalog : (info.classSkills || []));
     if (!cards.length) {
       els.skillList.innerHTML = '<div class="hv3-sw__empty">이 갈래에는 아직 펼쳐진 스킬이 없다.</div>';
       return;
@@ -1637,7 +1682,8 @@ export function mountHudV3(root, callbacks, options) {
       return '<button type="button" class="' + cls + '" data-sw-skill="' + swEsc(sk.id) + '" role="option" aria-selected="' + (swSel === sk.id ? 'true' : 'false') + '" aria-label="' + swEsc(sk.name + (sk.locked ? ' — 미습득' : '')) + '" title="' + swEsc(sk.name) + '">' +
         '<span class="hv3-sw__cardpic">' + ic + (sk.locked ? '<i class="hv3-sw__padlock" aria-hidden="true"></i>' : '') + '</span>' +
         '<b>' + swEsc(sk.name) + '</b>' +
-        '<em class="hv3-sw__cardtag">' + (sk.locked ? '미습득' : (eqPos ? SW_CLOCK[eqPos] : (sk.assignable ? '장착 가능' : (sk.typeKo || '고정')))) + '</em>' +
+        (sk.branchTag ? '<span class="hv3-sw__branchtag">' + swEsc(sk.branchTag) + '</span>' : '') +
+        '<em class="hv3-sw__cardtag">' + swEsc(sk.locked ? (sk.lockTag || '미습득') : (eqPos ? SW_CLOCK[eqPos] : (sk.assignable ? '장착 가능' : (sk.cardTag || sk.typeKo || '고정')))) + '</em>' +
       '</button>';
     }).join('');
   }
@@ -1665,7 +1711,7 @@ export function mountHudV3(root, callbacks, options) {
     if (sk.locked) {
       sub = '<span class="hv3-sw__dnote">' + swEsc(sk.lockReason || '아직 배우지 않았다') + '</span>';
     } else if (!sk.assignable) {
-      sub = '<span class="hv3-sw__dnote">' + (sk.kind === 'ult' ? '12시 등불 필살기 — 고정 자리' : (sk.kind === 'dodge' ? '회피 버튼 — 고정 자리' : '중앙 공격키 — 고정 자리')) + '</span>';
+      sub = '<span class="hv3-sw__dnote">' + swEsc(sk.readonlyNote || (sk.kind === 'ult' ? '12시 등불 필살기 — 고정 자리' : (sk.kind === 'dodge' ? '회피 버튼 — 고정 자리' : '중앙 공격키 — 고정 자리'))) + '</span>';
     } else {
       sub = '<span class="hv3-sw__dtarget">대상 · ' + swEsc(SW_CLOCK[swTarget] || '') + ' 슬롯</span>' + (eqPos ? '<span class="hv3-sw__deq">지금 ' + swEsc(SW_CLOCK[eqPos]) + ' 슬롯 장착 중</span>' : '');
     }
@@ -1716,7 +1762,7 @@ export function mountHudV3(root, callbacks, options) {
     if (!els.skillList) return;
     var info = getSwInfo();
     if (els.skillClass) els.skillClass.textContent = info.className || '모험자';
-    if (swTab !== 'class' && !(info.auras && info.auras.length)) swTab = 'class';
+    if (swTab !== 'class' && !((info.tabs || []).some(function (t) { return t.key === swTab; }))) swTab = 'class';
     if (swSel == null || !swFind(info, swSel)) {
       var first = null;
       for (var i = 0; i < (info.classSkills || []).length; i++) { var c0 = info.classSkills[i]; if (!c0.locked) { first = c0; break; } }
@@ -1981,6 +2027,7 @@ export function mountHudV3(root, callbacks, options) {
       if (patch.quest.index != null) state.quest.index = patch.quest.index;
       if (patch.quest.total != null) state.quest.total = patch.quest.total;
       if (patch.quest.title != null) state.quest.title = patch.quest.title;
+      if (patch.quest.done != null) state.quest.done = !!patch.quest.done;
     }
     if (patch.potions && typeof patch.potions === 'object') {
       if (patch.potions.hp != null) state.potions.hp = patch.potions.hp;
@@ -2185,7 +2232,7 @@ export function mountHudV3(root, callbacks, options) {
     setLevel: function (n) { state.level = n; renderLevel(); return api; },
     setGold: function (n) { state.gold = n; renderGold(); return api; },
     setExp: function (pct) { state.expPct = pct; renderExp(); return api; },
-    setQuest: function (q) { if (q && typeof q === 'object') { if (q.index != null) state.quest.index = q.index; if (q.total != null) state.quest.total = q.total; if (q.title != null) state.quest.title = q.title; } renderQuest(); return api; },
+    setQuest: function (q) { if (q && typeof q === 'object') { if (q.index != null) state.quest.index = q.index; if (q.total != null) state.quest.total = q.total; if (q.title != null) state.quest.title = q.title; if (q.done != null) state.quest.done = !!q.done; } renderQuest(); return api; },
     setPotions: function (hp, mp) { if (hp != null) state.potions.hp = hp; if (mp != null) state.potions.mp = mp; renderPotions(); return api; },
     setPortrait: setPortrait,
     setInteract: setInteract,

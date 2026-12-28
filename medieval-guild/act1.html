@@ -495,9 +495,11 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=7">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=8">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=4">
+<!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
+<link rel="stylesheet" href="./src/act1/act1_job_change.css?v=1">
 </head>
 <body>
 <div id="a1Village3D" aria-hidden="true"></div>
@@ -1266,6 +1268,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <!-- #74 캐릭터 창 v3 — 우상단 2번째 투구 메달리온(hud-helm.png) → 3D 360° 회전 · 11칸 · 칭호 선택 · 스탯 [-][+] 미리보기 → [확정]/[취소] -->
 <script src="./src/act1/act1_char_window.js?v=4"></script>
+<!-- Batch 12 (PR #868) 본편 통합 — 10갈래 고정 전직 · 스킬책 65종 카탈로그/상점/드랍/학습 · 계정 공유 창고 (격리 정본 모듈 src/gemini/batch12_v1 배선 · 기존 파일 최소 수정) -->
+<script type="module" src="./src/act1/act1_job_change.js?v=1"></script>
+<script type="module" src="./src/act1/act1_shared_stash.js?v=1"></script>
 <!-- 2탄 HUD 아이콘·직위 브리지(ES 모듈) — PR #773 컬러 다크판타지 SVG 34종+상단 메뉴 5종 · PR #770 직위/칭호 -->
 <script type="module" src="./src/act1/act1_hud_bridge.js?v=1"></script>
 <!-- 1막 본편 통합 배선 브리지 — PR #843(가로 전체화면·서임 배너·군마) + PR #844(스탯/이속·공속·저장/부활·선공/비선공 AI) 모듈을 window.Act1Wired 로 노출 -->
@@ -1275,7 +1280,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_village_growth.js?v=1"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=12';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=13';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }
@@ -1300,5 +1305,8 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=12';
   try { window.dispatchEvent(new CustomEvent('a1-hud-mounted')); } catch (e) {}
 })();
 </script>
+<!-- 🤝 1막 1번 동료 동행 AI & 2막 2번 동료 · 용병 고용소 기반 (별도 모듈 · 기존 코드 최소 수정) -->
+<link rel="stylesheet" href="./src/act1/act1_companions.css?v=1">
+<script src="./src/act1/act1_companions.js?v=1"></script>
 </body>
 </html>

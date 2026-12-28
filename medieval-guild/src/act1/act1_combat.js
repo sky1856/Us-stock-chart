@@ -795,11 +795,12 @@
     for (var j = 0; j < CFG.SUB_QUESTS.length; j++) if (!S.subQuest[j].done) return { key: 's' + j, kind: 'sub', idx: j, quest: CFG.SUB_QUESTS[j], st: S.subQuest[j] };
     return null;
   }
-  /** 우상단 1줄 퀘스트 스트립(1/4 촌장님의 편지) — HUD v3 setQuest 와 DOM 공용 값 */
+  /** 우상단 퀘스트 스트립(0/10 오두막의 참나무 상자 · 진행 중) — HUD v3 setQuest 와 DOM 공용 값
+   *  done: 추적할 퀘스트가 더 없음(주+서브 모두 완료) → 서브 라벨 '완료' */
   function questStripState() {
     var tr = resolveTracked();
     var title = tr ? (tr.quest.title + (tr.quest.target > 1 ? ' ' + Math.min(tr.st.count, tr.quest.target) + '/' + tr.quest.target : '')) : '모든 퀘스트 완료';
-    return { index: mainDoneCount(), total: CFG.QUESTS.length, title: title };
+    return { index: mainDoneCount(), total: CFG.QUESTS.length, title: title, done: !tr };
   }
   function renderQuests() {
     var box = el('a1QList');
@@ -825,6 +826,8 @@
     if (hq) hq.setQuest(qs);
     var qc = el('a1QCnt'); if (qc) qc.textContent = String(qs.index) + '/' + String(qs.total);
     var qcur = el('a1QCur'); if (qcur) qcur.textContent = qs.title;
+    var qsub = el('a1QSub'); if (qsub) qsub.textContent = qs.done ? '완료' : '진행 중';
+    var qtog = el('a1QuestToggle'); if (qtog) qtog.classList.toggle('is-done', !!qs.done);
     var tm = el('a1TabMain'), ts = el('a1TabSub');
     if (tm) { tm.classList.toggle('on', tab === 'main'); tm.setAttribute('aria-selected', tab === 'main' ? 'true' : 'false'); }
     if (ts) { ts.classList.toggle('on', tab === 'sub'); ts.setAttribute('aria-selected', tab === 'sub' ? 'true' : 'false'); }
@@ -3706,6 +3709,75 @@
     mob.barFg.position.x = -(1 - mob.barFg.scale.x) * 0.35;
   }
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 2026-12-28 — 동행 동료(act1_companions.js) 전용 타격 경로
+   *   · 플레이어 타격(hitMob)과 분리: 필살기 게이지·히트스톱·플레이어 치명타 스탯을 건드리지 않는다.
+   *   · 몹 피격 연출(흰 플래시·떨림·데미지 숫자·타격음)과 처치 보상(killMob)은 같은 경로를 공유한다.
+   *   · companionMobs() : 활성 존의 살아 있는 몹 경량 목록 (동료 AI 탐색용 · 매 프레임 호출 가능)
+   * ══════════════════════════════════════════════════════════════════════════ */
+  function companionMobs() {
+    var az = activeMobZone();
+    if (az == null) return [];
+    var out = [];
+    for (var i = 0; i < mobs.length; i++) {
+      var m = mobs[i];
+      if (m.state === 'dead' || m.state === 'return' || mobZoneOf(m) !== az) continue;
+      out.push({ aiId: m.aiId, enemyType: m.enemyType || m.type, type: m.type, zone: m.zone, x: m.group.position.x, z: m.group.position.z,
+        state: m.state, hp: m.hp, maxHp: m.maxHp, boss: !!(m.isDungeonBoss || m.enemyType === 'scout_captain' || (m.cfg && m.cfg.boss)) });
+    }
+    return out;
+  }
+  function companionHitMob(mob, dmg, opts) {
+    opts = opts || {};
+    if (!mob || mob.state === 'dead' || mob.state === 'return') return null;
+    var base = Math.max(1, Number(dmg) || 1);
+    var isCrit = opts.crit != null ? !!opts.crit : (Math.random() < (opts.critRate != null ? Number(opts.critRate) : 0.08));
+    var real;
+    var CF = combatFormula();
+    if (CF && CF.computeFinalDamage) {
+      var res = CF.computeFinalDamage({
+        baseAtk: base, skillCoef: 1, mainStatMult: 1, bonusPctSum: 0, gradeMult: 1, elementMult: 1, weaknessMult: 1,
+        crit: isCrit, critDamagePct: opts.critDmgPct != null ? opts.critDmgPct : 150,
+        defense: (mob.cfg && mob.cfg.def) || 0, attackerLevel: opts.attackerLevel || 1
+      });
+      real = res.damage;
+    } else {
+      real = Math.max(1, Math.round(base * (isCrit ? 1.5 : 1) - ((mob.cfg && mob.cfg.def) || 0) * 0.5));
+    }
+    mob.hp -= real; mob.hitT = 0.16; mob.aggroT = 6;
+    if (mob.state === 'idle') mob.state = 'chase';
+    else if (mob.state === 'return') { mob.state = 'chase'; mob.engageT = 0.4; }
+    if (AI_CTL && mob.aiId) {
+      try {
+        var ae = AI_CTL.enemies.get(mob.aiId);
+        if (ae && ae.state === 'return') { ae.state = 'idle'; ae.aggro = false; }
+        var pr = AI_CTL.onPlayerAttack(mob.aiId, { x: opts.fromX != null ? opts.fromX : player.x, z: opts.fromZ != null ? opts.fromZ : player.z }, { social: !!opts.social });
+        if (pr && pr.ok && pr.engaged) { mob.state = 'chase'; if (mob.barBg) { mob.barBg.visible = true; mob.barFg.visible = true; } }
+      } catch (e) { /* AI 없으면 기존 규칙 */ }
+    }
+    var gx = mob.group.position.x, gy = mob.group.position.y + mob.cfg.height, gz = mob.group.position.z;
+    var kx = opts.fromX != null ? opts.fromX : player.x, kz = opts.fromZ != null ? opts.fromZ : player.z;
+    var kdx = gx - kx, kdz = gz - kz, kdl = Math.sqrt(kdx * kdx + kdz * kdz) || 1;
+    var ndx = kdx / kdl, ndz = kdz / kdl;
+    mob.wobble = { t: 0.12, dur: 0.12, dx: ndx, dz: ndz, power: isCrit ? 1.1 : 0.7, kind: 'light', crit: !!isCrit };
+    HF.wobbles++;
+    flashMob(mob, 0.07, isCrit);
+    try { burstSparks(gx, gy, gz, 'light', isCrit, opts.element || 'steel', ndx, ndz); } catch (eS) {}
+    dmgNumber(gx, gy, gz, real, isCrit ? 'crit' : 'normal');
+    try { layeredSfx(isCrit ? 'crit' : 'hit', { family: opts.family || 'one_hand_sword', element: opts.element || 'steel' }); } catch (eSfx) {}
+    var killed = false;
+    if (mob.hp <= 0) { killed = true; killMob(mob); }
+    else updateMobBar(mob);
+    return { aiId: mob.aiId || null, dmg: real, crit: !!isCrit, hp: Math.max(0, Math.round(mob.hp)), killed: killed };
+  }
+  /** 몹 공격이 동료에게도 스칠 때 — 동료 모듈의 HP 관리 훅 (플레이어 피격 판정과 별개) */
+  function notifyCompanionMobStrike(mob, x, z, atk) {
+    try {
+      var cc = (typeof window !== 'undefined') ? window.Act1Companions : null;
+      if (cc && typeof cc.onMobStrike === 'function') cc.onMobStrike(mob, x, z, atk);
+    } catch (e) { /* 동료 모듈 없으면 무시 */ }
+  }
+
   /** 2026-12-27 — 필드 리스폰 타이머: 비선공(들쥐·잿빛 슬라임) 12~15초 · 선공(어린 늑대·고블린) 20~25초 */
   function respawnDelayFor(mob) {
     var et = (mob && (mob.enemyType || mob.aiType)) || '';
@@ -5638,6 +5710,7 @@
             if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
             else hurtPlayer(mo.cfg.atk, gp.x, gp.z, mo.cfg.lv || 1);
           }
+          notifyCompanionMobStrike(mo, gp.x, gp.z, mo.cfg.atk);   /* 2026-12-28 — 동료 피격 훅(HP 관리) */
         }
       }
       /* 몹끼리 분리 */
@@ -5781,6 +5854,7 @@
               if (player.iframeT > 0) { AI.dodgeIframeAvoids = (AI.dodgeIframeAvoids || 0) + 1; dmgNumber(player.x, player.group.position.y + 1.7, player.z, '회피!', 'heal'); }
               else hurtPlayer(cfg.atk, gp.x, gp.z, cfg.lv || 1);
             }
+            notifyCompanionMobStrike(m, gp.x, gp.z, cfg.atk);   /* 2026-12-28 — 동료 피격 훅(HP 관리) */
           }
         }
       } else if (m.state === 'attack') {
@@ -6868,6 +6942,9 @@
     return { aiId: aiId, before: Math.round(before), after: Math.round(m.hp), state: m.state };
   };
   A1.qaSetMobHp = function (aiId, hp) { var m = mobByAiId(aiId); if (!m) return null; m.hp = clamp(Number(hp), 1, m.maxHp); updateMobBar(m); return Math.round(m.hp); };
+  /* 동료 시스템(act1_companions.js) 전용 API — 경량 몹 목록 · 동료 타격 */
+  A1.companionMobs = companionMobs;
+  A1.companionHitMob = function (aiId, dmg, opts) { var m = mobByAiId(aiId); if (!m) return null; return companionHitMob(m, dmg, opts); };
   A1.qaSpots = function () { return (EXT.dgMod && EXT.dgMod.DUNGEON_GLB_SPOTS) ? JSON.parse(JSON.stringify(EXT.dgMod.DUNGEON_GLB_SPOTS)) : null; };
   A1.qaWeaponSpec = function (heavy) { var s = weaponAtkSpec(!!heavy); return { range: s.range, arc: s.arc, arcDeg: s.arcDeg, ranged: s.ranged, dmgMul: s.dmgMul, weaponClass: s.weaponClass, weaponNameKo: s.weaponNameKo, projectile: s.projectile }; };
   A1.qaGrantCatalog = function (id) { var it = cloneCatalog(id); if (!it) return null; return grantGear(it); };
