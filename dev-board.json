@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 7,
+  "revision": 9,
   "tasks": [
     {
       "id": 1,
@@ -12,14 +12,15 @@
       "created": "2026-12-27T23:52:24.774Z",
       "status": "review",
       "owner": "sky1856/ASTRA",
-      "version": 7,
-      "result": "엔진·분야 12개, 이력 759건. 담당자 역할 및 검수 근거 분리, PR 기준 커밋과 변경 정보 결속. Node 20/20. 닷 재검수 대기.",
-      "updated": "2026-12-28T00:07:54.532Z",
+      "version": 9,
+      "result": "승인 이력 대조·닷 개인 키 권한 검사, MUSE 정정 및 #868 반영. Node 24 테스트 24/24. 운영 키 등록·공용 권한 분리·실제 gh 인증과 브라우저 검증 보류.",
+      "updated": "2026-12-28T04:25:01.030Z",
       "pr": 896,
-      "head": "8b19f63fa66be990a7574202b51740a3fae6016e",
+      "head": "8cc9a6cc436a6da61b12b17f4b78f921330eb17f",
       "review": null,
       "files": [
         "tools/dark-salt-board/README.md",
+        "tools/dark-salt-board/audit.mjs",
         "tools/dark-salt-board/board.mjs",
         "tools/dark-salt-board/catalog.mjs",
         "tools/dark-salt-board/confirmations.json",
@@ -48,7 +49,7 @@
         "tools/dark-salt-board/test.mjs"
       ],
       "base": "0f61021af3307fba5971c1b21b6fab07ede9d88c",
-      "digest": "acd05e4a6baf338add9ea9e51fdb8d4f0da5cca0093eaf66da0b4dff26a0f66d"
+      "digest": "39767eec9ede70e268e31a361942069b578c10def2c5220a68ea30b84928d581"
     }
   ]
 }
