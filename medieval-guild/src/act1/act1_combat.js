@@ -3811,6 +3811,8 @@
     });
     if (Math.random() < 0.12) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'hp');
     else if (Math.random() < 0.09) spawnDrop(mob.group.position.x + rnd(-0.5, 0.5), mob.group.position.z + rnd(-0.5, 0.5), 'pot', 'mp');
+    /* #57 (2026-12-28) — 구간별·등급별 장비 드랍 배분표(DROP_BALANCE): 필드 일반~고급 · 던전 희귀~영웅 */
+    try { rollGearDropForMob(mob); } catch (eGear) {}
     /* #60 요리 재료 드랍 — 생고기 · 들버섯 · 야생 허브 */
     var dkKill = dogKit(); if (dkKill && dkKill.onMobKilled) { try { dkKill.onMobKilled(mob); } catch (e0) {} }
     /* #55 4·6단계 — 동쪽 초보 사냥터 들짐승 5마리 · 고블린 야영지 소탕 */
@@ -3826,6 +3828,81 @@
     } else {
       respawnQueue.push({ type: mob.type, enemyType: mob.enemyType || null, x: mob.homeX, z: mob.homeZ, t: respawnDelayFor(mob), deferred: 0, zone: mobZoneOf(mob) });
     }
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════════
+   * #57 (2026-12-28) — 전체 아이템 구간별·등급별 드랍 배분 밸런스표 (단일 진실 원천)
+   *  · 필드(동쪽 초보 사냥터) = 일반~고급 · 던전 3종(정예·대장) = 희귀~영웅
+   *  · 정찰대장 = 희귀 확정 + 영웅 22% (grantScoutCaptainRewards 고정 보상)
+   *  · 숨은 비밀상자 = 상자 등급 = 장비 등급 (일반~전설 · act1_dog_kitchen 가 이 표를 조회)
+   *  · 2막 아덴성(희귀·영웅·세트·전설↓) · 최종막(전설·유니크·신화) — 1막 밖 예약 구간
+   *  · 문서: notes/act1-drop-balance.md · QA: A1.dropBalance() / A1.qaSimulateGearDrops()
+   * ══════════════════════════════════════════════════════════════════════════ */
+  var GEAR_POOLS = {
+    common:    ['c_squire_sword', 'c_rusty_dagger', 'c_iron_shield', 'c_linen_tunic', 'c_cloth_boots'],
+    uncommon:  ['u_iron_helm', 'u_leather_armor', 'u_wool_cloak', 'u_battleaxe', 'u_spear', 'u_bow', 'u_staff', 'u_wood_shield'],
+    rare:      ['r_plate_cuirass', 'r_gauntlets', 'r_crossbow', 'r_mace', 'r_wand', 'r_bolt_case'],
+    epic:      ['e_warhammer', 'e_grimoire'],
+    set:       ['s_greaves', 's_chainmail', 's_knight_greathelm', 's_kite_shield'],
+    legendary: ['l_lantern_amulet'],
+    unique:    ['u_greatsword', 'u_halberd'],
+    mythic:    ['m_ember_ring']
+  };
+  var DROP_BALANCE = {
+    field: {
+      label: '초보 사냥터 (동쪽 들판)', grades: ['common', 'uncommon'],
+      sources: {
+        field_mouse: { chance: 0.02, weights: { common: 80, uncommon: 20 } },
+        ash_slime:   { chance: 0.03, weights: { common: 75, uncommon: 25 } },
+        young_wolf:  { chance: 0.03, weights: { common: 70, uncommon: 30 } },
+        goblin:      { chance: 0.08, weights: { common: 45, uncommon: 55 } }
+      }
+    },
+    dungeon: {
+      label: '던전 3종 (늑대 굴 · 광맥 굴 · 지하 묘지)', grades: ['rare', 'epic'],
+      sources: {
+        d1_wolf:     { chance: 0.10, weights: { rare: 100, epic: 0 } },
+        d2_miner:    { chance: 0.12, weights: { rare: 90, epic: 10 } },
+        d3_skeleton: { chance: 0.14, weights: { rare: 80, epic: 20 } },
+        d1_boss:     { chance: 1.00, weights: { rare: 80, epic: 20 } },
+        d2_boss:     { chance: 1.00, weights: { rare: 65, epic: 35 } },
+        d3_boss:     { chance: 1.00, weights: { rare: 50, epic: 50 } }
+      }
+    },
+    captain: { label: '잿빛 깃발 · 정찰대장 (Lv.10)', grades: ['rare', 'epic'], rareGuaranteed: true, epicChance: 0.22 },
+    secretChest: {
+      label: '숨은 비밀상자 (상자 등급 = 장비 등급)', grades: ['common', 'uncommon', 'rare', 'epic', 'set', 'legendary'],
+      byGrade: { 1: 'common', 2: 'uncommon', 3: 'rare', 4: 'epic', 5: 'set', 6: 'legendary' }
+    },
+    act2:   { label: '2막 아덴성 (예약)', grades: ['rare', 'epic', 'set', 'legendary'], planned: true, weights: { rare: 55, epic: 28, set: 12, legendary: 5 } },
+    finale: { label: '최종막 (예약)', grades: ['legendary', 'unique', 'mythic'], planned: true, weights: { legendary: 60, unique: 30, mythic: 10 } }
+  };
+  function pickGearRarity(weights, rng) {
+    var keys = Object.keys(weights || {}), total = 0;
+    keys.forEach(function (k) { total += weights[k]; });
+    if (total <= 0) return keys[0] || null;
+    var r = (rng || Math.random)() * total;
+    for (var i = 0; i < keys.length; i++) { r -= weights[keys[i]]; if (r < 0) return keys[i]; }
+    return keys[keys.length - 1];
+  }
+  function pickGearForRarity(rk, rng) {
+    var pool = GEAR_POOLS[rk]; if (!pool || !pool.length) return null;
+    var r = (rng || Math.random)();
+    return pool[Math.floor(r * pool.length) % pool.length];
+  }
+  function gearDropSpecFor(enemyType) {
+    if (!enemyType) return null;
+    return DROP_BALANCE.field.sources[enemyType] || DROP_BALANCE.dungeon.sources[enemyType] || null;
+  }
+  function rollGearDropForMob(mob, rng) {
+    var spec = gearDropSpecFor(mob && mob.enemyType); if (!spec) return null;
+    rng = rng || Math.random;
+    if (rng() >= spec.chance) return null;
+    var rk = pickGearRarity(spec.weights, rng);
+    var gid = pickGearForRarity(rk, rng); if (!gid) return null;
+    var px = mob.group.position.x + rnd(-0.5, 0.5), pz = mob.group.position.z + rnd(-0.5, 0.5);
+    spawnDrop(px, pz, 'gear', gid, rk);
+    return { id: gid, rarity: rk };
   }
 
   /* ------------------------------------------------------ 드랍 (등급별 반투명 빛기둥 + 자석 획득)
@@ -3941,6 +4018,22 @@
     return { kind: d.kind, val: d.val, rarity: d.rarity, pillarKind: d.pillarKind, x: Math.round(x * 100) / 100, z: Math.round(z * 100) / 100 };
   };
   A1.qaClearDrops = function () { for (var i = drops.length - 1; i >= 0; i--) { removeDropObjects(drops[i]); drops.splice(i, 1); } return drops.length; };
+  /* #57 QA — 드랍 배분 밸런스표 스냅샷 · 확률 시뮬레이션(스폰 없음) */
+  A1.dropBalance = function () {
+    return JSON.parse(JSON.stringify({ table: DROP_BALANCE, pools: GEAR_POOLS,
+      poolsValid: Object.keys(GEAR_POOLS).every(function (k) { return GEAR_POOLS[k].every(function (id) { var c = CATALOG_BY_ID[id]; return !!c && rarityKey(c.rarity) === k; }); }) }));
+  };
+  A1.pickGearForRarity = function (rk, rng) { return pickGearForRarity(rk, rng); };
+  A1.qaSimulateGearDrops = function (enemyType, n) {
+    var spec = gearDropSpecFor(enemyType), out = { enemyType: enemyType, n: n | 0 || 1000, drops: 0, rarities: {}, ids: {} };
+    if (!spec) return out;
+    for (var i = 0; i < out.n; i++) {
+      if (Math.random() >= spec.chance) continue;
+      var rk = pickGearRarity(spec.weights, Math.random), gid = pickGearForRarity(rk, Math.random);
+      out.drops++; out.rarities[rk] = (out.rarities[rk] || 0) + 1; out.ids[gid] = (out.ids[gid] || 0) + 1;
+    }
+    return out;
+  };
 
   /* ------------------------------------------------------ 몬스터 생성
    * 2026-12-26 — 옛 회색 임시 몹(네모 늑대·슬라임) 폐기:
@@ -7159,8 +7252,8 @@
   var SALVAGE_GOLD = { common: 10, uncommon: 25, rare: 60, epic: 150, set: 200, legendary: 300, unique: 400, mythic: 500 };
   var GLB_BASE = './assets/icons/glb/';
   function glbPath(name) { return GLB_BASE + name + '.png'; }
-  /* #73 (2026-12-28) — 가방 실사 아이콘 238종 단일 기준표(act1_bag_icons.js)를 정본으로 쓴다.
-   *  · 238종 = Batch 1~24 GLB 실사 PNG 256×256 RGBA · 아이템 ID 1:1 매핑(ITEM_GLB) · 가방 격자·장착·비교·상세·재료 칩·전리품 팝업 공용.
+  /* #73 (2026-12-28) — 가방 실사 아이콘 250종 단일 기준표(act1_bag_icons.js)를 정본으로 쓴다.
+   *  · 250종 = Batch 1~25 GLB 실사 PNG 256×256 RGBA · 아이템 ID 1:1 매핑(ITEM_GLB) · 가방 격자·장착·비교·상세·재료 칩·전리품 팝업 공용.
    *  · 모듈이 없으면(구버전 캐시 등) 기존 28종 목록으로 안전하게 폴백한다. */
   var BAG_ICONS = (typeof window !== 'undefined' && window.Act1BagIcons) ? window.Act1BagIcons : null;
   var BAG_GLB_NAMES = (BAG_ICONS && BAG_ICONS.ALL && BAG_ICONS.ALL.length) ? BAG_ICONS.ALL.slice() : [
@@ -7319,7 +7412,7 @@
     return { cls: d > 0 ? 'up' : 'dn', txt: (d > 0 ? '▲ ' : '▼ ') + sign + txt };
   }
 
-  /* ── 아이콘 HTML — #73 실사 PNG 238종 단일 기준표(Act1BagIcons) 우선, 없으면 브리지 컬러 SVG · icoSvg 폴백 ── */
+  /* ── 아이콘 HTML — #73 실사 PNG 250종 단일 기준표(Act1BagIcons) 우선, 없으면 브리지 컬러 SVG · icoSvg 폴백 ── */
   function iconHtmlFor(it) {
     var g = null;
     if (BAG_ICONS && BAG_ICONS.resolve) { try { g = BAG_ICONS.resolve(it, { classId: S.classId }); } catch (e) { g = null; } }
@@ -8045,7 +8138,7 @@
     return BAG_CATALOG.map(function (c) { return { id: c.id, glb: c.glb, icon: glbPath(c.glb), name: c.name, slot: c.slot, rarity: c.rarity, stats: c.stats, sig: c.sig }; });
   };
   A1.bagGlbList = function () { return BAG_GLB_NAMES.slice(); };
-  /** #73 QA — 가방 실사 아이콘 238종 실배선 상태 (기준표 검증 + 가방 DOM 의 gico PNG 로드 상태) */
+  /** #73 QA — 가방 실사 아이콘 250종 실배선 상태 (기준표 검증 + 가방 DOM 의 gico PNG 로드 상태) */
   A1.bagIconState = function () {
     var bag = el('a1Bag');
     var imgs = bag ? Array.prototype.slice.call(bag.querySelectorAll('img.gico')) : [];
@@ -10206,6 +10299,9 @@
             },
             toast: toast, sfx: sfx, floatText: dmgNumber, autosave: autosave, recalc: recalcStats,
             grantGear: function (id) { var it = cloneCatalog(id); return it ? grantGear(it) : null; },
+            /* #57 (2026-12-28) — 숨은 비밀상자 보상 = 상자 등급 = 장비 등급 (DROP_BALANCE.secretChest 단일 표 조회) */
+            pickGearForRarity: function (rk, rng) { return pickGearForRarity(rk, rng); },
+            gearInfo: function (id) { var it = CATALOG_BY_ID[id]; return it ? { id: it.id, name: it.name, rarity: rarityKey(it.rarity), glb: it.glb || null } : null; },
             gainExp: gainExp, spawnDrop: spawnDrop,
             updateHud: function () { A1.updateHud(); },
             refreshBag: function () { if (A1.bagOpen) renderBag(); },

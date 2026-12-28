@@ -533,15 +533,8 @@ export function mountHudV3(root, callbacks, options) {
       '<span class="hv3-buff-pop__time" id="hv3BuffTime">남은 시간 15분</span>' +
       '<span class="hv3-buff-pop__fx">공격력 +10% · 방어력 +10% · 경험치 +15%</span>' +
     '</div>' +
-    '<div class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" role="img" aria-label="미니맵">' +
-      '<canvas id="a1MinimapCv" width="256" height="256"></canvas>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--n" aria-hidden="true"><i>N</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--e" aria-hidden="true"><i>E</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--s" aria-hidden="true"><i>S</i></span>' +
-      '<span class="hv3-mini-cmp hv3-mini-cmp--w" aria-hidden="true"><i>W</i></span>' +
-      '<span class="hv3-mini-label" aria-hidden="true">작은 고향 마을</span>' +
-    '</div>' +
-    '<button type="button" class="hv3-autohunt" id="hv3AutoHunt" aria-pressed="false" aria-label="자동사냥 AUTO — 켜면 가까운 적을 자동 사냥"><i class="hv3-autohunt__dot" aria-hidden="true"></i><b>AUTO</b><span class="hv3-autohunt__sub">자동사냥</span></button>' +
+    /* 2026-12-28 — #892 병합 잔재: 구형 미니맵 div(#a1Minimap)·구형 AUTO 점 버튼(#hv3AutoHunt) 중복 제거.
+     *  같은 id 가 두 벌이라 getElementById 가 구형을 집어, 전투 구역에서 256px 미니맵·좌상단 AUTO 글자가 새어 나왔다. */
     /* #71 반투명 둥근 네모 미니맵 — N/E/S/W 알약·라벨 제거 · 누르면 전체 지도(모달) */
     '<button type="button" class="hv3-minimap" id="a1Minimap" data-hv3id="minimap" aria-label="미니맵 — 누르면 전체 지도 열기" aria-haspopup="dialog">' +
       '<canvas id="a1MinimapCv" width="256" height="256" aria-hidden="true"></canvas>' +

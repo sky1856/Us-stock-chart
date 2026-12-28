@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""1막 #73 검수 캡처 — 스킬 선택창(드래그 앤 드롭 + [슬롯 장착]) · 가방 실사 아이콘 238종 · 메뉴 4항목 (2026-12-28).
+"""1막 #73 검수 캡처 — 스킬 선택창(드래그 앤 드롭 + [슬롯 장착]) · 가방 실사 아이콘 250종 · 메뉴 4항목 (2026-12-28).
 
   python3 qa/capture_act1_73_skill_window.py                 (medieval-guild 폴더 — 데스크톱 + 모바일)
   UP73_SIDE=desktop python3 qa/capture_act1_73_skill_window.py
@@ -11,7 +11,7 @@
       · 탭 장착([슬롯 장착]): 카드 선택 → 슬롯 대상 선택 → [슬롯 장착] → loadout · HUD 부채꼴 버튼 · 실행 스킬(pressFanSlot) 반영
       · 마우스 드래그 앤 드롭: 카드 → 슬롯 drop → 장착 반영 · 터치 길게 눌러 드래그(CDP 터치 이벤트)
       · 고정 자리(12시 필살기 · 공격키)에 drop/장착 불가
-  · 가방 실사 아이콘 238종: Act1BagIcons.verify() 238 · 238개 PNG 로컬 HTTP 200 · 가방 격자·장착·비교·상세·재료 칩 전부 img.gico 로드(깨진 img 0 · SVG 폴백 0)
+  · 가방 실사 아이콘 250종: Act1BagIcons.verify() 250 · 250개 PNG 로컬 HTTP 200 · 가방 격자·장착·비교·상세·재료 칩 전부 img.gico 로드(깨진 img 0 · SVG 폴백 0)
   · 메뉴(#a1MenuPop): 수동 저장하기 · BGM/효과음 볼륨 슬라이더 · 오프닝 다시 보기 · 첫 화면으로(index.html)
   · 콘솔/페이지 오류 0
 
@@ -143,11 +143,11 @@ def static_checks():
     add('static-bag-icons-module-exists', os.path.exists(bag_path) and os.path.exists(cat_path), 'act1_bag_icons.js · act1_skill_catalog.js')
     html = open(os.path.join(MG, 'act1.html'), encoding='utf-8').read()
     add('static-scripts-and-cache-busters',
-        all(s in html for s in ['act1_bag_icons.js?v=1', 'act1_skill_catalog.js?v=1', 'act1_audio.js?v=4', 'act1_combat.js?v=19', 'act1_hud_v3.css?v=6', 'act1_hud_v3.js?v=9', 'onFanSlot']),
-        'bag_icons v1 · skill_catalog v1 · audio v4 · combat v19 · css v6 · hud js v9 · onFanSlot')
+        all(s in html for s in ['act1_bag_icons.js?v=2', 'act1_skill_catalog.js?v=1', 'act1_audio.js?v=4', 'act1_combat.js?v=23', 'act1_hud_v3.css?v=7', 'act1_hud_v3.js?v=11', 'onFanSlot']),
+        'bag_icons v2 · skill_catalog v1 · audio v4 · combat v23 · css v7 · hud js v11 · onFanSlot')
     files = sorted(f[:-4] for f in os.listdir(os.path.join(MG, 'assets', 'icons', 'glb')) if f.endswith('.png'))
-    add('static-bag-glb-png-238', len(files) == 238, 'assets/icons/glb/*.png = %d' % len(files))
-    # 238개 PNG 로컬 HTTP 200
+    add('static-bag-glb-png-250', len(files) == 250, 'assets/icons/glb/*.png = %d' % len(files))
+    # 250개 PNG 로컬 HTTP 200
     files_list = files
     return files_list
 
@@ -161,7 +161,7 @@ def http_scan_all_icons(base, names):
                     bad.append(n)
         except Exception as e:
             bad.append(n + ':' + str(e)[:30])
-    add('http-bag-glb-238-all-200', len(bad) == 0, '238 PNG HTTP 200 · 실패 %d %s' % (len(bad), bad[:4]))
+    add('http-bag-glb-250-all-200', len(bad) == 0, '250 PNG HTTP 200 · 실패 %d %s' % (len(bad), bad[:4]))
 
 
 def open_skills(pg):
@@ -222,7 +222,7 @@ def run_side(pw, base, mobile, fails, out):
     # ── 0. 기준표 검증 ──
     reg = pg.evaluate("() => ({ bag: window.Act1BagIcons ? window.Act1BagIcons.verify() : null, bagCount: window.Act1BagIcons ? window.Act1BagIcons.COUNT : 0, cat: window.Act1SkillCatalog ? window.Act1SkillCatalog.COUNT : 0, catClasses: window.Act1SkillCatalog ? Object.keys(window.Act1SkillCatalog.CLASSES).map(k => k + ':' + window.Act1SkillCatalog.CLASSES[k].branches.reduce((n, b) => n + b.skills.length, 0)) : null, auras: window.Act1SkillCatalog ? window.Act1SkillCatalog.AURAS.length : 0 })")
     d['registry'] = reg
-    add('[%s] registry-238-65' % tag, reg['bag'] and reg['bag']['count'] == 238 and reg['bag']['dupes'] == [] and reg['bag']['missing'] == [] and reg['cat'] == 65 and reg['auras'] == 5,
+    add('[%s] registry-250-65' % tag, reg['bag'] and reg['bag']['count'] == 250 and reg['bag']['dupes'] == [] and reg['bag']['missing'] == [] and reg['cat'] == 65 and reg['auras'] == 5,
         '가방 아이콘 %s종(매핑 %s) · 스킬 %s종(직업별 %s + 오라 %s)' % (reg['bag'] and reg['bag']['count'], reg['bag'] and reg['bag']['mappedItems'], reg['cat'], reg['catClasses'], reg['auras']))
 
     if part in ('all', 'skills'):
@@ -400,7 +400,7 @@ def run_side(pw, base, mobile, fails, out):
         chk(not pg.evaluate("() => document.getElementById('hv3SkillPanel').classList.contains('is-open')"), '스킬 선택창 닫기 실패')
 
     if part in ('all', 'bag'):
-        # ── 7. 가방 실사 아이콘 238종 실배선 ──
+        # ── 7. 가방 실사 아이콘 250종 실배선 ──
         stage('bag open')
         pg.evaluate("""() => { const A = window.A1; A.S.mats.rustIron = 3; A.S.mats.roughLeather = 2; A.S.potions.hp = 2; A.S.potions.mp = 1; A.updateHud();
           if (A.qaGrantCatalog) { ['u_quiver', 'r_bolt_case', 'u_tome', 'u_iron_helm', 'r_plate_cuirass', 'e_grimoire'].forEach(id => { try { A.qaGrantCatalog(id); } catch (e) {} }); }
@@ -419,7 +419,7 @@ def run_side(pw, base, mobile, fails, out):
         chk(bag['imgsN'] >= 10 and not bag['broken'], '가방 실사 이미지 %s개 중 깨진 %s' % (bag['imgsN'], bag['broken'][:4]))
         chk(len(bag['chips']) == 2 and all(c['ok'] for c in bag['chips']), '가방 머리 재료 칩 실사 아이콘 %s' % (bag['chips'],))
         chk(bag['svgGrid'] == 0 and bag['noImgGrid'] == 0, '가방 격자에 SVG/빈 아이콘 %d · %d' % (bag['svgGrid'], bag['noImgGrid']))
-        add('[%s] bag-real-icons-238-wired' % tag, bag['imgsN'] >= 10 and not bag['broken'] and bag['svgGrid'] == 0 and bag['st']['noGlb'] == [],
+        add('[%s] bag-real-icons-250-wired' % tag, bag['imgsN'] >= 10 and not bag['broken'] and bag['svgGrid'] == 0 and bag['st']['noGlb'] == [],
             '기준표 %s · 가방 gico %d개(깨짐 %d) · 칩 %d · SVG 폴백 %d · 매핑 아이템 %s' % (bag['st']['registry'], bag['imgsN'], len(bag['broken']), len(bag['chips']), bag['svgGrid'], bag['st']['mappedItems']))
         if not mobile:
             d['shotBag'] = safe_shot(pg, 'act1-bag-real-icons-live.png')
@@ -573,7 +573,7 @@ def main():
         for x in out['fails']:
             print('  -', x)
         raise SystemExit(1)
-    print('✅ #73 PASS — 스킬 선택창 · 가방 실사 아이콘 238종 · 메뉴 4항목')
+    print('✅ #73 PASS — 스킬 선택창 · 가방 실사 아이콘 250종 · 메뉴 4항목')
     print('   probe:', PROBE_JSON)
 
 
