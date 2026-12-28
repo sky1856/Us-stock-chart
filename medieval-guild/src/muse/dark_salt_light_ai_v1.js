@@ -26,7 +26,7 @@
 
 export const BLOCK_META = Object.freeze({
   blockId: 'dark-salt-light-ai-v1',
-  version: '1.0.0',
+  version: '1.1.0',
   kind: 'lifecycle',
   deps: Object.freeze([]),
   isLlm: false,
@@ -43,7 +43,11 @@ export const ROLE = Object.freeze(['melee', 'ranger', 'mage', 'support', 'brute'
 export const TACTIC = Object.freeze(['balanced', 'focus', 'heal', 'protect', 'retreat']);
 export const SKILL_KIND = Object.freeze(['damage', 'heal', 'shield']);
 export const ACTION = Object.freeze(['idle', 'chase', 'attack', 'skill', 'heal', 'protect', 'retreat', 'hold', 'dead']);
-export const TRAIT = Object.freeze(['none', 'shadow_guard', 'kill_stealer', 'heal_obsessed', 'berserk', 'radius_guard', 'assassin', 'coward', 'greedy', 'duelist']);
+export const TRAIT = Object.freeze(['none', 'shadow_guard', 'kill_stealer', 'heal_obsessed', 'berserk', 'radius_guard', 'assassin', 'coward', 'greedy', 'duelist',
+  'vengeful', 'opportunist', 'executioner', 'bully', 'sniper', 'brawler', 'tactician', 'bodyguard', 'medic', 'shieldbearer',
+  'looter', 'gambler', 'stoic', 'hothead', 'cautious', 'reckless', 'loyalist', 'mercenary_pragmatist', 'zealot', 'sadist',
+  'protector_of_weak', 'giant_slayer', 'pack_hunter', 'lone_wolf', 'ambusher', 'skirmish_kiter', 'anchor', 'avenger_ward',
+  'treasure_hunter', 'bloodthirsty', 'disciplined', 'wild_card', 'sentinel', 'raider', 'duelist_weak', 'oathkeeper']);
 
 // Extreme personality presets: each trait visibly changes intent choice
 // (proven in QA), not just weight nudges.
@@ -60,6 +64,61 @@ export const PROFILE_PRESETS = Object.freeze({
   greedy_mercenary: preset('companion', 'skirmisher', 'balanced', 'greedy', 0.6, 0.3, { threat: 1, lowHp: 2, proximity: 1, heal: 0, protect: 0, focus: 0 }),
   honor_duelist: preset('companion', 'melee', 'focus', 'duelist', 0.85, 0.05, { threat: 5, lowHp: 0, proximity: 0, heal: 0, protect: 0, focus: 10 }),
 });
+
+// Mercenary roster: 36 unique personalities (name + one-line character +
+// hard-branch trait). Mercenaries are numerous, so variety scales with
+// headcount: roster presets plus the axis-combination generator below.
+const rosterEntry = (id, nameKo, oneLine, role, tactic, trait, aggression, retreatHpRatio, weights) =>
+  Object.freeze({ id, nameKo, oneLine, profile: preset('companion', role, tactic, trait, aggression, retreatHpRatio, weights) });
+const RW = (threat, lowHp, proximity, heal, protect, focus) => ({ threat, lowHp, proximity, heal, protect, focus });
+export const MERCENARY_ROSTER = Object.freeze([
+  rosterEntry('shield_shadow','그림자 방패','주인공 대신 맞는 그림자','melee','protect','shadow_guard',0.5,0.1,RW(3,0,1,0,10,10)),
+  rosterEntry('archer_kill_stealer','킬 스틸러 궁수','다 죽어가는 적만 마무리','ranger','focus','kill_stealer',0.9,0.35,RW(0,10,0,0,0,0)),
+  rosterEntry('mage_heal_obsessed','힐 집착 마법사','HP 조금만 빠져도 힐부터','mage','heal','heal_obsessed',0.2,0.4,RW(0,1,0,10,1,0)),
+  rosterEntry('berserker','광전사','피 흘릴수록 폭주','brute','balanced','berserk',1,0,RW(1,3,3,0,0,0)),
+  rosterEntry('radius_guardian','반경 수호자','아군 반경을 절대 안 떠남','melee','protect','radius_guard',0.4,0.15,RW(2,0,5,0,5,5)),
+  rosterEntry('assassin','암살자','최약체와 등 뒤만 노림','skirmisher','focus','assassin',0.8,0.3,RW(0,10,0,0,0,0)),
+  rosterEntry('coward_recruit','겁쟁이 신병','도망갔다 눈치 보고 복귀','melee','balanced','coward',0.1,0.55,RW(0,1,5,1,0,0)),
+  rosterEntry('greedy_mercenary','탐욕 용병','싸움보다 전리품 먼저','skirmisher','balanced','greedy',0.6,0.3,RW(1,2,1,0,0,0)),
+  rosterEntry('honor_duelist','명예 기사','최강자와 1대1만','melee','focus','duelist',0.85,0.05,RW(5,0,0,0,0,10)),
+  rosterEntry('vengeful','복수귀','자기를 때린 놈부터 갚음','melee','focus','vengeful',0.9,0.1,RW(10,0,1,0,0,5)),
+  rosterEntry('opportunist','기회주의자','빈틈 보이는 적만 침','skirmisher','focus','opportunist',0.7,0.35,RW(0,8,2,0,0,0)),
+  rosterEntry('executioner','처형인','약해진 적을 스킬로 처형','brute','focus','executioner',0.8,0.2,RW(0,10,0,0,0,0)),
+  rosterEntry('bully','약자 사냥꾼','약한 놈만 괴롭히고 강한 놈은 피함','brute','balanced','bully',0.6,0.4,RW(0,10,1,0,0,0)),
+  rosterEntry('sniper','저격수','가장 먼 적부터, 붙으면 후퇴','ranger','focus','sniper',0.7,0.4,RW(2,2,0,0,0,5)),
+  rosterEntry('brawler','난투꾼','가장 가까운 놈과 몸싸움','brute','balanced','brawler',0.95,0.05,RW(1,0,10,0,0,0)),
+  rosterEntry('tactician','전술가','위협도 가장 높은 적부터 제거','mage','focus','tactician',0.5,0.3,RW(10,2,0,2,2,5)),
+  rosterEntry('bodyguard','호위무사','주인공 곁에서 안 떨어짐','melee','protect','bodyguard',0.5,0.15,RW(3,0,3,0,8,8)),
+  rosterEntry('medic','전장 의무병','싸움보다 치료가 먼저','support','heal','medic',0.15,0.45,RW(0,0,0,10,3,0)),
+  rosterEntry('shieldbearer','방패병','위협받는 아군에게 방패부터','melee','protect','shieldbearer',0.4,0.2,RW(2,0,1,0,10,3)),
+  rosterEntry('looter','전리품 수집가','전리품 보이면 전투 중단','skirmisher','balanced','looter',0.5,0.35,RW(0,2,1,0,0,0)),
+  rosterEntry('gambler','도박꾼','강한 적에게 스킬 올인','mage','balanced','gambler',0.9,0.25,RW(5,0,0,0,0,5)),
+  rosterEntry('stoic','금욕 수행자','맞아도 자리 지키며 버팀','melee','protect','stoic',0.3,0.02,RW(2,0,5,2,5,0)),
+  rosterEntry('hothead','다혈질','가까운 적에게 무조건 돌진','brute','balanced','hothead',1,0.1,RW(0,0,10,0,0,0)),
+  rosterEntry('cautious','신중파','거리 유지하며 약해진 적만','ranger','balanced','cautious',0.35,0.45,RW(1,6,0,2,0,0)),
+  rosterEntry('reckless','무모한 돌격병','HP와 상관없이 돌격','brute','balanced','reckless',1,0,RW(1,1,8,0,0,0)),
+  rosterEntry('loyalist','충성파','주인공이 노리는 적만 함께 침','melee','focus','loyalist',0.7,0.15,RW(1,1,1,0,3,10)),
+  rosterEntry('pragmatist','실리 용병','이길 싸움만 골라 붙음','skirmisher','balanced','mercenary_pragmatist',0.55,0.4,RW(0,7,2,0,0,0)),
+  rosterEntry('zealot','광신도','가장 강한 적에게 순교하듯 돌진','melee','focus','zealot',1,0,RW(8,0,2,0,0,5)),
+  rosterEntry('sadist','가학자','약한 적을 천천히 괴롭힘','skirmisher','focus','sadist',0.75,0.25,RW(0,10,3,0,0,0)),
+  rosterEntry('weak_protector','약자 수호자','가장 약한 아군 곁을 지킴','melee','protect','protector_of_weak',0.5,0.15,RW(3,0,2,3,10,3)),
+  rosterEntry('giant_slayer','거인 학살자','덩치 큰 적만 골라 침','melee','focus','giant_slayer',0.85,0.1,RW(6,0,0,0,0,8)),
+  rosterEntry('pack_hunter','무리 사냥꾼','아군과 같은 적을 집중 공격','skirmisher','focus','pack_hunter',0.7,0.25,RW(2,3,2,0,0,10)),
+  rosterEntry('lone_wolf','고독한 늑대','무리에서 떨어진 적만 사냥','skirmisher','focus','lone_wolf',0.8,0.3,RW(0,4,0,0,0,0)),
+  rosterEntry('ambusher','매복자','적이 가까이 올 때까지 잠복','skirmisher','balanced','ambusher',0.65,0.3,RW(0,5,5,0,0,0)),
+  rosterEntry('kiter','카이팅 달인','붙으면 빠지고 멀면 침','ranger','balanced','skirmish_kiter',0.65,0.4,RW(1,4,0,0,0,0)),
+  rosterEntry('anchor','닻','한자리를 지키며 오는 적만 침','melee','protect','anchor',0.35,0.05,RW(2,0,8,0,6,0)),
+  rosterEntry('ward_avenger','주인공 복수자','주인공을 위협하는 적부터 제거','melee','protect','avenger_ward',0.85,0.1,RW(5,0,1,0,8,8)),
+  rosterEntry('treasure_hunter','보물 사냥꾼','전리품이 킬보다 우선','ranger','balanced','treasure_hunter',0.55,0.35,RW(0,3,1,0,0,0)),
+  rosterEntry('bloodthirsty','피에 굶주린 자','피 냄새 나는 약한 적에게 돌진','brute','balanced','bloodthirsty',0.95,0.05,RW(0,10,5,0,0,0)),
+  rosterEntry('disciplined','규율 병사','지정 목표만 정확히 수행','melee','focus','disciplined',0.6,0.2,RW(2,2,2,1,2,10)),
+  rosterEntry('wild_card','와일드카드','가장 먼 적에게 예측 불가 돌진','skirmisher','balanced','wild_card',0.9,0.2,RW(0,0,0,0,0,0)),
+  rosterEntry('sentinel','파수꾼','아군 반경 안 침입자만 응징','ranger','protect','sentinel',0.5,0.2,RW(4,0,2,0,8,5)),
+  rosterEntry('raider','약탈자','전리품과 약한 적을 번갈아 노림','skirmisher','balanced','raider',0.7,0.3,RW(0,6,2,0,0,0)),
+  rosterEntry('weak_duelist','약자 결투가','이길 수 있는 상대와만 결투','melee','focus','duelist_weak',0.6,0.35,RW(0,8,0,0,0,5)),
+  rosterEntry('oathkeeper','맹세 지킴이','주인공 보호 맹세를 최우선','melee','protect','oathkeeper',0.55,0.05,RW(3,0,2,2,10,10)),
+]);
+
 
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 const MAX_ID = 64;
@@ -171,6 +230,63 @@ function validProfile(p) {
   for (const f of WEIGHT_FIELDS) if (!isNum(w[f], 0, 10)) return null;
   return { ...s, weights: w };
 }
+// Axis-combination generator: courage/greed/loyalty/cruelty/caution/honor
+// each 0..3 => 4096 combinations. Deterministic permutation (coprime
+// step) yields count-many unique profiles for any headcount, no repeats.
+export const PERSONALITY_AXES = Object.freeze(['courage', 'greed', 'loyalty', 'cruelty', 'caution', 'honor']);
+const AXIS_TRAITS = Object.freeze({
+  courage: ['hothead', 'brawler', 'berserk', 'reckless', 'giant_slayer', 'zealot'],
+  greed: ['opportunist', 'gambler', 'greedy', 'raider', 'looter', 'treasure_hunter'],
+  loyalty: ['loyalist', 'pack_hunter', 'bodyguard', 'avenger_ward', 'shadow_guard', 'oathkeeper'],
+  cruelty: ['duelist_weak', 'vengeful', 'bully', 'bloodthirsty', 'sadist', 'executioner'],
+  caution: ['mercenary_pragmatist', 'ambusher', 'cautious', 'sniper', 'coward', 'skirmish_kiter'],
+  honor: ['disciplined', 'sentinel', 'stoic', 'anchor', 'radius_guard', 'duelist'],
+});
+export function generateMercenaryProfiles(input) {
+  const s = snap(input, ['seed', 'count']);
+  if (!s || !isInt(s.seed, 0, 4294967295) || !isInt(s.count, 1, 512)) return fail('INVALID_INPUT');
+  const total = 4096; // 4^6 axis combinations
+  const step = 1021; // coprime with 4096: full-cycle permutation
+  const start = (s.seed % total + total) % total;
+  const seen = new Set();
+  const profiles = [];
+  for (let i = 0; i < s.count; i++) {
+    const combo = (start + i * step) % total;
+    if (seen.has(combo)) return fail('DUPLICATE_COMBINATION');
+    seen.add(combo);
+    const axes = {};
+    let rest = combo;
+    for (const axis of PERSONALITY_AXES) { axes[axis] = rest % 4; rest = Math.floor(rest / 4); }
+    // Dominant axis (ties broken by axis order) picks the hard-branch trait;
+    // strength 1..3 picks which variant. All-zero combo is the pragmatist.
+    let dominant = null;
+    for (const axis of PERSONALITY_AXES) {
+      if (axes[axis] > 0 && (!dominant || axes[axis] > axes[dominant])) dominant = axis;
+    }
+    const trait = dominant ? AXIS_TRAITS[dominant][((axes[dominant] - 1) * 2 + ((combo >> 3) % 2)) % 6] : 'mercenary_pragmatist';
+    const roles = ['melee', 'ranger', 'mage', 'support', 'brute', 'skirmisher'];
+    const role = roles[combo % roles.length];
+    const profile = {
+      kind: 'companion', role,
+      tactic: axes.loyalty >= 2 ? 'protect' : axes.cruelty >= 2 ? 'focus' : 'balanced',
+      trait,
+      aggression: round(Math.min(1, Math.max(0, 0.3 + axes.courage * 0.2 + axes.cruelty * 0.08 - axes.caution * 0.15))),
+      retreatHpRatio: round(Math.min(0.9, Math.max(0, 0.15 + axes.caution * 0.13 - axes.courage * 0.06 - axes.honor * 0.03))),
+      weights: {
+        threat: axes.honor * 2 + axes.loyalty,
+        lowHp: Math.min(10, axes.cruelty * 3 + axes.greed),
+        proximity: axes.courage * 2,
+        heal: axes.loyalty >= 2 ? 4 : 0,
+        protect: axes.loyalty * 3,
+        focus: Math.min(10, axes.honor * 2 + axes.loyalty * 2),
+      },
+    };
+    if (!validProfile(profile)) return fail('GENERATED_INVALID');
+    profiles.push(freeze({ id: 'merc_' + combo, combo, axes: freeze({ ...axes }), profile: freeze(profile) }));
+  }
+  return freeze({ ok: true, count: profiles.length, profiles: freeze(profiles), verified: false, applied: false });
+}
+
 const ENTITY_FIELDS = ['id', 'hp', 'maxHp', 'x', 'y', 'threat'];
 function validEntity(e) {
   const s = snap(e, ENTITY_FIELDS);
@@ -305,6 +421,100 @@ function decideOne(cfg, profile, ch, tick) {
   }
   if (living.length && trait === 'berserk') {
     return strike(nearest, hpRatio < 0.35 ? 'rampage' : 'berserk');
+  }
+
+  // --- mercenary roster traits: hard branches per personality ---
+  if (living.length) {
+    const byThreat = [...living].sort((a, b) => b.threat - a.threat || (a.id < b.id ? -1 : 1))[0];
+    const strongest = [...living].sort((a, b) => b.hp - a.hp || (a.id < b.id ? -1 : 1))[0];
+    const farthest = [...living].sort((a, b) => dist(ch, b) - dist(ch, a) || (a.id < b.id ? -1 : 1))[0];
+    const focusTarget = living.find((h) => h.id === ch.focusTargetId) || null;
+    const wardThreat = ward ? [...living].sort((a, b) => dist(ward, a) - dist(ward, b) || (a.id < b.id ? -1 : 1))[0] : null;
+    const weakAlly = [...ch.allies].filter((a) => a.hp > 0).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp) || (a.id < b.id ? -1 : 1))[0] || null;
+    const kite = (t, state) => (nearest && dist(ch, nearest) < 3
+      ? { ...base, action: 'retreat', state: 'keep_distance', targetId: nearest.id, move: dir(nearest, ch), score: 1 }
+      : strike(t, state));
+    switch (trait) {
+      case 'vengeful': return strike(byThreat, 'revenge');
+      case 'opportunist': return weakest.hp / weakest.maxHp < 0.5 ? strike(weakest, 'opportunist') : { ...base, action: 'hold', state: 'wait_opening', targetId: weakest.id, move: dir(ch, weakest), score: 0 };
+      case 'executioner': return strike(weakest, 'execute');
+      case 'bully': return strongest.hp > ch.hp * 2 && dist(ch, strongest) <= 4
+        ? { ...base, action: 'retreat', state: 'flee_strong', targetId: strongest.id, move: dir(strongest, ch), score: 1 }
+        : strike(weakest, 'bully_weak');
+      case 'sniper': return kite(farthest, 'snipe');
+      case 'brawler': return strike(nearest, 'brawl');
+      case 'tactician': return strike(byThreat, 'tactical_removal');
+      case 'bodyguard': case 'oathkeeper': {
+        if (ward && dist(ch, ward) > 2.5) return { ...base, action: 'chase', state: 'guard_ward', targetId: ward.id, move: dir(ch, ward), score: 1 };
+        const shield = bestSkill(ch.skills, 'shield');
+        if (shield && ward && wardThreat && dist(ward, wardThreat) <= 4) return { ...base, action: 'protect', state: 'guard_ward', targetId: ward.id, skillId: shield.id, score: 1 };
+        return wardThreat ? strike(wardThreat, 'guard_ward') : { ...base, action: 'hold', state: 'guard_ward', targetId: ward ? ward.id : null, score: 0 };
+      }
+      case 'medic': {
+        const healSkill = bestSkill(ch.skills, 'heal');
+        const hurt = [...ch.allies].filter((a) => a.hp > 0 && a.hp / a.maxHp < 0.9).sort((a, b) => (a.hp / a.maxHp) - (b.hp / b.maxHp))[0];
+        if (healSkill && hurt) {
+          return dist(ch, hurt) <= healSkill.range
+            ? { ...base, action: 'heal', state: 'medic', targetId: hurt.id, skillId: healSkill.id, score: 1 }
+            : { ...base, action: 'chase', state: 'medic', targetId: hurt.id, move: dir(ch, hurt), score: 0 };
+        }
+        return { ...base, action: 'hold', state: 'medic_wait', targetId: ward ? ward.id : null, score: 0 };
+      }
+      case 'shieldbearer': {
+        const shield = bestSkill(ch.skills, 'shield');
+        const threatened = [...ch.allies].filter((a) => a.hp > 0 && a.threat > 0).sort((a, b) => b.threat - a.threat)[0];
+        if (shield && threatened) {
+          return dist(ch, threatened) <= shield.range
+            ? { ...base, action: 'protect', state: 'shield_ally', targetId: threatened.id, skillId: shield.id, score: 1 }
+            : { ...base, action: 'chase', state: 'shield_ally', targetId: threatened.id, move: dir(ch, threatened), score: 0 };
+        }
+        return strike(nearest, 'shield_ally');
+      }
+      case 'looter': case 'treasure_hunter': case 'raider': {
+        if (ch.loot) {
+          return dist(ch, ch.loot) > 0.8
+            ? { ...base, action: 'chase', state: 'loot', targetId: ch.loot.id, move: dir(ch, ch.loot), score: 1 }
+            : { ...base, action: 'hold', state: 'loot_pickup', targetId: ch.loot.id, score: 1 };
+        }
+        return strike(weakest, trait === 'raider' ? 'raid' : 'loot_hunt');
+      }
+      case 'gambler': return strike(strongest, 'all_in');
+      case 'stoic': case 'anchor': {
+        if (nearest && dist(ch, nearest) <= 2.2) return strike(nearest, trait === 'anchor' ? 'hold_ground' : 'stoic_hold');
+        return { ...base, action: 'hold', state: trait === 'anchor' ? 'hold_ground' : 'stoic_hold', targetId: nearest ? nearest.id : null, score: 0 };
+      }
+      case 'hothead': case 'reckless': return strike(nearest, trait === 'hothead' ? 'charge' : 'reckless_charge');
+      case 'cautious': return kite(weakest, 'cautious');
+      case 'loyalist': case 'pack_hunter': case 'disciplined': return strike(focusTarget || weakest, trait === 'loyalist' ? 'follow_focus' : trait === 'pack_hunter' ? 'pack_focus' : 'ordered_focus');
+      case 'mercenary_pragmatist': return weakest.hp / weakest.maxHp < 0.6 ? strike(weakest, 'pragmatic') : { ...base, action: 'hold', state: 'wait_winning', targetId: weakest.id, move: dir(ch, weakest), score: 0 };
+      case 'zealot': return strike(strongest, 'martyrdom');
+      case 'sadist': return strike(weakest, 'torment');
+      case 'protector_of_weak': {
+        if (weakAlly && dist(ch, weakAlly) > 2.5) return { ...base, action: 'chase', state: 'protect_weak', targetId: weakAlly.id, move: dir(ch, weakAlly), score: 1 };
+        return wardThreat ? strike(wardThreat, 'protect_weak') : { ...base, action: 'hold', state: 'protect_weak', targetId: weakAlly ? weakAlly.id : null, score: 0 };
+      }
+      case 'giant_slayer': return strike(strongest, 'giant_slay');
+      case 'lone_wolf': {
+        const isolated = [...living].sort((a, b) => {
+          const da = Math.min(...living.filter((h) => h.id !== a.id).map((h) => dist(a, h)), 999);
+          const db = Math.min(...living.filter((h) => h.id !== b.id).map((h) => dist(b, h)), 999);
+          return db - da || (a.id < b.id ? -1 : 1);
+        })[0];
+        return strike(isolated, 'lone_hunt');
+      }
+      case 'ambusher': return nearest && dist(ch, nearest) <= 3 ? strike(nearest, 'ambush') : { ...base, action: 'hold', state: 'ambush_wait', targetId: nearest ? nearest.id : null, score: 0 };
+      case 'skirmish_kiter': return kite(nearest, 'kite');
+      case 'avenger_ward': return strike(wardThreat || byThreat, 'ward_revenge');
+      case 'bloodthirsty': return strike(weakest, 'blood_hunt');
+      case 'wild_card': return strike(farthest, 'wild_charge');
+      case 'sentinel': {
+        const inside = ward ? living.filter((h) => dist(ward, h) <= 6) : [];
+        if (!inside.length) return { ...base, action: 'hold', state: 'sentinel_watch', targetId: ward ? ward.id : null, score: 0 };
+        return strike(inside.sort((a, b) => dist(ward, a) - dist(ward, b))[0], 'sentinel_watch');
+      }
+      case 'duelist_weak': return strike(weakest, 'weak_duel');
+      default: break;
+    }
   }
 
   // Companion support branches outrank offence unless retreating.

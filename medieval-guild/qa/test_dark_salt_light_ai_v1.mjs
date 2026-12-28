@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  BLOCK_META, PROFILE_PRESETS, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
+  BLOCK_META, PROFILE_PRESETS, MERCENARY_ROSTER, PERSONALITY_AXES, generateMercenaryProfiles, createLightAiModule, createSeededRng, difficultyProfile, adjustDifficulty,
 } from '../src/muse/dark_salt_light_ai_v1.js';
 
 let passed = 0;
@@ -347,5 +347,89 @@ check('perf smoke: 64 actors x 600 ticks stays bounded', () => {
   console.log('  perf: 64 actors x 600 ticks in ' + ms + 'ms (node, not device FPS)');
   assert.ok(ms < 5000);
 });
+
+// --- mercenary roster + axis generator (headcount-scale variety) ---
+function sceneChar(id) {
+  return char(id, 70, 100, 0, 0,
+    [ent('weak', 15, 100, 2, 0, 5), ent('strong', 300, 300, 5, 0, 90), ent('far', 80, 100, 12, 0, 20), ent('near', 60, 100, 1, 0, 30)],
+    [ent('hero', 45, 100, 1, 1, 80), ent('ally2', 85, 100, 3, 3, 0)],
+    [skill('dmg', 'damage', 6, 90), skill('heal1', 'heal', 6, 60), skill('shield1', 'shield', 6, 50)],
+    'strong', ent('loot1', 1, 1, 2, 2, 0));
+}
+function distribution(profiles) {
+  const ai = readyAi({ tickBudget: 100000, maxActors: 128 });
+  const chars = profiles.map((profile, i) => { ai.attach('m' + i, profile); return sceneChar('m' + i); });
+  const sigs = new Map();
+  for (let tick = 0; tick < 12; tick++) {
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    assert.equal(r.ok, true);
+    for (const intent of r.intents) {
+      if (intent.state === 'think_wait' || intent.state === 'budget_deferred') continue;
+      if (!sigs.has(intent.characterId)) sigs.set(intent.characterId, intent.action + '/' + intent.state + '/' + intent.targetId);
+    }
+  }
+  return sigs;
+}
+check('roster: 36+ unique mercenary personalities with name and one-line', () => {
+  assert.ok(MERCENARY_ROSTER.length >= 36, String(MERCENARY_ROSTER.length));
+  assert.equal(new Set(MERCENARY_ROSTER.map((r) => r.id)).size, MERCENARY_ROSTER.length);
+  assert.equal(new Set(MERCENARY_ROSTER.map((r) => r.profile.trait)).size, MERCENARY_ROSTER.length);
+  for (const r of MERCENARY_ROSTER) {
+    assert.ok(r.nameKo.length > 0 && r.oneLine.length > 0);
+    const ai = readyAi(); assert.equal(ai.attach('x', r.profile).ok, true, r.id);
+  }
+});
+check('roster distribution: same scene, personalities actually diverge', () => {
+  const sigs = distribution(MERCENARY_ROSTER.map((r) => r.profile));
+  assert.equal(sigs.size, MERCENARY_ROSTER.length);
+  const distinct = new Set(sigs.values());
+  console.log('  roster intents: ' + distinct.size + ' distinct of ' + sigs.size);
+  assert.ok(distinct.size >= 18, [...distinct].join(' | '));
+});
+check('generator: headcount-many unique deterministic profiles, no duplicates', () => {
+  const a = generateMercenaryProfiles({ seed: 7, count: 128 });
+  const b = generateMercenaryProfiles({ seed: 7, count: 128 });
+  assert.equal(a.ok, true); assert.equal(a.count, 128);
+  assert.equal(new Set(a.profiles.map((x) => x.combo)).size, 128);
+  assert.equal(new Set(a.profiles.map((x) => JSON.stringify(x.axes))).size, 128);
+  assert.deepEqual(a.profiles.map((x) => x.combo), b.profiles.map((x) => x.combo));
+  const c = generateMercenaryProfiles({ seed: 8, count: 128 });
+  assert.notDeepEqual(a.profiles.map((x) => x.combo), c.profiles.map((x) => x.combo));
+  for (const axis of PERSONALITY_AXES) assert.ok(a.profiles.every((x) => x.axes[axis] >= 0 && x.axes[axis] <= 3));
+  const max = generateMercenaryProfiles({ seed: 0, count: 512 });
+  assert.equal(new Set(max.profiles.map((x) => x.combo)).size, 512);
+});
+check('generator hostile input fails closed', () => {
+  assert.equal(generateMercenaryProfiles({ seed: 1, count: 0 }).ok, false);
+  assert.equal(generateMercenaryProfiles({ seed: 1, count: 513 }).ok, false);
+  assert.equal(generateMercenaryProfiles({ seed: -1, count: 4 }).ok, false);
+  assert.equal(generateMercenaryProfiles({ seed: 1, count: 4, extra: 1 }).ok, false);
+  assert.equal(generateMercenaryProfiles(null).ok, false);
+  const evil = {}; Object.defineProperty(evil, 'seed', { enumerable: true, get() { throw new Error('x'); } });
+  evil.count = 4;
+  assert.equal(generateMercenaryProfiles(evil).ok, false);
+});
+check('generated distribution: 64 generated mercenaries diverge in same scene', () => {
+  const gen = generateMercenaryProfiles({ seed: 99, count: 64 });
+  const sigs = distribution(gen.profiles.map((x) => x.profile));
+  assert.equal(sigs.size, 64);
+  const distinct = new Set(sigs.values());
+  console.log('  generated intents: ' + distinct.size + ' distinct of 64');
+  assert.ok(distinct.size >= 10, [...distinct].join(' | '));
+});
+check('perf: 128 generated mercenaries x 600 ticks within budget', () => {
+  const gen = generateMercenaryProfiles({ seed: 3, count: 128 });
+  const ai = readyAi({ tickBudget: 4000, maxActors: 128 });
+  const chars = gen.profiles.map((x, i) => { ai.attach('g' + i, x.profile); return sceneChar('g' + i); });
+  const t0 = Date.now();
+  for (let tick = 0; tick < 600; tick++) {
+    const r = ai.update(1 / 60, { tick, characters: chars });
+    assert.ok(r.opsUsed <= 4000);
+  }
+  const ms = Date.now() - t0;
+  console.log('  perf: 128 mercenaries x 600 ticks in ' + ms + 'ms (node, not device FPS)');
+  assert.ok(ms < 5000);
+});
+
 
 console.log('\n' + passed + '/' + passed + ' PASS');
