@@ -1062,6 +1062,52 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     check('single compile after capacity returns',compiles===1&&done.confirmed===1&&done.inflight===0);
     opt.dispose();frameBudget.dispose();queue.dispose();scheduler.close();
   }
+  for(const mode of ['change','member','restore','dispose','compile-error']){
+    const seen=[];
+    const queue=createShaderPrewarm(THREE,{compile(warm){
+      seen.push(warm.children[0].material.customProgramCacheKey());
+      if(mode==='compile-error')throw Error('mock compile');
+    }});
+    const enqueuePrewarm=bindBridge({prewarm:queue},{frameBudget:{submitPrewarm:()=>({ok:true})}});
+    const scene=new THREE.Scene(),a=new THREE.MeshBasicMaterial(),b=new THREE.MeshBasicMaterial();
+    let key='A',peer='A';
+    a.customProgramCacheKey=()=>key;b.customProgramCacheKey=()=>peer;
+    scene.add(new THREE.Mesh(new THREE.BoxGeometry(),a));
+    if(mode==='member')scene.add(new THREE.Mesh(new THREE.BoxGeometry(),b));
+    const {hooks}=makeHooks({getScene:()=>scene,getFloorMaterial:()=>null,prewarmNow:()=>0,enqueuePrewarm});
+    const opt=createAstraMobileOptV93(THREE,makeFakeRenderer(makeFakeGpuGl({ext:false})),hooks);
+    check(mode+' one initial group',opt.onFloorBuilt('A').enqueued===1);
+    if(mode==='change'){key='B';opt.onFloorBuilt('B');}
+    if(mode==='member')peer='C';
+    if(mode==='restore'){opt.notifyContextLost();opt.notifyContextRestored();}
+    if(mode==='dispose')opt.dispose();
+    queue.drainAll();
+    check(mode+' compile input',seen.join()===(mode==='change'?'B':mode==='compile-error'?'A':''));
+    if(mode!=='dispose'){
+      key='A';peer='A';
+      const retry=opt.onFloorBuilt('retry');
+      check(mode+' retry uncompiled A',retry.enqueued===1&&retry.confirmed===(mode==='change'?1:0));
+      if(mode!=='compile-error'){
+        queue.drainAll();
+        check(mode+' no duplicate after retry',opt.onFloorBuilt('repeat').enqueued===0&&seen.at(-1)==='A');
+      }
+    }
+    opt.dispose();queue.dispose();
+  }
+  {
+    const queue=createShaderPrewarm(THREE,{compile(){throw Error('renderer error');}});
+    const material=new THREE.MeshBasicMaterial();
+    const add=id=>queue.enqueueMaterial(id,material,{beforeCompile:()=>true});
+    for(let i=0;i<65;i++){
+      const receipt=add('failed'+i);
+      queue.drainAll();
+      check('compile failure past log limit '+i,receipt.verify()==='failed'&&!queue.isWarm(receipt.id));
+    }
+    const reset=add('reset');queue.reset();
+    check('reset retires pending receipt',reset.verify()==='cancelled');
+    const disposed=add('dispose');queue.dispose();
+    check('dispose retires pending receipt',disposed.verify()==='cancelled');
+  }
   for(const mode of ['refuse','cancel-false','cancel-throw','submit-throw','submit-null','no-scheduler']){
     const scene=new THREE.Scene(),mesh=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial());
     scene.add(mesh);

@@ -1533,7 +1533,8 @@ export function createV49Bridge(THREE, renderer, hooks) {
     try {
       const qid = String(id || ('v93pre_' + (++prewarmSeq)));
       const costMs = (opts && Number.isFinite(opts.costMs)) ? clamp(opts.costMs, 0.01, 50) : 0.5;
-      const enq = m.prewarm.enqueueMaterial(qid, material, { costMs });
+      const beforeCompile = opts && opts.beforeCompile;
+      const enq = m.prewarm.enqueueMaterial(qid, material, beforeCompile ? { costMs, beforeCompile } : { costMs });
       if (!enq || enq.ok !== true) {
         prewarmV93Rejected += 1;
         return Object.freeze({ ok: false, reason: (enq && enq.reason) || 'rejected', id: qid });
@@ -1549,7 +1550,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
           const sub = Reflect.apply(submit, budget, [m.prewarm, { id: jid, estimateMs: costMs, priority: 0 }]);
           const accepted = sub && sub.ok;
           definitelyNotSubmitted = accepted === false;
-          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, qid }); }
+          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, qid, outcome: enq.verify }); }
         } catch (e) { mark('prewarm.v93.submit', e); }
       }
       if (!scheduled) {
@@ -1564,7 +1565,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
       prewarmV93Enqueued += 1;
       prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
       const verify = () => prewarmV93Verify(qid);
-      return Object.freeze({ ok: true, id: qid, jobId: jid, scheduled, verify });
+      return Object.freeze({ ok: true, id: qid, jobId: jid, scheduled, verify: enq.verify || verify });
     } catch (e) { mark('prewarm.v93', e); return Object.freeze({ ok: false, reason: 'throw' }); }
   }
 
@@ -1636,7 +1637,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
             for (let i = 0; i < errs93.length; i += 1) if (errs93[i] && errs93[i].id) failedIds.add(errs93[i].id);
             for (const ent of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
               if (prewarmV93Status.size >= 64) prewarmV93Status.clear();
-              prewarmV93Status.set(ent.qid, failedIds.has(ent.qid) ? 'failed' : 'done');
+              prewarmV93Status.set(ent.qid, ent.outcome ? ent.outcome() : failedIds.has(ent.qid) ? 'failed' : 'done');
               if (typeof astra.frameBudget.forget === 'function') { try { astra.frameBudget.forget(ent.jid); } catch (e) { /* noop */ } }
             }
           }

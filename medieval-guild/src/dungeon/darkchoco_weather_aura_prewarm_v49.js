@@ -963,7 +963,7 @@ export const PREWARM_RANGES = Object.freeze({
   maxJobs: Object.freeze([1, 512]), alpha: Object.freeze([0, 1]), seed: Object.freeze([-100, 100]),
 });
 export const PREWARM_OPTION_KEYS = Object.freeze(['preset', 'budgetMs', 'maxJobsPerFrame', 'defaultCostMs', 'maxJobs', 'alpha', 'seed', 'now', 'name']);
-const PREWARM_JOB_KEYS = Object.freeze(['id', 'kind', 'material', 'root', 'camera', 'run', 'costMs', 'priority']);
+const PREWARM_JOB_KEYS = Object.freeze(['id', 'kind', 'material', 'root', 'camera', 'run', 'costMs', 'priority', 'beforeCompile']);
 const PREWARM_COST_RANGE = Object.freeze([0.01, 100]);
 const PREWARM_PRIORITY_RANGE = Object.freeze([-1000, 1000]);
 
@@ -1072,7 +1072,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   // 완료된 잡 레코드의 중량 참조(재질·노드·카메라·콜백)를 즉시 놓아준다. isWarm/id 이력만 남긴다.
   function releaseJobRefs(job) {
     if (!job) return;
-    job.material = null; job.root = null; job.camera = null; job.run = null;
+    job.beforeCompile = null; job.material = null; job.root = null; job.camera = null; job.run = null;
   }
   function evictOldestCompleted() {
     while (completedOrder.length > 0) {
@@ -1117,6 +1117,9 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     if (kind === 'object' && (!spec.root || spec.root.isObject3D !== true)) throw new TypeError(label + '.enqueue: object 잡은 Object3D(root) 가 필요합니다');
     if (kind === 'callback' && typeof spec.run !== 'function') throw new TypeError(label + '.enqueue: callback 잡은 run 함수가 필요합니다');
     if (kind === 'object' && spec.camera !== undefined && (!spec.camera || spec.camera.isCamera !== true)) throw new TypeError(label + '.enqueue: camera 는 Camera 여야 합니다');
+    if (spec.beforeCompile !== undefined && (kind !== 'material' || typeof spec.beforeCompile !== 'function')) {
+      throw new TypeError('beforeCompile requires a material job and a function');
+    }
     const costMs = spec.costMs === undefined ? cur.defaultCostMs : readNumRange(spec.costMs, PREWARM_COST_RANGE, 'costMs', label + '.enqueue');
     const priority = spec.priority === undefined ? 0 : readNumRange(spec.priority, PREWARM_PRIORITY_RANGE, 'priority', label + '.enqueue');
     // 완료 이력이 상한을 채웠으면 오래된 완료 기록부터 FIFO 로 비워 새 잡을 받는다(층 전환 누적 방지).
@@ -1125,14 +1128,17 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     }
     if (jobs.size >= cur.maxJobs) return reject('full');
     const rec = {
+      guarded: !!spec.beforeCompile, beforeCompile: spec.beforeCompile || null, outcome: 'pending',
       id, kind, material: spec.material || null, root: spec.root || null, camera: spec.camera || null, run: spec.run || null,
       estMs: costMs, priority, seq: seq++, done: false, attempts: 0, actualMs: null,
     };
     jobs.set(id, rec); queue.push(rec); sortQueue(); jobsAdded += 1;
+    // Keep the individual result even when bounded error history is full.
+    if (rec.beforeCompile) return Object.freeze({ ok: true, id, kind, estMs: costMs, priority, verify: () => rec.outcome });
     return Object.freeze({ ok: true, id, kind, estMs: costMs, priority });
   }
   function enqueueMaterial(id, material, extra) {
-    const ex = assertOptionKeys(extra, ['costMs', 'priority'], label + '.enqueueMaterial');
+    const ex = assertOptionKeys(extra, ['costMs', 'priority', 'beforeCompile'], label + '.enqueueMaterial');
     return enqueue(Object.assign({ id, kind: 'material', material }, ex));
   }
   function enqueueObject(id, root, camera, extra) {
@@ -1150,6 +1156,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
 
   function compileJob(job) {
     if (job.kind === 'material') {
+      if (job.beforeCompile && (job.beforeCompile() !== true || job.outcome !== 'pending')) return false;
       const prev = warmMesh.material;
       warmMesh.material = job.material;
       try { compileCalls += 1; renderer.compile(warmScene, warmCamera); } finally { warmMesh.material = prev; }
@@ -1166,7 +1173,11 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     job.attempts += 1;
     const t0 = nowMs();
     let failed = false;
-    try { compileJob(job); } catch (e) {
+    try {
+      failed = compileJob(job) === false;
+      job.outcome = failed ? 'stale' : 'done';
+    } catch (e) {
+      job.outcome = 'failed';
       failed = true;
       const msg = String((e && e.message) || e).slice(0, 240);
       if (errors.length < 64) errors.push(Object.freeze({ id: job.id, kind: job.kind, message: msg }));
@@ -1189,6 +1200,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   function cancel(id) {
     const j = jobs.get(id);
     if (!j || j.done) return false;
+    j.outcome = 'cancelled';
     jobs.delete(id);
     queue = queue.filter((q) => q !== j);
     releaseJobRefs(j);
@@ -1241,8 +1253,15 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     }
     return Object.freeze({ ran, done: jobsDone, errors: errs, complete: queue.length === 0 });
   }
+  function retirePending() {
+    for (const job of queue) {
+      job.outcome = 'cancelled';
+      releaseJobRefs(job);
+    }
+    queue = [];
+  }
   function reset() {
-    jobs.clear(); queue = []; completedOrder = [];
+    retirePending(); jobs.clear(); completedOrder = [];
     seq = 0; frames = 0; framesWithWork = 0; jobsAdded = 0; jobsDone = 0; rejects = 0; compileCalls = 0; overflowRuns = 0;
     lastFrameUsedMs = 0; lastFrameJobs = 0; lastFrameJobsIds = Object.freeze([]); maxFrameUsedMs = 0; totalMeasuredMs = 0;
     errors.length = 0; history.length = 0;
@@ -1285,7 +1304,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     let errs = errors.length;
     try { warmGeometry.dispose(); } catch (e) { errs += 1; }
     try { warmBaseMat.dispose(); } catch (e) { errs += 1; }
-    queue = [];
+    retirePending();
     const seen = jobs.size; jobs.clear(); completedOrder = [];
     report = Object.freeze({
       disposed: true, kind: 'shader_prewarm', jobs: seen, jobsAdded, done: jobsDone, frames, compileCalls, errors: errs, history: history.length,
@@ -1297,7 +1316,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     enqueue, enqueueMaterial, enqueueObject, enqueueCallback,
     tickFrame, update() { return tickFrame(); }, drainAll, reset, pruneCompleted, cancel, getState, getStats, dispose,
     ...setters,
-    isWarm(id) { const j = jobs.get(id); return !!(j && j.done); },
+    isWarm(id) { const j = jobs.get(id); return !!(j && j.done && (!j.guarded || j.outcome === 'done')); },
     pending() { return queue.length; },
     remaining() { return queue.length; },
     progress() { return jobsAdded === 0 ? 0 : jobsDone / jobsAdded; },
