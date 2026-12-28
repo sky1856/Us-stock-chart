@@ -495,7 +495,7 @@ body.a1-wake-cine #a1Toast{opacity:0;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=7">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=8">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=4">
 <!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
@@ -996,7 +996,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=2">
 <script src="./src/act1/act1_dog_kitchen.js?v=3"></script>
-<script src="./src/act1/act1_combat.js?v=25"></script>
+<script src="./src/act1/act1_combat.js?v=26"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1303,5 +1303,8 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=13';
   try { window.dispatchEvent(new CustomEvent('a1-hud-mounted')); } catch (e) {}
 })();
 </script>
+<!-- 🤝 1막 1번 동료 동행 AI & 2막 2번 동료 · 용병 고용소 기반 (별도 모듈 · 기존 코드 최소 수정) -->
+<link rel="stylesheet" href="./src/act1/act1_companions.css?v=1">
+<script src="./src/act1/act1_companions.js?v=1"></script>
 </body>
 </html>
