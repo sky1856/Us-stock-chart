@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 5,
+  "revision": 7,
   "tasks": [
     {
       "id": 1,
@@ -12,24 +12,43 @@
       "created": "2026-12-27T23:52:24.774Z",
       "status": "review",
       "owner": "sky1856/ASTRA",
-      "version": 5,
-      "result": "개발 이력 758건 검색·중복 대조와 PR 범위·전역 상태 검증. Node 17/17 통과. 닷 검수 및 공개 키 등록 대기.",
-      "updated": "2026-12-28T00:02:23.676Z",
+      "version": 7,
+      "result": "엔진·분야 12개, 이력 759건. 담당자 역할 및 검수 근거 분리, PR 기준 커밋과 변경 정보 결속. Node 20/20. 닷 재검수 대기.",
+      "updated": "2026-12-28T00:07:54.532Z",
       "pr": 896,
-      "head": "f5ebeba56abc93cbccff0862040ebcc03c793c47",
+      "head": "8b19f63fa66be990a7574202b51740a3fae6016e",
       "review": null,
       "files": [
         "tools/dark-salt-board/README.md",
         "tools/dark-salt-board/board.mjs",
+        "tools/dark-salt-board/catalog.mjs",
+        "tools/dark-salt-board/confirmations.json",
         "tools/dark-salt-board/dot-key.mjs",
+        "tools/dark-salt-board/engines.mjs",
+        "tools/dark-salt-board/engines/README.md",
+        "tools/dark-salt-board/engines/ai.md",
+        "tools/dark-salt-board/engines/assembly.md",
+        "tools/dark-salt-board/engines/assets.md",
+        "tools/dark-salt-board/engines/cinema.md",
+        "tools/dark-salt-board/engines/core.md",
+        "tools/dark-salt-board/engines/dark.md",
+        "tools/dark-salt-board/engines/docs.md",
+        "tools/dark-salt-board/engines/game.md",
+        "tools/dark-salt-board/engines/integration.md",
+        "tools/dark-salt-board/engines/muse.md",
+        "tools/dark-salt-board/engines/qa.md",
+        "tools/dark-salt-board/engines/rpg.md",
         "tools/dark-salt-board/github.mjs",
         "tools/dark-salt-board/history.json",
         "tools/dark-salt-board/index.html",
         "tools/dark-salt-board/refresh.mjs",
         "tools/dark-salt-board/server.mjs",
+        "tools/dark-salt-board/snapshot.json",
         "tools/dark-salt-board/test-http.mjs",
         "tools/dark-salt-board/test.mjs"
-      ]
+      ],
+      "base": "0f61021af3307fba5971c1b21b6fab07ede9d88c",
+      "digest": "acd05e4a6baf338add9ea9e51fdb8d4f0da5cca0093eaf66da0b4dff26a0f66d"
     }
   ]
 }
