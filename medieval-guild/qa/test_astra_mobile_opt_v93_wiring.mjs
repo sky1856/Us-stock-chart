@@ -1033,6 +1033,61 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
 {
   const source=readFileSync(path.join(MG,'src/dungeon/darkchoco_v49_bridge.js'),'utf8');
   const functions=source.slice(source.indexOf('  function prewarmV93Verify('),source.indexOf('  function update(dt)',source.indexOf('  function prewarmEnqueue(')));
+  // Multiple scheduler jobs pump one shared material queue. When the queue
+  // empties, jobs which did not run the final slice may still be runnable.
+  const frameStart=source.indexOf('    if (astra.frameBudget) {',source.indexOf("try { runImportanceFrame();"));
+  const frameEnd=source.indexOf("} catch (e) { mark('frameBudget.runFrame'",frameStart);
+  const frameSource=source.slice(frameStart,source.indexOf('\n    }',frameEnd)+6);
+  const bindFrame=new Function('m','astra',`
+    const disposed=false,prewarmV93Jobs=[],prewarmV93Status=new Map(),mark=()=>{};
+    const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+    let prewarmV93Rejected=0,prewarmV93Enqueued=0,prewarmSeq=0,prewarmLastEnqueue;
+    let prewarmJobPending=false,prewarmJobId=null,prewarmQueueId=null,prewarmRuns=0,prewarmDone=0;
+    ${functions}
+    return {enqueue:prewarmEnqueue,frame(){${frameSource}},pending:()=>prewarmV93Jobs.length};
+  `);
+  for(const batch of [1,4]){
+    let compiled=0,accepted=0,verified=0;
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:5});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{});
+    const queue=createShaderPrewarm(THREE,{compile(){compiled++;}},{maxJobsPerFrame:batch,budgetMs:4});
+    const bridge=bindFrame({prewarm:queue},{frameBudget});
+    const mat=new THREE.MeshBasicMaterial();
+    scheduler.submit({id:'other',estimateMs:0.1,run:()=>({done:true})});
+    scheduler.runFrame({budgetMs:1});
+    for(let round=0;round<100;round++){
+      const receipts=Array.from({length:4},(_,i)=>bridge.enqueue('q'+round+'_'+i,mat,{beforeCompile:()=>true}));
+      accepted+=receipts.filter(r=>r.ok).length;
+      for(let i=0;i<8&&queue.remaining();i++)bridge.frame();
+      verified+=receipts.filter(r=>r.verify?.()==='done').length;
+    }
+    const jobs=scheduler.inspect().jobs;
+    console.log('shared queue',batch,accepted,compiled,verified,jobs.length-1);
+    check('all slots reusable '+batch,accepted===400&&compiled===400&&verified===400);
+    check('no orphan jobs '+batch,bridge.pending()===0&&jobs.length===1&&jobs[0].id==='other');
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
+  {
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:4});
+    const budget=createAstraFrameBudgetAdapter(scheduler,{});
+    const queue=createShaderPrewarm(THREE,{compile(){}},{maxJobsPerFrame:1});
+    let fail=true;
+    const bridge=bindFrame({prewarm:queue},{frameBudget:{...budget,forget(id){
+      if(fail){fail=false;throw Error('temporary failure');}
+      return budget.forget(id);
+    }}});
+    const mat=new THREE.MeshBasicMaterial();
+    const a=bridge.enqueue('old',mat,{beforeCompile:()=>false});
+    const b=bridge.enqueue('live',mat,{beforeCompile:()=>true});
+    bridge.frame();
+    check('no early retirement',queue.remaining()===1&&bridge.pending()===2&&b.verify()==='pending');
+    bridge.frame();
+    check('keep failed retirement for retry',bridge.pending()===1&&scheduler.inspect().jobs.length===1);
+    bridge.frame();
+    check('retirement retry completes',bridge.pending()===0&&scheduler.inspect().jobs.length===0);
+    check('outcomes survive retirement',a.verify()==='stale'&&b.verify()==='done');
+    queue.dispose();budget.dispose();scheduler.close();
+  }
   const bindBridge=new Function('m','astra',`
     const disposed=false,prewarmV93Jobs=[],prewarmV93Status=new Map(),mark=()=>{};
     const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
