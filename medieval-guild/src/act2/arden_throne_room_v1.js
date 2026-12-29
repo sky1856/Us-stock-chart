@@ -11,15 +11,26 @@
          근위   assets/models/batch16/b16-npc-castle-guard-sf3d.glb    (은·청·금 · 양옆 2명)
          인장함 assets/models/batch24/b24-arden-royal-crest-seal-sf3d.glb (단상 옆 왕실 봉랍함)
          공주   princess-arden-v6-body/head (HTML 에서 3파츠 조립 · 이 모듈은 앵커 좌표 제공)
-   반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · dispose()
+   반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · getGroundContact() · dispose()
    좌표: X 좌우 · Z 깊이(입구 +Z → 왕좌 −Z) · Y 위. 바닥 y=0, 단상 top y=0.72.
+
+   ── v2 (2026-12-29 · 2차 디테일 패스 · PR #972 후속) ──
+     ① 바닥 밀착 수정(P0): normalizeProp 이 정규화 오프셋(off=[−c.x, −bb.min.y, −c.z])을 반환하고
+        placeProp(p, x, surfaceY, z) 가 surfaceY+off[1] 로 배치 — 근위 2·왕좌·화로 2·인장함의 파묻힘(−0.25~−1.56m) 제거.
+        groundChecks 로 전 소품 bbox.min.y − surfaceY 실측(getGroundContact). 왕좌 height 3.42 · xz 1.12 · z −22.72 로 확대.
+     ② 아덴성 v3.3.0 백색성: paintAshlar 를 맑은 쿨 화이트 팔레트 · 얇은(0.007→0.027m) 쿨그레이 줄눈 · 낮은 bump(1.05→0.62)로.
+        트림·대리석 바닥도 쿨 화이트로 정리, 볼트는 전용 vault 재질(약간 어둡게).
+     ③ 간접 AO 데칼(1메시 · 1드로우콜 · 64쿼드): 열주 발치 방사형 접지 · 벽-바닥 접지 · 벽 상단(천장 밑) ·
+        볼트 스프링잉 · 측랑 천장 · 단상 계단/플랫폼 모서리 · 단상 소품 접지 (makeAOTexture 2×2 아틀라스, opacity 0.72).
+     ④ 조명: 벽·기둥·조각·문·금속·벨벳이 그림자를 드리우게(shadowKeys cast) + 그림자 카메라 홀 전체(±27/33)로 확대 ·
+        하늘광 0.60→0.46 · 햇빛 2.65→2.95 로 명암 대비 강화.
    ═════════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const MODULE_ID = 'arden_throne_room_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·미니맵·앵커가 같은 표를 읽는다) ── */
 export const THRONE_LAYOUT = Object.freeze({
@@ -39,7 +50,7 @@ export const THRONE_LAYOUT = Object.freeze({
   archApexY: 12.0,
   archPairs: Object.freeze([[-15.0, -8.5], [-8.5, -2.0], [-2.0, 4.5], [4.5, 11.0], [11.0, 17.5]]),
   dais: Object.freeze({ z0: -24.0, z1: -16.2, topY: 0.72, stepCount: 4, stepRise: 0.18, stepRun: 0.64, stepHalfW: 6.0, platHalfW: 5.7 }),
-  throne: Object.freeze({ x: 0, z: -22.55, height: 3.25 }),
+  throne: Object.freeze({ x: 0, z: -22.72, height: 3.42, xz: 1.12 }),
   princess: Object.freeze({ x: 0, z: -20.5, standY: 0.72 }),
   guards: Object.freeze([{ x: -2.82, z: -19.35 }, { x: 2.82, z: -19.35 }]),
   braziers: Object.freeze([{ x: -5.15, z: -12.75 }, { x: 5.15, z: -12.75 }]),
@@ -127,43 +138,45 @@ function paintAshlar(u, v, seed = 311) {
   const bw = 3 / cols, bh = 3 * ASHLAR_ROWS[row];
   const dx = Math.min(fx, 1 - fx) * bw, dy = Math.min(fy, 1 - fy) * bh;
   const edge = Math.min(dx, dy);
-  const jt = 1 - smoothT(0.006, 0.030, edge);
+  // v2 — 아덴성 v3.3.0 완전 백색성: 줄눈을 더 얇고(0.007→0.028m) 연한 쿨그레이 모르타르로 · 갈색기 제거
+  const jt = 1 - smoothT(0.007, 0.027, edge);
   const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 23), r4 = hash2i(cc, rc, seed + 41);
   const nMac = tileFbm(u, v, 3, seed + 31, 3), nMid = tileFbm(u, v, 11, seed + 43, 2), nFin = tileFbm(u, v, 46, seed + 57, 2);
-  // 따뜻한 아이보리-백회암 (시안 벽면 톤에 맞춘 미세 온기 — 순백 아닌 크림 화이트)
+  // 맑은 백회암·대리석 화이트 — 쿨그레이·푸른 기운의 미세 블록 편차 (아덴성 v3.3.0 과 동일 팔레트)
   const pal = [
-    [0.888, 0.846, 0.746], [0.912, 0.870, 0.768], [0.852, 0.816, 0.726], [0.928, 0.886, 0.780],
-    [0.836, 0.802, 0.718], [0.806, 0.780, 0.710], [0.898, 0.856, 0.754]
+    [0.940, 0.945, 0.950], [0.965, 0.965, 0.960], [0.905, 0.915, 0.930], [0.985, 0.980, 0.970],
+    [0.880, 0.895, 0.920], [0.845, 0.865, 0.900], [0.955, 0.948, 0.930]
   ];
   const pa = pal[Math.floor(r1 * pal.length) % pal.length], pb = pal[Math.floor(r2 * pal.length) % pal.length];
   const mx = 0.25 + 0.5 * r3;
   let r = pa[0] + (pb[0] - pa[0]) * mx, g = pa[1] + (pb[1] - pa[1]) * mx, b = pa[2] + (pb[2] - pa[2]) * mx;
-  const bv = 0.93 + 0.14 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.016;
+  const bv = 0.93 + 0.14 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.018;
   r = (r + warm) * bv; g = g * bv; b = (b - warm * 0.8) * bv;
+  // 베벨은 은은하게(줄눈 둘레가 어두워 굵어 보이지 않도록) · 상단 하이라이트 · 블록 아래 먼지 그늘
   const bevel = smoothT(0.0, 0.10, edge);
   const topHi = 1 - smoothT(0.0, 0.18, fy), botAO = smoothT(0.60, 1.0, fy);
-  const shade = (0.76 + 0.24 * bevel) * (0.88 + 0.22 * nMac) * (0.925 + 0.15 * nMid) * (0.95 + 0.10 * nFin) * (1 + 0.05 * topHi - 0.11 * botAO);
+  const shade = (0.862 + 0.138 * bevel) * (0.895 + 0.21 * nMac) * (0.935 + 0.13 * nMid) * (0.955 + 0.09 * nFin) * (1 + 0.045 * topHi - 0.10 * botAO);
   r *= shade; g *= shade; b *= shade;
   const streak = tileFbm(u, v, 7, seed + 71, 3);
-  const st = clamp01((streak - 0.52) * 2.2) * 0.10;
-  r *= 1 - st * 0.96; g *= 1 - st * 0.95; b *= 1 - st * 0.90;
+  const st = clamp01((streak - 0.54) * 2.2) * 0.075;
+  r *= 1 - st * 0.97; g *= 1 - st * 0.97; b *= 1 - st * 0.95;
   const lich = tileFbm(u, v, 5, seed + 103, 3);
-  const lichM = clamp01((lich - 0.62) * 3.2) * (0.55 + 0.45 * nFin) * (1 - jt);
-  r += (0.82 - r) * lichM * 0.22; g += (0.815 - g) * lichM * 0.22; b += (0.76 - b) * lichM * 0.22;
-  // 줄눈 — 얇은 쿨그레이 (벽면에서 줄눈이 과하게 검게 보이지 않도록 부드러운 회색)
-  const jn = 0.88 + 0.22 * nMid;
-  const jr = 0.735 * jn, jg = 0.705 * jn, jb = 0.630 * jn;
+  const lichM = clamp01((lich - 0.64) * 3.2) * (0.55 + 0.45 * nFin) * (1 - jt);
+  r += (0.83 - r) * lichM * 0.16; g += (0.835 - g) * lichM * 0.16; b += (0.82 - b) * lichM * 0.16;
+  // 줄눈 — 얇고 연한 쿨그레이 모르타르 (아덴성 v3.3.0 색 · 갈색기 0)
+  const jn = 0.86 + 0.24 * nMid;
+  const jr = 0.618 * jn, jg = 0.642 * jn, jb = 0.688 * jn;
   const outR = r + (jr - r) * jt, outG = g + (jg - g) * jt, outB = b + (jb - b) * jt;
-  const hs = 0.56 + 0.30 * bevel + 0.14 * (nMid - 0.5) + 0.12 * (nFin - 0.5) + 0.10 * (r2 - 0.5);
-  const hj = 0.14 + 0.08 * nMid + 0.05 * nFin;
-  const rough = clamp01(0.86 - 0.10 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.08 + jt * 0.10);
+  const hs = 0.62 + 0.24 * bevel + 0.12 * (nMid - 0.5) + 0.10 * (nFin - 0.5) + 0.08 * (r2 - 0.5);
+  const hj = 0.24 + 0.07 * nMid + 0.05 * nFin;
+  const rough = clamp01(0.86 - 0.10 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.06 + jt * 0.08);
   return [clamp01(outR), clamp01(outG), clamp01(outB), clamp01(hs + (hj - hs) * jt), rough];
 }
 
 /* ② 조각 백석(트림) — 매끈한 아이보리 석재 (기둥 머리·아치 리브·계단·트레이서리·주두) : 1.5m 타일 */
 function paintTrim(u, v, seed = 4409) {
   const n1 = tileFbm(u, v, 4, seed, 3), n2 = tileFbm(u, v, 12, seed + 13, 2), n3 = tileFbm(u, v, 40, seed + 29, 2);
-  let r = 0.862, g = 0.828, b = 0.742;
+  let r = 0.888, g = 0.878, b = 0.852;
   const sh = 0.95 + 0.08 * n1 + 0.045 * n2 + 0.03 * n3;
   r *= sh; g *= sh; b *= (sh + 0.012 * (n2 - 0.5));
   const st = tileFbm(u, v, 9, seed + 41, 2);
@@ -184,13 +197,13 @@ function paintFloorMarble(u, v, seed = 2207) {
   const bw = 4.8 / N;
   const du = Math.min(fx, 1 - fx) * bw, dv = Math.min(fy, 1 - fy) * bw;
   const edge = Math.min(du, dv);
-  const jt = 1 - smoothT(0.005, 0.022, edge);
+  const jt = 1 - smoothT(0.004, 0.017, edge);
   const r1 = hash2i(tx, ty, seed + 5), r2 = hash2i(tx, ty, seed + 17), r3 = hash2i(tx, ty, seed + 29);
   const check = (tx + ty) & 1;
   // 타일 팔레트 — 따뜻한 아이보리 다수 + 쿨그레이 타일(체크 편향)
-  const warmR = 0.836 + 0.040 * r1, warmG = 0.792 + 0.036 * r1, warmB = 0.690 + 0.032 * r1;
-  const coolR = 0.716 + 0.050 * r1, coolG = 0.696 + 0.046 * r1, coolB = 0.648 + 0.040 * r1;
-  const coolMix = clamp01(0.06 + 0.5 * r2 * r2 + (check ? 0.34 : 0));
+  const warmR = 0.868 + 0.036 * r1, warmG = 0.844 + 0.034 * r1, warmB = 0.790 + 0.030 * r1;
+  const coolR = 0.748 + 0.048 * r1, coolG = 0.740 + 0.044 * r1, coolB = 0.716 + 0.038 * r1;
+  const coolMix = clamp01(0.10 + 0.5 * r2 * r2 + (check ? 0.34 : 0));
   let r = warmR + (coolR - warmR) * coolMix, g = warmG + (coolG - warmG) * coolMix, b = warmB + (coolB - warmB) * coolMix;
   // 대리석 결 — 부드러운 구름 + 가는 맥
   const cl1 = tileFbm(u, v, 3, seed + 41, 3), cl2 = tileFbm(u, v, 9, seed + 53, 3), cl3 = tileFbm(u, v, 24, seed + 67, 2);
@@ -208,7 +221,7 @@ function paintFloorMarble(u, v, seed = 2207) {
   const hs = 0.58 + 0.05 * (cl3 - 0.5) + 0.05 * (r1 - 0.5) - 0.04 * vein;
   const hj = 0.16 + 0.05 * cl2;
   const jn = 0.90 + 0.16 * cl3;
-  const jr = 0.725 * jn, jg = 0.700 * jn, jb = 0.630 * jn;
+  const jr = 0.690 * jn, jg = 0.692 * jn, jb = 0.708 * jn;
   r += (jr - r) * jt; g += (jg - g) * jt; b += (jb - b) * jt;
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(hs + (hj - hs) * jt), clamp01(rough)];
 }
@@ -488,6 +501,33 @@ function makeEnvTexture() {
   return t;
 }
 
+/* ⑦ 간접 AO 그라데이션 아틀라스 256×256 (2×2 타일) — 검정에 가까운 따뜻한 흑, 알파만 그라데이션
+   [좌상] 방사형 접지(기단 아래 꽉 참 → 바깥으로 감쇠) · [우상] 아래가 진한 수직 · [좌하] 양 끝이 진한 수평 · [우하] 위가 진한 수직 */
+function makeAOTexture() {
+  const S = 256, H = S / 2, cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const x = cv.getContext('2d'); const img = x.createImageData(S, S); const d = img.data;
+  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+    const i = (py * S + px) * 4; const top = py < H, left = px < H;
+    const lx = (px % H + 0.5) / H, ly = (py % H + 0.5) / H;
+    let a;
+    if (top && left) {           // 방사형 접지 — r 0.42 안쪽은 꽉 참(기단 아래 가려짐), 바깥으로 부드럽게 감쇠
+      const rr = Math.min(1, Math.hypot(lx * 2 - 1, ly * 2 - 1));
+      a = rr < 0.42 ? 0.92 : 0.92 * Math.pow(clamp01((1 - rr) / 0.58), 1.55);
+    } else if (top && !left) {   // 아래(캔버스 아래 = UV lv 0)가 진한 수직
+      a = Math.pow(ly, 1.7);
+    } else if (!top && left) {   // 양 끝이 진한 수평
+      a = Math.pow(Math.abs(lx * 2 - 1), 1.8);
+    } else {                     // 위(캔버스 위 = UV lv 0)가 진한 수직
+      a = Math.pow(1 - ly, 1.7);
+    }
+    d[i] = 18; d[i + 1] = 15; d[i + 2] = 12; d[i + 3] = Math.round(clamp01(a) * 255);
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.name = 'throne_ao'; t.colorSpace = THREE.NoColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.needsUpdate = true;
+  return t;
+}
+
 /* ═════════════════════════════════════════════════════════════════════════════
    2. 지오메트리 헬퍼 · 배치(Batch) 머지
    ═════════════════════════════════════════════════════════════════════════════ */
@@ -628,11 +668,12 @@ export function createArdenThroneRoom(opts = {}) {
     module: MODULE_ID, version: MODULE_VERSION,
     columns: 0, arches: 0, banners: 0, windows: 0, sconces: 0, braziers: 0, guards: 0, steps: 0,
     glbs: 0, glbTris: 0, glbTexDownscaled: 0, glbTexCapMB: 0, glbTexCap: 0,
-    tris: 0, perKey: {}, pois: 0, colliders: 0
+    tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0
   };
   const ownedTextures = [];
   const timeRef = { t: 0 };
   const dyn = { flames: [], lights: [], glowMats: [], beams: [], dust: null, dustBase: null, pedestals: [] };
+  const groundChecks = [];   // 바닥 밀착 실측(QA) — 모든 소품·인형의 min.y - surfaceY 를 잰다
 
   /* ── 텍스처 · 재질 ── */
   const texAshlar = makeTex(512, (u, v) => paintAshlar(u, v, 311), 3.0, 'throne_ashlar');
@@ -650,8 +691,9 @@ export function createArdenThroneRoom(opts = {}) {
     texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texCarpet, texGlass, texBanner, texFlame, texGlow, texBeam, texPatch, texEnv);
 
   const mats = {
-    wall: new THREE.MeshStandardMaterial({ name: 'throne_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 1.05, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.30, side: THREE.DoubleSide }),
-    carved: new THREE.MeshStandardMaterial({ name: 'throne_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.45, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
+    wall: new THREE.MeshStandardMaterial({ name: 'throne_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.62, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.34, side: THREE.DoubleSide }),
+    vault: new THREE.MeshStandardMaterial({ name: 'throne_vault_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.50, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xdcdde2, envMapIntensity: 0.24, side: THREE.DoubleSide }),
+    carved: new THREE.MeshStandardMaterial({ name: 'throne_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.34, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
     floor: new THREE.MeshStandardMaterial({ name: 'throne_floor_marble', map: texFloor.map, bumpMap: texFloor.bumpMap, bumpScale: 0.32, roughnessMap: texFloor.roughnessMap, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.75 }),
     carpet: new THREE.MeshStandardMaterial({ name: 'throne_carpet_royal', map: texCarpet, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12, side: THREE.DoubleSide }),
     glass: new THREE.MeshStandardMaterial({ name: 'throne_stained_glass', map: texGlass, emissiveMap: texGlass, emissive: 0xffffff, emissiveIntensity: 0.72, color: 0xa8a8a8, roughness: 0.42, metalness: 0.0, envMapIntensity: 0.25, side: THREE.DoubleSide }),
@@ -764,7 +806,7 @@ export function createArdenThroneRoom(opts = {}) {
     vg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     vg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     vg.computeVertexNormals();
-    B.push('wall', vg);
+    B.push('vault', vg);
 
     // 가로 리브 (열주 z 5기 + 후방 1) — 볼트 단면을 따라
     const ribZ = L.colZ.concat([-15.0]);
@@ -990,7 +1032,11 @@ export function createArdenThroneRoom(opts = {}) {
     const g = L.guards[gi], sgn = gi === 0 ? -1 : 1;
     const sx = g.x + sgn * 0.78, sz = g.z + 0.34, sy = DAIS.topY;
     const M = trsM(sx, sy, sz, -0.10, sgn * -0.28, 0);
-    B.push('gold', new THREE.ExtrudeGeometry(shieldShape(0.62, 0.86), { depth: 0.045, bevelEnabled: false, curveSegments: 6 }), M.clone());
+    const shGeo = new THREE.ExtrudeGeometry(shieldShape(0.62, 0.86), { depth: 0.045, bevelEnabled: false, curveSegments: 6 });
+    shGeo.computeBoundingBox();
+    const shBox = shGeo.boundingBox.clone().applyMatrix4(M);
+    groundChecks.push({ id: 'shield-' + (gi === 0 ? 'L' : 'R'), label: '왕실 방패 ' + (gi === 0 ? '좌' : '우') + ' (문장 방패)', surfaceY: DAIS.topY, fixedMinY: +shBox.min.y.toFixed(4) });
+    B.push('gold', shGeo, M.clone());
     B.push('velvet', new THREE.ExtrudeGeometry(shieldShape(0.52, 0.76), { depth: 0.05, bevelEnabled: false, curveSegments: 6 }), M.clone().multiply(trsM(0, 0.05, 0.025)));
     // 금 왕관 문장
     const cg = trsM(0, 0.56, 0.082);
@@ -1051,12 +1097,98 @@ export function createArdenThroneRoom(opts = {}) {
     group.add(patchMesh);
   }
 
+  /* ── 3.13b 간접 AO 그라데이션 데칼 — 열주·벽 발치 · 볼트 스프링잉 · 측랑 천장 · 단상 계단 모서리 (1메시 · 1드로우콜) ── */
+  const aoTex = makeAOTexture(); ownedTextures.push(aoTex);
+  const aoMat = new THREE.MeshBasicMaterial({ name: 'throne_ao_decal', map: aoTex, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, toneMapped: true });
+  {
+    const apos = [], auv = [];
+    // 아틀라스 타일 UV 범위 [u0,u1,v0,v1] · lv=0 이 진한 끝
+    const TILE = { radial: [0.0, 0.5, 0.5, 1.0], vBot: [0.5, 1.0, 0.5, 1.0], hEdge: [0.0, 0.5, 0.0, 0.5], vTop: [0.5, 1.0, 0.0, 0.5] };
+    const PAD = 0.014;
+    const put = (tile, q, uv) => {
+      const [u0, u1, v0, v1] = TILE[tile];
+      const map = ([lu, lv]) => [u0 + PAD + (u1 - u0 - 2 * PAD) * lu, v0 + PAD + (v1 - v0 - 2 * PAD) * lv];
+      const m = uv.map(map);
+      apos.push(...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]);
+      auv.push(...m[0], ...m[1], ...m[2], ...m[0], ...m[2], ...m[3]);
+    };
+    // 바닥 방사형 접지 블롭 (cx,cz 중심 · half 반폭)
+    const blob = (cx, cz, half, y) => put('radial', [[cx - half, y, cz + half], [cx + half, y, cz + half], [cx + half, y, cz - half], [cx - half, y, cz - half]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    // 벽면(X 고정 · ZY 평면): darkTop=false → 바닥이 진함 · true → 위가 진함
+    const wallZ = (x, z0, z1, y0, y1, darkTop = false) => put(darkTop ? 'vTop' : 'vBot',
+      [[x, y0, z0], [x, y0, z1], [x, y1, z1], [x, y1, z0]],
+      darkTop ? [[0, 1], [1, 1], [1, 0], [0, 0]] : [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    // 벽면(Z 고정 · XY 평면)
+    const wallX = (z, x0, x1, y0, y1, darkTop = false) => put(darkTop ? 'vTop' : 'vBot',
+      [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]],
+      darkTop ? [[0, 1], [1, 1], [1, 0], [0, 0]] : [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    // 수평 스트립 — lv=0 이 z=z0 쪽(또는 x=x0 쪽) 진한 끝
+    const stripX = (x0, x1, z0, z1, y, tile = 'vBot') => put(tile, [[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const stripZ = (x0, x1, z0, z1, y, tile = 'vBot') => put(tile, [[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+
+    /* ① 열주 발치 접지 (10기) */
+    for (const side of [-1, 1]) for (const z of L.colZ) blob(side * L.naveHalf, z, 3.05, 0.026);
+    /* ② 벽-바닥 접지 — 측랑 외벽 · 뒷벽 · 입구벽 · 아케이드 벽(뒷구간·교각) · 벽 상단(천장 밑) */
+    for (const side of [-1, 1]) {
+      wallZ(side * (L.aisleOuterX - 0.045), L.zBack, L.zFront, 0, 3.1);
+      wallZ(side * (L.aisleOuterX - 0.045), L.zBack, L.zFront, 7.6, L.aisleCeil, true);   // 측랑 천장 밑
+      wallZ(side * (L.wallIn - 0.035), L.zBack, -14.55, 0, 3.1);
+      const piers = [[-8.95, -8.05], [-2.45, -1.55], [4.05, 4.95], [10.55, 11.45], [17.05, L.zFront]];
+      for (const [pz0, pz1] of piers) wallZ(side * (L.wallIn - 0.035), pz0, pz1, 0, 3.1);
+      wallZ(side * (L.wallIn - 0.035), L.zBack, -14.55, 8.8, L.wallTop, true);
+    }
+    wallX(L.zBack + 0.045, -L.aisleOuterX, L.aisleOuterX, 0, 3.1);
+    wallX(L.zBack + 0.045, -L.aisleOuterX, L.aisleOuterX, 8.8, L.wallTop, true);
+    wallX(L.zFront - 0.045, -L.aisleOuterX, L.aisleOuterX, 0, 3.1);
+    wallX(L.zFront - 0.045, -L.aisleOuterX, L.aisleOuterX, 8.8, L.wallTop, true);
+    /* ③ 볼트 스프링잉 — 볼트 곡면 양끝(벽과 닿는 곳)에서 정점으로 사라지는 AO */
+    {
+      const NX = 14, yOf = (x) => L.wallTop + (L.vaultApex - L.wallTop) * (1 - Math.pow(Math.abs(x) / L.wallIn, 1.7));
+      for (let i = 0; i < NX; i++) {
+        const xa = -L.wallIn + 2 * L.wallIn * i / NX, xb = -L.wallIn + 2 * L.wallIn * (i + 1) / NX;
+        const ya = yOf(xa) - 0.05, yb = yOf(xb) - 0.05;
+        put('hEdge', [[xa, ya, L.zBack], [xb, yb, L.zBack], [xb, yb, L.zFront], [xa, ya, L.zFront]],
+          [[i / NX, 0], [(i + 1) / NX, 0], [(i + 1) / NX, 1], [i / NX, 1]]);
+      }
+    }
+    /* ④ 측랑 천장 — 양쪽 벽에 닿는 곳이 어두움 */
+    for (const side of [-1, 1]) {
+      const x0 = Math.min(side * L.wallIn, side * L.aisleOuterX), x1 = Math.max(side * L.wallIn, side * L.aisleOuterX);
+      stripZ(x0, x1, L.zBack, L.zFront, L.aisleCeil - 0.02, 'hEdge');
+    }
+    /* ⑤ 단상 계단 모서리 · 플랫폼 가장자리 · 단상 위 소품 접지 */
+    {
+      const yFloorAO = L.floorY + 0.022;
+      stripX(-DAIS.stepHalfW, DAIS.stepHalfW, STEP_FRONT_Z, STEP_FRONT_Z + 1.15, yFloorAO);   // 계단 앞 바닥
+      for (let s = 0; s < DAIS.stepCount; s++) {
+        const zLow = STEP_FRONT_Z - s * DAIS.stepRun;   // s=0 → −13.64
+        const yLo = s * DAIS.stepRise, yHi = (s + 1) * DAIS.stepRise;
+        wallX(zLow + 0.012, -DAIS.stepHalfW, DAIS.stepHalfW, yLo, yHi);                       // 디딤면(라이저) 아래가 진함
+        const zNext = zLow - DAIS.stepRun;
+        stripX(-DAIS.stepHalfW, DAIS.stepHalfW, zNext, zNext + 0.30, yHi + 0.012);            // 다음 단 발치 트레드 그림자
+      }
+      const yTopAO = DAIS.topY + 0.012;
+      stripX(-DAIS.platHalfW, DAIS.platHalfW, DAIS.z1, DAIS.z1 - 0.30, yTopAO);               // 플랫폼 앞 모서리
+      stripX(-DAIS.platHalfW, DAIS.platHalfW, DAIS.z0, DAIS.z0 + 0.45, yTopAO);               // 뒷벽 접지
+      blob(L.throne.x, L.throne.z, 2.05, yTopAO + 0.006);
+      blob(L.princess.x, L.princess.z, 1.15, yTopAO + 0.008);
+      for (const gd of L.guards) blob(gd.x, gd.z, 0.95, yTopAO + 0.010);
+      blob(L.crest.x, L.crest.z, 1.05, yTopAO + 0.008);
+    }
+    const aoGeo = new THREE.BufferGeometry();
+    aoGeo.setAttribute('position', new THREE.Float32BufferAttribute(apos, 3));
+    aoGeo.setAttribute('uv', new THREE.Float32BufferAttribute(auv, 2));
+    const aoMesh = new THREE.Mesh(aoGeo, aoMat); aoMesh.name = 'ThroneAO'; aoMesh.renderOrder = 1; aoMesh.frustumCulled = false;
+    group.add(aoMesh);
+    stats.tris += apos.length / 9; stats.perKey.ao = Math.round(apos.length / 9); stats.aoQuads = apos.length / 18;
+  }
+
   /* ── 3.14 정적 배치 머지 (재질별 1 드로우콜) ── */
   const hall = B.finalize(mats, {
     shadowKeys: {
-      wall: { cast: false, receive: true }, carved: { cast: false, receive: true }, gold: { cast: false, receive: true },
-      iron: { cast: false, receive: true }, velvet: { cast: false, receive: true }, banner: { cast: false, receive: false },
-      coal: { cast: false, receive: false }, wood: { cast: false, receive: true }, glass: { cast: false, receive: false },
+      wall: { cast: true, receive: true }, vault: { cast: false, receive: true }, carved: { cast: true, receive: true }, gold: { cast: true, receive: true },
+      iron: { cast: true, receive: true }, velvet: { cast: true, receive: true }, banner: { cast: false, receive: false },
+      coal: { cast: false, receive: false }, wood: { cast: true, receive: true }, glass: { cast: false, receive: false },
       flame: { cast: false, receive: false }
     }
   });
@@ -1090,13 +1222,13 @@ export function createArdenThroneRoom(opts = {}) {
   }
 
   /* ── 3.16 조명 ── */
-  const hemi = new THREE.HemisphereLight(0xf6efe0, 0xc2a989, 0.60); group.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe6b8, 2.65);
+  const hemi = new THREE.HemisphereLight(0xf2ecdf, 0xb9b2a4, 0.46); group.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe4b4, 2.95);
   sun.position.set(...L.sun.pos); sun.target.position.set(...L.sun.target);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.camera.near = 4; sun.shadow.camera.far = 78;
-  sun.shadow.camera.left = -21; sun.shadow.camera.right = 21; sun.shadow.camera.top = 26; sun.shadow.camera.bottom = -22;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.055; sun.shadow.radius = 3;
+  sun.shadow.camera.near = 4; sun.shadow.camera.far = 96;
+  sun.shadow.camera.left = -27; sun.shadow.camera.right = 27; sun.shadow.camera.top = 33; sun.shadow.camera.bottom = -29;
+  sun.shadow.bias = -0.0009; sun.shadow.normalBias = 0.075; sun.shadow.radius = 3;
   group.add(sun); group.add(sun.target);
   const fill = new THREE.DirectionalLight(0xdfe8ff, 0.22); fill.position.set(9, 14, 20); fill.target.position.set(0, 2, -8);
   group.add(fill); group.add(fill.target);
@@ -1152,17 +1284,20 @@ export function createArdenThroneRoom(opts = {}) {
       }
     });
   }
-  function normalizeProp(srcScene, { height, castShadow = false, receiveShadow = true, tone = null }) {
+  function normalizeProp(srcScene, { height, castShadow = false, receiveShadow = true, tone = null, xz = 1 }) {
     const obj = srcScene.clone(true);
     obj.rotation.y = Math.PI;      // SF3D 정면(−Z) → 게임 +Z 정면
     obj.updateMatrixWorld(true);
     const bb = new THREE.Box3().setFromObject(obj); const size = bb.getSize(new THREE.Vector3());
     const s = height ? height / size.y : 1;
-    obj.scale.multiplyScalar(s); obj.updateMatrixWorld(true);
+    obj.scale.multiplyScalar(s); if (xz !== 1) { obj.scale.x *= xz; obj.scale.z *= xz; }
+    obj.updateMatrixWorld(true);
     bb.setFromObject(obj); const c = bb.getCenter(new THREE.Vector3());
+    // 정규화 오프셋: X·Z 중심을 원점에, 최저점(min.y)을 y=0 에 — 배치 시 이 오프셋을 반드시 더해야 발이 바닥에 닿는다
     obj.position.x -= c.x; obj.position.z -= c.z; obj.position.y -= bb.min.y;
     obj.updateMatrixWorld(true);
     bb.setFromObject(obj); const sz = bb.getSize(new THREE.Vector3());
+    const off = [obj.position.x, obj.position.y, obj.position.z];
     obj.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = castShadow; o.receiveShadow = receiveShadow;
@@ -1174,8 +1309,10 @@ export function createArdenThroneRoom(opts = {}) {
       }
       if (o.frustumCulled === false) o.frustumCulled = true;
     });
-    return { obj, size: sz, center: c, scale: s };
+    return { obj, size: sz, center: c, scale: s, off };
   }
+  // 배치 헬퍼 — surfaceY + 정규화 오프셋(off[1]=−bb.min.y) 을 더해 최저점이 정확히 surfaceY 에 닿는다 (v2 파묻힘 수정)
+  function placeProp(p, x, surfaceY, z) { p.obj.position.set(x + p.off[0], surfaceY + p.off[1], z + p.off[2]); p.obj.updateMatrixWorld(true); return p; }
   // 프록시 그림자 (고삼각형 GLB 는 그림자 패스에서 제외하고 저폴리 프록시만 캐스팅)
   const proxyGeos = [];
   function addShadowProxy(cx, cy, cz, sx, sy, sz, ry = 0) {
@@ -1217,10 +1354,11 @@ export function createArdenThroneRoom(opts = {}) {
     /* ① 왕좌 (b24-arden-royal-throne-sf3d) — 단상 중앙, 정면 +Z, 높이 2.62m */
     if (res.throne) {
       capSceneTextures(res.throne, GLB_CAP.throne);
-      const p = normalizeProp(res.throne, { height: L.throne.height, tone: 'slight' });
-      p.obj.position.set(L.throne.x, DAIS.topY, L.throne.z);
+      const p = normalizeProp(res.throne, { height: L.throne.height, tone: 'slight', xz: L.throne.xz });
+      placeProp(p, L.throne.x, DAIS.topY, L.throne.z);
       propsGroup.add(p.obj);
-      addShadowProxy(L.throne.x, DAIS.topY + L.throne.height * 0.5, L.throne.z, 1.9, L.throne.height, 1.3);
+      addShadowProxy(L.throne.x, DAIS.topY + L.throne.height * 0.5, L.throne.z, 2.1, L.throne.height, 1.5);
+      groundChecks.push({ id: 'throne', label: '왕좌 (b24-arden-royal-throne)', surfaceY: DAIS.topY, obj: p.obj });
       stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
     }
     /* ② 화로 2기 (b24-arden-brazier-tall-sf3d) + 절차 불꽃·장작·포인트라이트 */
@@ -1230,9 +1368,11 @@ export function createArdenThroneRoom(opts = {}) {
       const fb = new Batch('ThroneBrazierFx');
       for (const b of L.braziers) {
         const p = normalizeProp(res.brazier, { height: BH, tone: 'slight' });
-        p.obj.position.set(b.x, 0, b.z); p.obj.rotation.y = Math.PI + (b.x > 0 ? 0.5 : -0.45);
+        p.obj.rotation.y = Math.PI + (b.x > 0 ? 0.5 : -0.45);
+        placeProp(p, b.x, 0, b.z);
         propsGroup.add(p.obj);
         addShadowProxy(b.x, BH * 0.5, b.z, 0.95, BH, 0.95);
+        groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '화로 ' + (b.x < 0 ? '좌' : '우') + ' (b24-arden-brazier-tall)', surfaceY: 0, obj: p.obj });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.braziers += 1;
         // 숯 · 불꽃 크로스 쿼드 · 글로우
@@ -1260,10 +1400,11 @@ export function createArdenThroneRoom(opts = {}) {
       for (let i = 0; i < 2; i++) {
         const gd = L.guards[i];
         const p = normalizeProp(res.guard, { height: 1.88, tone: 'silver' });
-        p.obj.position.set(gd.x, DAIS.topY, gd.z);
         p.obj.rotation.y = Math.PI + (i === 0 ? 0.14 : -0.14);   // 정면(+Z)에서 살짝 중앙(공주)으로 모은 자세
+        placeProp(p, gd.x, DAIS.topY, gd.z);
         propsGroup.add(p.obj);
         addShadowProxy(gd.x, DAIS.topY + 0.94, gd.z, 0.78, 1.88, 0.62);
+        groundChecks.push({ id: 'guard-' + (i === 0 ? 'L' : 'R'), label: '왕실 근위 기사 ' + (i === 0 ? '좌' : '우') + ' (b16-npc-castle-guard · 창 포함)', surfaceY: DAIS.topY, obj: p.obj });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.guards += 1;
       }
@@ -1280,11 +1421,13 @@ export function createArdenThroneRoom(opts = {}) {
       tB.add('gold', boxG(1.06, 0.025, 0.80), tx, DAIS.topY + tableH - 0.02, tz);
       const tbl = tB.finalize({ wood: mats.wood, velvet: mats.velvet, gold: mats.gold }, { shadowKeys: { wood: { cast: true, receive: true }, velvet: { cast: false, receive: true }, gold: { cast: false, receive: true } } });
       group.add(tbl); stats.tris += tbl.userData.tris;
+      groundChecks.push({ id: 'crest-table', label: '인장함 탁자', surfaceY: DAIS.topY, obj: tbl });
       const p = normalizeProp(res.crest, { height: 0.52, tone: 'slight' });
-      p.obj.position.set(tx, DAIS.topY + tableH + 0.03, tz);
       p.obj.rotation.y = Math.PI - 0.35;
+      placeProp(p, tx, DAIS.topY + tableH + 0.03, tz);
       propsGroup.add(p.obj);
       addShadowProxy(tx, DAIS.topY + tableH + 0.26, tz, 0.72, 0.52, 0.55);
+      groundChecks.push({ id: 'crest', label: '왕실 문장 인장함 (b24-arden-royal-crest-seal)', surfaceY: DAIS.topY + tableH + 0.03, obj: p.obj });
       stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
     }
     flushProxy();
@@ -1314,7 +1457,7 @@ export function createArdenThroneRoom(opts = {}) {
   circles.push({ x: L.princess.x, z: L.princess.z, r: 0.62 });
   circles.push({ x: L.crest.x, z: L.crest.z, r: 0.72 });
   const boxes = [
-    { x0: -1.15, x1: 1.15, z0: L.zBack, z1: -21.55 }   // 왕좌
+    { x0: -1.30, x1: 1.30, z0: L.zBack, z1: -21.55 }   // 왕좌
   ];
   stats.colliders = circles.length + boxes.length;
 
@@ -1364,6 +1507,17 @@ export function createArdenThroneRoom(opts = {}) {
     }
   }
 
+  /* ── 3.19b 바닥 밀착 실측 — 모든 소품의 world bbox.min.y − surfaceY ── */
+  function getGroundContact() {
+    const out = [];
+    for (const it of groundChecks) {
+      let minY = it.fixedMinY;
+      if (it.obj) { it.obj.updateMatrixWorld(true); minY = +new THREE.Box3().setFromObject(it.obj).min.y.toFixed(4); }
+      out.push({ id: it.id, label: it.label, minY, surfaceY: +it.surfaceY.toFixed(3), delta: +(minY - it.surfaceY).toFixed(4) });
+    }
+    return out;
+  }
+
   /* ── 3.20 반환 API ── */
   const anchors = {
     spawn: L.spawn, princess: L.princess, throne: L.throne, guards: L.guards, braziers: L.braziers, crest: L.crest,
@@ -1375,7 +1529,8 @@ export function createArdenThroneRoom(opts = {}) {
       columns: stats.columns, arches: stats.arches, banners: stats.banners, windows: stats.windows, sconces: stats.sconces,
       braziers: stats.braziers, guards: stats.guards, steps: stats.steps, pois: stats.pois, colliders: stats.colliders,
       glbs: stats.glbs, glbTris: stats.glbTris, glbLoaded: stats.glbLoaded || [], glbFailed: stats.glbFailed || {},
-      tris: Math.round(stats.tris), perKey: stats.perKey,
+      tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
+      ground: getGroundContact(),
       ashlarMeanRGB: texAshlar.meanRGB, floorMeanRGB: texFloor.meanRGB,
       env: { hemi: hemi.intensity, sun: sun.intensity, sunPos: sun.position.toArray().map((v) => +v.toFixed(2)) },
       roof: { wallTop: L.wallTop, vaultApex: L.vaultApex, aisleCeil: L.aisleCeil },
@@ -1392,7 +1547,7 @@ export function createArdenThroneRoom(opts = {}) {
 
   return {
     group, ready, update, blocked, groundHeight, pois, anchors, circles, boxes, mats, sun, hemi, fill,
-    getStats, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
+    getStats, getGroundContact, groundChecks, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
     get time() { return timeRef.t; }
   };
 }
