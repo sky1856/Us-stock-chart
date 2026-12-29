@@ -195,7 +195,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=2';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=3';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -240,6 +240,11 @@ function buildEnv() {
     const rg = x.createRadialGradient(cx, cy, 2, cx, cy, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(255,246,222,0)');
     x.fillStyle = rg; x.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
+  // v3 — 스테인드글라스 컬러가 대리석 바닥에 반사되도록 환경맵에 보석 톤 창빛 띠를 은은하게 추가
+  for (const [cx, w2, col] of [[34, 16, 'rgba(70,120,235,0.42)'], [76, 11, 'rgba(225,70,82,0.36)'], [128, 20, 'rgba(255,226,160,0.55)'], [182, 12, 'rgba(70,185,135,0.30)'], [222, 15, 'rgba(90,130,240,0.38)']]) {
+    const cg = x.createLinearGradient(0, 26, 0, 76); cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.42, col); cg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = cg; x.fillRect(cx - w2 / 2, 26, w2, 50);
+  }
   x.fillStyle = 'rgba(232,222,204,0.35)'; x.fillRect(0, 84, W, 20);
   const tex = new THREE.CanvasTexture(cv); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
   const pmrem = new THREE.PMREMGenerator(renderer); pmrem.compileEquirectangularShader();
@@ -271,15 +276,78 @@ function playHero(name, fade = 0.24) {
   heroState.cur = name;
 }
 
+/* v3 — 망토 직물 PBR 절차 텍스처: 미세 직조 + 세로 주름 음영 + 어깨/밑단 그라데이션 + 금·암적색 테두리 트리밍 */
+function makeHeroCloakMaps() {
+  const W = 256, H = 512;
+  const mk = (fn, srgb, name) => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); const img = c.createImageData(W, H); const d = img.data;
+    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+      const u = (px + 0.5) / W, v = 1 - (py + 0.5) / H;       // v=0 어깨 → v=1 밑단
+      const col = fn(u, v, px, py); const i = (py * W + px) * 4;
+      d[i] = Math.max(0, Math.min(255, Math.round(col[0] * 255))); d[i + 1] = Math.max(0, Math.min(255, Math.round(col[1] * 255))); d[i + 2] = Math.max(0, Math.min(255, Math.round(col[2] * 255))); d[i + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.name = name; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t;
+  };
+  const evalPx = (u, v, px, py) => {
+    const edgeU = Math.min(u, 1 - u);
+    const trim = edgeU < 0.032 || v > 0.958;
+    const piping = !trim && (edgeU < 0.050 || v > 0.932);
+    const motif = !trim && !piping && v > 0.865 && v < 0.918 && Math.abs(Math.sin(u * Math.PI * 9.0)) > 0.90;
+    const fold = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 5.0 + 0.55 * Math.sin(v * 5.2));
+    const fine = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 11.0 - v * 30.0);
+    const weaveH = (py & 1) ? 1.0 : 0.90, weaveV = (px % 4 === 0) ? 0.94 : 1.0;
+    const broad = 0.5 + 0.5 * Math.sin(v * 8.0 + u * 3.1);
+    const shade = (0.60 + 0.55 * fold * (0.42 + 0.58 * v)) * (0.94 + 0.08 * broad) * weaveH * weaveV;
+    const topHi = 1.0 + 0.15 * (1 - Math.min(1, v / 0.22));
+    const hemDark = 1.0 - 0.16 * Math.max(0, (v - 0.72) / 0.28);
+    let r = 0.50 * shade * topHi * hemDark, g = 0.065 * shade * topHi * hemDark, b = 0.082 * shade * topHi * hemDark;
+    r += 0.035 * (fine - 0.5); g += 0.006 * (fine - 0.5);
+    if (trim) { r = 0.20 + 0.04 * fold; g = 0.022 + 0.006 * fold; b = 0.030 + 0.008 * fold; }
+    else if (piping || motif) { const ks = 0.88 + 0.18 * fold; r = 0.72 * ks; g = 0.52 * ks; b = 0.21 * ks; }
+    const rough = trim ? 0.84 : (piping || motif) ? 0.56 : 0.90 + 0.05 * fold + 0.02 * (fine - 0.5);
+    let bump = 0.50 + 0.22 * Math.sin(u * Math.PI * 2 * 5.0 + 0.55 * Math.sin(v * 5.2)) + 0.08 * (fine - 0.5) + ((py & 1) ? 0.035 : -0.035) + ((px % 4 === 0) ? -0.025 : 0);
+    if (trim) bump = 0.46 + 0.10 * fold; else if (piping || motif) bump = 0.58;
+    return [r, g, b, bump, rough];
+  };
+  const cvR = document.createElement('canvas'); cvR.width = W; cvR.height = H; const cr = cvR.getContext('2d'); const ir = cr.createImageData(W, H);
+  for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+    const c = evalPx((px + 0.5) / W, 1 - (py + 0.5) / H, px, py); const i = (py * W + px) * 4; const g = Math.round(c[4] * 255); ir.data[i] = ir.data[i + 1] = ir.data[i + 2] = g; ir.data[i + 3] = 255;
+  }
+  cr.putImageData(ir, 0, 0);
+  const roughTex = new THREE.CanvasTexture(cvR); roughTex.name = 'hero_cloak_rough'; roughTex.wrapS = roughTex.wrapT = THREE.ClampToEdgeWrapping; roughTex.colorSpace = THREE.NoColorSpace; roughTex.anisotropy = 4; roughTex.needsUpdate = true;
+  const map = mk((u, v, px, py) => evalPx(u, v, px, py).slice(0, 3), true, 'hero_cloak_map');
+  const bumpMap = mk((u, v, px, py) => { const b = evalPx(u, v, px, py)[3]; return [b, b, b]; }, false, 'hero_cloak_bump');
+  return { map, bumpMap, roughnessMap: roughTex };
+}
+function makeBrushedMetalMaps() {
+  const S = 128; const cv = document.createElement('canvas'); cv.width = cv.height = S; const c = cv.getContext('2d'); const img = c.createImageData(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const row = (Math.sin(y * 1.7) * 0.5 + 0.5) * 0.55 + (hash2(x, y) - 0.5) * 0.35;
+    const streak = 0.5 + 0.5 * Math.sin(x * 0.11 + row * 5.0);
+    const v = Math.max(0, Math.min(1, 0.46 + 0.24 * (row - 0.5) + 0.10 * (streak - 0.5) + (hash2(x * 3, y, 7) - 0.5) * 0.12));
+    const i = (y * S + x) * 4; img.data[i] = Math.round((0.34 + 0.10 * (v - 0.5)) * 255); img.data[i + 1] = Math.round(v * 255); img.data[i + 2] = 255; img.data[i + 3] = 255;
+  }
+  c.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.name = 'hero_brushed_steel_rm'; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+function hash2(x, y, s = 0) { let h = Math.imul((x | 0) + 1013, 374761393) ^ Math.imul((y | 0) + 7919, 668265263) ^ Math.imul((s | 0) + 17, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); h ^= h >>> 16; return ((h >>> 0) % 100003) / 100003; }
+
 function dressHero(model) {
   model.updateMatrixWorld(true);
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.92, metalness: o.m ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: 0.35 });
+  const cloakMaps = makeHeroCloakMaps();
+  const brushed = makeBrushedMetalMaps();
+  const cloakMat = new THREE.MeshPhysicalMaterial({ name: 'hero_cloak_velvet_cloth', map: cloakMaps.map, bumpMap: cloakMaps.bumpMap, bumpScale: 0.017, roughnessMap: cloakMaps.roughnessMap, roughness: 1.0, metalness: 0.0, sheen: 0.78, sheenRoughness: 0.58, sheenColor: new THREE.Color(0xd98372), envMapIntensity: 0.30, side: THREE.DoubleSide });
+  const cloakDeep = new THREE.MeshPhysicalMaterial({ name: 'hero_cloak_velvet_deep', map: cloakMaps.map, bumpMap: cloakMaps.bumpMap, bumpScale: 0.014, roughnessMap: cloakMaps.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xc8b4b4, sheen: 0.55, sheenRoughness: 0.68, sheenColor: new THREE.Color(0x9a5548), envMapIntensity: 0.24, side: THREE.DoubleSide });
+  const steelMat = new THREE.MeshStandardMaterial({ name: 'hero_brushed_steel', color: 0xc4ccda, roughness: 1.0, roughnessMap: brushed, metalness: 0.86, bumpMap: brushed, bumpScale: 0.006, envMapIntensity: 1.05 });
+  const bootMat = new THREE.MeshStandardMaterial({ name: 'hero_brushed_boot_steel', color: 0x9fa9ba, roughness: 1.0, roughnessMap: brushed, metalness: 0.84, bumpMap: brushed, bumpScale: 0.006, envMapIntensity: 0.95 });
   const mats = {
     wool: M(0x3a3540), woolIn: M(0x342f39, { side: THREE.DoubleSide }), pants: M(0x3d3a34), linen: M(0xc3b291),
     leather: M(0x4a3323, { r: 0.8 }),
-    cloak: M(0x92201f, { r: 0.90, side: THREE.DoubleSide }), cloakShade: M(0x741a1c, { r: 0.92, side: THREE.DoubleSide }),
-    metal: M(0xc59a4a, { r: 0.35, m: 0.8 }), steel: M(0xb9c0cc, { r: 0.36, m: 0.75 }),
-    bootSteel: M(0x8f98a9, { r: 0.34, m: 0.76 })
+    cloak: cloakMat, cloakShade: cloakDeep,
+    metal: new THREE.MeshStandardMaterial({ name: 'hero_gold_trim', color: 0xd4a64a, roughness: 0.30, metalness: 0.90, envMapIntensity: 1.22 }),
+    steel: steelMat, bootSteel: bootMat
   };
   const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1);
   const bp = (n) => {
@@ -310,6 +378,9 @@ function dressHero(model) {
     { const g = new THREE.CylinderGeometry(0.076, 0.060, l2 * 0.92, 12); addTo(g, mats.steel, el.clone().lerp(ha, 0.46), qFromTo(el, ha), 'DEF-forearm' + s); }
     { const g = new THREE.SphereGeometry(0.078, 12, 9); g.scale(1.0, 0.9, 1.02); addTo(g, mats.steel, el.clone(), null, 'DEF-forearm' + s); }
     { const g = new THREE.CylinderGeometry(0.062, 0.058, 0.085, 12); addTo(g, mats.leather, el.clone().lerp(ha, 0.95), qFromTo(el, ha), 'DEF-forearm' + s); }
+    // v3 — 브러시드 판금 금장 트림: 어깨 관절 테두리 링 + 팔목 금 밴드
+    { const q = qFromTo(sh, el).clone().multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, 0, 0))); const g = new THREE.TorusGeometry(0.087, 0.010, 6, 16); addTo(g, mats.metal, sh.clone().lerp(el, 0.14), q, 'DEF-upper_arm' + s); }
+    { const g = new THREE.CylinderGeometry(0.080, 0.075, 0.032, 14); addTo(g, mats.metal, el.clone().lerp(ha, 0.20), qFromTo(el, ha), 'DEF-forearm' + s); }
     // ③ 판금 다리·판금 장화 (v2 — 매끈한 곡면: 큐이스 · 폴린 · 그리브 · 발목 코터 · 사바톤 3파츠)
     const hip = bp('DEF-thigh' + s), kn = bp('DEF-shin' + s), an = bp('DEF-foot' + s), toe = bp('DEF-toe' + s);
     const lt = hip.distanceTo(kn), ls = kn.distanceTo(an);
@@ -334,24 +405,24 @@ function dressHero(model) {
   }
   // ④ 붉은 망토 — 사다리꼴 곡면 드레이프 (v2: 네모 판 → 어깨에서 밑단으로 퍼지는 곡면 + 세로 주름 + 둥근 밑단) + 어깨 롤 · 금 버클
   {
-    const NU = 26, NV = 16;
-    const yTop = 1.41, yHemC = 0.30, yHemS = 0.43;            // 윗단(어깨선) · 밑단 높이 (중앙이 더 길고 양옆이 짧은 둥근 밑단)
-    const rTop = 0.232, rHem = 0.505;                          // 윗단 반지름 → 밑단 반지름 (사다리꼴 퍼짐)
-    const phiTop = 0.90, phiHem = 1.30;                        // 뒤 중심(−Z)에서 좌우로 벌어지는 각
-    const ZS = 0.88, zEdge = -0.02;
+    const NU = 34, NV = 20;
+    const yTop = 1.405, yHemC = 0.255, yHemS = 0.385;          // 윗단(어깨선) · 밑단 높이 (중앙이 길고 양옆이 짧은 물결 밑단)
+    const rTop = 0.228, rHem = 0.475;                          // 윗단 반지름 → 밑단 반지름 (천처럼 자연스럽게 흐르는 폭)
+    const phiTop = 0.84, phiHem = 1.18;                        // 뒤 중심(−Z)에서 좌우로 벌어지는 각
+    const ZS = 0.93, zEdge = -0.005;
     const pos = [], uv = [], idx = [];
     for (let iv = 0; iv <= NV; iv++) {
       const v = iv / NV;
       const yc = yTop + (yHemC - yTop) * v;
       const r = rTop + (rHem - rTop) * Math.pow(v, 1.15);
       const phiMax = phiTop + (phiHem - phiTop) * v;
-      const foldAmp = 0.105 * Math.pow(v, 1.2);               // 주름은 밑으로 갈수록 깊어진다 (음영이 또렷하게)
+      const foldAmp = 0.068 * Math.pow(v, 1.15);              // 주름은 밑으로 갈수록 깊어진다 (음영이 또렷하게)
       for (let iu = 0; iu <= NU; iu++) {
         const u = iu / NU, phi = (u * 2 - 1) * phiMax;         // phi 0 = 등 정중앙
-        const fold = Math.sin(phi * 4.4 + v * 1.1) * foldAmp + Math.sin(phi * 2.0 - v * 0.8) * foldAmp * 0.55;
+        const fold = Math.sin(phi * 4.6 + v * 1.1) * foldAmp + Math.sin(phi * 2.1 - v * 0.8) * foldAmp * 0.55 + Math.sin(phi * 7.8 + v * 2.3) * foldAmp * 0.28;
         const rr = r + fold;
-        pos.push(Math.sin(phi) * rr, yc + (yHemS - yHemC) * Math.pow(Math.abs(u * 2 - 1), 1.8) * v,
-          -Math.cos(phi) * rr * ZS + zEdge - 0.06 * v * v);
+        pos.push(Math.sin(phi) * rr, yc + (yHemS - yHemC) * Math.pow(Math.abs(u * 2 - 1), 1.8) * v + Math.sin(phi * 6.5 + 0.3) * 0.018 * v * v,
+          -Math.cos(phi) * rr * ZS + zEdge - 0.05 * v * v);
         uv.push(u, v);
       }
     }
@@ -402,7 +473,7 @@ async function loadHero() {
     const model = gltf.scene;
     capGltfTextures(model, 512);
     model.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
-    model.scale.setScalar(1.14);
+    model.scale.setScalar(1.02);   // v3 — 플레이어 순례 기사 실측 약 1.80m (왕관 제외 공주 1.70m · 근위 1.82m 대비)
     playerRoot.add(model);
     heroState.model = model;
     heroState.mixer = new THREE.AnimationMixer(model);
@@ -430,8 +501,9 @@ async function loadHero() {
 const PRINCESS_CFG = {
   head: './assets/models/princess-arden-v6-head-sf3d.glb?v=1',
   body: './assets/models/princess-arden-v6-body-sf3d.glb?v=1',
-  bodyScale: 1.60, bodyY: 0.75712, bodyZ: 0.0,
-  headScale: 0.455, headY: 1.501, headZ: 0.103,
+  // v3 — 실측 보정: 왕관 제외 정수리 높이 1.700m (발끝 min.y = 0.72 · 이전 1.727m → 0.9844배)
+  bodyScale: 1.5750, bodyY: 0.74529, bodyZ: 0.0,
+  headScale: 0.44789, headY: 1.47754, headZ: 0.10139,
   skin: 0xE3BFA5,
   frame: { cx: -0.002, cy: 0.158, cz: -0.130, rx: 0.216, ry: 0.282, rz: 0.213, napeZ: 0.104, collarZ: 0.136, backZ: 0.148, tipZ: 0.178, shoulderZ: -0.216, chestZ: -0.345 }
 };
@@ -489,8 +561,8 @@ function mergeStaticGroup(root) {
 }
 
 function buildCrown(THREE, ringR) {
-  const gold = new THREE.MeshStandardMaterial({ name: 'princess_crown_gold', color: 0xe3b557, metalness: 0.9, roughness: 0.28, envMapIntensity: 1.25 });
-  const gem = new THREE.MeshStandardMaterial({ name: 'princess_crown_gem', color: 0x2f5fd0, metalness: 0.2, roughness: 0.15, emissive: 0x143a8a, emissiveIntensity: 0.35, envMapIntensity: 1.1 });
+  const gold = new THREE.MeshStandardMaterial({ name: 'princess_crown_gold', color: 0xe8bd5e, metalness: 0.92, roughness: 0.24, envMapIntensity: 1.65 });
+  const gem = new THREE.MeshStandardMaterial({ name: 'princess_crown_gem', color: 0x3266e0, metalness: 0.2, roughness: 0.14, emissive: 0x1a45a8, emissiveIntensity: 0.55, envMapIntensity: 1.3 });
   const g = new THREE.Group(); g.name = 'PrincessCrown';
   const R = ringR, u = R / 0.38;   // 두상 로컬 단위 기준 비율
   // 밴드 (두상 로컬 단위 — headPivot scale 0.455 배)
@@ -510,59 +582,106 @@ function buildCrown(THREE, ringR) {
   return g;
 }
 
-/* 로열 블루 왕실 망토 (어깨에서 바닥까지 · 앞은 활짝 열어 흰 드레스가 보이게) + 금 장식 */
+/* v3 — 공주 로열 블루 망토 직물 PBR: 미세 직조 + 세로 주름 음영 + 어깨→밑단 그라데이션 + 금 트리밍(테두리/밑단) */
+function makeMantleMaps() {
+  const W = 256, H = 512;
+  const evalPx = (u, v, px, py) => {
+    const edgeU = Math.min(u, 1 - u);
+    const trim = edgeU < 0.028 || v > 0.956;
+    const piping = !trim && (edgeU < 0.046 || v > 0.924);
+    const motif = !trim && !piping && v > 0.855 && v < 0.912 && Math.abs(Math.sin(u * Math.PI * 13.0)) > 0.92;
+    const fold = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 8.0 + 0.68 * Math.sin(v * 6.0));
+    const fold2 = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 13.0 - v * 24.0);
+    const weaveH = (py & 1) ? 1.0 : 0.90, weaveV = (px % 4 === 0) ? 0.94 : 1.0;
+    const broad = 0.5 + 0.5 * Math.sin(v * 7.0 + u * 2.3);
+    const shade = (0.62 + 0.52 * fold * (0.42 + 0.58 * v)) * (0.94 + 0.10 * broad) * weaveH * weaveV;
+    const topHi = 1.0 + 0.18 * (1 - Math.min(1, v / 0.24));        // 어깨선 밝은 사파이어
+    const hemDark = 1.0 - 0.20 * Math.max(0, (v - 0.66) / 0.34);   // 밑단 짙은 네이비
+    let r = 0.055 * shade * topHi * hemDark, g = 0.145 * shade * topHi * hemDark, b = 0.365 * shade * topHi * hemDark;
+    // 미세한 사파이어 실 반짝임
+    if (fold2 > 0.82) { r += 0.018; g += 0.035; b += 0.080; }
+    if (trim) { r = 0.020 + 0.012 * fold; g = 0.055 + 0.022 * fold; b = 0.170 + 0.060 * fold; }
+    else if (piping || motif) { const ks = 0.88 + 0.20 * fold; r = 0.71 * ks; g = 0.53 * ks; b = 0.23 * ks; }
+    const rough = trim ? 0.90 : (piping || motif) ? 0.54 : 0.92 + 0.035 * fold + 0.015 * (fold2 - 0.5);
+    let bump = 0.50 + 0.23 * Math.sin(u * Math.PI * 2 * 8.0 + 0.68 * Math.sin(v * 6.0)) + 0.07 * (fold2 - 0.5) + ((py & 1) ? 0.035 : -0.035) + ((px % 4 === 0) ? -0.025 : 0);
+    if (trim) bump = 0.45 + 0.10 * fold; else if (piping || motif) bump = 0.58;
+    return [r, g, b, bump, rough];
+  };
+  const mk = (fn, srgb, name) => {
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const c = cv.getContext('2d'); const img = c.createImageData(W, H); const d = img.data;
+    for (let py = 0; py < H; py++) for (let px = 0; px < W; px++) {
+      const col = fn((px + 0.5) / W, 1 - (py + 0.5) / H, px, py); const i = (py * W + px) * 4;
+      d[i] = Math.max(0, Math.min(255, Math.round(col[0] * 255))); d[i + 1] = Math.max(0, Math.min(255, Math.round(col[1] * 255))); d[i + 2] = Math.max(0, Math.min(255, Math.round(col[2] * 255))); d[i + 3] = 255;
+    }
+    c.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.name = name; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.needsUpdate = true; return t;
+  };
+  const map = mk((u, v, px, py) => evalPx(u, v, px, py).slice(0, 3), true, 'princess_mantle_map');
+  const bumpMap = mk((u, v, px, py) => { const b = evalPx(u, v, px, py)[3]; return [b, b, b]; }, false, 'princess_mantle_bump');
+  const roughnessMap = mk((u, v, px, py) => { const r = evalPx(u, v, px, py)[4]; return [r, r, r]; }, false, 'princess_mantle_rough');
+  return { map, bumpMap, roughnessMap };
+}
+
+/* 로열 블루 왕실 망토 (v3 — 어깨 뒤로 우아하게 모아 흐르는 벨벳 + 금 테두리, 좌우로 쫙 펴진 종이 각도 제거) */
 function buildRoyalMantle(THREE) {
-  const velvet = new THREE.MeshStandardMaterial({ name: 'princess_mantle_velvet', color: 0x1d3a7c, roughness: 0.86, metalness: 0.0, envMapIntensity: 0.16, side: THREE.DoubleSide });
-  const velvetDeep = new THREE.MeshStandardMaterial({ name: 'princess_mantle_velvet_deep', color: 0x17306a, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.14, side: THREE.DoubleSide });
-  const gold = new THREE.MeshStandardMaterial({ name: 'princess_mantle_gold', color: 0xe0b256, metalness: 0.88, roughness: 0.32, envMapIntensity: 1.15, side: THREE.DoubleSide });
+  const maps = makeMantleMaps();
+  const velvet = new THREE.MeshPhysicalMaterial({ name: 'princess_mantle_velvet_cloth', map: maps.map, bumpMap: maps.bumpMap, bumpScale: 0.016, roughnessMap: maps.roughnessMap, roughness: 1.0, metalness: 0.0, sheen: 0.86, sheenRoughness: 0.52, sheenColor: new THREE.Color(0x7398e8), envMapIntensity: 0.34, side: THREE.DoubleSide });
+  const velvetDeep = new THREE.MeshPhysicalMaterial({ name: 'princess_mantle_velvet_deep', color: 0x102657, roughness: 0.94, metalness: 0.0, sheen: 0.50, sheenRoughness: 0.70, sheenColor: new THREE.Color(0x4664ae), envMapIntensity: 0.20, side: THREE.DoubleSide });
+  const gold = new THREE.MeshStandardMaterial({ name: 'princess_mantle_gold', color: 0xd2a64d, metalness: 0.86, roughness: 0.34, envMapIntensity: 1.22, side: THREE.DoubleSide });
   const grp = new THREE.Group(); grp.name = 'PrincessMantle';
-  // 망토 단면 프로파일 (y, 반지름) — 어깨 → 바닥
-  const prof = [[1.44, 0.19], [1.32, 0.27], [1.12, 0.40], [0.90, 0.52], [0.65, 0.63], [0.40, 0.72], [0.15, 0.79], [0.02, 0.82]];
-  const openHalf = 1.12;       // 앞쪽 개구부 반각(rad) ≈ 64° (앞은 활짝)
-  const a0 = openHalf, a1 = Math.PI * 2 - openHalf, NA = 32;
-  const ZS = 0.62, ZO = -0.04;
-  const mk = (ang, r, y) => [Math.sin(ang) * r, y, Math.cos(ang) * r * ZS + ZO];
+  // 망토 단면 프로파일 (y, 반지름) — 어깨 뒤로 모아지고 밑으로 완만하게 퍼진다
+  const prof = [[1.415, 0.160], [1.365, 0.195], [1.275, 0.232], [1.145, 0.272], [0.985, 0.320], [0.805, 0.374], [0.610, 0.430], [0.405, 0.485], [0.205, 0.530], [0.015, 0.558]];
+  const openHalf = 0.86;                        // 앞 개구부 ±49° — 어깨·측면을 감싸고 뒤로 흐름
+  const a0 = openHalf, a1 = Math.PI * 2 - openHalf;
+  const NA = 46, NR = 20, ZS = 0.84;
+  const profAt = (t) => { const f = t * (prof.length - 1); const i = Math.min(prof.length - 2, Math.floor(f)); const k = f - i; return [prof[i][0] * (1 - k) + prof[i + 1][0] * k, prof[i][1] * (1 - k) + prof[i + 1][1] * k]; };
+  const pt = (t, u, extraR = 0, yOff = 0) => {
+    const [yb, rb] = profAt(t), ang = a0 + (a1 - a0) * u;
+    // 세로 주름 — 밑으로 갈수록 깊어지고, 어깨에서는 매끈하게 모인다
+    const fold = (0.040 * Math.sin(ang * 9.0 + t * 2.6) + 0.016 * Math.sin(ang * 17.0 - t * 4.2)) * Math.pow(t, 1.28);
+    const rr = rb + fold + extraR;
+    const y = yb + yOff + Math.sin(ang * 11.0 + 0.6) * 0.013 * t * t;       // 물결 밑단
+    const z = Math.cos(ang) * rr * ZS - 0.045 - 0.065 * Math.pow(1 - Math.max(0, Math.min(1, yb / 1.415)), 1.6);  // 뒤로 살짝 끌리는 자락
+    return [Math.sin(ang) * rr, y, z];
+  };
   const pos = [], uv = [];
-  const pt = (ri, ai) => { const [y, r] = prof[ri]; const a = a0 + (a1 - a0) * ai / NA; return mk(a, r, y); };
-  for (let ri = 0; ri < prof.length - 1; ri++) for (let ai = 0; ai < NA; ai++) {
-    const p00 = pt(ri, ai), p01 = pt(ri, ai + 1), p10 = pt(ri + 1, ai), p11 = pt(ri + 1, ai + 1);
+  for (let it = 0; it < NR; it++) for (let ai = 0; ai < NA; ai++) {
+    const p00 = pt(it / NR, ai / NA), p01 = pt(it / NR, (ai + 1) / NA), p10 = pt((it + 1) / NR, ai / NA), p11 = pt((it + 1) / NR, (ai + 1) / NA);
     pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
-    uv.push(ai / NA, ri, (ai + 1) / NA, ri, (ai + 1) / NA, ri + 1, ai / NA, ri, (ai + 1) / NA, ri + 1, ai / NA, ri + 1);
+    uv.push(ai / NA, it / NR, (ai + 1) / NA, it / NR, (ai + 1) / NA, (it + 1) / NR, ai / NA, it / NR, (ai + 1) / NA, (it + 1) / NR, ai / NA, (it + 1) / NR);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
-  const mesh = new THREE.Mesh(g, velvet); mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; grp.add(mesh);
-  // 금 밑단 (마지막 링 아래 밴드)
-  const [yr0, rr0] = prof[prof.length - 2], [yr1, rr1] = prof[prof.length - 1];
+  const mesh = new THREE.Mesh(g, velvet); mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = 'PrincessMantleCloth'; grp.add(mesh);
+  // 금 밑단 띠 (입체 파이핑)
   const hemPos = [], hemUv = [];
   for (let ai = 0; ai < NA; ai++) {
-    const a = a0 + (a1 - a0) * ai / NA, b = a0 + (a1 - a0) * (ai + 1) / NA;
-    const p0 = mk(a, rr0 + 0.012, yr0), p1 = mk(b, rr0 + 0.012, yr0), p2 = mk(b, rr1 + 0.022, yr1 - 0.006), p3 = mk(a, rr1 + 0.022, yr1 - 0.006);
-    hemPos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
-    hemUv.push(ai / NA, 0, (ai + 1) / NA, 0, (ai + 1) / NA, 1, ai / NA, 0, (ai + 1) / NA, 1, ai / NA, 1);
+    const u0 = ai / NA, u1 = (ai + 1) / NA;
+    const p0 = pt(0.968, u0, 0.007, 0.001), p1 = pt(0.968, u1, 0.007, 0.001), p2 = pt(1.0, u1, 0.011, -0.003), p3 = pt(1.0, u0, 0.011, -0.003);
+    hemPos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); hemUv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
   }
   const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hemPos, 3)); hg.setAttribute('uv', new THREE.Float32BufferAttribute(hemUv, 2)); hg.computeVertexNormals();
   const hem = new THREE.Mesh(hg, gold); hem.frustumCulled = false; hem.castShadow = false; grp.add(hem);
-  // 앞 여밈 금 테두리 (좌·우 수직 띠)
-  for (const ang of [a0, a1]) {
-    const ePos = [];
-    for (let ri = 0; ri < prof.length - 1; ri++) {
-      const [y0, r0] = prof[ri], [y1, r1] = prof[ri + 1];
-      const w = 0.032, sgn = ang === a0 ? 1 : -1;
-      const p0 = mk(ang, r0, y0), p1 = mk(ang + sgn * w / r0, r0, y0), p2 = mk(ang + sgn * w / r1, r1, y1), p3 = mk(ang, r1, y1);
-      ePos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3);
+  // 앞 여밈 금 테두리 (좌·우 수직 파이핑)
+  for (const [uA, uB] of [[0, 0.026], [0.974, 1]]) {
+    const ePos = [], eUv = [];
+    for (let it = 0; it < NR; it++) {
+      const t0 = it / NR, t1 = (it + 1) / NR;
+      const p0 = pt(t0, uA, 0.007), p1 = pt(t0, uB, 0.007), p2 = pt(t1, uB, 0.007), p3 = pt(t1, uA, 0.007);
+      ePos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); eUv.push(0, t0, 1, t0, 1, t1, 0, t0, 1, t1, 0, t1);
     }
-    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ePos, 3)); eg.computeVertexNormals();
-    eg.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(ePos.length / 3 * 2), 2));
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ePos, 3)); eg.setAttribute('uv', new THREE.Float32BufferAttribute(eUv, 2)); eg.computeVertexNormals();
     const em = new THREE.Mesh(eg, gold); em.frustumCulled = false; em.castShadow = false; grp.add(em);
   }
-  // 어깨 깃(칼라) — 목·어깨선을 감싸는 짙은 블루 숄 + 금 브로치
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.030, 8, 26), velvetDeep);
-  collar.rotation.x = Math.PI / 2; collar.position.set(0, 1.385, -0.015); collar.scale.set(1.0, 1.0, 0.80); collar.frustumCulled = false; grp.add(collar);
-  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), gold); clasp.position.set(0, 1.385, 0.128); grp.add(clasp);
+  // 어깨 깃(칼라) — 목·어깨선을 감싸는 짙은 사파이어 숄 + 금 브로치
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.028, 8, 26), velvetDeep);
+  collar.rotation.x = Math.PI / 2; collar.position.set(0, 1.388, -0.012); collar.scale.set(1.0, 1.0, 0.84); collar.frustumCulled = false; grp.add(collar);
+  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), gold); clasp.position.set(0, 1.388, 0.132); clasp.scale.set(1.25, 1.0, 0.6); grp.add(clasp);
+  const clasp2 = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshStandardMaterial({ name: 'princess_mantle_sapphire', color: 0x2f5fd0, metalness: 0.25, roughness: 0.15, emissive: 0x143a8a, emissiveIntensity: 0.4, envMapIntensity: 1.1 })); clasp2.position.set(0, 1.388, 0.155); clasp2.scale.set(1.0, 1.2, 0.5); grp.add(clasp2);
   // 허리 금 띠
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.172, 0.019, 6, 24), gold); belt.rotation.x = Math.PI / 2; belt.position.set(0, 1.075, -0.02); belt.scale.set(1, 1, 0.76); grp.add(belt);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.017, 6, 24), gold); belt.rotation.x = Math.PI / 2; belt.position.set(0, 1.075, -0.02); belt.scale.set(1, 1, 0.76); grp.add(belt);
   grp.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
+  grp.userData.mantleWidth = 2 * (0.558 + 0.05) * Math.sin(1.2);   // 참고 폭(실측은 QA)
   return grp;
 }
 
@@ -606,12 +725,13 @@ async function loadPrincess() {
       const invHp = new THREE.Matrix4().copy(hp.matrixWorld).invert();
       const lb = hb.clone().applyMatrix4(invHp);
       const lw = lb.max.x - lb.min.x, lh = lb.max.y - lb.min.y;
-      cR = lw * 0.305; cY = lb.max.y - lh * 0.158; cZ = (lb.min.z + lb.max.z) / 2 - 0.012;
+      // v3 — 이마 위 검은 띠처럼 뜨던 위치를 두피·헤어 라인 상단으로 올리고 반지름을 머리 윗머리에 맞춤
+      cR = lw * 0.322; cY = lb.max.y - lh * 0.072; cZ = (lb.min.z + lb.max.z) / 2 - 0.004;
       probe.crownBox = { lw: +lw.toFixed(3), lh: +lh.toFixed(3), min: lb.min.toArray().map((v) => +v.toFixed(3)), max: lb.max.toArray().map((v) => +v.toFixed(3)), cR: +cR.toFixed(3), cY: +cY.toFixed(3), cZ: +cZ.toFixed(3) };
     } catch (e) { probe.errors.push('crownFit: ' + String(e && e.message || e)); }
     const crown = buildCrown(THREE, cR);
     crown.position.set(0, cY, cZ);
-    crown.rotation.x = -0.05;
+    crown.rotation.x = -0.075;   // 앞쪽을 살짝 올려 이마에 얹히는 자연스러운 착석
     hp.add(crown); princessState.crown = crown;
     fig.add(hp);
     // 로열 블루 망토 (인물 로컬 좌표)
@@ -934,12 +1054,50 @@ window.__THRONE_GROUND__ = () => {
   return list;
 };
 window.__THRONE_HERO__ = () => {
-  let cloak = null, sabaton = 0, roll = 0;
-  playerRoot.traverse((o) => { if (!o.isMesh) return; if (o.name === 'hero_cloak') cloak = o; if (o.name === 'hero_cloak_roll') roll += 1; if (o.name && o.name.startsWith('hero_sabaton_')) sabaton += 1; });
+  let cloak = null, sabaton = 0, roll = 0, steelMeshes = 0, goldTrim = 0;
+  playerRoot.traverse((o) => {
+    if (!o.isMesh) return;
+    if (o.name === 'hero_cloak') cloak = o; if (o.name === 'hero_cloak_roll') roll += 1;
+    if (o.name && o.name.startsWith('hero_sabaton_')) sabaton += 1;
+    const mn = o.material && o.material.name;
+    if (mn === 'hero_brushed_steel' || mn === 'hero_brushed_boot_steel') steelMeshes += 1;
+    if (mn === 'hero_gold_trim') goldTrim += 1;
+  });
   const tris = (o) => o && o.geometry ? Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) : 0;
   let cloakBB = null;
   if (cloak) { const bb = new THREE.Box3(); cloak.geometry.computeBoundingBox(); cloakBB = [cloak.geometry.boundingBox.min.toArray().map((v) => +v.toFixed(3)), cloak.geometry.boundingBox.max.toArray().map((v) => +v.toFixed(3))]; }
-  return { hasCloak: !!cloak, cloakTris: tris(cloak), cloakDrapeVerts: cloak ? cloak.geometry.attributes.position.count : 0, roll: roll, sabaton: sabaton, cloakBB };
+  const cm = cloak ? cloak.material : null;
+  let mantleMat = null, mantleBB = null;
+  if (princessState.mantle) {
+    const mb = new THREE.Box3().setFromObject(princessState.mantle); mantleBB = { min: mb.min.toArray().map((v) => +v.toFixed(3)), max: mb.max.toArray().map((v) => +v.toFixed(3)), width: +(mb.max.x - mb.min.x).toFixed(3), depth: +(mb.max.z - mb.min.z).toFixed(3), height: +(mb.max.y - mb.min.y).toFixed(3) };
+    princessState.mantle.traverse((o) => { if (!mantleMat && o.isMesh && o.material) mantleMat = o.material; });
+  }
+  const matInfo = (m) => m ? { name: m.name, type: m.type, roughness: m.roughness, metalness: m.metalness, sheen: m.sheen ?? null, sheenRoughness: m.sheenRoughness ?? null, sheenColor: m.sheenColor ? '#' + m.sheenColor.getHexString() : null, hasMap: !!m.map, hasBump: !!m.bumpMap, hasRoughnessMap: !!m.roughnessMap, envMapIntensity: m.envMapIntensity } : null;
+  return { hasCloak: !!cloak, cloakTris: tris(cloak), cloakDrapeVerts: cloak ? cloak.geometry.attributes.position.count : 0, roll: roll, sabaton: sabaton, cloakBB, steelMeshes, goldTrim, cloakMat: matInfo(cm), mantleMat: matInfo(mantleMat), mantleBB };
+};
+
+/* ── v3 실측 키 비교 (공주/영웅/근위/왕좌) — 발끝 기준 · 공주는 왕관 제외 높이 ── */
+window.__THRONE_HEIGHTS__ = () => {
+  const T = THREE; const out = {};
+  const bbOf = (o) => { const b = new T.Box3().setFromObject(o); return { minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3), height: +(b.max.y - b.min.y).toFixed(3), width: +(b.max.x - b.min.x).toFixed(3), depth: +(b.max.z - b.min.z).toFixed(3), centerX: +((b.min.x + b.max.x) / 2).toFixed(3) }; };
+  try {
+    if (princessState.fig) {
+      const all = bbOf(princessState.fig);
+      const ex = new T.Box3();
+      princessState.fig.traverse((o) => { if (!o.isMesh) return; let p = o, skip = false; while (p) { if (p === princessState.crown) { skip = true; break; } p = p.parent; } if (!skip) ex.expandByObject(o); });
+      const crownBB = princessState.crown ? bbOf(princessState.crown) : null;
+      const hairBB = princessState.hair ? bbOf(princessState.hair.group) : null;
+      out.princess = { ...all, heightExclCrown: +(ex.max.y - A.princess.standY).toFixed(3), topExclCrown: +ex.max.y.toFixed(3), footY: +all.minY.toFixed(3), crownMinY: crownBB ? crownBB.minY : null, crownMaxY: crownBB ? crownBB.maxY : null, crownHeight: crownBB ? crownBB.height : null, hairTopY: hairBB ? hairBB.maxY : null, crownSeated: crownBB ? crownBB.minY <= ex.max.y - 0.005 : false, x: +princessState.fig.position.x.toFixed(3) };
+    }
+    if (heroState.model) { const b = bbOf(playerRoot); out.hero = { ...b, x: +player.x.toFixed(3), z: +player.z.toFixed(3) }; }
+    if (princessState.mantle) out.mantle = bbOf(princessState.mantle);
+    let anchor = null; world.group.traverse((o) => { if (o.name === 'ThroneAnchor') anchor = o; });
+    if (anchor) { const b = bbOf(anchor); out.throne = { ...b, x: +anchor.position.x.toFixed(3), z: +anchor.position.z.toFixed(3), rotY: +anchor.rotation.y.toFixed(4), rotX: +anchor.rotation.x.toFixed(4), rotZ: +anchor.rotation.z.toFixed(4) }; }
+    const gs = [];
+    world.group.traverse((o) => { if (o.name === 'ThronePropsGLB') o.children.forEach((c) => { const b = new T.Box3().setFromObject(c); const h = b.max.y - b.min.y; if (h > 1.55 && h < 1.98 && b.min.y > 0.6) gs.push({ minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3), height: +h.toFixed(3), x: +((b.min.x + b.max.x) / 2).toFixed(2) }); }); });
+    out.guards = gs.sort((a, b) => a.x - b.x);
+  } catch (e) { out.error = String(e && e.message || e); }
+  return out;
 };
 
 /* ── 리사이즈 ── */
