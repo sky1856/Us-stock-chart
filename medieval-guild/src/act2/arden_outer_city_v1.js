@@ -37,6 +37,14 @@
      · soot AO 밴드·하단 습기/이끼 셰이더는 백석 위에서 과하게 시커멓지 않은 자연스러운 농도로 미세 조정
      · 기준 시안: downloads/arden-white-1-royal-blue.png (1안 · 아이보리 백석 + 로열 블루 지붕)
 
+   3.3단계 내성 둔턱 잔디 + 완전 백색성 (사용자 지시 "내성 밑에 둔턱 잔디좀 깔고" · "완전 백색성(연한 줄눈 · 맑은 백회암 · 성능 증가 0)" · 3.2.0 → 3.3.0)
+     ① 내성 성채 흙 둔턱(옹벽 slopeBand) 전용 재질 'mound' — paintMoundGrass(5m 타일 절차 PBR: 웜 중세 초원 잔디 + 마른풀·클로버·노출 흙 반점)
+        + 월드 좌표 블렌드 셰이더(기슭·성벽 trim 바로 밑 림·남쪽 계단 절토면·저주파 노출 흙 패치는 흙/이끼 톤 유지, 완만한 사면 가운데는 잔디) · 지오메트리·충돌·삼각형 0줄, 드로우콜 +1(옹벽 전용 메시)·+1(잔디 포기 InstancedMesh)·텍스처 512 2장
+        · 작은 잔디 포기 InstancedMesh 1콜(168기 · 둔턱 해석식 표면에 4cm 뭍어 고정 · 흙 패치·계단 옆·림·기슭 제외 · 큰 관목/조각 없음) — 연두색 각진 조각 돌출 재발 0
+     ② 완전 백색성 — paintAshlar 를 맑은 백회암/대리석 화이트(쿨그레이·푸른 기운 그림자 대비)로, 줄눈은 훨씬 얇고 연한 쿨그레이(폭 0.060→0.042 · 명도 0.27→0.64)로 완화
+        · stone/base/trim/soot 석재 색 승수만 쿨 화이트로 조정 · bump/roughnessMap·은은한 빗물·이끼 풍화 유지 · 지오메트리/충돌/성능 0
+        · 기준 시안: downloads/arden-pure-white-concept.png
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -57,7 +65,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.2.0';
+export const MODULE_VERSION = '3.3.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -194,12 +202,13 @@ function groundHeight(x, z) {
    ═════════════════════════════════════════════════════════════════════════════ */
 function makeTex(size, fn, tileM, name) {
   const rgba = new Uint8Array(size * size * 4), hgt = new Uint8Array(size * size * 4), rgh = new Uint8Array(size * size * 4);
-  let hasRough = false;
+  let hasRough = false, sumR = 0, sumG = 0, sumB = 0;
   for (let y = 0; y < size; y++) {
     const v = (y + 0.5) / size;
     for (let x = 0; x < size; x++) {
       const c = fn((x + 0.5) / size, v), i = (y * size + x) * 4;
       rgba[i] = c8(c[0]); rgba[i + 1] = c8(c[1]); rgba[i + 2] = c8(c[2]); rgba[i + 3] = 255;
+      sumR += c[0]; sumG += c[1]; sumB += c[2];
       const hh = c8(c[3]); hgt[i] = hgt[i + 1] = hgt[i + 2] = hh; hgt[i + 3] = 255;
       // 3.5단계: 페인터가 5번째 값(거칠기)을 주면 roughnessMap 도 함께 굽는다 (G 채널 사용)
       if (c.length > 4) hasRough = true;
@@ -221,6 +230,8 @@ function makeTex(size, fn, tileM, name) {
   };
   const res = { map: mk(toCv(rgba), true), bumpMap: mk(toCv(hgt), false) };
   if (hasRough) res.roughnessMap = mk(toCv(rgh), false, '_rough');
+  const np = size * size;
+  res.meanRGB = [+(sumR / np).toFixed(4), +(sumG / np).toFixed(4), +(sumB / np).toFixed(4)];   // 3.3단계: 평균 색(측정값) — QA 백색도 단언용
   return res;
 }
 
@@ -240,48 +251,49 @@ function paintAshlar(u, v, seed = 311) {
   const bw = 3 / cols, bh = 3 * ASHLAR_ROWS[row];
   const dx = Math.min(fx, 1 - fx) * bw, dy = Math.min(fy, 1 - fy) * bh;
   const edge = Math.min(dx, dy);
-  const jt = 1 - smoothT(0.012, 0.060, edge);
+  // 3.3단계(완전 백색성): 줄눈을 더 얇게(0.060 → 0.042m) — 맑은 백회암에 나는 가는 쿨그레이 회색 줄
+  const jt = 1 - smoothT(0.009, 0.042, edge);
   const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 23), r4 = hash2i(cc, rc, seed + 41);
   const nMac = tileFbm(u, v, 3, seed + 31, 3), nMid = tileFbm(u, v, 11, seed + 43, 2), nFin = tileFbm(u, v, 46, seed + 57, 2);
-  // 3.2단계(흰성 1안): 밝은 아이보리·오프화이트·연한 크림 석회암 + 약간의 베이지/웜그레이/연슬레이트 편차
+  // 3.3단계(완전 백색성): 맑은 백회암·대리석 화이트 — 쿨그레이·푸른 기운의 미세 블록 편차(아이보리/베이지 기운 제거)
   const pal = [
-    [0.905, 0.880, 0.825], [0.935, 0.915, 0.865], [0.870, 0.845, 0.790], [0.835, 0.800, 0.735],
-    [0.755, 0.740, 0.715], [0.615, 0.630, 0.670], [0.895, 0.850, 0.755]
+    [0.940, 0.945, 0.950], [0.965, 0.965, 0.960], [0.905, 0.915, 0.930], [0.985, 0.980, 0.970],
+    [0.880, 0.895, 0.920], [0.845, 0.865, 0.900], [0.955, 0.948, 0.930]
   ];
   const pa = pal[Math.floor(r1 * pal.length) % pal.length], pb = pal[Math.floor(r2 * pal.length) % pal.length];
   const mx = 0.25 + 0.5 * r3;
   let r = pa[0] + (pb[0] - pa[0]) * mx, g = pa[1] + (pb[1] - pa[1]) * mx, b = pa[2] + (pb[2] - pa[2]) * mx;
-  // 블록별 명도 편차(±14%) + 따뜻/차가운 미세 색온도 편차 (흰 석재에서도 블록마다 다른 결을 남긴다)
-  const bv = 0.86 + 0.28 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.035;
+  // 블록별 명도 편차(±8%) + 따뜻/차가운 미세 색온도 편차 (흰 석재에서도 블록마다 다른 결을 남긴다)
+  const bv = 0.92 + 0.16 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.020;
   r = (r + warm) * bv; g = g * bv; b = (b - warm * 0.8) * bv;
   // 베벨 · 상단 하이라이트 · 블록 아래쪽 먼지 그늘(AO) — 밝은 백석은 중간 톤을 낮춰 하이라이트가 날아가지 않게 한다
   const bevel = smoothT(0.0, 0.10, edge);
   const topHi = 1 - smoothT(0.0, 0.18, fy), botAO = smoothT(0.60, 1.0, fy);
-  const shade = (0.66 + 0.34 * bevel) * (0.82 + 0.28 * nMac) * (0.87 + 0.21 * nMid) * (0.91 + 0.15 * nFin) * (1 + 0.08 * topHi - 0.16 * botAO);
+  const shade = (0.72 + 0.28 * bevel) * (0.86 + 0.26 * nMac) * (0.915 + 0.17 * nMid) * (0.94 + 0.12 * nFin) * (1 + 0.06 * topHi - 0.13 * botAO);
   r *= shade; g *= shade; b *= shade;
-  // 세로 빗물 얼룩 — 길게 흐른 웜그레이 물때 + 좁은 빗물 자국 (백석 위에서 은은하게)
+  // 세로 빗물 얼룩 — 길게 흐른 쿨그레이 물때 + 좁은 빗물 자국 (백석 위에서 은은하게)
   const streak = tileFbm(u * 2.4, v * 0.34, 7, seed + 71, 3);
-  const st = clamp01((streak - 0.50) * 2.4) * 0.19;
+  const st = clamp01((streak - 0.50) * 2.4) * 0.14;
   const drip = tileFbm(u * 13.0, v * 0.22, 13, seed + 89, 2);
-  const dr = clamp01((drip - 0.58) * 3.2) * 0.12;
+  const dr = clamp01((drip - 0.58) * 3.2) * 0.09;
   const stain = clamp01(st + dr);
-  r *= 1 - stain * 0.90; g *= 1 - stain * 0.88; b *= 1 - stain * 0.82;
-  // 지의류/이끼 얼룩 — 연한 회녹/회갈 반점 (줄눈 제외)
+  r *= 1 - stain * 0.96; g *= 1 - stain * 0.95; b *= 1 - stain * 0.90;
+  // 지의류/이끼 얼룩 — 연한 회녹/회청 반점 (줄눈 제외 · 백석 위에서 은은하게)
   const lich = tileFbm(u, v, 5, seed + 103, 3);
   const lichM = clamp01((lich - 0.60) * 3.4) * (0.55 + 0.45 * nFin) * (1 - jt);
   const lichWarm = hash2i(cc, rc, seed + 113) > 0.5;
-  r += ((lichWarm ? 0.78 : 0.72) - r) * lichM * 0.42; g += ((lichWarm ? 0.76 : 0.76) - g) * lichM * 0.42; b += ((lichWarm ? 0.64 : 0.68) - b) * lichM * 0.42;
-  // 줄눈 — 깊고 어두운 모르타르 + 이끼 낀 자리 (백석 대비를 살리는 웜그레이)
-  const jn = 0.55 + 0.5 * nMid;
-  let jr = 0.265 * jn, jg = 0.250 * jn, jb = 0.225 * jn;
+  r += ((lichWarm ? 0.815 : 0.790) - r) * lichM * 0.32; g += ((lichWarm ? 0.815 : 0.820) - g) * lichM * 0.32; b += ((lichWarm ? 0.740 : 0.790) - b) * lichM * 0.32;
+  // 줄눈 — 얇고 연한 쿨그레이 모르타르 + 아주 옅은 이끼 낀 자리 (검은 체커보드 느낌 제거)
+  const jn = 0.86 + 0.26 * nMid;
+  let jr = 0.615 * jn, jg = 0.635 * jn, jb = 0.675 * jn;
   const moss = clamp01((tileFbm(u, v, 4, seed + 83, 2) - 0.52) * 2.6) * (0.45 + 0.55 * nFin);
-  jr += (0.17 - jr) * moss * 0.8; jg += (0.25 - jg) * moss * 0.8; jb += (0.11 - jb) * moss * 0.8;
+  jr += (0.470 - jr) * moss * 0.34; jg += (0.540 - jg) * moss * 0.34; jb += (0.420 - jb) * moss * 0.34;
   const outR = r + (jr - r) * jt, outG = g + (jg - g) * jt, outB = b + (jb - b) * jt;
-  // 높이(bump) — 블록 면은 울퉁불퉁 돌출, 줄눈은 깊게 파임
-  const hs = 0.52 + 0.34 * bevel + 0.14 * (nMid - 0.5) + 0.12 * (nFin - 0.5) + 0.12 * (r2 - 0.5);
-  const hj = 0.05 + 0.08 * nMid + 0.05 * nFin;
+  // 높이(bump) — 블록 면은 울퉁불퉁 돌출, 줄눈은 완만하게 파임(얇은 줄이 과하게 검게 보이지 않도록)
+  const hs = 0.56 + 0.30 * bevel + 0.14 * (nMid - 0.5) + 0.12 * (nFin - 0.5) + 0.12 * (r2 - 0.5);
+  const hj = 0.13 + 0.08 * nMid + 0.05 * nFin;
   // 거칠기 — 블록 면 매트(0.80~0.92) · 빗물 자국은 살짝 매끄럽게 · 줄눈·이끼는 최대 거침
-  const rough = clamp01((0.88 - 0.12 * r2 + 0.06 * (nFin - 0.5)) * (1 - 0.40 * st) + lichM * 0.10 - jt * 0.02 + jt * 0.14 + moss * 0.08);
+  const rough = clamp01((0.88 - 0.12 * r2 + 0.06 * (nFin - 0.5)) * (1 - 0.40 * st) + lichM * 0.10 - jt * 0.02 + jt * 0.10 + moss * 0.06);
   return [clamp01(outR), clamp01(outG), clamp01(outB), clamp01(hs + (hj - hs) * jt), rough];
 }
 
@@ -387,6 +399,27 @@ function paintWood(u, v, seed = 839) {
   let r = 0.335 * shade, g = 0.235 * shade, b = 0.145 * shade;
   r *= 1 - gap * 0.55; g *= 1 - gap * 0.55; b *= 1 - gap * 0.55;
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(0.4 + 0.3 * grain + 0.2 * r2 - gap * 0.25)];
+}
+
+/* ⑦-b 3.3단계: 내성 성채 둔턱 잔디 — 5m 타일 (웜 중세 초원 잔디 + 마른풀·클로버·노출 흙 반점)
+   바깥 초원 잔디(paintGrass)와 같은 계열이되 둔턱 사면에서 한층 또렷하게 읽히도록 결을 살짝 키웠다. 흙/이끼 블렌드는 셰이더(applyMoundGrassShader)가 월드 좌표로 맡는다 */
+function paintMoundGrass(u, v, seed = 1621) {
+  const n1 = tileFbm(u, v, 4, seed, 3), n2 = tileFbm(u, v, 13, seed + 17, 3), n3 = tileFbm(u, v, 46, seed + 37, 2);
+  const dry = smoothT(0.50, 0.72, tileFbm(u, v, 3, seed + 51, 2));
+  let r = 0.325 + 0.115 * n2 + 0.060 * (n3 - 0.5), g = 0.465 + 0.115 * n2 + 0.065 * (n3 - 0.5), b = 0.195 + 0.065 * n2;
+  // 볕에 바랜 마른풀 반점
+  r += (0.585 - r) * dry * 0.46; g += (0.545 - g) * dry * 0.46; b += (0.295 - b) * dry * 0.46;
+  // 짙은 클로버·풀숲 패치
+  const lush = smoothT(0.55, 0.78, tileFbm(u, v, 5, seed + 71, 2));
+  r += (0.235 - r) * lush * 0.44; g += (0.420 - g) * lush * 0.44; b += (0.160 - b) * lush * 0.44;
+  const s = 0.84 + 0.32 * n1 + 0.10 * (n3 - 0.5);
+  r *= s; g *= s; b *= s;
+  // 드문드문 드러난 흙·모래 반점(평탄한 카펫 느낌 제거)
+  const bare = smoothT(0.69, 0.84, tileFbm(u, v, 8, seed + 97, 3)) * 0.72;
+  r += (0.435 - r) * bare; g += (0.360 - g) * bare; b += (0.250 - b) * bare;
+  // 높이(bump) — 풀 덩이 솟고 흙 반점은 살짝 꺼짐
+  const h = clamp01(0.42 + 0.30 * n2 + 0.26 * (n3 - 0.5) - 0.16 * bare + 0.10 * n1);
+  return [clamp01(r), clamp01(g), clamp01(b), h];
 }
 
 /* ⑦ 잔디 — 8m 타일 */
@@ -1347,15 +1380,22 @@ function buildZwingerDetail(B, circles, glowSpots, poolSpots, out) {
 /* ═════════════════════════════════════════════════════════════════════════════
    8. 절벽 위 내성 성채 (바위 기단 + 성벽 + 망루 4기 + 천수각 + 석조 계단)
    ═════════════════════════════════════════════════════════════════════════════ */
+/* 3.3단계: 성채 옹벽(둔턱) 기울기 — 기슭 바깥으로만 워프(≥1.0) · t=0 기슭, t=1 상단. buildCitadelSkirt 와 stats 가 같이 읽는다 */
+const MOUND_BAND = Object.freeze({ rBot: 22.6, rTop: 16.25, yBot: G - 0.35, yTop: CIT_TOP - 0.02, gap: 0.10, seg: 96 });
+function citadelSkirtWarp(th, t) {
+  return 1 + (0.10 + 0.05 * Math.sin(th * 3 + 0.7) + 0.03 * Math.sin(th * 7 + 2.1) + 0.02 * Math.sin(th * 11 + 4.0)) * (1 - t) * (1 - t);
+}
+
 function buildCitadelSkirt(B) {
   // 절벽 기슭 석조 옹벽(경사면) — 내성 흙·바위 언덕(dc 14.4~21.5)을 감싸는 큰 석축 기단. 남쪽(θ=0 ±0.26rad)은 석조 계단 통로.
   // 2단계: 계단 통로(±0.10rad ≈ 계단 폭 3.5m)만 남기고 옹벽을 닫는다. 워프는 바깥으로만(≥1.02) → 기슭은 항상 지면에 묻힘.
-  const gap = 0.10;
+  // 3.3단계: 옹벽 메시를 전용 'mound' 재질(잔디·흙 혼합 PBR + 월드좌표 블렌드 셰이더)로 — 지오메트리·워프·좌표는 그대로, 재질만 교체(드로우콜 +1)
+  const gap = MOUND_BAND.gap;
   const arcs = [[gap, Math.PI * 2 - gap]];
   const MC = trsM(CIT_X, 0, CIT_Z);
-  const warp = (th, t) => 1 + (0.10 + 0.05 * Math.sin(th * 3 + 0.7) + 0.03 * Math.sin(th * 7 + 2.1) + 0.02 * Math.sin(th * 11 + 4.0)) * (1 - t) * (1 - t);
+  const warp = citadelSkirtWarp;
   for (const [a0, a1] of arcs) {
-    B.push('rock', slopeBandG(22.6, 16.25, G - 0.35, CIT_TOP - 0.02, a0, a1, 96, warp), MC);
+    B.push('mound', slopeBandG(MOUND_BAND.rBot, MOUND_BAND.rTop, MOUND_BAND.yBot, MOUND_BAND.yTop, a0, a1, MOUND_BAND.seg, warp), MC);
     B.push('trim', ringWallG(16.0, 16.7, CIT_TOP - 0.55, CIT_TOP - 0.05, a0, a1, 72), MC);
   }
   // 기슭 바위 덩어리 (절차 이코사헤드론) — 옹벽 밖 둘레에 자연 암반
@@ -2670,6 +2710,88 @@ function buildWheatTufts(group, tufts) {
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
+   12-c. 3.3단계 — 내성 성채 둔턱 풀 포기 (작은 잔디 다발 InstancedMesh 1콜)
+   · 둔턱 표면(slopeBand 와 같은 해석식) 위에만 드문드문 올리고 4cm 뭍어 뿌리 고정 → 뜨거나 둔턱 밖으로 튀어나오는 조각 0
+   · 흙 패치·기슭·상단 림·계단 절토면(shader 와 같은 식)에는 심지 않는다 — 잔디 있는 곳에만
+   ═════════════════════════════════════════════════════════════════════════════ */
+function moundSurfacePoint(theta, t) {
+  const rb = MOUND_BAND.rBot * citadelSkirtWarp(theta, 0), rt = MOUND_BAND.rTop;
+  const r = rb * (1 - t) + rt * t;
+  return { x: CIT_X + r * Math.sin(theta), y: MOUND_BAND.yBot + (MOUND_BAND.yTop - MOUND_BAND.yBot) * t, z: CIT_Z + r * Math.cos(theta) };
+}
+/** shader(aDirt) 와 같은 흙/이끼 마스크를 JS 로 재현 — 풀 포기 배치 필터용 (0=순수 잔디 … 1=흙) */
+function moundDirtAt(x, y, z) {
+  const dx = x, dz = z + 34.0;
+  const foot = 1 - smoothT(0.55, 1.75, y), rim = smoothT(7.05, 8.10, y);
+  const stair = (1 - smoothT(2.35, 4.55, Math.abs(dx))) * smoothT(-21.0, -18.6, dz);
+  const pn = Math.sin(dx * 0.52 + 1.3) * Math.sin(dz * 0.47 - 0.6)
+    + 0.62 * Math.sin(dx * 1.31 + dz * 0.87 + 2.1)
+    + 0.30 * Math.sin(y * 2.35 + dx * 0.9 - dz * 0.42);
+  const patch = smoothT(0.58, 1.22, pn);
+  const dirt = Math.max(Math.max(foot * 0.88, rim * 0.72), Math.max(stair * 0.94, patch * 0.62 * (1 - stair)));
+  return clamp01(dirt);
+}
+/** 잔디 포기 지오메트리 — 가는 잎 6장(쿼드 6 · 12 tri) · 정점 색(뿌리 짙은 풀빛 → 끝 연한 볕빛) */
+function makeMoundGrassTuftGeo() {
+  const P = [], N = [], U = [], C = [];
+  const quad = (bx, bz, w, h, lx, lz, yaw, cBot, cTop) => {
+    const dx = Math.cos(yaw) * w / 2, dz = Math.sin(yaw) * w / 2;
+    const tx = bx + lx, tz = bz + lz;
+    const v = [[bx - dx, 0, bz - dz, cBot], [bx + dx, 0, bz + dz, cBot], [tx + dx * 0.55, h, tz + dz * 0.55, cTop], [tx - dx * 0.55, h, tz - dz * 0.55, cTop]];
+    for (const k of [0, 1, 2, 0, 2, 3]) { const t = v[k]; P.push(t[0], t[1], t[2]); N.push(0, 1, 0); U.push(k % 2, 0); C.push(t[3][0], t[3][1], t[3][2]); }
+  };
+  // 선형 공간 잔디 색 — paintMoundGrass 알베도(선형 ≈ 0.09/0.18/0.03) 보다 약간 밝게: 풀잎 끝에 볕이 물든 톤
+  const cb = [0.092, 0.190, 0.046], ct = [0.225, 0.360, 0.110];
+  quad(-0.05, 0.04, 0.070, 0.30, -0.11, 0.05, 0.4, cb, ct);
+  quad(0.07, -0.03, 0.070, 0.36, 0.15, -0.06, 1.3, cb, ct);
+  quad(0.01, 0.08, 0.065, 0.27, 0.02, 0.15, 2.1, cb, ct);
+  quad(-0.04, -0.07, 0.065, 0.40, -0.10, -0.16, 2.9, cb, ct);
+  quad(0.02, 0.01, 0.068, 0.45, 0.05, 0.03, 0.9, cb, ct);
+  quad(-0.01, -0.02, 0.062, 0.24, -0.16, -0.02, 1.8, cb, ct);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return g;
+}
+function buildMoundGrassTufts(group) {
+  const rng = createSeededRng(3313);
+  const spots = [];
+  const thMin = MOUND_BAND.gap + 0.17, thMax = Math.PI * 2 - MOUND_BAND.gap - 0.17;
+  for (let i = 0; i < 1800 && spots.length < 168; i++) {
+    const th = thMin + rng() * (thMax - thMin);
+    const t = 0.20 + rng() * 0.60;
+    const p = moundSurfacePoint(th, t);
+    if (moundDirtAt(p.x, p.y, p.z) > 0.16) continue;                 // 흙·이끼·계단 옆·림 — 심지 않음
+    // 너무 가까운 포기끼리 붙지 않게
+    let ok = true;
+    for (const s of spots) if ((s[0] - p.x) ** 2 + (s[2] - p.z) ** 2 < 0.50) { ok = false; break; }
+    if (!ok) continue;
+    spots.push([p.x, p.y - 0.04, p.z, rng() * Math.PI * 2, 0.80 + rng() * 0.55]);
+  }
+  const geo = makeMoundGrassTuftGeo();
+  const mat = new THREE.MeshStandardMaterial({ name: 'arden_mound_grass_tuft', vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
+  mesh.name = 'ArdenMoundGrassTufts';
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+  spots.forEach((s, i) => {
+    Q.setFromAxisAngle(up, s[3]);
+    Sv.set(s[4], s[4] * (0.90 + 0.22 * ((i * 29) % 7) / 7), s[4]);
+    M.compose(Pv.set(s[0], s[1], s[2]), Q, Sv);
+    mesh.setMatrixAt(i, M);
+    const k = 0.86 + 0.26 * ((i * 17) % 5) / 5;
+    C.setRGB(k * (0.96 + 0.08 * ((i * 7) % 3) / 3), k, k * (0.88 + 0.10 * ((i * 5) % 4) / 4));
+    mesh.setColorAt(i, C);
+  });
+  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+  group.add(mesh);
+  mesh.userData.tufts = spots.length;
+  return mesh;
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
    13. 재질 세트
    ═════════════════════════════════════════════════════════════════════════════ */
 /* 3.5단계: 성벽·성탑 '시멘트 느낌' 제거 — 월드 높이(y) 기반 하단 습기 그라데이션 + 은은한 이끼를 프래그먼트에서 가산
@@ -2698,17 +2820,55 @@ function applyStoneWeathering(m, strength = 0.62) {
   return m;
 }
 
+/* 3.3단계: 내성 성채 둔턱 잔디 블렌드 — 잔디 텍스처(paintMoundGrass) 위에 월드 좌표로 흙/이끼를 섞는다
+   · 기슭(바닥 맞닿는 아래 띠) · 성벽 trim 바로 밑 상단 림 · 남쪽 계단 절토면 · 저주파 노출 흙 패치 → 흙/이끼 톤
+   · 완만한 사면 가운데는 잔디 그대로 · 지오메트리·충돌 0줄 · 드로우콜 +1(옹벽 전용 메시) */
+function applyMoundGrassShader(m) {
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vArdenWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vArdenWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vArdenWPos;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float aDx = vArdenWPos.x;
+    float aDz = vArdenWPos.z + 34.0;                 // 성채 중심 (CIT_X 0, CIT_Z -34) 기준
+    float aH = vArdenWPos.y;
+    // ① 기슭 — 바닥 포석과 맞닿는 아래 띠는 흙빛으로 가라앉힘
+    float aFoot = 1.0 - smoothstep(0.55, 1.75, aH);
+    // ② 상단 림 — 성벽 trim 바로 밑은 이끼·습기 톤
+    float aRim = smoothstep(7.05, 8.10, aH);
+    // ③ 남쪽 석조 계단 절토면 (±0.10rad 갭 · 계단 양옆) — 다져진 흙
+    float aStair = (1.0 - smoothstep(2.35, 4.55, abs(aDx))) * smoothstep(-21.0, -18.6, aDz);
+    // ④ 노출 흙 패치 — 저주파 사인 합(결정론)으로 사면 군데군데
+    float aPn = sin(aDx * 0.52 + 1.3) * sin(aDz * 0.47 - 0.6)
+              + 0.62 * sin(aDx * 1.31 + aDz * 0.87 + 2.1)
+              + 0.30 * sin(aH * 2.35 + aDx * 0.9 - aDz * 0.42);
+    float aPatch = smoothstep(0.58, 1.22, aPn);
+    float aDirt = clamp(max(max(aFoot * 0.88, aRim * 0.72), aStair * 0.94) + aPatch * 0.62 * (1.0 - aStair), 0.0, 0.96);
+    // 잔디 텍스처(선형 공간)를 따뜻한 흙갈색으로 — 지형 기슭 apron(2.35/0.86/1.62)과 같은 계열의 배율
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(2.05, 0.90, 1.42), aDirt);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.82, 0.90, 0.80), aRim * 0.42);
+  }`);
+  };
+  m.customProgramCacheKey = () => 'arden-mound-grass-v1';
+  m.needsUpdate = true;
+  return m;
+}
+
 function buildMaterials(tex, extras = {}) {
   const mk = (name, o) => { const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o }); m.name = name; return m; };
   const bannerTex = makeBannerTexture();
   const winAtlas = extras.windowAtlas;
   const A = tex.ashlar;   // 3.5단계: 풍화 석회암 애쉴러 — map · bumpMap · roughnessMap
   const mats = {
-    stone: applyStoneWeathering(mk('arden_stone', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.6, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xfaf5ea }), 0.62),
-    base: applyStoneWeathering(mk('arden_base', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xe2d9c6 }), 0.62),
-    trim: applyStoneWeathering(mk('arden_trim', { map: A.map, bumpMap: A.bumpMap, bumpScale: 1.7, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xfffbf1 }), 0.50),
-    // 3.2단계: 파라펫·처마 밑 그을음·음영 AO 밴드 — 밝은 백석 위에서 과하게 시커멓지 않은 자연스러운 웜그레이로 미세 조정
-    soot: mk('arden_stone_soot', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xb5ac9b }),
+    // 3.3단계(완전 백색성): stone/base/trim/soot 색 승수만 쿨 화이트로 — 아이보리/베이지 기운 제거 (bump·roughnessMap·풍화 유지)
+    stone: applyStoneWeathering(mk('arden_stone', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.6, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xffffff }), 0.58),
+    base: applyStoneWeathering(mk('arden_base', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xe8edf5 }), 0.58),
+    trim: applyStoneWeathering(mk('arden_trim', { map: A.map, bumpMap: A.bumpMap, bumpScale: 1.7, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xffffff }), 0.46),
+    // 3.3단계: 파라펫·처마 밑 그을음·음영 AO 밴드 — 백석 위에서 차가운 연회색으로 가라앉히는 쿨그레이
+    soot: mk('arden_stone_soot', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xb6bfd0 }),
     cobble: mk('arden_cobble', { map: tex.flag.map, bumpMap: tex.flag.bumpMap, bumpScale: 1.8, roughness: 0.95, color: 0xece2d0 }),
     paving: mk('arden_paving', { map: tex.flag.map, bumpMap: tex.flag.bumpMap, bumpScale: 1.5, roughness: 0.92, color: 0xfff0d8 }),
     dirt: mk('arden_dirt', { map: tex.dirt.map, bumpMap: tex.dirt.bumpMap, bumpScale: 1.4, roughness: 1.0, color: 0xd8c4a4 }),
@@ -2731,6 +2891,8 @@ function buildMaterials(tex, extras = {}) {
     iron: mk('arden_iron', { color: 0x2e3138, roughness: 0.5, metalness: 0.65 }),
     gold: mk('arden_gold', { color: 0xd9a94e, roughness: 0.38, metalness: 0.7 }),
     rock: mk('arden_rock', { map: tex.rock.map, bumpMap: tex.rock.bumpMap, bumpScale: 2.1, roughness: 0.98, color: 0xdcd3c4 }),
+    // 3.3단계: 내성 성채 둔턱 전용 잔디·흙 혼합 재질 (기존 옹벽 slopeBand 메시가 이것만 입는다)
+    mound: applyMoundGrassShader(mk('arden_citadel_mound_grass', { map: tex.mound.map, bumpMap: tex.mound.bumpMap, bumpScale: 1.05, roughness: 1.0, color: 0xffffff })),
     grassPatch: mk('arden_grass_patch', { map: tex.grass.map, bumpMap: tex.grass.bumpMap, bumpScale: 0.9, roughness: 1.0, color: 0xa8b890 }),
     wheat: mk('arden_wheat', { map: tex.wheat.map, bumpMap: tex.wheat.bumpMap, bumpScale: 1.2, roughness: 0.92, color: 0xfff0c0 }),
     clothRed: mk('arden_cloth_red', { color: 0x8e2f2a, roughness: 0.95 }),
@@ -2758,6 +2920,7 @@ export function createArdenOuterCity(opts = {}) {
     plaster: makeTex(256, paintPlaster, 3, 'arden_plaster'),
     wood: makeTex(256, paintWood, 2, 'arden_wood'),
     grass: makeTex(512, paintGrass, 8, 'arden_grass'),
+    mound: makeTex(512, paintMoundGrass, 5, 'arden_mound_grass'),
     wheat: makeTex(256, paintWheat, 4, 'arden_wheat'),
     rock: makeTex(512, paintRock, 6, 'arden_rock'),
     thatch: makeTex(256, paintThatch, 3, 'arden_thatch'),
@@ -2854,6 +3017,7 @@ export function createArdenOuterCity(opts = {}) {
   // 분수 FX — 절차 분수 폴백 전용 좌표(2단계 값). GLB 분수 로드 시에는 아래 async 블록에서 GLB 대야 비율로 재앵커 후 생성
   let fountFX = { mats: [], meshes: [], pmat: null, dropTex: null, points: null };
   const wheatTufts = buildWheatTufts(group, out.wheatTufts);
+  const moundTufts = buildMoundGrassTufts(group);   // 3.3단계: 내성 둔턱 잔디 포기 (InstancedMesh 1콜)
 
   /* ⑤ GLB — Batch 24 NPC 4종(512 다운스케일) + 3단계 @MUSE Batch 27·28 SF3D 소품 11종 */
   const B24 = './assets/models/batch24/';
@@ -3176,6 +3340,23 @@ export function createArdenOuterCity(opts = {}) {
           slate: 'royal-blue'
         }
       },
+      stage33: {
+        moundGrass: {
+          materialKey: 'mound', materialName: mats.mound.name, shader: 'arden-mound-grass-v1',
+          mapTex: !!mats.mound.map, bumpMap: !!mats.mound.bumpMap, tileM: 5, texSize: 512,
+          texMeanRGB: tex.mound.meanRGB,
+          skirtParts: cityGroup.userData.keyCounts.mound || 0, rockBoulders: cityGroup.userData.keyCounts.rock || 0,
+          band: { rBot: MOUND_BAND.rBot, rTop: MOUND_BAND.rTop, seg: MOUND_BAND.seg, tris: MOUND_BAND.seg * 2 },
+          tufts: moundTufts.userData.tufts || 0, shrubs: 0,
+          blend: { footY: [0.55, 1.75], rimY: [7.05, 8.10], stairHalfWidthM: [2.35, 4.55], stairZ: [-21.0, -18.6], patch: [0.58, 1.22] }
+        },
+        pureWhite: {
+          ashlarMeanRGB: tex.ashlar.meanRGB, ashlarLuma: +(0.2126 * tex.ashlar.meanRGB[0] + 0.7152 * tex.ashlar.meanRGB[1] + 0.0722 * tex.ashlar.meanRGB[2]).toFixed(4),
+          jointColorRGB: [0.615, 0.635, 0.675], jointHalfWidthM: 0.042, jointEdgeM: [0.009, 0.042],
+          stoneColor: [1.0, 1.0, 1.0], baseColor: [0xe8 / 255, 0xed / 255, 0xf5 / 255], trimColor: [1.0, 1.0, 1.0], sootColor: [0xb6 / 255, 0xbf / 255, 0xd0 / 255],
+          bumpScaleStone: 2.6, roughnessMap: !!tex.ashlar.roughnessMap, weatheringStrength: 0.58
+        }
+      },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
@@ -3203,6 +3384,7 @@ export function createArdenOuterCity(opts = {}) {
     if (fountFX.dropTex) fountFX.dropTex.dispose();
     for (const m of fountFX.mats) m.dispose(); if (fountFX.pmat) fountFX.pmat.dispose();
     if (wheatTufts) { wheatTufts.geometry.dispose(); wheatTufts.material.dispose(); }
+    if (moundTufts) { moundTufts.geometry.dispose(); moundTufts.material.dispose(); }
   }
 
   const world = {
