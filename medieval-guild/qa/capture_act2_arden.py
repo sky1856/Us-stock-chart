@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 2단계(디테일 폴리시) 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3단계(@MUSE Batch 27·28 SF3D .glb 소품) 캡처 + QA (2026-12-29).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads):
-  act2-arden-v2-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
-  act2-arden-v2-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
-  act2-arden-v2-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
-  act2-arden-v2-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
-  act2-arden-v2-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
-  act2-arden-v2-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
-  act2-arden-v2-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
-  act2-arden-v2-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
-  act2-arden-v2-windmill.png   풍차 언덕 + 입체 밀밭 3곳
+  act2-arden-v3-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
+  act2-arden-v3-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
+  act2-arden-v3-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
+  act2-arden-v3-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
+  act2-arden-v3-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
+  act2-arden-v3-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
+  act2-arden-v3-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
+  act2-arden-v3-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-v3-windmill.png   풍차 언덕 + 입체 밀밭 3곳
   /workspace/work/arden_outer_city_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -34,16 +34,16 @@ DOWNLOADS = '/workspace/downloads'
 PAGE = 'act2_arden.html'
 
 SHOTS = [
-    # id, cam preset, w, h, mobile, filename  (2단계 산출물은 act2-arden-v2-*)
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-v2-overview'),
-    ('street', 'street', 1440, 900, False, 'act2-arden-v2-street'),
-    ('mobile', 'street', 844, 390, True, 'act2-arden-v2-mobile'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-v2-gate'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-v2-market'),
-    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-v2-citadel'),
-    ('dock', 'dock', 1440, 900, False, 'act2-arden-v2-dock'),
-    ('front', 'front', 1440, 900, False, 'act2-arden-v2-front'),
-    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-v2-windmill'),
+    # id, cam preset, w, h, mobile, filename  (2단계 산출물은 act2-arden-v3-*)
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-v3-overview'),
+    ('street', 'street', 1440, 900, False, 'act2-arden-v3-street'),
+    ('mobile', 'street', 844, 390, True, 'act2-arden-v3-mobile'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-v3-gate'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-v3-market'),
+    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-v3-citadel'),
+    ('dock', 'dock', 1440, 900, False, 'act2-arden-v3-dock'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-v3-front'),
+    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-v3-windmill'),
 ]
 
 
@@ -164,6 +164,11 @@ def run_qa(pw, base, out):
     check('안전 구역: 우하단 전투 버튼 0 · 미니맵 표시 · 오버플로 0', info['ui']['combatButtons'] == 0 and info['ui']['minimapVisible'] and info['ui']['minimapSize'][0] >= 90 and info['ui']['scrollW'] <= info['ui']['innerW'],
           f"combat {info['ui']['combatButtons']} minimap {info['ui']['minimapSize']} scrollW {info['ui']['scrollW']}/{info['ui']['innerW']}")
     check('hero 리그 · 클립 로드', info['player']['heroOk'], f"clip {info['player']['heroClip']} head {info['player']['head']}")
+    s3 = st.get('stage3') or {}
+    check('3단계 GLB 소품 16+ 인스턴스 · 11종 로드 · 절차 폴백 전부 제거', s3.get('glbProps', 0) >= 16 and s3.get('glbPropKeys') == 11 and len(s3.get('fallbackRemaining') or []) == 0,
+          f"props {s3.get('glbProps')} keys {s3.get('glbPropKeys')} tris {s3.get('glbPropTris')} fallback {s3.get('fallbackRemaining')}")
+    check('3단계 GLB 분수 FX 재앵커 (GLB 분수 + GLSL 잔물결·물줄기)', s3.get('fountainFxAnchor') == 'glb' and dt.get('fountainSpray', 0) >= 80 and dt.get('fountainWaterMats') == 2,
+          f"anchor {s3.get('fountainFxAnchor')} spray {dt.get('fountainSpray')} mats {dt.get('fountainWaterMats')}")
 
     # ── WASD 이동 : 진입 스폰(바비칸 앞 전초 0, 97.5) 에서 W(북쪽) → 바비칸 아치 통과 ──
     p0 = pg.evaluate("() => window.__ARDEN_SIM__(1, 0.033)")
