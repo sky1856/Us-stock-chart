@@ -1480,14 +1480,29 @@ export function createV49Bridge(THREE, renderer, hooks) {
           const qid = 'v49_floor_' + tag;
           const enq = m.prewarm.enqueueMaterial(qid, mat, { costMs: 0.5 });
           if (enq && enq.ok === true) {
-            prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
-            prewarmEnqueued += 1;
             prewarmQueueId = qid;
             prewarmJobId = 'v49pre_' + tag;
-            prewarmFloorTag = tag;
-            const sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: prewarmJobId, estimateMs: 0.5, priority: 0 });
-            if (sub && sub.ok) { prewarmJobPending = true; mark('prewarm.submit', null); mark('prewarm.enqueue', null); }
-            else { prewarmJobId = null; prewarmQueueId = null; mark('prewarm.submit', new Error(sub && sub.reason ? sub.reason : 'submit-rejected')); }
+            let sub, submitError;
+            try {
+              sub = astra.frameBudget.submitPrewarm(m.prewarm, { id: prewarmJobId, estimateMs: 0.5, priority: 0 });
+            } catch (e) { submitError = e; }
+            if (sub && sub.ok === true) {
+              prewarmLastEnqueue = Object.freeze({ ok: true, reason: null, id: qid });
+              prewarmEnqueued += 1;
+              prewarmFloorTag = tag;
+              prewarmJobPending = true;
+              mark('prewarm.submit', null); mark('prewarm.enqueue', null);
+            } else {
+              // A later shared pump must never compile a rejected floor material.
+              const reason = (sub && sub.reason) || (submitError ? 'submit-threw' : 'submit-rejected');
+              prewarmLastEnqueue = Object.freeze({ ok: false, reason, id: qid });
+              prewarmEnqueueRejects += 1;
+              prewarmJobPending = false;
+              if (sub && sub.ok === false) prewarmJobId = null;
+              try { if (m.prewarm.cancel(qid) === true) prewarmQueueId = null; }
+              catch (e) { mark('prewarm.cancel', e); }
+              mark('prewarm.submit', submitError || new Error(reason));
+            }
           } else {
             const reason = (enq && enq.reason) || 'rejected';
             prewarmLastEnqueue = Object.freeze({ ok: false, reason, id: qid });
