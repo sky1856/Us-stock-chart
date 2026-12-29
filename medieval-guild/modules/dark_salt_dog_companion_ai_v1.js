@@ -8,12 +8,25 @@
 //   거부되어 부작용이 재실행되지 않는다.
 // ④receipt key는 입력 canon의 SHA-256 압축 서명(sig)이다. 저장/복구 한계는 동일하다.
 // ⑤SNAPSHOT_MAX=524288은 최악 경우(발견 512×64자 전부 quote/backslash JSON escape +
-//   receipt 512×(sig64+target escape+13자리 tick)) 상한보다 크고, update는 commit 전
-//   projected snapshot 크기를 검사해 초과 시 롤백·거부하므로 성공한 상태는 항상 저장·복구 가능하다.
-// ⑥receipt chain=SHA256(prevChain+sig+canon(result))로 result 변조를 검출한다(권위 host 저장 검증은 별개).
-//   전체 이력(revision<=512)에서는 discoveries 집합과 bark target 집합이 정확히 같아야 한다.
+//   receipt 512×(sig/chain/discDigest 각 64+target escape+13자리 tick)) 상한보다 크다.
+//   update는 전체 snapshot을 deep copy·직렬화하지 않고 증분 바이트 계측(scalar delta+
+//   신규 receipt/discovery 길이-축출 receipt 길이+checkpoint delta)으로 commit 전
+//   projected 크기를 검사해 초과 시 무변경 거부하므로 성공한 상태는 항상 저장·복구 가능하다.
+// ⑥장기 이력 무결성: receipt마다 discDigest/discCount를 기록하고
+//   chain=SHA256(prevChain+sig+canon(result)+discDigest)로 묶는다. discDigest는 발견 순서
+//   해시 체인(SHA256(prevDiscDigest+targetId), bark에서만 전이)이다. receipt 축출 시
+//   checkpoint{revision,chain,discDigest,discCount}가 축출 경계를 보존하고, 복구는
+//   보존 원장(discoveries) prefix digest=checkpoint.discDigest, suffix=보존 bark 순서,
+//   첫 보존 receipt chain이 checkpoint.chain에서 이어지는지를 함께 검증한다.
+//   따라서 축출된 발견을 빼거나 가짜를 넣거나 순서를 바꾸면 복구가 거부된다.
+// ⑦권위 구분: 무키 SHA는 권위 인증이 아니다. 전체 재계산 위조는 막지 못하므로
+//   serialize가 돌려주는 anchor{chain,discDigest,checkpointChain,checkpointDiscDigest,
+//   snapshotDigest}를 host가 snapshot과 분리된 권위 저장소에 보관하고 restore에
+//   expected{revision,anchor}로 제시해야 한다(revision>0에서 anchor 필수).
+//   anchor 대조 성공은 anchorChecked=true일 뿐 authorityVerified는 항상 false이며,
+//   권위 보장은 host 저장소의 몫이다. verified/applied=false도 그대로다.
 export const MODULE_ID='dark_salt_dog_companion_ai_v1';
-export const MODULE_VERSION='1.2.0';
+export const MODULE_VERSION='1.3.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'lifecycle',deps:Object.freeze([])});
 const CAP=512,DISCOVERY_CAP=512,MAXD=1000,SNAPSHOT_MAX=524288,TICK_MAX=1e12;
 const isPlain=v=>{if(!v||typeof v!=='object'||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null;};
@@ -57,6 +70,17 @@ function sha256(ascii){
   }
   return h.map(x=>x.toString(16).padStart(8,'0')).join('');
 }
+const GENESIS_DISC=sha256('disc-genesis');
+const genesisCheckpoint=()=>({revision:0,chain:'genesis',discDigest:GENESIS_DISC,discCount:0});
+const isHex64=v=>typeof v==='string'&&/^[0-9a-f]{64}$/.test(v);
+// host가 권위 저장소에 분리 보관할 anchor. snapshot 자체에서 재계산 가능하므로
+// anchor를 snapshot과 같은 비권위 장소에 두면 위조 방지가 되지 않는다(정책 ⑦).
+function anchorOf(s){
+  const last=s.receipts[s.receipts.length-1];
+  return{chain:last?last.chain:'genesis',discDigest:last?last.discDigest:GENESIS_DISC,
+    checkpointChain:s.checkpoint.chain,checkpointDiscDigest:s.checkpoint.discDigest,
+    snapshotDigest:sha256(canon(s))};
+}
 function validateTick(s){
   if(!isPlain(s))return false;
   if(!intIn(s.tick,0,TICK_MAX))return false;
@@ -86,8 +110,8 @@ const ACTION_RULES={
 };
 const exactKeys=(o,ks)=>isPlain(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.prototype.hasOwnProperty.call(o,k));
 function validateSnapshot(s){
-  if(!exactKeys(s,['v','affection','lastTick','revision','barkCd','stayUntil','discoveries','receipts']))return false;
-  if(s.v!==3)return false;
+  if(!exactKeys(s,['v','affection','lastTick','revision','barkCd','stayUntil','discoveries','receipts','checkpoint']))return false;
+  if(s.v!==4)return false;
   if(JSON.stringify(s).length>SNAPSHOT_MAX)return false;
   if(!num(s.affection,0,1))return false;
   if(!intIn(s.lastTick,-1,TICK_MAX)||!intIn(s.revision,0,TICK_MAX+1))return false;
@@ -95,23 +119,35 @@ function validateSnapshot(s){
   if(!Array.isArray(s.discoveries)||s.discoveries.length>DISCOVERY_CAP)return false;
   if(!s.discoveries.every(idOk)||new Set(s.discoveries).size!==s.discoveries.length)return false;
   if(!Array.isArray(s.receipts)||s.receipts.length>CAP)return false;
+  const cp=s.checkpoint;
+  if(!exactKeys(cp,['revision','chain','discDigest','discCount']))return false;
+  if(!intIn(cp.revision,0,TICK_MAX+1)||!intIn(cp.discCount,0,DISCOVERY_CAP))return false;
+  if(!isHex64(cp.discDigest))return false;
+  if(cp.revision===0){if(cp.chain!=='genesis'||cp.discCount!==0||cp.discDigest!==GENESIS_DISC)return false;}
+  else if(!isHex64(cp.chain))return false;
   if(s.revision===0){
-    return s.lastTick===-1&&s.affection===0.3&&s.barkCd===0&&s.stayUntil===-1&&s.discoveries.length===0&&s.receipts.length===0;
+    return s.lastTick===-1&&s.affection===0.3&&s.barkCd===0&&s.stayUntil===-1&&s.discoveries.length===0&&s.receipts.length===0&&cp.revision===0;
   }
   if(s.lastTick<0)return false;
   if(s.receipts.length!==Math.min(s.revision,CAP))return false;
+  // checkpoint는 정확히 축출 경계(첫 보존 receipt의 직전 revision)여야 한다.
+  if(cp.revision!==s.revision-s.receipts.length)return false;
+  // 보존 원장 prefix(축출된 발견들)가 checkpoint digest와 일치해야 한다.
+  if(cp.discCount>s.discoveries.length)return false;
+  {let d=GENESIS_DISC;for(let i=0;i<cp.discCount;i++)d=sha256(d+s.discoveries[i]);if(d!==cp.discDigest)return false;}
   if(s.barkCd>s.lastTick+300||(s.barkCd!==0&&s.barkCd<300))return false;
   if(s.stayUntil>s.lastTick+600)return false;
   if(s.discoveries.length>0&&s.barkCd===0)return false;
-  const disc=new Set(s.discoveries),sigs=new Set(),barkTargets=new Set();
-  let prevTick=-1,prevAffection=null,lastBarkTick=null,stayState=null,prevChain=null;
+  const disc=new Set(s.discoveries),sigs=new Set(),barkOrder=[];
+  let prevTick=-1,prevAffection=null,lastBarkTick=null,stayState=null;
+  let prevChain=cp.chain,prevDiscDigest=cp.discDigest,prevDiscCount=cp.discCount;
   const firstRevision=s.revision-s.receipts.length+1;
   for(let i=0;i<s.receipts.length;i++){
     const r=s.receipts[i];
-    if(!exactKeys(r,['tick','sig','result','chain']))return false;
+    if(!exactKeys(r,['tick','sig','result','chain','discDigest','discCount']))return false;
     if(!intIn(r.tick,0,TICK_MAX)||r.tick<=prevTick||r.tick>s.lastTick)return false;
     prevTick=r.tick;
-    if(typeof r.sig!=='string'||!/^[0-9a-f]{64}$/.test(r.sig)||sigs.has(r.sig))return false;
+    if(!isHex64(r.sig)||sigs.has(r.sig))return false;
     sigs.add(r.sig);
     const res=r.result;
     if(!exactKeys(res,['ok','intent','reason','affection','revision','sideEffect','verified','applied']))return false;
@@ -127,22 +163,32 @@ function validateSnapshot(s){
     if(!rule||!rule.reasons.includes(res.reason))return false;
     if(rule.target==='null'){if(res.intent.targetId!==null)return false;}
     else if(!idOk(res.intent.targetId))return false;
-    if(res.intent.action==='bark_treasure'){
-      if(barkTargets.has(res.intent.targetId)||!disc.has(res.intent.targetId))return false;
-      barkTargets.add(res.intent.targetId);lastBarkTick=r.tick;
+    const isBark=res.intent.action==='bark_treasure';
+    if(isBark){
+      if(barkOrder.includes(res.intent.targetId)||!disc.has(res.intent.targetId))return false;
+      barkOrder.push(res.intent.targetId);lastBarkTick=r.tick;
     }
+    // discDigest/discCount 전이: bark에서만 정확히 한 건 늘고 digest가 이어져야 한다.
+    if(!isHex64(r.discDigest)||!intIn(r.discCount,0,DISCOVERY_CAP))return false;
+    if(isBark){
+      if(r.discCount!==prevDiscCount+1||r.discDigest!==sha256(prevDiscDigest+res.intent.targetId))return false;
+    }else if(r.discCount!==prevDiscCount||r.discDigest!==prevDiscDigest)return false;
+    prevDiscDigest=r.discDigest;prevDiscCount=r.discCount;
     if(res.intent.action==='stay'&&res.reason==='command')stayState={kind:'stay',tick:r.tick};
     if(res.intent.action==='come')stayState={kind:'come',tick:r.tick};
-    if(typeof r.chain!=='string'||!/^[0-9a-f]{64}$/.test(r.chain))return false;
-    if(prevChain!==null&&r.chain!==sha256(prevChain+r.sig+canon(res)))return false;
-    if(prevChain===null&&firstRevision===1&&r.chain!==sha256('genesis'+r.sig+canon(res)))return false;
+    if(!isHex64(r.chain))return false;
+    // 첫 보존 receipt도 checkpoint.chain에서 이어져야 한다(축출 경계 검증).
+    if(r.chain!==sha256(prevChain+r.sig+canon(res)+r.discDigest))return false;
     prevChain=r.chain;
   }
   if(prevTick!==s.lastTick)return false;
   if(+s.affection.toFixed(6)!==prevAffection)return false;
+  // 보존 원장 전체 = checkpoint prefix + 보존 bark 순서(suffix), 최종 digest 일치.
+  if(s.discoveries.length!==cp.discCount+barkOrder.length)return false;
+  for(let i=0;i<barkOrder.length;i++)if(s.discoveries[cp.discCount+i]!==barkOrder[i])return false;
+  {let d=GENESIS_DISC;for(const id of s.discoveries)d=sha256(d+id);if(d!==prevDiscDigest)return false;}
   const firstTick=s.receipts[0].tick;
   if(firstRevision===1){
-    if(disc.size!==barkTargets.size||[...disc].some(x=>!barkTargets.has(x)))return false;
     if(lastBarkTick===null&&s.barkCd!==0)return false;
     if(!stayState&&s.stayUntil!==-1)return false;
   }
@@ -154,9 +200,14 @@ function validateSnapshot(s){
 }
 export function createDogCompanionAI(){
   let disposed=false,busy=false,gen=0;
-  let st={affection:0.3,lastTick:-1,revision:0,barkCd:0,stayUntil:-1,discoveries:new Set(),receipts:new Map()};
-  const snapshotObject=()=>({v:3,affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,discoveries:[...st.discoveries],receipts:[...st.receipts.entries()].map(([t,r])=>({tick:t,sig:r.sig,result:deepCopy(r.result),chain:r.chain}))});
-  const reg=(tick,sig,result)=>{const prev=[...st.receipts.values()].pop();const chain=sha256((prev?prev.chain:'genesis')+sig+canon(result));st.receipts.set(tick,{sig,result:deepCopy(result),chain});while(st.receipts.size>CAP)st.receipts.delete(st.receipts.keys().next().value);};
+  let st={affection:0.3,lastTick:-1,revision:0,barkCd:0,stayUntil:-1,discoveries:new Set(),receipts:new Map(),
+    checkpoint:genesisCheckpoint(),discDigest:GENESIS_DISC,lastChain:'genesis',bytes:0};
+  const snapshotObject=()=>({v:4,affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,
+    discoveries:[...st.discoveries],
+    receipts:[...st.receipts.entries()].map(([t,r])=>({tick:t,sig:r.sig,result:deepCopy(r.result),chain:r.chain,discDigest:r.discDigest,discCount:r.discCount})),
+    checkpoint:{...st.checkpoint}});
+  st.bytes=JSON.stringify(snapshotObject()).length;
+  const jsonLen=v=>JSON.stringify(v).length;
   function update(raw){
     if(disposed)return{ok:false,reason:'DISPOSED'};
     if(busy)return{ok:false,reason:'REENTRANT'};
@@ -170,29 +221,56 @@ export function createDogCompanionAI(){
       if(prev)return prev.sig===sig?deepFreeze({...deepCopy(prev.result),sideEffect:false,replay:true}):{ok:false,reason:'TICK_CONFLICT'};
       if(s.tick<=st.lastTick)return{ok:false,reason:'TICK_REGRESSION'};
       if(st.revision>=Number.MAX_SAFE_INTEGER-1)return{ok:false,reason:'REVISION_EXHAUSTED'};
-      const backup={affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,discoveries:new Set(st.discoveries),receipts:new Map(st.receipts)};
       // decide (priority: dead/flee > command > treasure bark > follow/idle)
+      // commit 전에는 st를 건드리지 않는다(사전검사 실패 시 무변경·atomic).
       const dx=s.player.x-s.dog.x,dz=s.player.z-s.dog.z,distP=Math.hypot(dx,dz);
       let intent,reason;
+      let newAffection=st.affection,newBarkCd=st.barkCd,newStayUntil=st.stayUntil,discoveryAdd=null;
       const threat=s.threats.filter(t=>t.alive).map(t=>({t,d:Math.hypot(t.x-s.dog.x,t.z-s.dog.z)})).sort((a,b)=>a.d-b.d)[0];
       if(!s.player.alive||s.dog.hp<=0){intent={action:'wait',targetId:null};reason='down';}
       else if(threat&&threat.d<6&&(s.dog.hp<0.35||threat.t.power>=3)&&!s.safeZone){intent={action:'flee_to_player',targetId:null};reason='danger';}
-      else if(s.command==='stay'){st.stayUntil=s.tick+600;intent={action:'stay',targetId:null};reason='command';}
-      else if(s.command==='come'){st.stayUntil=-1;intent={action:'come',targetId:null};reason='command';}
-      else if(s.command==='pet'){st.affection=Math.min(1,st.affection+0.05);intent={action:'wag',targetId:null};reason='command';}
+      else if(s.command==='stay'){newStayUntil=s.tick+600;intent={action:'stay',targetId:null};reason='command';}
+      else if(s.command==='come'){newStayUntil=-1;intent={action:'come',targetId:null};reason='command';}
+      else if(s.command==='pet'){newAffection=Math.min(1,st.affection+0.05);intent={action:'wag',targetId:null};reason='command';}
       else if(s.command==='fetch'&&s.treasure&&!s.treasure.hidden){intent={action:'fetch',targetId:s.treasure.id};reason='command';}
       else if(s.tick<=st.stayUntil&&s.command!=='come'){intent={action:'stay',targetId:null};reason='staying';}
       else if(s.treasure&&s.treasure.hidden&&!st.discoveries.has(s.treasure.id)&&st.discoveries.size<DISCOVERY_CAP&&Math.hypot(s.treasure.x-s.dog.x,s.treasure.z-s.dog.z)<=12&&s.tick>=st.barkCd){
-        st.discoveries.add(s.treasure.id);
-        st.barkCd=s.tick+300;intent={action:'bark_treasure',targetId:s.treasure.id};reason='treasure';}
+        discoveryAdd=s.treasure.id;
+        newBarkCd=s.tick+300;intent={action:'bark_treasure',targetId:s.treasure.id};reason='treasure';}
       else if(distP>14){intent={action:'teleport_catchup',targetId:null};reason='far';}
       else if(distP>2.5){intent={action:'follow',targetId:null};reason='follow';}
       else{intent={action:s.inCombat?'guard':'idle',targetId:null};reason=s.inCombat?'guard':'idle';}
-      if(s.inCombat&&s.player.alive&&s.dog.hp>0)st.affection=Math.min(1,st.affection+0.0001);
-      st.lastTick=s.tick;st.revision++;
-      const result={ok:true,intent,reason,affection:+st.affection.toFixed(6),revision:st.revision,sideEffect:true,verified:false,applied:false};
-      reg(s.tick,sig,result);
-      if(JSON.stringify(snapshotObject()).length>SNAPSHOT_MAX){st=backup;return{ok:false,reason:'SNAPSHOT_TOO_LARGE'};}
+      if(s.inCombat&&s.player.alive&&s.dog.hp>0)newAffection=Math.min(1,newAffection+0.0001);
+      const newRevision=st.revision+1;
+      const result={ok:true,intent,reason,affection:+newAffection.toFixed(6),revision:newRevision,sideEffect:true,verified:false,applied:false};
+      const newDiscDigest=discoveryAdd!==null?sha256(st.discDigest+discoveryAdd):st.discDigest;
+      const newDiscCount=st.discoveries.size+(discoveryAdd!==null?1:0);
+      const chain=sha256(st.lastChain+sig+canon(result)+newDiscDigest);
+      const receiptJsonLen=jsonLen({tick:s.tick,sig,result,chain,discDigest:newDiscDigest,discCount:newDiscCount});
+      // 축출 시 checkpoint가 축출 receipt 경계를 보존한다.
+      let evictTick=null,evictRec=null,newCheckpoint=st.checkpoint;
+      if(st.receipts.size>=CAP){
+        const first=st.receipts.entries().next().value;evictTick=first[0];evictRec=first[1];
+        newCheckpoint={revision:evictRec.result.revision,chain:evictRec.chain,discDigest:evictRec.discDigest,discCount:evictRec.discCount};
+      }
+      // 증분 크기 계측: 전체 snapshot deep copy/직렬화 없이 O(1) delta만 계산한다.
+      let projected=st.bytes
+        +(jsonLen(newAffection)-jsonLen(st.affection))
+        +(jsonLen(s.tick)-jsonLen(st.lastTick))
+        +(jsonLen(newRevision)-jsonLen(st.revision))
+        +(jsonLen(newBarkCd)-jsonLen(st.barkCd))
+        +(jsonLen(newStayUntil)-jsonLen(st.stayUntil))
+        +(discoveryAdd!==null?jsonLen(discoveryAdd)+(st.discoveries.size>0?1:0):0)
+        +receiptJsonLen+(st.receipts.size>0?1:0)
+        +(evictRec!==null?-(evictRec.jsonLen+1)+(jsonLen(newCheckpoint)-jsonLen(st.checkpoint)):0);
+      if(projected>SNAPSHOT_MAX)return{ok:false,reason:'SNAPSHOT_TOO_LARGE'};
+      // commit (여기부터 실패 경로 없음)
+      st.affection=newAffection;st.lastTick=s.tick;st.revision=newRevision;
+      st.barkCd=newBarkCd;st.stayUntil=newStayUntil;
+      if(discoveryAdd!==null)st.discoveries.add(discoveryAdd);
+      if(evictRec!==null){st.receipts.delete(evictTick);st.checkpoint=newCheckpoint;}
+      st.receipts.set(s.tick,{sig,result,chain,discDigest:newDiscDigest,discCount:newDiscCount,jsonLen:receiptJsonLen});
+      st.discDigest=newDiscDigest;st.lastChain=chain;st.bytes=projected;
       return deepFreeze(deepCopy(result));
     }finally{busy=false;}
   }
@@ -200,8 +278,11 @@ export function createDogCompanionAI(){
     if(disposed)return{ok:false,reason:'DISPOSED'};
     if(busy)return{ok:false,reason:'REENTRANT'};
     const snapOut=deepFreeze(snapshotObject());
-    if(JSON.stringify(snapOut).length>SNAPSHOT_MAX)return{ok:false,reason:'SNAPSHOT_TOO_LARGE'};
-    return{ok:true,snapshot:snapOut};
+    const actual=JSON.stringify(snapOut).length;
+    if(actual>SNAPSHOT_MAX)return{ok:false,reason:'SNAPSHOT_TOO_LARGE'};
+    st.bytes=actual; // 증분 계측과 실측 동기화(serialize는 tick 경로가 아님)
+    // anchor는 host가 snapshot과 분리된 권위 저장소에 보관해야 한다(정책 ⑦).
+    return{ok:true,snapshot:snapOut,anchor:deepFreeze(anchorOf(snapOut))};
   }
   function restore(raw,expected){
     if(disposed)return{ok:false,reason:'DISPOSED'};
@@ -211,13 +292,32 @@ export function createDogCompanionAI(){
       let s,e;try{s=snap(raw);e=snap(expected);}catch{return{ok:false,reason:'INVALID_SNAPSHOT'};}
       if(g!==gen||disposed)return{ok:false,reason:'DISPOSED'};
       if(!validateSnapshot(s))return{ok:false,reason:'INVALID_SNAPSHOT'};
-      if(!exactKeys(e,['revision'])||e.revision!==s.revision)return{ok:false,reason:'REVISION_MISMATCH'};
+      if(s.revision===0){
+        if(!exactKeys(e,['revision'])||e.revision!==0)return{ok:false,reason:'REVISION_MISMATCH'};
+      }else{
+        // revision>0은 host 권위 anchor 필수. 무키 digest만으로는 권위가 되지 않는다.
+        if(exactKeys(e,['revision'])&&e.revision===s.revision)return{ok:false,reason:'ANCHOR_REQUIRED'};
+        if(!exactKeys(e,['revision','anchor'])||e.revision!==s.revision)return{ok:false,reason:'REVISION_MISMATCH'};
+        const a=e.anchor;
+        if(!exactKeys(a,['chain','discDigest','checkpointChain','checkpointDiscDigest','snapshotDigest']))return{ok:false,reason:'ANCHOR_MISMATCH'};
+        const want=anchorOf(s);
+        if(a.chain!==want.chain||a.discDigest!==want.discDigest||a.checkpointChain!==want.checkpointChain||
+           a.checkpointDiscDigest!==want.checkpointDiscDigest||a.snapshotDigest!==want.snapshotDigest)
+          return{ok:false,reason:'ANCHOR_MISMATCH'};
+      }
       if(s.revision<st.revision)return{ok:false,reason:'REVISION_ROLLBACK'};
       if(s.revision===st.revision&&st.revision>0&&canon(s)!==canon(snapshotObject()))return{ok:false,reason:'REVISION_CONFLICT'};
       if(g!==gen||disposed)return{ok:false,reason:'DISPOSED'};
-      const rec=new Map(s.receipts.map(r=>[r.tick,{sig:r.sig,result:deepCopy(r.result),chain:r.chain}]));
-      st={affection:s.affection,lastTick:s.lastTick,revision:s.revision,barkCd:s.barkCd,stayUntil:s.stayUntil,discoveries:new Set(s.discoveries),receipts:rec};
-      return{ok:true,revision:st.revision,verified:false,applied:false};
+      const rec=new Map(s.receipts.map(r=>[r.tick,{sig:r.sig,result:deepCopy(r.result),chain:r.chain,
+        discDigest:r.discDigest,discCount:r.discCount,jsonLen:JSON.stringify(r).length}]));
+      const last=s.receipts[s.receipts.length-1];
+      st={affection:s.affection,lastTick:s.lastTick,revision:s.revision,barkCd:s.barkCd,stayUntil:s.stayUntil,
+        discoveries:new Set(s.discoveries),receipts:rec,checkpoint:{...s.checkpoint},
+        discDigest:last?last.discDigest:s.checkpoint.discDigest,
+        lastChain:last?last.chain:s.checkpoint.chain,
+        bytes:JSON.stringify(s).length};
+      return{ok:true,revision:st.revision,verified:false,applied:false,
+        authorityVerified:false,anchorChecked:s.revision>0};
     }finally{busy=false;}
   }
   return Object.freeze({update,serialize,restore,
