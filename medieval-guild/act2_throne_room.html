@@ -188,14 +188,14 @@
   <div class="b-title">아덴 왕성 알현실</div>
   <div class="b-sub">백회암 열주 · 리브 볼트 · 맑은 고딕 유리창 · 새 왕좌와 공주</div>
   <div class="b-bar"><i id="bootBar"></i></div>
-  <div class="b-note" id="bootNote">다크엔진 절차 PBR + 보유 .glb(왕좌·화로·근위·공주·인장함) 구축 중…</div>
+  <div class="b-note" id="bootNote">다크엔진 절차 PBR + 보유 .glb(화로·근위·공주·인장함) 구축 중…</div>
 </div>
 
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=4';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=5';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -984,7 +984,8 @@ const VIEWS = {
 };
 const PRESETS = {
   overview: { target: [0.0, 3.0, -8.5], yaw: 0.0, pitch: 0.0, dist: 16.5, fov: 46 },
-  princess: { target: [0.0, 2.52, -20.0], yaw: 0.22, pitch: 0.0, dist: 5.4, fov: 42 },
+  // v3.6 — 공주·closeup 프리셋 정면(0.000°) — 다크엔진 왕좌 좌우 대칭 정면을 그대로 검수
+  princess: { target: [0.0, 2.52, -20.0], yaw: 0.0, pitch: 0.0, dist: 5.4, fov: 42 },
   hall: { target: [0.0, 4.0, -10.0], yaw: 0.06, pitch: 0.24, dist: 18.0, fov: 58 },
   aisle: { target: [7.4, 4.6, -2.0], yaw: -0.55, pitch: 0.10, dist: 8.2, fov: 60 }
 };
@@ -1358,6 +1359,53 @@ window.__THRONE_HAIR__ = () => {
       out.tiara = { exists: true, group: crown.name, minY: +cb.min.y.toFixed(3), maxY: +cb.max.y.toFixed(3), height: +(cb.max.y - cb.min.y).toFixed(3), width: +(cb.max.x - cb.min.x).toFixed(3), depth: +(cb.max.z - cb.min.z).toFixed(3), centerX: +((cb.min.x + cb.max.x) / 2).toFixed(3), centerZ: +((cb.min.z + cb.max.z) / 2).toFixed(3), scale: princessState.tiara ? +princessState.tiara.scale.toFixed(4) : null, tiltX: TIARA_CFG.tiltX, mats };
     } else out.tiara = { exists: false };
   } catch (e) { out.error = String(e && e.message || e); }
+  return out;
+};
+
+/* ── v3.6 실측 — 다크엔진 절차 왕좌(재질·대칭·삼각형) + 통유리·야외 백드롭·트레이서리 + 풍성함 소품 ── */
+window.__THRONE_THRONE__ = () => {
+  const T = THREE; const out = { ok: false, meshes: [], mats: {}, symmetry: null, anchor: null };
+  let anchor = null; world.group.traverse((o) => { if (o.name === 'ThroneAnchor') anchor = o; });
+  if (!anchor) return out;
+  out.ok = true;
+  anchor.traverse((o) => {
+    if (!o.isMesh) return;
+    const g = o.geometry; const tri = Math.round((g.index ? g.index.count : g.attributes.position.count) / 3);
+    const m = o.material;
+    out.meshes.push({ name: o.name, tris: tri, mat: m.name, matType: m.type, cast: !!o.castShadow });
+    out.mats[m.name] = {
+      type: m.type, roughness: +m.roughness.toFixed(3), metalness: +m.metalness.toFixed(3),
+      sheen: m.sheen === undefined ? null : m.sheen, sheenRoughness: m.sheenRoughness === undefined ? null : m.sheenRoughness,
+      hasMap: !!m.map, mapName: m.map ? m.map.name : null, hasBump: !!m.bumpMap, bumpIsMap: m.bumpMap && m.map ? m.bumpMap === m.map : false,
+      color: m.color ? '#' + m.color.getHexString() : null
+    };
+  });
+  const st = world.getStats();
+  out.anchor = { x: anchor.position.x, y: +anchor.position.y.toFixed(3), z: anchor.position.z, rx: +anchor.rotation.x.toFixed(4), ry: +anchor.rotation.y.toFixed(4), rz: +anchor.rotation.z.toFixed(4) };
+  out.symmetry = st.thronePlacement ? st.thronePlacement.symmetry : null;
+  out.sf3dThroneLoaded = !!(st.glbLoaded || []).includes('throne');
+  out.placement = st.thronePlacement || null;
+  return out;
+};
+window.__THRONE_V36__ = () => {
+  const S = window.__THRONE_SCENE__; const out = { mats: {}, meshes: {}, backdrop: null, ironWindowBars: 0, diamondMats: 0, glassMeshes: 0, glassTris: 0 };
+  S.traverse((o) => {
+    if (!o.isMesh) return;
+    const m = o.material; if (!m) return;
+    out.mats[m.name] = {
+      type: m.type, transparent: !!m.transparent, opacity: m.opacity, roughness: m.roughness, metalness: m.metalness,
+      clearcoat: m.clearcoat === undefined ? null : m.clearcoat, sheen: m.sheen === undefined ? null : m.sheen,
+      mapName: m.map ? m.map.name : null, side: m.side
+    };
+    if (/diamond|stained/i.test(m.name || '')) out.diamondMats += 1;
+    if (o.name && /^ThroneDarkEngine:/.test(o.name)) out.meshes[o.name] = { tris: Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3), cast: !!o.castShadow };
+    if (m.name === 'throne_clear_open_glass') { out.glassMeshes += 1; out.glassTris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }
+    if (m.name === 'throne_outdoor_clear_sky' && !out.backdrop) {
+      const map = m.map;
+      out.backdrop = { name: o.name, tris: Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3), renderOrder: o.renderOrder, cast: !!o.castShadow, map: map ? { name: map.name, w: map.image ? map.image.width : 0, h: map.image ? map.image.height : 0, stats: map.userData.outdoor || null } : null };
+    }
+  });
+  out.glassTris = Math.round(out.glassTris);
   return out;
 };
 
