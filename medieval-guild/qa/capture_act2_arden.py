@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3단계(@MUSE Batch 27·28 SF3D .glb 소품) 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.5단계(3단계 눈 검수 3건 보정 + 성벽 풍화) 캡처 + QA (2026-12-29).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads):
-  act2-arden-v3-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
-  act2-arden-v3-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
-  act2-arden-v3-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
-  act2-arden-v3-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
-  act2-arden-v3-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
-  act2-arden-v3-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
-  act2-arden-v3-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
-  act2-arden-v3-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
-  act2-arden-v3-windmill.png   풍차 언덕 + 입체 밀밭 3곳
+  act2-arden-v3-5-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
+  act2-arden-v3-5-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
+  act2-arden-v3-5-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
+  act2-arden-v3-5-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
+  act2-arden-v3-5-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
+  act2-arden-v3-5-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
+  act2-arden-v3-5-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
+  act2-arden-v3-5-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-v3-5-windmill.png   풍차 언덕 + 입체 밀밭 3곳
   /workspace/work/arden_outer_city_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -34,16 +34,16 @@ DOWNLOADS = '/workspace/downloads'
 PAGE = 'act2_arden.html'
 
 SHOTS = [
-    # id, cam preset, w, h, mobile, filename  (2단계 산출물은 act2-arden-v3-*)
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-v3-overview'),
-    ('street', 'street', 1440, 900, False, 'act2-arden-v3-street'),
-    ('mobile', 'street', 844, 390, True, 'act2-arden-v3-mobile'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-v3-gate'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-v3-market'),
-    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-v3-citadel'),
-    ('dock', 'dock', 1440, 900, False, 'act2-arden-v3-dock'),
-    ('front', 'front', 1440, 900, False, 'act2-arden-v3-front'),
-    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-v3-windmill'),
+    # id, cam preset, w, h, mobile, filename  (3.5단계 산출물은 act2-arden-v3-5-* — 전 단계 v3-* 는 before 로 보존)
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-v3-5-overview'),
+    ('street', 'street', 1440, 900, False, 'act2-arden-v3-5-street'),
+    ('mobile', 'street', 844, 390, True, 'act2-arden-v3-5-mobile'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-v3-5-gate'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-v3-5-market'),
+    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-v3-5-citadel'),
+    ('dock', 'dock', 1440, 900, False, 'act2-arden-v3-5-dock'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-v3-5-front'),
+    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-v3-5-windmill'),
 ]
 
 
@@ -169,6 +169,22 @@ def run_qa(pw, base, out):
           f"props {s3.get('glbProps')} keys {s3.get('glbPropKeys')} tris {s3.get('glbPropTris')} fallback {s3.get('fallbackRemaining')}")
     check('3단계 GLB 분수 FX 재앵커 (GLB 분수 + GLSL 잔물결·물줄기)', s3.get('fountainFxAnchor') == 'glb' and dt.get('fountainSpray', 0) >= 80 and dt.get('fountainWaterMats') == 2,
           f"anchor {s3.get('fountainFxAnchor')} spray {dt.get('fountainSpray')} mats {dt.get('fountainWaterMats')}")
+    s35 = st.get('stage35') or {}
+    npc = s35.get('npcClearance') or {}
+    # NPC 충돌 여유: scholar 1.30m(성당 충돌박스 · 노점박스 2.95m) · captain 0.37m(바비칸 탑 기단 옆 — 겹침 아님) · guardL 0.79 · innerGuard 0.71
+    check('3.5 보정 — 부두 흰 돛 판(절차 범선) 0 · NPC 4명 소품·충돌 겹침 0 (scholar 이동)',
+          s35.get('dockProceduralShips') == 0 and (s35.get('npcClearanceMin') or -1) >= 0.30 and (npc.get('ArdenScholar') or 0) >= 1.0
+          and (s35.get('scholar') or {}).get('x') == -8.0 and (s35.get('scholar') or {}).get('z') == 9.2,
+          f"ships {s35.get('dockProceduralShips')} scholar {s35.get('scholar')} npc clearance {npc}")
+    fp = s35.get('fountainPlinth') or {}
+    check('3.5 보정 — 분수 팔각 화강암 기단 2단 · GLSL 잔물결/물줄기 FX 앵커 정합',
+          fp.get('tiers') == 2 and fp.get('fxAnchor') == 'glb' and fp.get('fxLowerAbovePlinth') is True and len(fp.get('discs') or []) == 2
+          and (fp.get('jet') or {}).get('yUpper', 0) > (fp.get('topY') or 99) and (fp.get('jet') or {}).get('y', 0) > (fp.get('jet') or {}).get('yUpper', 99),
+          f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
+    w35 = s35.get('weathering') or {}
+    check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.1.0',
+          f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
 
     # ── WASD 이동 : 진입 스폰(바비칸 앞 전초 0, 97.5) 에서 W(북쪽) → 바비칸 아치 통과 ──
     p0 = pg.evaluate("() => window.__ARDEN_SIM__(1, 0.033)")
