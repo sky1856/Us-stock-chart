@@ -13,9 +13,25 @@ const managedKeys = new Set(Object.values(ECONOMY_KEYS));
 
 // Leave the existing save keys in place. The presence of the undo record means
 // the whole transaction is still uncommitted, including after a page reload.
-export function createAct1EconomyStorage(getStorage = () => globalThis.window?.localStorage ?? globalThis.localStorage) {
+export function createAct1EconomyStorage(
+  getStorage = () => globalThis.window?.localStorage ?? globalThis.localStorage,
+  page = null,
+) {
   let staged = null;
   let reloadRequired = false;
+
+  // Another document changed the account. Its saved state and our live
+  // inventory can no longer be combined safely, even after journal recovery.
+  // Storage events are asynchronous, so this is not a simultaneous-write lock.
+  page?.addEventListener?.('storage', event => {
+    if (event.key !== null && event.key !== ECONOMY_JOURNAL_KEY && !managedKeys.has(event.key)) return;
+    try {
+      if (event.storageArea !== getStorage()) return;
+    } catch {
+      // Storage access was revoked. Require a new session before writing.
+    }
+    reloadRequired = true;
+  });
 
   function readJournal(storage) {
     const raw = storage.getItem(ECONOMY_JOURNAL_KEY);
@@ -153,7 +169,7 @@ export function createAct1EconomyStorage(getStorage = () => globalThis.window?.l
   });
 }
 
-export const act1Storage = createAct1EconomyStorage();
+export const act1Storage = createAct1EconomyStorage(undefined, globalThis.window);
 
 export function saveAct1Economy(snapshot, auxiliaryKeys, saveAuxiliary) {
   if (typeof snapshot !== 'function') return { ok: false, reason: 'no_character_save' };
