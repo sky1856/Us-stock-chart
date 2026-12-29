@@ -1174,6 +1174,63 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     check('cross-pump recovery',second.verify()==='done'&&calls===2&&bridge.pending()===0&&scheduler.inspect().jobs.length===0);
     queue.dispose();frameBudget.dispose();scheduler.close();
   }
+  {
+    const scheduler=createFrameWorkScheduler({now:()=>0});
+    const run=()=>({done:true});
+    scheduler.submit({id:'parent',estimateMs:0.5,run});
+    scheduler.submit({id:'child',deps:['parent'],estimateMs:0.5,run});
+    check('dependency waits',scheduler.isReady('parent')&&!scheduler.isReady('child')&&!scheduler.isReady('absent'));
+    scheduler.runFrame({budgetMs:1});
+    check('dependency released',!scheduler.isReady('parent')&&scheduler.isReady('child'));
+    scheduler.cancel('child');
+    check('cancelled and forgotten',!scheduler.isReady('child')&&scheduler.forget('child')&&!scheduler.isReady('child'));
+    scheduler.close();
+  }
+  for(const legacy of [false,true]){
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:512});
+    let snapshots=0,rows=0,compiled=0;
+    const observed={...scheduler,inspect(){
+      const report=scheduler.inspect();
+      snapshots++;rows+=report.jobs.length;
+      return report;
+    }};
+    if(legacy)delete observed.isReady;
+    for(let i=0;i<500;i++)scheduler.submit({id:'other'+i,priority:-10,estimateMs:1.9,run:()=>({done:false})});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{reserveMs:0.5});
+    const queue=createShaderPrewarm(THREE,{compile(){compiled++;}},{maxJobsPerFrame:1});
+    const bridge=bindFrame({prewarm:queue},{frameBudget,scheduler:observed});
+    const mat=new THREE.MeshBasicMaterial();
+    bridge.enqueue('seed',mat);
+    for(let i=0;i<100;i++){
+      bridge.enqueue('load'+i,mat);
+      bridge.frame();
+    }
+    bridge.frame();
+    console.log('lookup',legacy?'legacy':'current',snapshots,rows,compiled);
+    check('snapshot count '+legacy,legacy?snapshots===100:snapshots===0);
+    check('all materials complete '+legacy,compiled===101&&bridge.pending()===0);
+    check('preserve unrelated tasks '+legacy,scheduler.inspect().jobs.length===500);
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
+  {
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:512});
+    let other=0,compiled=0;
+    for(let i=0;i<500;i++)scheduler.submit({id:'busy'+i,priority:-10,estimateMs:0.1,run(){other++;return {done:false};}});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{reserveMs:0.5});
+    const queue=createShaderPrewarm(THREE,{compile(){compiled++;}},{maxJobsPerFrame:1});
+    const bridge=bindFrame({prewarm:queue},{frameBudget,scheduler});
+    const mat=new THREE.MeshBasicMaterial();
+    let accepted=0;
+    for(let i=0;i<100;i++){
+      if(bridge.enqueue('busyMat'+i,mat).ok)accepted++;
+      bridge.frame();
+    }
+    for(let i=0;i<1200&&bridge.pending();i++)bridge.frame();
+    console.log('contention',accepted,compiled,other,bridge.pending());
+    check('accepted work drains under contention',other>0&&accepted>0&&compiled===accepted&&bridge.pending()===0);
+    check('competing tasks preserved',scheduler.inspect().jobs.length===500);
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
   for(const batch of [1,4]){
     let compiled=0,accepted=0,verified=0;
     const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:5});

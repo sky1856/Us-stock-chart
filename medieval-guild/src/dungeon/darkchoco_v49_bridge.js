@@ -1558,18 +1558,20 @@ export function createV49Bridge(THREE, renderer, hooks) {
   // every remaining queue entry, including entries outside this bridge.
   function retireFinishedPrewarmJobs(remaining) {
     if (!astra.scheduler || prewarmV93Jobs.length <= remaining) return;
-    const queued = new Set();
-    for (const job of astra.scheduler.inspect().jobs) {
-      if (job.state === 'queued') queued.add(job.id);
-    }
+    // Avoid copying unrelated job metadata on every streaming frame.
+    const scheduler = astra.scheduler;
+    const legacy = typeof scheduler.isReady !== 'function'
+      ? new Set(scheduler.inspect().jobs.filter(job => job.state === 'queued').map(job => job.id))
+      : null;
+    const runnable = id => legacy ? legacy.has(id) : scheduler.isReady(id);
     let spare = -remaining;
-    for (const entry of prewarmV93Jobs) if (queued.has(entry.schedulerId)) spare++;
+    for (const entry of prewarmV93Jobs) if (runnable(entry.schedulerId)) spare++;
     for (let i = prewarmV93Jobs.length - 1; i >= 0; i--) {
       const entry = prewarmV93Jobs[i];
       if (!entry.outcome || !entry.schedulerId) continue;
       const result = entry.outcome();
       if (result === 'pending') continue;
-      const running = queued.has(entry.schedulerId);
+      const running = runnable(entry.schedulerId);
       if (running && spare <= 0) continue;
       if (retirePrewarmPump(entry.jid)) {
         if (running) spare--;
