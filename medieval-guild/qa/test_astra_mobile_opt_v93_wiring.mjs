@@ -1032,6 +1032,41 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
 // Exercise the bridge functions with the real v49 material queue and a controlled scheduler.
 {
   const source=readFileSync(path.join(MG,'src/dungeon/darkchoco_v49_bridge.js'),'utf8');
+  const floorStart=source.indexOf('      if (m.prewarm && astra.frameBudget && mat && !H.isMobile)');
+  const floorSource=source.slice(floorStart,source.indexOf("\n    } catch (e) { mark('onFloorBuilt'",floorStart));
+  const bindFloor=new Function('m','astra',`
+    const H={isMobile:false},mark=()=>{};
+    let prewarmSeq=0,prewarmQueueId=null,prewarmJobId=null,prewarmJobPending=false,prewarmFloorTag=null;
+    let prewarmLastEnqueue,prewarmEnqueued=0,prewarmEnqueueRejects=0;
+    return (theme,mat)=>{
+      ${floorSource}
+      return {last:prewarmLastEnqueue,accepted:prewarmEnqueued,rejected:prewarmEnqueueRejects,pending:prewarmJobPending};
+    };
+  `);
+  for(const mode of ['full','throw','null']){
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:1});
+    const budget=createAstraFrameBudgetAdapter(scheduler,{});
+    const seen=[];
+    const queue=createShaderPrewarm(THREE,{compile(scene){seen.push(scene.children[0].material);}},{maxJobsPerFrame:1});
+    const astra={frameBudget:mode==='full'?budget:{...budget,submitPrewarm(){
+      if(mode==='throw')throw Error('offline');
+      return null;
+    }}};
+    const floor=bindFloor({prewarm:queue},astra);
+    scheduler.submit({id:'other',estimateMs:0.1,run:()=>({done:true})});
+    const old=new THREE.MeshBasicMaterial(),live=new THREE.MeshBasicMaterial();
+    let state;
+    for(let i=0;i<100;i++)state=floor('old',old);
+    console.log('floor',mode,state.accepted,state.rejected,queue.remaining());
+    check(mode+' rollback',queue.remaining()===0&&!state.pending&&state.last.ok===false&&state.accepted===0&&state.rejected===100);
+    check(mode+' unrelated job retained',scheduler.inspect().jobs[0]?.id==='other');
+    scheduler.runFrame({budgetMs:2});scheduler.forget('other');
+    astra.frameBudget=budget;
+    state=floor('live',live);
+    budget.runFrame({budgetMs:2,maxSlices:1});
+    check(mode+' current floor only',state.pending&&state.last.ok&&state.accepted===1&&queue.remaining()===0&&seen.length===1&&seen[0]===live);
+    queue.dispose();budget.dispose();scheduler.close();
+  }
   const functions=source.slice(source.indexOf('  function prewarmV93Verify('),source.indexOf('  function update(dt)',source.indexOf('  function prewarmEnqueue(')));
   // Multiple scheduler jobs pump one shared material queue. When the queue
   // empties, jobs which did not run the final slice may still be runnable.
