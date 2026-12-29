@@ -5,6 +5,7 @@
  *   #60 심플 요리 (레시피 4종 1터치 제작 · HP 회복/버프 · 강아지 급여 공용)
  *   #82 4족 관절 리깅 달리기 + 첫 만남 모달 겹침 방지(#dkMeet 가드)
  *   #87 Carve CC0 22관절 · 10클립 .glb + 다크엔진 스무스 노멀 · 리얼 털 PBR(CanvasTexture roughness/bump/detail + 웜 림라이트)
+ *   #90 Mint CC0 실사 저먼 셰퍼드 .glb(24관절 · 11클립 · PBR 3맵 보존) 전면 교체 + 3종 틴트/림라이트 다크엔진 마감
  *
  *  · classic script — act1_combat.js 보다 먼저 로드. window.Act1DogKitchen 으로 노출.
  *  · act1_combat.js 는 dogKit() 헬퍼로 init/update/zoneTarget/indoorTarget/serialize/restore/... 만 호출.
@@ -17,7 +18,7 @@
   'use strict';
   if (window.Act1DogKitchen) return;
 
-  var MODULE_ID = 'act1_dog_kitchen', MODULE_VERSION = '1.2.0';
+  var MODULE_ID = 'act1_dog_kitchen', MODULE_VERSION = '1.3.0';
 
   /* ──────────────────────────────────────────────────────────────────────
    * 상태
@@ -40,11 +41,11 @@
     };
   }
 
-  /* ── 동행 강아지 3종 — #87 Carve Cedartrail CC0 22관절 · 10클립 .glb (바우·콩이 = red-shiba 톤/스케일 변형 · 라온 = sable-shepherd) ── */
+  /* ── 동행 강아지 3종 — #90 Mint CC0 실사 저먼 셰퍼드 .glb(24관절 · 11클립 · PBR 3맵 보존) · 3종 개성은 재질 color 틴트 + 크기(0.98 / 0.88 / 0.72m) + 이름표 ── */
   var DOGS = {
-    bau:   { id: 'bau',   name: '바우', kind: '마을 강아지', glb: './assets/glb/companions/red-shiba-dog.glb',       icon: './assets/icons/glb/b16-ani-village-dog.png', h: 0.84, blurb: '사람 냄새를 잘 안다 — 모닥불 곁을 좋아한다', coat: '#5a3517' },
-    raon:  { id: 'raon',  name: '라온', kind: '목동개',     glb: './assets/glb/companions/sable-shepherd-dog.glb',  icon: './assets/icons/glb/b24-dog-shepherd.png',    h: 0.98, blurb: '넓은 들판에서 길을 잃지 않는다', coat: '#6f481f' },
-    kongi: { id: 'kongi', name: '콩이', kind: '테리어',     glb: './assets/glb/companions/red-shiba-dog.glb',       icon: './assets/icons/glb/b24-dog-terrier.png',     h: 0.62, blurb: '작고 날래다 — 구석진 곳을 잘 뒤진다', coat: '#be9965' }
+    bau:   { id: 'bau',   name: '바우', kind: '마을 강아지', glb: './assets/glb/companions/mint-german-shepherd-dog.glb', icon: './assets/icons/glb/b16-ani-village-dog.png', h: 0.88, blurb: '사람 냄새를 잘 안다 — 모닥불 곁을 좋아한다', coat: '#5a3517' },
+    raon:  { id: 'raon',  name: '라온', kind: '목동개',     glb: './assets/glb/companions/mint-german-shepherd-dog.glb', icon: './assets/icons/glb/b24-dog-shepherd.png',    h: 0.98, blurb: '넓은 들판에서 길을 잃지 않는다', coat: '#6f481f' },
+    kongi: { id: 'kongi', name: '콩이', kind: '테리어',     glb: './assets/glb/companions/mint-german-shepherd-dog.glb', icon: './assets/icons/glb/b24-dog-terrier.png',     h: 0.72, blurb: '작고 날래다 — 구석진 곳을 잘 뒤진다', coat: '#be9965' }
   };
   var DOG_ORDER = ['bau', 'raon', 'kongi'];
 
@@ -138,7 +139,7 @@
   function rewardLines(r) {
     var out = [r.gold + ' G'];
     Object.keys(r.mats).forEach(function (k) { out.push((MAT_NAMES[k] || k) + ' ×' + r.mats[k]); });
-    Object.keys(r.potions).forEach(function (k) { out.push((k === 'hp' ? 'HP 물약' : 'MP 물약') + ' ×' + r.potions[k]); });
+    Object.keys(r.potions).forEach(function (k) { out.push((k === 'hp' ? '생명력 물약' : '마나 물약') + ' ×' + r.potions[k]); });
     if (r.gear) out.push(gearNameOf(r.gear) + ' 1종');
     return out;
   }
@@ -147,9 +148,9 @@
    * 인라인 SVG 아이콘 (OS 이모지 0)
    * ────────────────────────────────────────────────────────────────────── */
   var SVG = {
-    paw: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><ellipse cx="6.2" cy="9.6" rx="2" ry="2.7" transform="rotate(-18 6.2 9.6)"/><ellipse cx="10.4" cy="6.2" rx="2" ry="2.8" transform="rotate(-6 10.4 6.2)"/><ellipse cx="14.8" cy="6.6" rx="2" ry="2.8" transform="rotate(8 14.8 6.6)"/><ellipse cx="18.8" cy="10.2" rx="1.9" ry="2.6" transform="rotate(20 18.8 10.2)"/><path d="M12.4 12.4c2.9 0 5.6 1.8 5.6 4.6 0 2.3-1.9 3.6-4 3.6-1 0-1.4-.4-2.2-.4s-1.2.4-2.2.4c-2.1 0-4-1.3-4-3.6 0-2.8 3.9-4.6 6.8-4.6z"/></svg>',
-    chest: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 10.2c0-3 2.4-5.2 8.4-5.2s8.4 2.2 8.4 5.2v7.6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4z" fill="#8a5a2c" stroke="#f2dca6" stroke-width="1.4"/><path d="M3.6 10.2h16.8" stroke="#f2dca6" stroke-width="1.4"/><path d="M9.6 10.2v3.6h4.8v-3.6" fill="none" stroke="#f2dca6" stroke-width="1.4"/><circle cx="12" cy="13.4" r="1.1" fill="#f6dca0"/></svg>',
-    flame: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.4 2.6c1.2 3.1 4.6 5 4.6 9.6 0 4.3-2.6 7.2-5.2 7.2s-5.2-2.4-5.2-6c0-1.9.9-3.4 2-4.6.2 1.6 1 2.7 2 3 .1-3.6 1.2-6.6 1.8-9.2z" fill="#f29a3c" stroke="#5a2410" stroke-width="1.1"/><path d="M12 11.4c.7 1.5 2 2.5 2 4.3 0 1.7-1 2.8-2 2.8s-2-1-2-2.4c0-2.1 1.4-3.1 2-4.7z" fill="#ffe08a"/></svg>',
+    paw: '<svg class="a1-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><ellipse cx="6.2" cy="9.6" rx="2" ry="2.7" transform="rotate(-18 6.2 9.6)"/><ellipse cx="10.4" cy="6.2" rx="2" ry="2.8" transform="rotate(-6 10.4 6.2)"/><ellipse cx="14.8" cy="6.6" rx="2" ry="2.8" transform="rotate(8 14.8 6.6)"/><ellipse cx="18.8" cy="10.2" rx="1.9" ry="2.6" transform="rotate(20 18.8 10.2)"/><path d="M12.4 12.4c2.9 0 5.6 1.8 5.6 4.6 0 2.3-1.9 3.6-4 3.6-1 0-1.4-.4-2.2-.4s-1.2.4-2.2.4c-2.1 0-4-1.3-4-3.6 0-2.8 3.9-4.6 6.8-4.6z"/></svg>',
+    chest: '<svg class="a1-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.6 10.2c0-3 2.4-5.2 8.4-5.2s8.4 2.2 8.4 5.2v7.6a1.4 1.4 0 0 1-1.4 1.4H5a1.4 1.4 0 0 1-1.4-1.4z" fill="#8a5a2c" stroke="#f2dca6" stroke-width="1.4"/><path d="M3.6 10.2h16.8" stroke="#f2dca6" stroke-width="1.4"/><path d="M9.6 10.2v3.6h4.8v-3.6" fill="none" stroke="#f2dca6" stroke-width="1.4"/><circle cx="12" cy="13.4" r="1.1" fill="#f6dca0"/></svg>',
+    flame: '<svg class="a1-svg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.4 2.6c1.2 3.1 4.6 5 4.6 9.6 0 4.3-2.6 7.2-5.2 7.2s-5.2-2.4-5.2-6c0-1.9.9-3.4 2-4.6.2 1.6 1 2.7 2 3 .1-3.6 1.2-6.6 1.8-9.2z" fill="#f29a3c" stroke="#5a2410" stroke-width="1.1"/><path d="M12 11.4c.7 1.5 2 2.5 2 4.3 0 1.7-1 2.8-2 2.8s-2-1-2-2.4c0-2.1 1.4-3.1 2-4.7z" fill="#ffe08a"/></svg>',
     soup: '<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="42" rx="15" ry="3" fill="#000" opacity=".35"/><path d="M8 24h32c0 8-6.5 14-16 14S8 32 8 24z" fill="#7a4a2a" stroke="#1a0f08" stroke-width="1.5"/><ellipse cx="24" cy="24" rx="16" ry="4.2" fill="#6fae55" stroke="#1a0f08" stroke-width="1.4"/><ellipse cx="18" cy="23.4" rx="3" ry="1" fill="#d8e8a8" opacity=".75"/><ellipse cx="28" cy="24.6" rx="2.4" ry=".9" fill="#e8c86a" opacity=".8"/><g fill="none" stroke="#f2e2c0" stroke-width="1.5" stroke-linecap="round" opacity=".75"><path d="M18 17c-1.6-2 .8-3.4-.6-5.4"/><path d="M24 15.6c-1.6-2 .8-3.4-.6-5.4"/><path d="M30 17c-1.6-2 .8-3.4-.6-5.4"/></g></svg>',
     meat: '<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="40" rx="15" ry="3" fill="#000" opacity=".3"/><path d="M9 24c1-8 8-13 16-13 8 0 14 5 14 12 0 7-6 12-14 12-8 0-17-4-16-11z" fill="#b8473c" stroke="#3a1410" stroke-width="1.6"/><path d="M14 23c2-5 7-8 12-8 5 0 9 3 10 7-3-3-7-4-11-4-4 0-8 2-11 5z" fill="#e58a7a" opacity=".85"/><path d="M29 27c2-1 5-1.4 7-.6" stroke="#f2d7c4" stroke-width="2.4" stroke-linecap="round" fill="none"/><circle cx="36.5" cy="26" r="1.8" fill="#f2e6d8"/></svg>',
     mushroom: '<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="41" rx="13" ry="2.8" fill="#000" opacity=".3"/><path d="M19 30h10l1 9c0 1.4-2.6 2-6 2s-6-.6-6-2z" fill="#e8d8b8" stroke="#2a1c10" stroke-width="1.5"/><path d="M8 27c0-9 7-16 16-16s16 7 16 16c0 2-3.6 3-16 3S8 29 8 27z" fill="#8a5230" stroke="#2a1c10" stroke-width="1.6"/><ellipse cx="17" cy="19.5" rx="2.6" ry="1.8" fill="#f0e2c6" opacity=".9"/><ellipse cx="29" cy="17.6" rx="2.2" ry="1.5" fill="#f0e2c6" opacity=".9"/><ellipse cx="33" cy="23.6" rx="1.8" ry="1.2" fill="#f0e2c6" opacity=".85"/></svg>'
@@ -679,44 +680,47 @@
    * 강아지 3D (r147 WORLD.scene)
    * ────────────────────────────────────────────────────────────────────── */
   /* ══════════════════════════════════════════════════════════════════════
-   * #87 동행 강아지 — Carve Cedartrail CC0 22관절 · 10클립 .glb + 다크엔진 털 PBR
-   *   · #82 SF3D 런타임 고무 리깅(20본 · 3클립) 완전 대체
-   *   · `sable-shepherd-dog.glb`(라온) · `red-shiba-dog.glb`(바우 = 짙은 에스프레소 변형 · 콩이 = 크림 소형 변형)
-   *     — CC0 1.0 검증본 · 22본 스켈레톤 · 10클립 내장(Idle · Walk · Trot · Run · SitDown · SitIdle · StandUp · Sniff · TailWag · LookAround)
-   *   · 다크엔진: 위치 용접 면적가중 스무스 노멀(로우폴리 패싯 티 제거) + 512×512 캔버스 털 결 PBR
-   *     (roughnessMap 0.78~0.90 · metalness 0.0 · bumpMap · 미세 털 결 디테일) + 에스프레소/호박 팔레트 톤다운 + 웜 림라이트
-   *   · 3종 개성: 털 팔레트(색조·명암·채도) · 크기(h) · 머리 위 이름표 스프라이트
+   * #90 동행 강아지 — Mint CC0 실사 저먼 셰퍼드 .glb (24관절 · 11클립) + 다크엔진 PBR 마감
+   *   · #87 Carve 저폴리 22관절 · 10클립(red-shiba/sable-shepherd) 완전 대체
+   *   · `mint-german-shepherd-dog.glb` — CC0 1.0 · 1 SkinnedMesh(19,356 tri) · 24본 스켈레톤
+   *     · 11클립 내장(Idle · LookAround · Walk · Trot · Run · Eat · Attack · Hit · Call · Jump · Die)
+   *     · 원본 PBR 텍스처 3장(2048² baseColor · metallicRoughness(ORM) · normal) 100% 보존
+   *       → act1_perf_lite.js ① 텍스처 다운스케일 훅(r147 GLTFLoader)이 1024² 예산으로 자동 축소
+   *   · 다크엔진: 원본 3맵 그대로 + 재질 color 틴트(3종 개성) · roughness 과광택 억제(≈0.88) · metalness 0
+   *     + 웜 림라이트 Fresnel(onBeforeCompile) + 머리 위 이름표 스프라이트
+   *   · 3종 개성: 라온=오리지널 세이블(0.98m) · 바우=짙은 에스프레소/브라운(0.88m) · 콩이=따뜻한 크림/샌드(0.72m)
    *   · 기존 친밀도·포만감·급여·쓰다듬기·비밀상자 탐지/열기·요리·A1.dogState() 인터페이스 유지
    * ══════════════════════════════════════════════════════════════════════ */
 
-  /* ── #87 Carve CC0 모델 사양(gait = 매니페스트 자연 보행 속도, 모델 단위) · 다크엔진 털 팔레트 ── */
+  /* ── #90 Mint CC0 모델 사양(gait = 모델 자연 보행 속도 · 모델 단위) · 다크엔진 코트 사양 ── */
   var DOG_FUR = {
-    /* 바우 — 마을 강아지: red-shiba 원본을 짙은 에스프레소 브라운 + 따뜻한 캐러멜 톤으로 톤다운 */
+    /* 바우 — 짙은 에스프레소/브라운 다크 틴트 (0.88m) */
     bau: {
-      model: 'red-shiba-dog', modelH: 0.8529, gait: { Walk: 0.2987, Trot: 0.6232, Run: 1.2654 },
-      ramp: [[0.00, '#14100d'], [0.05, '#231c15'], [0.13, '#3c3227'], [0.25, '#5c4d3b'], [0.45, '#7a6751'], [0.63, '#988469'], [0.85, '#b8a187']],
-      rim: '#ff9b46', rimAmt: 0.26, matTint: '#efe2cf', bump: 0.016,
-      plaque: '#1a120c', accent: '#e0b268'
+      model: 'mint-german-shepherd-dog', modelH: 0.8468292951583862, gait: { Walk: 0.294, Trot: 0.612, Run: 1.243 },
+      tint: '#8a5c38', lift: 0.96, rim: '#ff9b46', rimAmt: 0.28, roughness: 1.08, normalScale: 1.05,
+      accent: '#e0b268'
     },
-    /* 라온 — 목동개: sable-shepherd 자연 사블(차콜 새들 + 웜 세이블)을 다크 판타지 톤으로 */
+    /* 라온 — 오리지널 세이블 저먼 셰퍼드 (0.98m) · 다크 판타지 살짝 톤다운 */
     raon: {
-      model: 'sable-shepherd-dog', modelH: 1.1885, gait: { Walk: 0.4116, Trot: 0.8588, Run: 1.7438 },
-      ramp: [[0.00, '#15120f'], [0.06, '#26201a'], [0.15, '#42382c'], [0.26, '#67594a'], [0.47, '#92806a'], [0.70, '#b4a186'], [0.90, '#d2c0a2']],
-      rim: '#ffab58', rimAmt: 0.25, matTint: '#f1e5d3', bump: 0.015,
-      plaque: '#16110c', accent: '#d9b77c'
+      model: 'mint-german-shepherd-dog', modelH: 0.8468292951583862, gait: { Walk: 0.294, Trot: 0.612, Run: 1.243 },
+      tint: '#e2d2b8', lift: 1.0, rim: '#ffab58', rimAmt: 0.25, roughness: 1.06, normalScale: 1.05,
+      accent: '#d9b77c'
     },
-    /* 콩이 — 테리어: red-shiba 소형 스케일 + 크림 · 다크브라운 포인트 */
+    /* 콩이 — 따뜻한 크림/샌드 밝은 틴트 (0.72m) */
     kongi: {
-      model: 'red-shiba-dog', modelH: 0.8529, gait: { Walk: 0.2987, Trot: 0.6232, Run: 1.2654 },
-      ramp: [[0.00, '#221a13'], [0.05, '#33271b'], [0.13, '#75664f'], [0.25, '#a8937a'], [0.45, '#c2b096'], [0.63, '#d7c8ae'], [0.85, '#e6dbc5']],
-      rim: '#ffc27a', rimAmt: 0.22, matTint: '#f4ede1', bump: 0.013,
-      plaque: '#1c150e', accent: '#f0dcae'
+      model: 'mint-german-shepherd-dog', modelH: 0.8468292951583862, gait: { Walk: 0.294, Trot: 0.612, Run: 1.243 },
+      tint: '#ffead0', lift: 3.0, rim: '#ffd28c', rimAmt: 0.20, roughness: 1.10, normalScale: 1.05,
+      accent: '#f0dcae'
     }
   };
 
-  var DOG_CLIPS = ['Idle', 'Walk', 'Trot', 'Run', 'SitDown', 'SitIdle', 'StandUp', 'Sniff', 'TailWag', 'LookAround'];
-  var DOG_ONESHOT = { SitDown: true, StandUp: true };
-  var DOG_CLIP_ALIAS = { idle: 'Idle', walk: 'Walk', trot: 'Trot', run: 'Run', sniff: 'Sniff', sitdown: 'SitDown', sitidle: 'SitIdle', sit: 'SitIdle', standup: 'StandUp', tailwag: 'TailWag', lookaround: 'LookAround' };
+  var DOG_FADE = 0.18;   /* crossFade 기본 0.18s (0.15~0.20) */
+  var DOG_CLIPS = ['Idle', 'LookAround', 'Walk', 'Trot', 'Run', 'Eat', 'Attack', 'Hit', 'Call', 'Jump', 'Die'];
+  var DOG_ONESHOT = { Call: true, Jump: true, Attack: true, Hit: true, Die: true };
+  var DOG_CLIP_ALIAS = {
+    idle: 'Idle', lookaround: 'LookAround', walk: 'Walk', trot: 'Trot', run: 'Run', eat: 'Eat', sniff: 'Eat',
+    attack: 'Attack', hit: 'Hit', call: 'Call', jump: 'Jump', die: 'Die'
+  };
   function dogClipName(name) {
     if (!name) return null;
     var s = String(name);
@@ -724,219 +728,44 @@
     return DOG_CLIP_ALIAS[s.toLowerCase()] || null;
   }
 
-  /* ── #87 다크엔진 — 512×512 경량 캔버스 털 결 텍스처(공유 · 결정적 PRNG) ── */
-  var FUR_TEX = null;
-  function mulberry32(a) {
-    return function () {
-      a |= 0; a = a + 0x6D2B79F5 | 0;
-      var t = Math.imul(a ^ a >>> 15, 1 | a);
-      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-  function makeFurTextures(THREE) {
-    if (FUR_TEX) return FUR_TEX;
-    var S = 512;
-    function mk(fn) {
-      var cv = document.createElement('canvas'); cv.width = S; cv.height = S;
-      var c = cv.getContext('2d'); fn(c);
-      var tx = new THREE.CanvasTexture(cv);
-      tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-      tx.minFilter = THREE.LinearMipmapLinearFilter; tx.magFilter = THREE.LinearFilter;
-      tx.generateMipmaps = true;
-      tx.anisotropy = 4;
-      tx.needsUpdate = true;
-      return tx;
+  /* ── 다크엔진: 원본 PBR 3맵(baseColor · ORM · normal) 100% 보존 + color 틴트 + 과광택 억제 + 웜 림라이트 ── */
+  var DOG_TEX_CACHE = {};   /* model → { map, orm, normal } — 3종이 같은 원본 PBR 텍스처 3장을 공유(VRAM 절약) */
+  function texDims(t) { var im = t && t.image; return (im && im.width) ? [im.width, im.height] : null; }
+  function makeCoatMaterial(THREE, type, srcMat) {
+    var fur = DOG_FUR[type] || DOG_FUR.raon;
+    srcMat = srcMat || {};
+    var baseMap = srcMat.map || null;                               /* baseColor               */
+    var ormMap = srcMat.roughnessMap || srcMat.metalnessMap || null; /* metallicRoughness(ORM)  */
+    var normalMap = srcMat.normalMap || null;                       /* normal                  */
+    var cached = DOG_TEX_CACHE[fur.model];
+    if (cached) {
+      baseMap = cached.map; ormMap = cached.orm; normalMap = cached.normal;
+    } else if (baseMap || ormMap || normalMap) {
+      DOG_TEX_CACHE[fur.model] = { map: baseMap, orm: ormMap, normal: normalMap };
     }
-    /* 1) 높이(bump) — 가는 털결 수천 가닥 + 코트 흐름 덩어리 + 미세 그레인 */
-    var bump = mk(function (c) {
-      var rnd = mulberry32(0x87b00b);
-      c.fillStyle = '#808080'; c.fillRect(0, 0, S, S);
-      for (var i = 0; i < 80; i++) {
-        var gx = rnd() * S, gy = rnd() * S, gr = 42 + rnd() * 80, gv = rnd() < 0.5 ? 255 : 0, ga = 0.012 + rnd() * 0.022;
-        var g = c.createRadialGradient(gx, gy, 0, gx, gy, gr);
-        g.addColorStop(0, 'rgba(' + gv + ',' + gv + ',' + gv + ',' + ga.toFixed(3) + ')');
-        g.addColorStop(1, 'rgba(' + gv + ',' + gv + ',' + gv + ',0)');
-        c.fillStyle = g; c.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
-      }
-      c.lineCap = 'round';
-      for (var s = 0; s < 9000; s++) {
-        var x = rnd() * S, y = rnd() * S, len = 14 + rnd() * 38, dx = (rnd() - 0.5) * 3.2, w = 0.5 + rnd() * 0.7;
-        var lt = rnd() < 0.5;
-        c.strokeStyle = lt ? 'rgba(255,255,255,' + (0.035 + rnd() * 0.06).toFixed(3) + ')' : 'rgba(0,0,0,' + (0.035 + rnd() * 0.06).toFixed(3) + ')';
-        c.lineWidth = w;
-        c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + dx * 0.4, y + len * 0.5, x + dx, y + len); c.stroke();
-      }
-      var img = c.getImageData(0, 0, S, S), d = img.data;
-      for (var p = 0; p < d.length; p += 4) {
-        var n = (rnd() - 0.5) * 7;
-        d[p] = clamp(d[p] + n, 0, 255); d[p + 1] = clamp(d[p + 1] + n, 0, 255); d[p + 2] = clamp(d[p + 2] + n, 0, 255);
-      }
-      c.putImageData(img, 0, 0);
-    });
-    /* 2) 러프니스 — 실효 0.78~0.90 (그레이스케일 G 채널) */
-    var rough = mk(function (c) {
-      var rnd = mulberry32(0x87f0c4);
-      c.fillStyle = 'rgb(212,212,212)'; c.fillRect(0, 0, S, S);     /* 0.83 기준 */
-      for (var i = 0; i < 70; i++) {
-        var gx = rnd() * S, gy = rnd() * S, gr = 28 + rnd() * 66, gv = rnd() < 0.5 ? 240 : 186;
-        var g = c.createRadialGradient(gx, gy, 0, gx, gy, gr);
-        g.addColorStop(0, 'rgba(' + gv + ',' + gv + ',' + gv + ',0.20)');
-        g.addColorStop(1, 'rgba(' + gv + ',' + gv + ',' + gv + ',0)');
-        c.fillStyle = g; c.fillRect(gx - gr, gy - gr, gr * 2, gr * 2);
-      }
-      c.lineCap = 'round';
-      for (var s = 0; s < 6000; s++) {
-        var x = rnd() * S, y = rnd() * S, len = 14 + rnd() * 36, dx = (rnd() - 0.5) * 3.2;
-        var v = rnd() < 0.5 ? 230 : 200;                             /* 0.90 / 0.78 */
-        var a = 0.05 + rnd() * 0.11;
-        c.strokeStyle = 'rgba(' + v + ',' + v + ',' + v + ',' + a.toFixed(3) + ')';
-        c.lineWidth = 0.7 + rnd() * 1.2;
-        c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + dx * 0.5, y + len * 0.5, x + dx, y + len); c.stroke();
-      }
-    });
-    /* 3) 미세 털 결 디테일 — 0.82~1.0 그레이스케일(버텍스 컬러에 곱해짐) */
-    var detail = mk(function (c) {
-      var rnd = mulberry32(0x87a1b0);
-      c.fillStyle = 'rgb(238,236,232)'; c.fillRect(0, 0, S, S);
-      c.lineCap = 'round';
-      for (var s = 0; s < 7000; s++) {
-        var x = rnd() * S, y = rnd() * S, len = 14 + rnd() * 34, dx = (rnd() - 0.5) * 2.6;
-        var lt = rnd() < 0.42;
-        c.strokeStyle = lt ? 'rgba(255,250,240,' + (0.025 + rnd() * 0.045).toFixed(3) + ')' : 'rgba(56,42,26,' + (0.025 + rnd() * 0.055).toFixed(3) + ')';
-        c.lineWidth = 0.5 + rnd() * 0.8;
-        c.beginPath(); c.moveTo(x, y); c.quadraticCurveTo(x + dx * 0.5, y + len * 0.5, x + dx, y + len); c.stroke();
-      }
-    });
-    FUR_TEX = { bump: bump, rough: rough, detail: detail, size: S };
-    return FUR_TEX;
-  }
-
-  /* ── 팔레트 램프(원본 휘도 → 에스프레소/호박/크림 색조) ── */
-  function buildFurRamp(THREE, spec) {
-    var out = [];
-    for (var i = 0; i < spec.length; i++) {
-      var c = new THREE.Color(spec[i][1]);
-      if (c.convertSRGBToLinear) c.convertSRGBToLinear();
-      out.push([spec[i][0], c.r, c.g, c.b]);
-    }
-    return out;
-  }
-  function rampColor(ramp, L, out) {
-    var last = ramp[ramp.length - 1], first = ramp[0];
-    if (L <= first[0]) { out[0] = first[1]; out[1] = first[2]; out[2] = first[3]; return; }
-    if (L >= last[0]) { out[0] = last[1]; out[1] = last[2]; out[2] = last[3]; return; }
-    for (var i = 1; i < ramp.length; i++) {
-      if (L <= ramp[i][0]) {
-        var a = ramp[i - 1], b = ramp[i], t = (L - a[0]) / (b[0] - a[0]);
-        out[0] = a[1] + (b[1] - a[1]) * t; out[1] = a[2] + (b[2] - a[2]) * t; out[2] = a[3] + (b[3] - a[3]) * t;
-        return;
-      }
-    }
-  }
-
-  /* ── 다크엔진: 로우폴리 패싯 노멀 → 위치 용접 면적가중 스무스 노멀 (스키닝·인덱스 보존) ── */
-  function applySmoothNormals(THREE, geo) {
-    var pos = geo.attributes.position, n = pos.count;
-    var idx = geo.index ? geo.index.array : null;
-    var triCount = idx ? Math.floor(idx.length / 3) : Math.floor(n / 3);
-    var keys = new Array(n), acc = new Map();
-    for (var i = 0; i < n; i++) {
-      var k = Math.round(pos.getX(i) * 1e4) + '|' + Math.round(pos.getY(i) * 1e4) + '|' + Math.round(pos.getZ(i) * 1e4);
-      keys[i] = k; if (!acc.has(k)) acc.set(k, [0, 0, 0]);
-    }
-    for (var f = 0; f < triCount; f++) {
-      var a = idx ? idx[f * 3] : f * 3, b = idx ? idx[f * 3 + 1] : f * 3 + 1, c = idx ? idx[f * 3 + 2] : f * 3 + 2;
-      var p0x = pos.getX(a), p0y = pos.getY(a), p0z = pos.getZ(a);
-      var e1x = pos.getX(b) - p0x, e1y = pos.getY(b) - p0y, e1z = pos.getZ(b) - p0z;
-      var e2x = pos.getX(c) - p0x, e2y = pos.getY(c) - p0y, e2z = pos.getZ(c) - p0z;
-      var nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;   /* |n| = 2 × 면적 */
-      if (nx === 0 && ny === 0 && nz === 0) continue;
-      var v0 = acc.get(keys[a]), v1 = acc.get(keys[b]), v2 = acc.get(keys[c]);
-      v0[0] += nx; v0[1] += ny; v0[2] += nz;
-      v1[0] += nx; v1[1] += ny; v1[2] += nz;
-      v2[0] += nx; v2[1] += ny; v2[2] += nz;
-    }
-    var nrm = geo.attributes.normal;
-    var out = new Float32Array(n * 3), smooth = 0, fallback = 0, maxDev = 0, devSum = 0;
-    for (var j = 0; j < n; j++) {
-      var s = acc.get(keys[j]); var l = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
-      if (l > 1e-9) {
-        out[j * 3] = s[0] / l; out[j * 3 + 1] = s[1] / l; out[j * 3 + 2] = s[2] / l; smooth++;
-      } else if (nrm) {
-        out[j * 3] = nrm.getX(j); out[j * 3 + 1] = nrm.getY(j); out[j * 3 + 2] = nrm.getZ(j); fallback++;
-      }
-    }
-    if (nrm) {
-      for (var t = 0; t < n; t++) {
-        var d = clamp(out[t * 3] * nrm.getX(t) + out[t * 3 + 1] * nrm.getY(t) + out[t * 3 + 2] * nrm.getZ(t), -1, 1);
-        var ang = Math.acos(d) * 180 / Math.PI;
-        devSum += ang; if (ang > maxDev) maxDev = ang;
-      }
-    }
-    geo.setAttribute('normal', new THREE.BufferAttribute(out, 3));
-    geo.attributes.normal.needsUpdate = true;
-    return { verts: n, tris: triCount, smooth: smooth, fallback: fallback, uniquePositions: acc.size, maxDeviationDeg: Math.round(maxDev * 10) / 10, meanDeviationDeg: Math.round((devSum / Math.max(1, n)) * 10) / 10 };
-  }
-
-  /* ── 다크엔진: 버텍스 컬러 → 팔레트 램프 톤다운(채도 ↓ · 에스프레소/호박) ── */
-  function applyFurPalette(THREE, geo, fur) {
-    var col = geo.attributes.color;
-    if (!col) return { ok: false, reason: 'no COLOR_0' };
-    var n = col.count, src = col.array, isByte = (src instanceof Uint8Array || src instanceof Uint8ClampedArray);
-    var scale = isByte ? 1 / 255 : 1, item = col.itemSize;
-    var ramp = buildFurRamp(THREE, fur.ramp);
-    var out = new Float32Array(n * 3), tmp = [0, 0, 0];
-    var minL = 9, maxL = -9, sumL = 0;
-    for (var i = 0; i < n; i++) {
-      var r = src[i * item] * scale, g = src[i * item + 1] * scale, b = src[i * item + 2] * scale;
-      var L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      if (L < minL) minL = L; if (L > maxL) maxL = L; sumL += L;
-      rampColor(ramp, L, tmp);
-      /* 원본 색조 변화의 12%만 남겨 채도를 낮추고 털 결의 미묘한 색 변화는 유지 */
-      out[i * 3] = clamp(tmp[0] + (r - L) * 0.12, 0, 1);
-      out[i * 3 + 1] = clamp(tmp[1] + (g - L) * 0.12, 0, 1);
-      out[i * 3 + 2] = clamp(tmp[2] + (b - L) * 0.12, 0, 1);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(out, 3));
-    return { ok: true, verts: n, lumRange: [Math.round(minL * 1000) / 1000, Math.round(maxL * 1000) / 1000], lumMean: Math.round((sumL / n) * 1000) / 1000, rampStops: fur.ramp.length };
-  }
-
-  /* ── 다크엔진: 털 UV — 몸통 둘레 2회 · 몸 길이 방향 타일(가닥이 척추 방향으로 흐름) ── */
-  function applyFurUV(THREE, geo, modelH) {
-    var pos = geo.attributes.position, n = pos.count, uv = new Float32Array(n * 2);
-    var cy = modelH * 0.46, zUnit = Math.max(0.24, modelH * 0.30);
-    for (var i = 0; i < n; i++) {
-      var x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      var ang = Math.atan2(x, y - cy);
-      uv[i * 2] = (ang / (Math.PI * 2)) * 3 + 0.5;
-      uv[i * 2 + 1] = z / zUnit;
-    }
-    geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-  }
-
-  /* ── 다크엔진: 털 PBR 재질(CanvasTexture roughness/bump/detail + 웜 에스프레소/호박 림라이트 Fresnel) ── */
-  function makeFurMaterial(THREE, type) {
-    var fur = DOG_FUR[type] || DOG_FUR.bau;
-    var tex = makeFurTextures(THREE);
-    var baseCol = new THREE.Color(fur.matTint || '#ffffff');
-    if (baseCol.convertSRGBToLinear) baseCol.convertSRGBToLinear();
+    var tint = new THREE.Color(fur.tint || '#ffffff');
+    if (tint.convertSRGBToLinear) tint.convertSRGBToLinear();
+    if (fur.lift && fur.lift !== 1) tint.multiplyScalar(fur.lift);
     var rimCol = new THREE.Color(fur.rim || '#ffab58');
     if (rimCol.convertSRGBToLinear) rimCol.convertSRGBToLinear();
+    [baseMap, ormMap, normalMap].forEach(function (t) {
+      if (!t) return;
+      t.anisotropy = Math.min(4, Math.max(1, t.anisotropy || 1));   /* 모바일 GPU 대역폭 균형 */
+    });
     var mat = new THREE.MeshStandardMaterial({
-      color: baseCol,
-      vertexColors: true,
-      roughness: 1.0,              /* 실효 러프니스 = roughnessMap(G) 0.78~0.90 */
+      name: 'dogCoatPBR:' + type,
+      color: tint,
+      map: baseMap,
+      normalMap: normalMap,
+      normalScale: new THREE.Vector2(fur.normalScale || 1, fur.normalScale || 1),
+      roughnessMap: ormMap,
+      roughness: fur.roughness || 1.06,      /* 실효 = roughness × ORM.G(≈0.82) → ≈0.87~0.90 (과광택 억제 · 자연스러운 털 질감) */
+      metalnessMap: ormMap,
       metalness: 0.0,
-      map: tex.detail,
-      bumpMap: tex.bump,
-      bumpScale: fur.bump || 0.02,
-      roughnessMap: tex.rough,
       flatShading: false
     });
-    mat.name = 'dogFurPBR:' + type;
     mat.userData.dogRim = { value: rimCol };
-    mat.userData.dogRimAmt = { value: fur.rimAmt || 0.26 };
+    mat.userData.dogRimAmt = { value: fur.rimAmt || 0.25 };
     mat.onBeforeCompile = function (shader) {
       shader.uniforms.uDogRim = mat.userData.dogRim;
       shader.uniforms.uDogRimAmt = mat.userData.dogRimAmt;
@@ -950,13 +779,20 @@
         '  outgoingLight += uDogRim * (dRim * uDogRimAmt * (0.55 + 0.45 * dUp));\n' +
         '}\n#include <output_fragment>');
     };
-    mat.customProgramCacheKey = function () { return 'darksalt-dogfur-v1'; };
+    mat.customProgramCacheKey = function () { return 'darksalt-dogcoat-v1'; };
+    mat.userData.dogCoat = {
+      model: fur.model, tint: fur.tint, lift: fur.lift || 1, rim: fur.rim, rimAmt: fur.rimAmt,
+      roughnessFactor: fur.roughness || 1.06, metalness: 0, normalScale: fur.normalScale || 1,
+      pbrPreserved: !!(baseMap && ormMap && normalMap),
+      map: baseMap ? (baseMap.name || 'baseColor') : null, normalMap: normalMap ? (normalMap.name || 'normal') : null, ormMap: ormMap ? (ormMap.name || 'orm') : null,
+      mapDims: texDims(baseMap), normalDims: texDims(normalMap), ormDims: texDims(ormMap)
+    };
     return mat;
   }
 
   /* ── 다크엔진: 머리 위 이름표 스프라이트(다크 에스프레소 유리 + 앤틱 골드 테두리 · 256×80 캔버스) ── */
   function makeNameplate(THREE, type, name) {
-    var def = DOGS[type] || DOGS.bau, fur = DOG_FUR[type] || DOG_FUR.bau;
+    var def = DOGS[type] || DOGS.bau, fur = DOG_FUR[type] || DOG_FUR.raon;
     var cv = document.createElement('canvas'); cv.width = 256; cv.height = 64;
     var c = cv.getContext('2d');
     /* 무거운 검은 판 대신 — 짙은 잉크 테두리(아웃라인)를 두른 아이보리 세리프 이름 + 금빛 다이아 (먼 거리에서도 뭉개지지 않게) */
@@ -990,21 +826,21 @@
   }
 
   /* ══════════════════════════════════════════════════════════════════════
-   * #87 Carve 22관절 · 10클립 리그 빌더 — gltf.scene 그대로 + 다크엔진 변환
+   * #90 Mint 24관절 · 11클립 리그 빌더 — gltf.scene 그대로 + 다크엔진 PBR 코트
    * ══════════════════════════════════════════════════════════════════════ */
   var DOG_RIG = (function () {
     'use strict';
 
     function build(THREE, gltf, type, opts) {
       opts = opts || {};
-      var fur = DOG_FUR[type] || DOG_FUR.bau;
-      var def = DOGS[type] || DOGS.bau;
+      var fur = DOG_FUR[type] || DOG_FUR.raon;
+      var def = DOGS[type] || DOGS.raon;
       var src = (gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))) || null;
       if (!src) throw new Error('no gltf scene');
       var animations = (gltf && gltf.animations) || [];
       src.updateMatrixWorld(true);
 
-      /* 1) SkinnedMesh 찾기 */
+      /* 1) SkinnedMesh 찾기 — 단일 메시(German Shepherd Dog) */
       var mesh = null, best = -1;
       src.traverse(function (o) {
         if (o.isSkinnedMesh && o.geometry && o.geometry.attributes && o.geometry.attributes.position) {
@@ -1015,30 +851,29 @@
       if (!mesh) throw new Error('no SkinnedMesh in dog glb');
       var geo = mesh.geometry;
 
-      /* 2) 바인드 포즈 바운드 → 목표 높이(h) 스케일 · 몸통 중심 z 정렬 */
+      /* 2) 바인드 포즈 바운드(높이 0.8468 · 길이 0.9767 · 폭 0.273) → 목표 높이(h) 스케일 · 몸통 중심 정렬 · 발바닥 y=0
+       *    — 실측: Idle/LookAround/Eat 최저 y=0.000 · Walk/Run 편차 ±0.007(≤7mm) 로 발바닥 접지 유지 (+Z 정면) */
       if (!geo.boundingBox) geo.computeBoundingBox();
       var bb = geo.boundingBox;
       var modelH = Math.max(1e-4, bb.max.y - bb.min.y);
       var s = (opts.h || def.h) / modelH;
-      var cz = (bb.max.x + bb.min.x) * 0.5, czz = (bb.max.z + bb.min.z) * 0.5;
+      var cx = (bb.max.x + bb.min.x) * 0.5, cz = (bb.max.z + bb.min.z) * 0.5;
       src.scale.multiplyScalar(s);
-      src.position.x -= cz * s;
-      src.position.z -= czz * s;
+      src.position.x -= cx * s;
+      src.position.z -= cz * s;
       src.position.y -= bb.min.y * s;
       src.updateMatrixWorld(true);
 
-      /* 3) 다크엔진 변환 — 스무스 노멀 · 털 팔레트 · 털 UV · 털 PBR 재질 */
-      var smooth = applySmoothNormals(THREE, geo);
-      var palette = applyFurPalette(THREE, geo, fur);
-      applyFurUV(THREE, geo, modelH);
-      var mat = makeFurMaterial(THREE, type);
+      /* 3) 다크엔진 — 원본 PBR 3맵 100% 보존 + color 틴트 · 웜 림라이트 */
+      var srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+      var mat = makeCoatMaterial(THREE, type, srcMat);
       mesh.material = mat;
       mesh.frustumCulled = false;
       mesh.castShadow = false; mesh.receiveShadow = false;
-      mesh.name = 'dogFurMesh';
+      mesh.name = 'dogCoatMesh';
       geo.computeBoundingBox(); geo.computeBoundingSphere();
 
-      /* 4) 클립 + AnimationMixer — 내장 10클립 그대로 */
+      /* 4) 클립 + AnimationMixer — 내장 11클립 그대로 */
       var byName = {};
       animations.forEach(function (c) { if (c && c.name) byName[c.name] = c; });
       var mixer = new THREE.AnimationMixer(src);
@@ -1050,11 +885,11 @@
         if (DOG_ONESHOT[nm]) { act.setLoop(THREE.LoopOnce, 1); act.clampWhenFinished = true; }
         else { act.setLoop(THREE.LoopRepeat, Infinity); }
         actions[nm] = act;
-        /* 하위 호환 — dogRig.actions.run 같은 소문자 접근(열거되지 않음 → Object.keys 10종 유지) */
+        /* 하위 호환 — dogRig.actions.run 같은 소문자 접근(열거되지 않음 → Object.keys 11종 유지) */
         try { Object.defineProperty(actions, nm.toLowerCase(), { value: act, enumerable: false, configurable: true }); } catch (eA) {}
       });
 
-      /* 5) 본(22관절) 수집 */
+      /* 5) 본(24관절) 수집 */
       var boneNames = [], bones = {}, skel = mesh.skeleton;
       if (skel && skel.bones) skel.bones.forEach(function (bn) { boneNames.push(bn.name); bones[bn.name] = bn; });
 
@@ -1063,13 +898,19 @@
       group.add(src);
 
       var cur = null, curName = null, curAction = null, frozen = false;
+      var coat = mat.userData.dogCoat || {};
       var rig = {
         type: type, model: fur.model, group: group, modelRoot: src, mesh: mesh, skeleton: skel, bones: bones, boneNames: boneNames,
         clips: animations.slice(), clipNames: Object.keys(actions), actions: actions, mixer: mixer,
         current: null, currentName: null, onFinished: null, frozen: false, bound: true,
         modelH: modelH, scale: s, scaleH: (opts.h || def.h), natural: { walk: fur.gait.Walk * s, trot: fur.gait.Trot * s, run: fur.gait.Run * s },
-        smoothStats: smooth, paletteStats: palette,
-        furInfo: { model: fur.model, palette: fur.ramp, rim: fur.rim, rimAmt: fur.rimAmt, textures: FUR_TEX ? FUR_TEX.size : 512, roughnessRange: [0.78, 0.90], metalness: 0, flatShading: false, bumpScale: fur.bump },
+        coatStats: coat,
+        furInfo: {
+          model: fur.model, textures: 3, pbr: ['baseColor', 'metallicRoughness(ORM)', 'normal'],
+          mapDims: coat.mapDims, normalDims: coat.normalDims, ormDims: coat.ormDims,
+          tint: fur.tint, lift: fur.lift || 1, rim: fur.rim, rimAmt: fur.rimAmt,
+          roughnessFactor: fur.roughness || 1.06, roughnessRange: [0.78, 0.95], metalness: 0, flatShading: false, normalScale: fur.normalScale || 1
+        },
         missingClips: missing,
 
         play: function (name, fade) {
@@ -1084,7 +925,7 @@
           next.setEffectiveWeight(1);
           next.play();
           if (prev && prev !== next) {
-            try { prev.crossFadeTo(next, fade === undefined ? 0.15 : fade, false); } catch (eC) {}
+            try { prev.crossFadeTo(next, fade === undefined ? DOG_FADE : fade, false); } catch (eC) {}
           }
           cur = next; curName = key; curAction = next; rig.current = key; rig.currentName = key;
           return true;
@@ -1117,8 +958,9 @@
             type: rig.type, model: rig.model, bones: boneNames.length, boneNames: boneNames.slice(),
             clips: animations.map(function (c) { return { name: c.name, duration: c.duration, tracks: c.tracks.length }; }),
             clipNames: Object.keys(actions), missingClips: missing.slice(),
-            smooth: smooth, palette: palette, fur: rig.furInfo,
+            coat: coat, fur: rig.furInfo,
             naturalSpeed: rig.natural, scale: s, modelH: modelH,
+            triangles: geo.index ? Math.floor(geo.index.count / 3) : Math.floor(geo.attributes.position.count / 3),
             skinned: !!mesh.isSkinnedMesh, bound: true, current: rig.current,
             animTime: curAction ? curAction.time : 0, scaleH: rig.scaleH
           };
@@ -1131,7 +973,7 @@
       return rig;
     }
 
-    return { build: build, CLIPS: DOG_CLIPS, ONESHOT: DOG_ONESHOT, FUR: DOG_FUR, makeFurTextures: makeFurTextures, makeFurMaterial: makeFurMaterial, applySmoothNormals: applySmoothNormals, applyFurPalette: applyFurPalette, applyFurUV: applyFurUV, makeNameplate: makeNameplate, dogClipName: dogClipName };
+    return { build: build, CLIPS: DOG_CLIPS, ONESHOT: DOG_ONESHOT, FUR: DOG_FUR, makeCoatMaterial: makeCoatMaterial, makeNameplate: makeNameplate, dogClipName: dogClipName };
   })();
 
   /* ── 폴백(모델 로드 실패 시에만) — 기존 상자 강아지 ── */
@@ -1163,11 +1005,11 @@
     return obj;
   }
 
-  /* ── #87 상태 캐시 ── */
+  /* ── #90 상태 캐시 ── */
   var dogNameplate = null;
   var dogPrevPX = null, dogPrevPZ = null;
-  var DOG_SIT_AFTER = 8.0;          /* 정지 후 휴식(SitDown→SitIdle)까지 */
-  var dogAnim = { rest: 'stand', idleT: 0, emote: null, emoteUntil: 0, nextEmoteAt: 0 };
+  var DOG_REST_AFTER = 8.0;         /* 정지 후 휴식(바닥 냄새 · Eat 루프)까지 */
+  var dogAnim = { rest: 'stand', idleT: 0, emote: null, emoteUntil: 0, nextEmoteAt: 0 };   /* #90 원샷(Call·Jump)은 클립 종료 이벤트로 해제 · emoteUntil 은 루프 감정표현/안전 상한(실시간 ms) */
   var dogForceUntil = 0;
   var dogGaitTS = 1;
 
@@ -1260,25 +1102,21 @@
     }
   }
 
-  /* ── #87 상태 → 클립 전환 (crossFade 0.15s) ── */
+  /* ── #90 상태 → 클립 전환 (crossFade 0.18s) ── */
   function setDogAnim(name, fade) {
     if (!dogRig) return;
     var key = dogClipName(name); if (!key) return;
     if (dogAnimName === key) return;
-    if (dogRig.play(key, fade === undefined ? 0.15 : fade)) dogAnimName = key;
+    if (dogRig.play(key, fade === undefined ? DOG_FADE : fade)) dogAnimName = key;
   }
 
-  /* Carve 내장 원샷 클립 종료(SitDown · StandUp) → 다음 상태 */
+  /* Mint 내장 원샷 클립 종료(Call · Jump · Attack · Hit · Die) → 대기 Idle 로 복귀 */
   function onDogAnimFinished(clipName) {
     if (!dogRig) return;
-    if (clipName === 'SitDown' && dogAnim.rest === 'sitDown') {
-      dogAnim.rest = 'sit';
+    if (dogAnim.rest === 'stand' && dogAnim.emote === clipName) {
+      dogAnim.emote = null; dogAnim.emoteUntil = 0;
       dogAnimName = null;
-      setDogAnim('SitIdle', 0.15);
-    } else if (clipName === 'StandUp' && dogAnim.rest === 'standUp') {
-      dogAnim.rest = 'stand';
-      dogAnimName = null;
-      dogAnim.idleT = 0;
+      setDogAnim('Idle', DOG_FADE);
       dogAnim.nextEmoteAt = nowMs() + 3500 + Math.random() * 3000;
     }
   }
@@ -1355,15 +1193,18 @@
     var ac = (mode === 'inn' || mode === 'well' || mode === 'east' || mode === 'dungeon') ? clampDogToZone(anchor.x, anchor.z) : anchor;
     var dx = ac.x - dogPos.x, dz = ac.z - dogPos.z, dd = Math.sqrt(dx * dx + dz * dz);
 
-    /* ── #87 추격 속도 — Carve 매니페스트 자연 보행 속도 기준(거리 비례 · 가까울수록 천천히) ── */
+    /* ── #90 추격 속도 — Mint 클립 자연 보행 속도 기준(거리 비례 · 플레이어 속도 피드포워드) ──
+     *   vWant = min(vCap, dd×1.25 + playerSpeed) → 정지 후 다가올 때 Run→Trot→Walk→Idle 로 매끄럽게 감속,
+     *   천천히 걷는 플레이어(≈0.4 m/s)를 따르면 Walk · 보통(≈0.7)은 Trot · 뛰면 Run (timeScale ∝ 속도) */
     var vCap = gR * clamp(1.9 + dd * 0.14, 1.9, 2.6);
-    var vWant = Math.min(vCap, dd * 3.2 + (playerSpeed > 0.2 ? playerSpeed * 0.98 * clamp(dd / 0.55, 0, 1) : 0));
+    var vWant = Math.min(vCap, dd * 1.25 + playerSpeed);
     var canMove = dogAnim.rest === 'stand';
-    /* 쓰다듬기·급여 직후 꼬리 흔들기 — 가까이 있을 때 잠시 멈춰 꼬리를 흔든다 */
-    var emoteHold = !!(canMove && dogAnim.emote === 'TailWag' && tNow < dogAnim.emoteUntil && dd < 1.8 && playerSpeed < 0.6);
+    /* 쓰다듬기(Call) · 급여(Eat) · 장난(Jump) 감정표현 — 가까이 있을 때 잠시 멈춰 반응한다 */
+    var emoteHold = !!(canMove && dogAnim.emote && tNow < dogAnim.emoteUntil && dd < 1.8 && playerSpeed < 0.6);
     var moved = 0, vNow = 0;
+    var wantFollow = dd > 0.45 || (playerSpeed > 0.15 && dd > 0.004);
     if (dd > 14) { dogPos.x = ac.x; dogPos.z = ac.z; dd = 0; }
-    else if (canMove && dd > 0.45 && !emoteHold) {
+    else if (canMove && wantFollow && !emoteHold) {
       var step = Math.min(dd, Math.max(vWant, 0.01) * dt);
       if (step > 1e-5) {
         dogPos.x += dx / dd * step; dogPos.z += dz / dd * step;
@@ -1400,20 +1241,21 @@
       resetDogAnimState();
     }
 
-    /* ── #87 상태 머신 (Carve 22관절 내장 10클립) ──
-     *   정지 = Idle / 가끔 LookAround · TailWag (쓰다듬기·급여 시 TailWag)
-     *   걷기 = 속도 비례 Walk → Trot / 달리기 추격 = Run (timeScale ∝ 속도 · crossFade 0.15s)
-     *   비밀상자 탐색 = Sniff / 휴식 대기 = SitDown → SitIdle → (움직이면) StandUp */
+    /* ── #90 상태 머신 (Mint 24관절 내장 11클립) ──
+     *   정지 = Idle / 가끔 LookAround · Jump (감정표현)
+     *   걷기 = 속도 비례 Walk → Trot / 달리기 추격 = Run (timeScale ∝ 속도 · crossFade 0.18s)
+     *   비밀상자 탐색 = Eat(코를 대고 냄새 맡기) / 급여 = Eat / 쓰다듬기·반김 = Call(폴짝 뛰며 반김)
+     *   휴식 대기(8초 이상 정지 · 배고픔) = Eat 루프 → 움직이면 바로 일어나 Walk/Trot/Run */
     var wantMove = dd > 0.55 || playerSpeed > 0.35;
     if (dogAnim.rest !== 'stand') {
-      if ((wantMove || (detecting && dd <= 0.9)) && (dogAnim.rest === 'sit' || dogAnim.rest === 'sitDown')) {
-        dogAnim.rest = 'standUp';
-        dogAnim.emote = null; dogAnim.idleT = 0;
-        dogAnimName = null;
-        setDogAnim('StandUp', 0.12);
+      if (wantMove) {
+        dogAnim.rest = 'stand';
+        dogAnim.emote = null; dogAnim.emoteUntil = 0; dogAnim.idleT = 0;
+        /* dogAnimName 은 'Eat' 유지 → 아래에서 Walk/Trot/Run/Idle 로 0.18s crossFade */
+      } else {
+        dogRig.update(dt);
+        return;
       }
-      dogRig.update(dt);
-      return;
     }
 
     var want = null, ts = 1;
@@ -1424,33 +1266,36 @@
       else { want = 'Run'; ts = clamp(vNow / gR, 0.9, 2.6); }
       dogRunTimeScale = Math.round(ts * 100) / 100;
     } else if (detecting) {
-      dogAnim.idleT = 0; dogAnim.emote = null; want = 'Sniff';
+      dogAnim.idleT = 0; dogAnim.emote = null; want = 'Eat';
     } else {
       dogAnim.idleT += dt;
-      if (d.fullness <= 0 || dogAnim.idleT > DOG_SIT_AFTER) {
-        dogAnim.rest = 'sitDown'; dogAnim.emote = null;
-        dogAnimName = null;
-        setDogAnim('SitDown', 0.15);
+      if (d.fullness <= 0 || dogAnim.idleT > DOG_REST_AFTER) {
+        dogAnim.rest = 'rest'; dogAnim.emote = null; dogAnim.emoteUntil = 0;
+        setDogAnim('Eat', DOG_FADE);
       } else if (dogAnim.emote && tNow < dogAnim.emoteUntil) {
         want = dogAnim.emote;
-      } else if (tNow >= dogAnim.nextEmoteAt) {
-        var pick = Math.random() < 0.5 ? 'LookAround' : 'TailWag';
-        dogAnim.emote = pick;
-        dogAnim.emoteUntil = tNow + (pick === 'LookAround' ? 2700 : 1400);
-        dogAnim.nextEmoteAt = dogAnim.emoteUntil + 4500 + Math.random() * 5500;
-        want = pick;
       } else {
-        want = 'Idle';
+        if (dogAnim.emote) dogAnim.emote = null;
+        if (tNow >= dogAnim.nextEmoteAt) {
+          var pick = Math.random() < 0.5 ? 'LookAround' : 'Jump';
+          dogAnim.emote = pick;
+          /* LookAround = 루프 3.2s · Jump = 원샷(클립 종료 이벤트로 해제 · 12s 안전 상한) */
+          dogAnim.emoteUntil = tNow + (pick === 'LookAround' ? 3200 : 12000);
+          dogAnim.nextEmoteAt = tNow + (pick === 'LookAround' ? 3200 : 1350) + 4500 + Math.random() * 5500;
+          want = pick;
+        } else {
+          want = 'Idle';
+        }
       }
     }
     if (want) {
-      if (want !== dogAnimName) setDogAnim(want, dogAnimName ? 0.15 : 0.001);
+      if (want !== dogAnimName) setDogAnim(want, dogAnimName ? DOG_FADE : 0.001);
       if (want === 'Walk' || want === 'Trot' || want === 'Run') { dogGaitTS = ts; dogRig.setTimeScale(want, ts); }
     }
     dogRig.update(dt);
   }
   function onDogHungry() {
-    H.toast(SVG.paw + ' <b>' + esc(ST.dog.name) + '</b>가 배가 고파 앉아 버렸다 — 음식을 주면 다시 보물 냄새를 맡는다');
+    H.toast(SVG.paw + ' <b>' + esc(ST.dog.name) + '</b>가 배가 고파 하릴없이 바닥을 맨다 — 음식을 주면 다시 보물 냄새를 맡는다');
     H.sfx('ui');
     renderBadge();
     if (panelOpen) renderDogPanel();
@@ -1688,7 +1533,7 @@
     d.fullness = Math.min(FULL_MAX, d.fullness + full);
     var gained = Math.round(d.fullness - before);
     d.lastFedAt = Date.now(); ST.stats.fed++;
-    if (dogRig && dogAnim.rest === 'stand') { dogAnim.emote = 'TailWag'; dogAnim.emoteUntil = nowMs() + 1800; }
+    if (dogRig) { dogAnim.rest = 'stand'; dogAnim.emote = 'Eat'; dogAnim.emoteUntil = nowMs() + 2600; dogAnim.idleT = 0; }   /* #90 급여 = Eat (고개 숙여 먹기 · 2.6s 루프) */
     H.sfx('potion');
     H.toast(SVG.paw + ' <b>' + esc(d.name) + '</b> — ' + esc(foodNameOf(foodId)) + ' 냠냠! 포만감 +' + gained + ' (' + Math.round(d.fullness) + '/' + FULL_MAX + ')');
     if (dogGrp) H.floatText(dogPos.x, H.groundY(dogPos.x, dogPos.z) + 1.2, dogPos.z, '포만감 +' + gained, 'heal');
@@ -1711,13 +1556,13 @@
     if (!d.adopted) return false;
     var now = Date.now();
     if (now - (d.petAt || 0) < PET_COOLDOWN_MS) {
-      H.toast(SVG.paw + ' <b>' + esc(d.name) + '</b>가 기분 좋게 꼬리를 흔든다 — 잠시 뒤 다시 쓰다듬자');
+      H.toast(SVG.paw + ' <b>' + esc(d.name) + '</b>가 기분 좋게 폴짝 뛴다 — 잠시 뒤 다시 쓰다듬자');
       return false;
     }
     d.petAt = now; ST.stats.pets++;
-    if (dogRig && dogAnim.rest === 'stand') { dogAnim.emote = 'TailWag'; dogAnim.emoteUntil = nowMs() + 2200; dogAnim.idleT = 0; }
+    if (dogRig) { dogAnim.rest = 'stand'; dogAnim.emote = 'Call'; dogAnim.emoteUntil = nowMs() + 20000; dogAnim.idleT = 0; }   /* #90 쓰다듬기 = Call (폴짝 뛰어 반김 · 원샷 2.6s — 클립 종료 이벤트로 해제 · 20s 안전 상한) */
     H.sfx('ui');
-    H.toast(SVG.paw + ' <b>' + esc(d.name) + '</b>를 쓰다듬었다 — 꼬리를 세차게 흔든다');
+    H.toast(SVG.paw + ' <b>' + esc(d.name) + '</b>를 쓰다듬었다 — 기분 좋게 폴짝 뛰어 반긴다');
     if (dogGrp) H.floatText(dogPos.x, H.groundY(dogPos.x, dogPos.z) + 1.2, dogPos.z, '친밀도 +' + PET_XP, 'heal');
     dogAddXp(PET_XP, 'pet');
     refreshUI(true);
@@ -2121,8 +1966,8 @@
         type: dogRig.type, model: dogRig.model, bones: dogRig.boneNames.length, boneNames: dogRig.boneNames.slice(),
         clips: dogRig.clips.map(function (c) { return { name: c.name, duration: c.duration, tracks: c.tracks.length }; }),
         clipNames: dogRig.clipNames, missingClips: inf.missingClips || [],
-        weightStats: null, smooth: inf.smooth || null, palette: inf.palette || null, fur: inf.fur || null, naturalSpeed: inf.naturalSpeed || null,
-        source: 'Carve CC0 22-joint 10-clip', current: dogRig.current, animTime: dogRig.current && dogRig.actions[dogRig.current] ? dogRig.actions[dogRig.current].time : 0,
+        weightStats: null, coat: inf.coat || null, fur: inf.fur || null, naturalSpeed: inf.naturalSpeed || null, triangles: inf.triangles || null,
+        source: 'Mint CC0 24-joint 11-clip (PBR 3맵 보존)', current: dogRig.current, animTime: dogRig.current && dogRig.actions[dogRig.current] ? dogRig.actions[dogRig.current].time : 0,
         skinned: !!(dogRig.mesh && dogRig.mesh.isSkinnedMesh), bound: true, scaleH: dogRig.scaleH
       };
     };
@@ -2180,8 +2025,8 @@
 
   window.Act1DogKitchen = {
     MODULE_ID: MODULE_ID, MODULE_VERSION: MODULE_VERSION,
-    _rig: DOG_RIG,   /* QA — #87 Carve 22관절 10클립 리깅 + 다크엔진 털 PBR 빌더(단위 테스트·검수 시트용 노출) */
-    _fur: DOG_FUR,   /* QA — 3종 털 팔레트/사양 */
+    _rig: DOG_RIG,   /* QA — #90 Mint 24관절 11클립 리깅 + 다크엔진 PBR 코트 빌더(단위 테스트·검수 시트용 노출) */
+    _fur: DOG_FUR,   /* QA — 3종 코트 사양(틴트·림라이트·보행 속도) */
     init: init, update: update,
     zoneTarget: zoneTarget, indoorTarget: indoorTarget,
     openCook: openCook, closeCook: closeCook, onCookSlot: onCookSlot,
