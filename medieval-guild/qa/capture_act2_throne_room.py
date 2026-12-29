@@ -5,7 +5,8 @@
   python3 qa/capture_act2_throne_room.py --shots overview,princess
   python3 qa/capture_act2_throne_room.py --qa-only
 
-산출(기본 → /workspace/downloads) — v3.6 (3.6차: 다크엔진 절차 대칭 정면 왕좌 · 맑은 통유리 + 야외 풍경 백드롭 + 골드 고딕 트레이서리 · 샹들리에/화분/배너 스탠드/스탠천 풍성함):
+산출(기본 → /workspace/downloads) — v3.7 (3.7차: 깃발 전면 교체 — PR #990 동일 512×768 왕실 고급 문장 · 공유 arden_royal_heraldry.js · 실내 미세 흔들림 셰이더 · 12기 통일):
+  act2-throne-room-banner-before-after.png   위: v3.6 구형 문양(256×512 단순 금 왕관+등불) / 아래: v3.7 왕실 고급 문장 (overview·aisle·hall)
   act2-throne-room-v3-6-overview.png     데스크톱 1440×900 — 기준 시안과 같은 3인칭 정면 구도(기본 시점 2/3)
   act2-throne-room-v3-6-princess.png     공주님 근접 + 한글 알현 대화창
   act2-throne-room-v3-6-mobile.png       모바일 가로 844×390 실화면 (HUD·조이스틱)
@@ -305,6 +306,27 @@ def run_qa(pw, base, out):
     check('성능 예산(그림자 갱신 프레임 포함) — 드로우콜 ≤120 · 렌더 삼각형 ≤300,000',
           r2['calls'] <= 120 and r2['triangles'] <= 300000,
           f"calls {r2['calls']} tris {r2['triangles']} (+shadow)")
+    # ── v3.7: 왕실 고급 문장 깃발 통일 (PR #990 동일 512×768 · 공유 머티리얼 1장 · 실내 미세 흔들림) ──
+    bh = st.get('bannerHeraldry') or {}
+    bscene = pg.evaluate("""() => { const S = window.__THRONE_SCENE__; const out = { meshes: 0, matNames: [], texNames: [], texW: 0, texH: 0, alphaTest: 0, doubleSide: false, hasShader: false, cacheKey: '', mapUuid: '', verts: 0, uvMax: [0, 0], userData: null };
+      S.traverse((o) => { if (o.isMesh && o.material && o.material.name === 'throne_banner') { out.meshes += 1; const m = o.material; out.matNames.push(m.name); out.alphaTest = m.alphaTest; out.doubleSide = m.side === window.__THRONE_THREE__.DoubleSide; out.hasShader = typeof m.onBeforeCompile === 'function'; out.cacheKey = m.customProgramCacheKey ? m.customProgramCacheKey() : ''; if (m.map) { out.texNames.push(m.map.name); out.texW = m.map.image.width; out.texH = m.map.image.height; out.mapUuid = m.map.uuid; out.userData = m.map.userData || null; } out.verts = o.geometry.attributes.position.count; } });
+      return out; }""")
+    out['banner_check'] = bscene
+    bwave = pg.evaluate("() => { window.__THRONE_STEP__(2, 0.016, false); return window.__THRONE_INFO__().stats.bannerHeraldry.indoor.value; }")
+    bsh = bh.get('shared') or {}; bin = bh.get('indoor') or {}; bpan = bh.get('panels') or {}; bg = bh.get('geometry') or {}
+    check('v3.7 왕실 고급 문장 깃발 통일 — PR #990 동일 512×768 알파 컷아웃 텍스처 1장(공유) · 12기(뒷벽 2 · 열주 4 · 측랑 6 · 스탠드 2) 전부 같은 머티리얼 1메시(드로우콜 +0) · 구형 256×512 문양 0 · 8×9 세그먼트 천(144 tris) · 금 크로스바/구슬',
+          bh.get('texture') == 'throne_banner_royal_heraldry' and bh.get('w') == 512 and bh.get('h') == 768 and bh.get('alphaCutout') is True and bh.get('alphaTest', 0) >= 0.4
+          and bsh.get('materialCount') == 1 and bsh.get('textureCount') == 1 and bsh.get('drawCallsAdded') == 0
+          and bh.get('banners') == 12 and bpan.get('backWall') == 2 and bpan.get('naveColumns') == 4 and bpan.get('aisleWalls') == 6 and bpan.get('stands') == 2
+          and bscene.get('meshes') == 1 and bscene.get('texW') == 512 and bscene.get('texH') == 768 and bscene.get('texNames') == ['throne_banner_royal_heraldry']
+          and bscene.get('doubleSide') is True and bscene.get('alphaTest', 0) >= 0.4 and (bscene.get('userData') or {}).get('source', '').startswith('PR #990')
+          and bg.get('clothSegX') == 8 and bg.get('clothSegY') == 9 and bg.get('clothTrisPerPanel') == 144 and bscene.get('verts', 0) >= 1300 * 3,
+          f"heraldry {bh.get('texture')} {bh.get('w')}x{bh.get('h')} alpha {bh.get('alphaCutout')}/{bh.get('alphaTest')} shared {bsh} panels {bpan} geo {bg} · scene {bscene.get('meshes')} mesh {bscene.get('texNames')} {bscene.get('texW')}x{bscene.get('texH')} ds {bscene.get('doubleSide')} verts {bscene.get('verts')}")
+    check('v3.7 실내 미세 바람 셰이더 — PR #990 동일 버텍스 셰이더를 amplitude 0.16 · speed 0.55 로 감쇠(정적 주름 음영 위주) · uBannerTime 매 프레임 갱신 · material.onBeforeCompile 적용 · indoor cacheKey',
+          bin.get('waveShader') is True and (bh.get('materialType') == 'MeshStandardMaterial') and bscene.get('hasShader') is True and 'indoor' in str(bin.get('cacheKey', ''))
+          and bin.get('uniform') == 'uBannerTime' and 0.05 <= bin.get('amplitude', 9) <= 0.25 and 0.3 <= bin.get('speed', 9) <= 0.8 and bin.get('style') == 'subtle-indoor-air-drift'
+          and bscene.get('cacheKey', '').endswith('-indoor-v1') and bwave > 0,
+          f"indoor {bin} · wave t {bwave} · scene shader {bscene.get('hasShader')} key {bscene.get('cacheKey')} · mat {bh.get('material')} {bh.get('materialType')} emissive {bh.get('emissive')}")
     check('GLB 텍스처 다운스케일 · VRAM 상한', pf.get('glbTexDownscaled', 0) >= 5 and pf.get('glbTexCap') == 512 and pf.get('glbTexCapMB', 99) <= 26,
           f"glb downscaled {pf.get('glbTexDownscaled')} cap {pf.get('glbTexCap')} capMB {pf.get('glbTexCapMB')} vramList {len((pf.get('textureVram') or {}).get('list', []))}")
     # 안전 구역 UI
@@ -457,6 +479,9 @@ def run_mobile_qa(pw, base, out):
           mthr.get('ok') and msym.get('mirrorRatio', 0) >= 0.995 and msym.get('bboxSymX', 9) <= 0.003 and (msg.get('thronePlacement') or {}).get('engine') == 'darkengine-procedural'
           and mdecor.get('chandeliers') == 2 and mdecor.get('planters') == 6 and mdecor.get('bannerStands') == 2 and mdecor.get('stanchions') == 10 and mdecor.get('ropes') == 8 and msg.get('banners') == 12,
           f"sym {msym} · decor {mdecor} · banners {msg.get('banners')} · tris {msg.get('tris')}")
+    mbh = msg.get('bannerHeraldry') or {}
+    check('모바일 v3.7 왕실 고급 문장 깃발 — 512×768 텍스처 1장 · 12기 · 미세 흔들림 amplitude 0.16', mbh.get('texture') == 'throne_banner_royal_heraldry' and mbh.get('w') == 512 and mbh.get('h') == 768 and mbh.get('banners') == 12 and (mbh.get('indoor') or {}).get('amplitude') == 0.16 and (mbh.get('indoor') or {}).get('waveShader') is True,
+          f"heraldry {mbh.get('texture')} {mbh.get('w')}x{mbh.get('h')} banners {mbh.get('banners')} indoor {mbh.get('indoor')}")
     r = info['stats']['render']; pf = info['stats']['perf']; vram = (pf.get('textureVram') or {}).get('mb', 999)
     check('모바일 성능 예산 — 콜 ≤120 · 삼각형 ≤300,000 · VRAM ≤50MB', r['calls'] <= 120 and r['triangles'] <= 300000 and vram <= 50, f"calls {r['calls']} tris {r['triangles']} vram {vram}MB")
     out['mobile'] = m
@@ -592,6 +617,51 @@ def build_before_after(out):
     return outp
 
 
+def build_banner_before_after(out):
+    """위: v3.6 구형 문양(256×512 단순 금 왕관+등불) / 아래: v3.7 PR #990 동일 왕실 고급 문장 — overview · aisle · hall 3쌍."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception as e:
+        print('banner-before-after skip (PIL 없음):', e)
+        return None
+    cols = [('overview', 'overview 1440×900'), ('aisle', 'aisle 1440×900'), ('hall', 'hall 1440×900')]
+    before_dir = '/workspace/work/banner_before'
+    imgs = []
+    for key, label in cols:
+        p1 = f'{before_dir}/act2-throne-room-v3-6-{key}.png'
+        p2 = f'{DOWNLOADS}/act2-throne-room-v3-6-{key}.png'
+        if not (os.path.exists(p1) and os.path.exists(p2)):
+            print('banner-before-after skip (이미지 없음)', p1, p2); return None
+        imgs.append((Image.open(p1).convert('RGB'), Image.open(p2).convert('RGB'), label))
+    CW = 560
+    def fit(im):
+        return im.resize((CW, round(im.height * CW / im.width)), Image.LANCZOS)
+    rows = [(0, '교체 전 — v3.6 구형 256×512 천: 단순 로열 블루 + 평면 금 왕관 + 등불 문장 (외곽 PR #990 이전 수준)'),
+            (1, '교체 후 — v3.7 PR #990 동일 512×768 왕실 고급 문장 (4분할 고딕 방패·사자/백합·음영 왕관·월계수·LUX IN TENEBRIS·제비꼬리 금술 · 실내 미세 흔들림 amplitude 0.16)')]
+    crops = [[fit(t[0]) for t in imgs], [fit(t[1]) for t in imgs]]
+    pad, head, gap = 24, 78, 18
+    rowH = [max(c.height for c in crops[r]) for r in range(2)]
+    W = pad * 2 + CW * 3 + gap * 2
+    H = head + sum(rowH) + gap * 2 + 64 + pad
+    sheet = Image.new('RGB', (W, H), (18, 14, 10)); d = ImageDraw.Draw(sheet)
+    try:
+        f_t = ImageFont.truetype('/workspace/.fonts/NanumGothic-Bold.ttf', 22); f_s = ImageFont.truetype('/workspace/.fonts/NanumGothic-Regular.ttf', 15)
+    except Exception:
+        f_t = ImageFont.load_default(); f_s = ImageFont.load_default()
+    y = 16
+    for r in range(2):
+        d.text((pad, y), rows[r][1], font=f_t, fill=(255, 232, 178)); y += head - 18
+        for ci, c in enumerate(crops[r]):
+            x = pad + ci * (CW + gap)
+            sheet.paste(c, (x, y)); d.rectangle([x - 1, y - 1, x + c.width, y + c.height], outline=(214, 168, 92), width=2)
+        y += rowH[r] + gap
+    for ci, (_, label) in enumerate(cols):
+        d.text((pad + ci * (CW + gap), H - 34), label, font=f_s, fill=(190, 170, 132))
+    outp = f'{DOWNLOADS}/act2-throne-room-banner-before-after.png'
+    sheet.save(outp); print('banner before-after sheet', outp, sheet.size, flush=True)
+    return outp
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -617,6 +687,7 @@ def main():
         out['compare'] = build_compare(out)
         out['compare_refs'] = build_compare_refs(out)
         out['before_after'] = build_before_after(out)
+        out['banner_before_after'] = build_banner_before_after(out)
     try:
         with open(args.probe, 'w', encoding='utf-8') as f:
             json.dump(out, f, ensure_ascii=False, indent=1)

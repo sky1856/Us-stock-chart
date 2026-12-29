@@ -16,6 +16,14 @@
    반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · getGroundContact() · getObjectHeights() · dispose()
    좌표: X 좌우 · Z 깊이(입구 +Z → 제단 −Z) · Y 위. 바닥 y=0, 단상 top y=0.72.
 
+   ── v1.2.0 (2026-12-30 · 사용자 "실내도 깃발통일" · PR #990 왕실 문장 통일 · MODULE_VERSION 1.2.0) ──
+     · 깃발 신규 26기 — 알현실 v3.7 과 100% 동일한 PR #990(머지 d73446c6) 512×768 왕실 고급 문장(4분할 고딕 방패·사자/백합·
+       음영 골드 왕관·등불 피니얼·월계수·'LUX IN TENEBRIS' 리본·제비꼬리 금술)을 공유 헬퍼 src/act2/arden_royal_heraldry.js?v=1 로 적용.
+       뒷벽 제단 양옆 2(±3.62 · 1.30×1.95) · 신랑 열주 10(1.10×1.65 · sconce 위) · 측랑 외벽 필라스터 6(1.70×2.55) ·
+       아케이드 스팬드럴(아치 위 네이브 면) 8(1.20×1.80) = 26기. 천 8×9 세그먼트(144 tris) + 정적 주름 + 금 크로스바/구슬 피니얼.
+     · 실내 바람: PR #990 버텍스 셰이더 amplitude 0.16 · speed 0.55 (미세한 공기 흔들림 · 정적 주름 음영).
+     · 성당 고유 요소(제단·황금 등불·십자가·장미창·쌍둥이 랜싯·스테인드글라스 19창·의자 36) 그대로 유지.
+     · 성능: 공유 'banner' 머티리얼 1장(드로우콜 +1) · 텍스처 1회 생성 재사용 · VRAM +1.4MB(≤50MB 예산) · stats.bannerHeraldry.
    ── v1.1.0 (2차 리마스터 · 알현실 v3 실내 표준 적용 · 2026-12-30) ──
      · 벽면 ashlar v3 — 얇은 쿨그레이 줄눈(3~15mm) + 회반죽·대리석 결 · 장식 필라스터 20 · 다도 패널 53 · 코니스 몰딩 · 스콘스 벽면 광원 풀 16
      · 스테인드글라스 v3 — 깊은 사파이어·루비·에메랄드·앰버 보석 톤 + 두꺼운 흑철 납선 + 역광 그라데이션 + 유리 물결 · MeshPhysical clearcoat
@@ -27,9 +35,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeRoyalBannerTexture, applyRoyalBannerCloth, ROYAL_HERALDRY_VERSION } from './arden_royal_heraldry.js?v=1';
 
 export const MODULE_ID = 'arden_cathedral_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·앵커가 같은 표를 읽는다) ── */
 export const CATHEDRAL_LAYOUT = Object.freeze({
@@ -748,10 +757,12 @@ export function createArdenCathedral(opts = {}) {
     sconces: 0, braziers: 0, candelabras: 0, pews: 0, steps: 0,
     glbs: 0, glbTris: 0, glbTexDownscaled: 0, glbTexCapMB: 0, glbTexCap: 0,
     tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0,
-    pilasters: 0, dadoPanels: 0, sconceGlowPools: 0, floorInlay: 0, glassHalo: 0, glassPatches: 0
+    pilasters: 0, dadoPanels: 0, sconceGlowPools: 0, floorInlay: 0, glassHalo: 0, glassPatches: 0,
+    banners: 0, bannerBackWall: 0, bannerColumns: 0, bannerAisle: 0, bannerSpandrels: 0
   };
   const ownedTextures = [];
   const timeRef = { t: 0 };
+  const bannerWave = { value: 0 };   // v1.2 왕실 깃발 미세 공기 흔들림 uBannerTime (update() 가 매 프레임 갱신)
   const dyn = { flames: [], lights: [], glowMats: [], beams: [], dust: null, dustBase: [] };
   const groundChecks = [];
 
@@ -766,8 +777,10 @@ export function createArdenCathedral(opts = {}) {
   const texBeam = makeBeamTexture();
   const texPatch = makePatchTexture();
   const texGlassPatch = makeStainedPatchTexture();
+  // v1.2 PR #990 동일 왕실 고급 문장 (512×768 RGBA · 알파 컷아웃) — 1회 생성 후 26기 깃발 전부 재사용
+  const texBanner = makeRoyalBannerTexture({ name: 'cathedral_banner_royal_heraldry', anisotropy: 8, indoor: true, scene: 'cathedral' });
   ownedTextures.push(texAshlar.map, texAshlar.bumpMap, texAshlar.roughnessMap, texTrim.map, texTrim.bumpMap, texTrim.roughnessMap,
-    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texOak.map, texOak.bumpMap, texOak.roughnessMap, texGlass, texFlame, texGlow, texBeam, texPatch, texGlassPatch);
+    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texOak.map, texOak.bumpMap, texOak.roughnessMap, texGlass, texFlame, texGlow, texBeam, texPatch, texGlassPatch, texBanner);
 
   const mats = {
     wall: new THREE.MeshStandardMaterial({ name: 'cathedral_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.34, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.34, side: THREE.DoubleSide }),
@@ -786,7 +799,9 @@ export function createArdenCathedral(opts = {}) {
     iron: new THREE.MeshStandardMaterial({ name: 'cathedral_iron', color: 0x2a2a2e, roughness: 0.58, metalness: 0.62, envMapIntensity: 0.55 }),
     wax: new THREE.MeshStandardMaterial({ name: 'cathedral_candle_wax', color: 0xf0e2c2, emissive: 0x6a4a1c, emissiveIntensity: 0.35, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.2 }),
     coal: new THREE.MeshStandardMaterial({ name: 'cathedral_coal', color: 0x331106, emissive: 0xff6a1c, emissiveIntensity: 1.5, roughness: 0.9, metalness: 0.0 }),
-    flame: new THREE.MeshBasicMaterial({ name: 'cathedral_flame', map: texFlame, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true })
+    flame: new THREE.MeshBasicMaterial({ name: 'cathedral_flame', map: texFlame, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true }),
+    // v1.2 왕실 고급 문장 깃발 — PR #990 텍스처 + 버텍스 셰이더 미세 실내 흔들림(amplitude 0.16 · speed 0.55 · 공유 1장 · 드로우콜 +1)
+    banner: applyRoyalBannerCloth(new THREE.MeshStandardMaterial({ name: 'cathedral_banner', map: texBanner, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.20, transparent: false, alphaTest: 0.45, side: THREE.DoubleSide, emissive: 0x0a1530, emissiveIntensity: 0.30 }), bannerWave, { amplitude: 0.16, speed: 0.55, cacheKey: 'indoor-v1' })
   };
 
   const B = new Batch('CathedralHall');
@@ -1292,18 +1307,70 @@ export function createArdenCathedral(opts = {}) {
   }
   addLectern(L.lectern.x, DAIS.topY, L.lectern.z);
 
+  /* ── 3.13b (v1.2 · 사용자 "실내도 깃발통일") 왕실 고급 문장 깃발 26기 — PR #990 동일 512×768 문장 (알현실 v3.7 통일)
+        천 8×9 세그먼트(144 tris · 2:3 문장 비율) + 정적 주름 + 셰이더 미세 공기 흔들림 · 금 크로스바 + 금 구슬 피니얼
+        뒷벽 제단 양옆 2 · 신랑 열주 10 · 측랑 외벽 필라스터 6 · 아케이드 스팬드럴(아치 위 네이브 면) 8 ── */
+  function addRoyalBanner(x, y, z, w, h, ry, o = {}) {
+    const bend = o.bend ?? 0.035;
+    const g = new THREE.PlaneGeometry(w, h, 8, 9);
+    const p = g.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const u = p.getX(i) / w + 0.5, v = p.getY(i) / h + 0.5;   // v: 0 아래 ~ 1 위 (상단 크로스바 고정)
+      p.setZ(i, Math.sin(v * Math.PI) * bend + Math.sin(u * Math.PI * 2) * 0.016 * (1 - v));
+    }
+    g.computeVertexNormals();
+    const M = trsM(x, y, z, 0, ry, 0);
+    B.push('banner', g, M);
+    // 황금 가로 크로스바 + 양끝 금 구슬 피니얼
+    const rodL = w + (o.rodPad ?? 0.34);
+    B.push('gold', boxG(rodL, 0.075, 0.075), M.clone().multiply(trsM(0, h / 2 + 0.045, 0)));
+    for (const s of [-1, 1]) B.push('gold', sphG(0.060, 6), M.clone().multiply(trsM(s * rodL / 2, h / 2 + 0.045, 0)));
+    stats.banners += 1;
+  }
+  // ① 뒷벽 제단 양옆 — 랜싯창(외곽 2.64) ↔ 구조 필레스터(4.99) 슬롯 · 장식 필레스터(±3.7) 앞 1.30×1.95
+  for (const sx of [-1, 1]) {
+    addRoyalBanner(sx * 3.62, 8.35, L.zBack + 0.42, 1.30, 1.95, 0, { bend: 0.030 });
+    stats.bannerBackWall += 1;
+  }
+  // ② 신랑 열주 5쌍 × 좌우 = 10기 — 기둥 네이브 쪽 면(중앙을 향함) · 촛대(4.55) 위 · 아바쿠스(8.41) 아래 1.10×1.65
+  for (const side of [-1, 1]) {
+    const ry = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    for (const z of L.colZ) {
+      addRoyalBanner(side * (L.naveHalf - 0.80), 6.90, z, 1.10, 1.65, ry, { bend: 0.028, rodPad: 0.30 });
+      stats.bannerColumns += 1;
+    }
+  }
+  // ③ 측랑 외벽 필라스터(z 9.5 · 2.5 · −4.5) 앞 3+3 = 6기 — 창(±0.86) 사이 · 1.70×2.55
+  for (const side of [-1, 1]) {
+    const ry = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    for (const pz of [9.5, 2.5, -4.5]) {
+      addRoyalBanner(side * (L.aisleOuterX - 0.40), 6.55, pz, 1.70, 2.55, ry, { bend: 0.034 });
+      stats.bannerAisle += 1;
+    }
+  }
+  // ④ 아케이드 스팬드럴 — 아치 정점(11.2·몰딩 11.37) 위 ↔ 볼트 시점(13.6) · 4베이 × 좌우 = 8기 · 1.20×1.80
+  for (const side of [-1, 1]) {
+    const ry = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+    for (const [za, zb] of L.archPairs) {
+      const zc = (za + zb) / 2;
+      addRoyalBanner(side * (L.wallIn - 0.10), 12.42, zc, 1.20, 1.80, ry, { bend: 0.022, rodPad: 0.30 });
+      stats.bannerSpandrels += 1;
+    }
+  }
+
   /* ── 3.14 정적 배치 머지 (재질별 1 드로우콜) ── */
   const hall = B.finalize(mats, {
     shadowKeys: {
       wall: { cast: true, receive: true }, vault: { cast: false, receive: true }, carved: { cast: true, receive: true }, gold: { cast: true, receive: true },
       iron: { cast: true, receive: true }, wood: { cast: true, receive: true }, glass: { cast: false, receive: false },
       glassGlow: { cast: false, receive: false }, sconceGlow: { cast: false, receive: false }, recess: { cast: false, receive: true }, inlay: { cast: false, receive: true },
-      wax: { cast: false, receive: true }, coal: { cast: false, receive: false }, flame: { cast: false, receive: false }
+      wax: { cast: false, receive: true }, coal: { cast: false, receive: false }, flame: { cast: false, receive: false },
+      banner: { cast: false, receive: false }
     }
   });
   group.add(hall);
   stats.tris += hall.userData.tris; Object.assign(stats.perKey, hall.userData.perKey);
-  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':flame') || o.name.endsWith(':glassGlow') || o.name.endsWith(':sconceGlow'))) o.renderOrder = 2; });
+  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':flame') || o.name.endsWith(':glassGlow') || o.name.endsWith(':sconceGlow') || o.name.endsWith(':banner'))) o.renderOrder = 2; });
 
   /* ── 3.15 광원 FX: 고창 햇살 빔 1메시 · 바닥 햇살 패치 1메시 · 스테인드글라스 컬러 빛 패치 1메시 ── */
   const shaftMat = new THREE.MeshBasicMaterial({ name: 'cathedral_shaft', map: texBeam, color: 0xfff3dc, transparent: true, opacity: 0.145, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
@@ -1773,6 +1840,7 @@ export function createArdenCathedral(opts = {}) {
     mats.flame.opacity = 0.90 + 0.07 * Math.sin(t * 11.0) + 0.03 * Math.sin(t * 17.3);
     for (const m of dyn.glowMats) if (m && m.opacity !== undefined) m.opacity = (m.userData ? m.userData.base : (m.userData = { base: m.opacity }).base) * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
     shaftMat.opacity = 0.15 + 0.02 * Math.sin(t * 0.55);
+    bannerWave.value = t;   // v1.2 왕실 깃발 미세 공기 흔들림
     if (dyn.dust) {
       const p = dyn.dust.geometry.attributes.position, base = dyn.dustBase;
       for (let i = 0; i < base.length; i++) {
@@ -1816,6 +1884,18 @@ export function createArdenCathedral(opts = {}) {
       tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
       pilasters: stats.pilasters, dadoPanels: stats.dadoPanels, sconceGlowPools: stats.sconceGlowPools, floorInlay: stats.floorInlay,
       glassHalo: stats.glassHalo, glassPatches: stats.glassPatches,
+      banners: stats.banners, bannerBackWall: stats.bannerBackWall, bannerColumns: stats.bannerColumns, bannerAisle: stats.bannerAisle, bannerSpandrels: stats.bannerSpandrels,
+      bannerHeraldry: {
+        source: 'PR #990 d73446c6', helper: 'arden_royal_heraldry@' + ROYAL_HERALDRY_VERSION,
+        texture: texBanner.name, w: texBanner.image ? texBanner.image.width : 0, h: texBanner.image ? texBanner.image.height : 0,
+        alphaCutout: !!mats.banner.alphaTest, alphaTest: mats.banner.alphaTest, anisotropy: texBanner.anisotropy,
+        material: mats.banner.name, materialType: mats.banner.type, emissive: mats.banner.emissiveIntensity,
+        shared: { materialCount: 1, textureCount: 1, drawCallsAdded: 1 },
+        banners: stats.banners,
+        panels: { backWall: stats.bannerBackWall, columns: stats.bannerColumns, aisleWalls: stats.bannerAisle, spandrels: stats.bannerSpandrels },
+        geometry: { clothSegX: 8, clothSegY: 9, clothTrisPerPanel: 144, aspect: '2:3', bannerTris: stats.perKey.banner || 0 },
+        indoor: { waveShader: typeof mats.banner.onBeforeCompile === 'function', cacheKey: mats.banner.customProgramCacheKey ? mats.banner.customProgramCacheKey() : '', uniform: 'uBannerTime', value: +bannerWave.value.toFixed(3), amplitude: 0.16, speed: 0.55, style: 'subtle-indoor-air-drift' }
+      },
       ground: getGroundContact(), heights: getObjectHeights(),
       ashlarMeanRGB: texAshlar.meanRGB, floorMeanRGB: texFloor.meanRGB, oakMeanRGB: texOak.meanRGB,
       texMetrics: {

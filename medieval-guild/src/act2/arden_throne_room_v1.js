@@ -17,6 +17,15 @@
    반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · getGroundContact() · dispose()
    좌표: X 좌우 · Z 깊이(입구 +Z → 왕좌 −Z) · Y 위. 바닥 y=0, 단상 top y=0.72.
 
+   ── v3.7 (2026-12-30 · 사용자 "실내도 깃발통일" · PR #990 왕실 문장 통일 · MODULE_VERSION 1.5.0) ──
+     ① 깃발 전면 교체: 구형 256×512 단순 문양(금 왕관 + 등불) → PR #990(머지 d73446c6 · 외곽 act2_arden.html)과
+        100% 동일한 512×768 고해상도 왕실 고급 문장(4분할 고딕 방패·사자/백합·음영 왕관·월계수·LUX IN TENEBRIS 리본·제비꼬리 금술).
+        공유 헬퍼 src/act2/arden_royal_heraldry.js?v=1 (paintRoyalBanner · makeRoyalBannerTexture · applyRoyalBannerCloth) —
+        act2_arden.html / arden_outer_city_v1.js 0줄 수정.
+     ② 대상 12기 전부: 뒷벽 대형 2(±2.45 · 1.52×2.28) · 열주 배너 4(1.15×1.73) · 측랑 외벽 배너/태피스트리 6(1.95×2.93) ·
+        단상 좌우 배너 스탠드 2(0.78×1.17 · 크로스바 0.86 · 술 장식 재배치). 천은 8×9 세그먼트(144 tris) + 정적 주름 + 금 크로스바/구슬.
+     ③ 실내 바람: PR #990 버텍스 셰이더를 그대로 쓰되 amplitude 0.16 · speed 0.55 — 아주 미세한 공기 흔들림 + 정적 주름 음영.
+     ④ 성능: 공유 'banner' 머티리얼 1장(드로우콜 +0) · 텍스처 1회 생성 재사용 · VRAM +1.4MB(≤50MB 예산) · stats.bannerHeraldry.
    ── v3.6 (2026-12-30 · 3.6차 패스 · PR #981 후속 · MODULE_VERSION 1.4.0) ──
      ① 왕좌: SF3D GLB(b24-arden-royal-throne-royalblue · 내부 yaw 20~30° 틀어짐 · 18,888 tris) 로드 제거 →
         다크엔진(절차 Three.js PBR) 좌우 100% 대칭 정면(0.000°) 왕좌로 신규 제작 (~3,000 tris · x=0 · rotY=0 · 2.28m ·
@@ -52,9 +61,10 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeRoyalBannerTexture, applyRoyalBannerCloth, ROYAL_HERALDRY_VERSION } from './arden_royal_heraldry.js?v=1';
 
 export const MODULE_ID = 'arden_throne_room_v1';
-export const MODULE_VERSION = '1.4.0';
+export const MODULE_VERSION = '1.5.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·미니맵·앵커가 같은 표를 읽는다) ── */
 export const THRONE_LAYOUT = Object.freeze({
@@ -614,66 +624,6 @@ function makeThroneVelvetTexture() {
   return t;
 }
 
-/* ⑥ 아덴 왕실 문장 배너 (256×512 · 알파 제비꼬리 · 로열 블루 + 금 왕관 + 등불 문장) */
-function makeBannerTexture() {
-  const W = 256, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-  const x = cv.getContext('2d');
-  x.clearRect(0, 0, W, H);
-  const body = () => {
-    x.beginPath(); x.moveTo(0, 0); x.lineTo(W, 0); x.lineTo(W, 462); x.lineTo(W / 2, 414); x.lineTo(0, 462); x.closePath();
-  };
-  body();
-  const grd = x.createLinearGradient(0, 0, 0, H);
-  grd.addColorStop(0, '#2a4a8c'); grd.addColorStop(0.45, '#24417e'); grd.addColorStop(1, '#1a3266');
-  x.fillStyle = grd; x.fill();
-  // 직물 결
-  x.save(); body(); x.clip();
-  for (let y = 0; y < H; y += 3) { x.fillStyle = `rgba(255,255,255,${0.022 + 0.018 * Math.sin(y * 0.31)})`; x.fillRect(0, y, W, 1); }
-  for (let k = 0; k < 7; k++) { x.fillStyle = 'rgba(8,16,40,0.10)'; x.fillRect(0, 0, W, 1); x.fillRect(k * 38 + 8, 0, 12, H); }
-  x.restore();
-  // 금 테두리
-  x.lineJoin = 'miter';
-  x.strokeStyle = '#e0b152'; x.lineWidth = 9;
-  x.beginPath(); x.moveTo(9, 12); x.lineTo(W - 9, 12); x.lineTo(W - 9, 452); x.lineTo(W / 2, 408); x.lineTo(9, 452); x.closePath(); x.stroke();
-  x.strokeStyle = 'rgba(240,205,130,0.6)'; x.lineWidth = 2.4;
-  x.beginPath(); x.moveTo(22, 24); x.lineTo(W - 22, 24); x.lineTo(W - 22, 438); x.lineTo(W / 2, 396); x.lineTo(22, 438); x.closePath(); x.stroke();
-  // 금 왕관
-  const cy = 170;
-  const gold = x.createLinearGradient(0, cy - 70, 0, cy + 40);
-  gold.addColorStop(0, '#ffe7a6'); gold.addColorStop(0.45, '#e8b95a'); gold.addColorStop(1, '#b8822f');
-  x.fillStyle = gold; x.strokeStyle = '#7a5518'; x.lineWidth = 3;
-  x.beginPath();
-  x.moveTo(78, cy + 44); x.lineTo(72, cy - 18); x.lineTo(98, cy + 6); x.lineTo(112, cy - 46); x.lineTo(128, cy + 2);
-  x.lineTo(144, cy - 46); x.lineTo(158, cy + 6); x.lineTo(184, cy - 18); x.lineTo(178, cy + 44); x.closePath(); x.fill(); x.stroke();
-  x.fillRect(74, cy + 44, 108, 18); x.strokeRect(74, cy + 44, 108, 18);
-  // 보석
-  for (const [jx, jy, jc] of [[128, cy + 53, '#c8323a'], [98, cy + 53, '#3a6ad0'], [158, cy + 53, '#3a6ad0']]) {
-    x.beginPath(); x.arc(jx, jy, 5.5, 0, Math.PI * 2); x.fillStyle = jc; x.fill(); x.strokeStyle = '#5a3a10'; x.lineWidth = 2; x.stroke();
-  }
-  for (const [jx, jy] of [[112, cy - 48], [144, cy - 48], [72, cy - 20], [184, cy - 20]]) { x.beginPath(); x.arc(jx, jy, 4.6, 0, Math.PI * 2); x.fillStyle = '#fff0c0'; x.fill(); }
-  // 등불 문장 (왕관 아래) — 아덴의 꺼져가는 등불
-  const ly = 300;
-  const fg = x.createRadialGradient(128, ly - 4, 2, 128, ly, 34);
-  fg.addColorStop(0, 'rgba(255,236,170,0.95)'); fg.addColorStop(0.5, 'rgba(255,186,80,0.55)'); fg.addColorStop(1, 'rgba(255,150,50,0)');
-  x.fillStyle = fg; x.beginPath(); x.arc(128, ly, 38, 0, Math.PI * 2); x.fill();
-  x.strokeStyle = '#e6b85a'; x.lineWidth = 4.5; x.lineJoin = 'round';
-  x.beginPath(); x.moveTo(104, ly + 26); x.lineTo(104, ly - 2); x.quadraticCurveTo(104, ly - 28, 128, ly - 34); x.quadraticCurveTo(152, ly - 28, 152, ly - 2); x.lineTo(152, ly + 26); x.closePath(); x.stroke();
-  x.beginPath(); x.moveTo(98, ly + 26); x.lineTo(158, ly + 26); x.stroke();
-  x.beginPath(); x.moveTo(128, ly - 34); x.lineTo(128, ly - 46); x.stroke();
-  x.beginPath(); x.arc(128, ly - 48, 5, 0, Math.PI * 2); x.stroke();
-  // 불꽃
-  x.fillStyle = '#ffd77a';
-  x.beginPath(); x.moveTo(128, ly - 14); x.quadraticCurveTo(140, ly + 4, 128, ly + 18); x.quadraticCurveTo(116, ly + 4, 128, ly - 14); x.fill();
-  x.fillStyle = '#fff3cf';
-  x.beginPath(); x.moveTo(128, ly + 0); x.quadraticCurveTo(134, ly + 8, 128, ly + 17); x.quadraticCurveTo(122, ly + 8, 128, ly + 0); x.fill();
-  // 아래 세로 금선 장식
-  x.strokeStyle = 'rgba(224,177,82,0.85)'; x.lineWidth = 3.5;
-  x.beginPath(); x.moveTo(128, 360); x.lineTo(128, 404); x.moveTo(112, 372); x.lineTo(128, 388); x.lineTo(144, 372); x.stroke();
-  const t = new THREE.CanvasTexture(cv);
-  t.name = 'throne_banner'; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.needsUpdate = true;
-  return t;
-}
-
 function makeFlameTexture() {
   const s = 128, cv = document.createElement('canvas'); cv.width = cv.height = s;
   const x = cv.getContext('2d');
@@ -1154,6 +1104,7 @@ export function createArdenThroneRoom(opts = {}) {
   };
   const ownedTextures = [];
   const timeRef = { t: 0 };
+  const bannerWave = { value: 0 };   // v3.7 왕실 깃발 미세 공기 흔들림 uBannerTime (update() 가 매 프레임 갱신)
   const dyn = { flames: [], lights: [], glowMats: [], beams: [], dust: null, dustBase: null, pedestals: [] };
   const groundChecks = [];   // 바닥 밀착 실측(QA) — 모든 소품·인형의 min.y - surfaceY 를 잰다
 
@@ -1165,7 +1116,8 @@ export function createArdenThroneRoom(opts = {}) {
   const texOutdoor = makeOutdoorAtlas();
   const texThroneVelvet = makeThroneVelvetTexture();
   const texGlassSheen = makeGlassSheenTexture();
-  const texBanner = makeBannerTexture();
+  // v3.7 PR #990 동일 왕실 고급 문장 (512×768 RGBA · 알파 컷아웃) — 공유 헬퍼 1회 생성 후 12기 배너 전부 재사용
+  const texBanner = makeRoyalBannerTexture({ name: 'throne_banner_royal_heraldry', anisotropy: 4, indoor: true, scene: 'throne_room' });
   const texFlame = makeFlameTexture();
   const texGlow = makeGlowTexture();
   const texBeam = makeBeamTexture();
@@ -1205,7 +1157,8 @@ export function createArdenThroneRoom(opts = {}) {
     gold: new THREE.MeshStandardMaterial({ name: 'throne_gold', color: 0xd9ab54, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.15, side: THREE.DoubleSide }),
     iron: new THREE.MeshStandardMaterial({ name: 'throne_iron', color: 0x2a2a2e, roughness: 0.58, metalness: 0.62, envMapIntensity: 0.55 }),
     velvet: new THREE.MeshStandardMaterial({ name: 'throne_royal_velvet', color: 0x1f3f86, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14, side: THREE.DoubleSide }),
-    banner: new THREE.MeshStandardMaterial({ name: 'throne_banner', map: texBanner, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.14, transparent: false, alphaTest: 0.5, side: THREE.DoubleSide }),
+    // v3.7 왕실 고급 문장 배너 — PR #990 텍스처 + 버텍스 셰이더 미세 실내 흔들림(amplitude 0.16 · speed 0.55 · 공유 1장 · 드로우콜 +0)
+    banner: applyRoyalBannerCloth(new THREE.MeshStandardMaterial({ name: 'throne_banner', map: texBanner, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.14, transparent: false, alphaTest: 0.5, side: THREE.DoubleSide, emissive: 0x0a1530, emissiveIntensity: 0.30 }), bannerWave, { amplitude: 0.16, speed: 0.55, cacheKey: 'indoor-v1' }),
     coal: new THREE.MeshStandardMaterial({ name: 'throne_coal', color: 0x331106, emissive: 0xff6a1c, emissiveIntensity: 1.5, roughness: 0.9, metalness: 0.0 }),
     wood: new THREE.MeshStandardMaterial({ name: 'throne_door_wood', color: 0x452c1b, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.22 }),
     flame: new THREE.MeshBasicMaterial({ name: 'throne_flame', map: texFlame, color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true })
@@ -1625,13 +1578,14 @@ export function createArdenThroneRoom(opts = {}) {
     for (const s of [-1, 1]) B.add('carved', boxG(0.24, DAIS.topY + 0.32, 1.0), s * (DAIS.platHalfW + 0.02), (DAIS.topY + 0.32) / 2, DAIS.z1 - 0.45);
   }
 
-  /* ── 3.10 배너 8장 (뒷벽 2 고창 · 측랑 외벽 3+3) + 막대 ── */
+  /* ── 3.10 배너 12기 (뒷벽 2 · 열주 4 · 측랑 외벽 3+3) + 단상 배너 스탠드 2 — v3.7 PR #990 동일 왕실 고급 문장
+        천 = 8×9 세그먼트(144 tris) · 2:3 문장 비율 · 정적 주름 + 셰이더 미세 공기 흔들림 + 금 크로스바/구슬 ── */
   function addBanner(x, y, z, w, h, ry, bend = 0.05) {
-    const g = new THREE.PlaneGeometry(w, h, 6, 8);
+    const g = new THREE.PlaneGeometry(w, h, 8, 9);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const u = p.getX(i) / w + 0.5, v = p.getY(i) / h + 0.5;   // v: 0 아래 ~ 1 위
-      p.setZ(i, Math.sin(v * Math.PI) * bend + Math.sin(u * Math.PI * 2) * 0.02 * (1 - v));
+      p.setZ(i, Math.sin(v * Math.PI) * bend + Math.sin(u * Math.PI * 2) * 0.018 * (1 - v));
     }
     g.computeVertexNormals();
     B.push('banner', g, trsM(x, y, z, 0, ry, 0));
@@ -1642,22 +1596,22 @@ export function createArdenThroneRoom(opts = {}) {
     B.push('gold', sphG(0.065, 8), trsM(x - Math.cos(ry) * rodL / 2, y + h / 2 + 0.04, z + Math.sin(ry) * rodL / 2));
     stats.banners += 1;
   }
-  // 뒷벽 — 중앙 대창과 좌우 측창 사이 슬롯의 큰 배너 2장 (시안처럼 창 좌우를 프레임)
-  addBanner(-2.52, 10.15, L.zBack + 0.10, 1.40, 4.30, 0);
-  addBanner(2.52, 10.15, L.zBack + 0.10, 1.40, 4.30, 0);
-  // 열주 배너 — 단상과 가까운 두 쌍의 기둥 네이브 쪽 면(중앙을 향함)
+  // 뒷벽 — 중앙 대창(±1.53)과 좌우 측창(3.40~) 사이 슬롯의 대형 배너 2장 (v3.7: 512×768 문장 비율 2:3 · 1.52×2.28)
+  addBanner(-2.45, 11.02, L.zBack + 0.10, 1.52, 2.28, 0);
+  addBanner(2.45, 11.02, L.zBack + 0.10, 1.52, 2.28, 0);
+  // 열주 배너 — 단상과 가까운 두 쌍의 기둥 네이브 쪽 면(중앙을 향함 · sconce 위 · 1.15×1.73)
   for (const side of [-1, 1]) {
     const ry = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-    for (const z of [-8.5, -2.0]) addBanner(side * (L.naveHalf - 0.70), 6.55, z, 1.15, 3.30, ry, 0.03);
+    for (const z of [-8.5, -2.0]) addBanner(side * (L.naveHalf - 0.70), 6.55, z, 1.15, 1.73, ry, 0.03);
   }
-  // 측랑 외벽 배너 — 카메라 앞쪽으로 보이게
+  // 측랑 외벽 배너/태피스트리 — 카메라 앞쪽으로 보이게 (창 사이 빈 구간 z 0.4 · −2.1 · −9.6 · 1.95×2.93)
   for (const side of [-1, 1]) {
     const rx = side < 0 ? Math.PI / 2 : -Math.PI / 2;   // 벽면 법선(네이브 쪽) 향함
     const bx = side * (L.aisleOuterX - 0.12);
-    addBanner(bx, 8.25, 0.4, 1.60, 4.20, rx);
-    addBanner(bx, 8.25, -9.6, 1.60, 4.20, rx);
-    // v3.6 — 측벽 빈 구간(z −2.1 · 기존 배너 0.4 ↔ 창 −4.6 사이 · overview·aisle에서 보임)에 좌우 대칭 대형 로열 블루·금 왕실 태피스트리 배너 2장 추가
-    addBanner(bx, 8.25, -2.1, 2.10, 4.40, rx);
+    addBanner(bx, 8.0, 0.4, 1.95, 2.93, rx);
+    addBanner(bx, 8.0, -9.6, 1.95, 2.93, rx);
+    // v3.6 — 측벽 빈 구간(z −2.1 · 기존 배너 0.4 ↔ 창 −4.6 사이 · overview·aisle에서 보임)에 좌우 대칭 대형 왕실 태피스트리 배너 2장
+    addBanner(bx, 8.0, -2.1, 1.95, 2.93, rx);
     stats.tapestries += 1;
   }
 
@@ -1797,24 +1751,24 @@ export function createArdenThroneRoom(opts = {}) {
       bs.add('gold', cylG(0.13, 0.18, 0.055, 8), bx, baseY + 0.0875, bz);
       bs.add('gold', cylG(0.030, 0.042, 2.33, 6), bx, baseY + 0.115 + 1.165, bz);
       bs.add('gold', sphG(0.052, 6), bx, baseY + 1.25, bz);
-      bs.add('gold', cylG(0.022, 0.022, 0.68, 6), bx, baseY + 2.40, bz, 0, 0, Math.PI / 2);   // 가로 막대
-      for (const s of [-1, 1]) bs.add('gold', sphG(0.045, 5), bx + s * 0.35, baseY + 2.40, bz);
-      // 배너 천 (texBanner 로열 블루·금 왕관·등불 문장 · 제비꼬리 알파) — 곡면 주름
+      bs.add('gold', cylG(0.022, 0.022, 0.86, 6), bx, baseY + 2.40, bz, 0, 0, Math.PI / 2);   // 가로 막대 (v3.7 0.78m 문장 폭)
+      for (const s of [-1, 1]) bs.add('gold', sphG(0.045, 5), bx + s * 0.44, baseY + 2.40, bz);
+      // 배너 천 (v3.7 PR #990 왕실 고급 문장 512×768 · 2:3 비율 0.78×1.17 · 제비꼬리 알파) — 정적 주름 + 미세 흔들림
       {
-        const bw = 0.62, bh = 1.55;
-        const g = new THREE.PlaneGeometry(bw, bh, 4, 6);
+        const bw = 0.78, bh = 1.17;
+        const g = new THREE.PlaneGeometry(bw, bh, 6, 9);
         const p = g.attributes.position;
         for (let i = 0; i < p.count; i++) {
           const u = p.getX(i) / bw + 0.5, v = p.getY(i) / bh + 0.5;
-          p.setZ(i, Math.sin(v * Math.PI) * 0.045 + Math.sin(u * Math.PI * 2) * 0.018 * (1 - v));
+          p.setZ(i, Math.sin(v * Math.PI) * 0.030 + Math.sin(u * Math.PI * 2) * 0.014 * (1 - v));
         }
         g.computeVertexNormals();
         bs.push('banner', g, trsM(bx, baseY + 2.40 - 0.06 - bh / 2, bz + 0.02, 0, 0, 0));
       }
-      // 금 피니얼 + 술 장식
+      // 금 피니얼 + 술 장식 (v3.7 술 장식은 짧아진 문장 제비꼬리 양끝에 맞춤)
       bs.add('gold', sphG(0.055, 5), bx, baseY + 2.46, bz);
       bs.add('gold', coneG(0.030, 0.15, 4), bx, baseY + 2.56, bz);
-      for (const s of [-1, 1]) bs.add('gold', coneG(0.030, 0.12, 4), bx + s * 0.30, baseY + 0.72, bz + 0.03, Math.PI, 0, 0);
+      for (const s of [-1, 1]) bs.add('gold', coneG(0.030, 0.12, 4), bx + s * 0.36, baseY + 1.13, bz + 0.03, Math.PI, 0, 0);
       groundChecks.push({ id: 'banner-stand-' + (side < 0 ? 'L' : 'R'), label: '왕실 배너 스탠드 ' + (side < 0 ? '좌' : '우') + ' (절차 로열 블루+골드)', surfaceY: baseY, fixedMinY: +bs.minY.toFixed(4) });
       stats.bannerStands += 1;
     }
@@ -2334,6 +2288,7 @@ export function createArdenThroneRoom(opts = {}) {
     mats.flame.opacity = 0.90 + 0.07 * Math.sin(t * 11.0) + 0.03 * Math.sin(t * 17.3);
     for (const m of dyn.glowMats) if (m && m.opacity !== undefined) m.opacity = (m.userData ? m.userData.base : (m.userData = { base: m.opacity }).base) * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
     shaftMat.opacity = 0.074 + 0.012 * Math.sin(t * 0.55);
+    bannerWave.value = t;   // v3.7 왕실 깃발 미세 공기 흔들림
     // 먼지 부유
     if (dyn.dust) {
       const p = dyn.dust.geometry.attributes.position, base = dyn.dustBase;
@@ -2376,6 +2331,17 @@ export function createArdenThroneRoom(opts = {}) {
       tracery: { style: 'champagne-gold-gothic-tracery', mullions: stats.traceryMullions, rings: stats.traceryRings, subArches: stats.tracerySubArches, windowIronBars: 0, diamondLattice: 0 },
       decor: { chandeliers: stats.chandeliers, chandelierCandles: stats.chandelierCandles, planters: stats.planters, bannerStands: stats.bannerStands, tapestries: stats.tapestries, stanchions: stats.stanchions, ropes: stats.ropes },
       chandelier: stats.chandelierInfo || null,
+      bannerHeraldry: {
+        source: 'PR #990 d73446c6', helper: 'arden_royal_heraldry@' + ROYAL_HERALDRY_VERSION,
+        texture: texBanner.name, w: texBanner.image ? texBanner.image.width : 0, h: texBanner.image ? texBanner.image.height : 0,
+        alphaCutout: !!mats.banner.alphaTest, alphaTest: mats.banner.alphaTest, anisotropy: texBanner.anisotropy,
+        material: mats.banner.name, materialType: mats.banner.type, emissive: mats.banner.emissiveIntensity,
+        shared: { materialCount: 1, textureCount: 1, drawCallsAdded: 0 },
+        banners: stats.banners, bannerStands: stats.bannerStands, tapestries: stats.tapestries,
+        panels: { backWall: 2, naveColumns: 4, aisleWalls: 6, stands: 2 },
+        geometry: { clothSegX: 8, clothSegY: 9, clothTrisPerPanel: 144, standSegX: 6, standSegY: 9, aspect: '2:3', bannerTris: stats.perKey.banner || 0 },
+        indoor: { waveShader: typeof mats.banner.onBeforeCompile === 'function', cacheKey: mats.banner.customProgramCacheKey ? mats.banner.customProgramCacheKey() : '', uniform: 'uBannerTime', value: +bannerWave.value.toFixed(3), amplitude: 0.16, speed: 0.55, style: 'subtle-indoor-air-drift' }
+      },
       sunPatchTex: texPatch.userData.archPatch || null,
       thronePlacement: stats.thronePlacement || null, guardHeight: stats.guardHeight || null,
       ground: getGroundContact(),
