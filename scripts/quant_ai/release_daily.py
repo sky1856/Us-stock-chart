@@ -74,7 +74,7 @@ def collect_prices(symbols: list[str], calendar, session, start: str) -> pd.Data
 
 
 def check_quotes(prices: pd.DataFrame, calendar, session, eligible: set[str]) -> tuple[set[str], pd.DatetimeIndex]:
-    sessions = calendar.sessions_window(session, -(WARMUP_SESSIONS - 1))
+    sessions = calendar.sessions_window(session, -WARMUP_SESSIONS)
     day = pd.Timestamp(session)
     latest = set(prices.loc[prices["date"] == day, "ticker"])
     major = set(C.BENCHMARKS + C.SECTOR_ETFS + ["^VIX"])

@@ -70,7 +70,8 @@ class ReleaseTest(unittest.TestCase):
 
     def test_daily_quote_coverage_checks_the_actual_calendar(self):
         end = self.calendar.date_to_session("2026-12-29")
-        dates = self.calendar.sessions_window(end, -256)
+        dates = self.calendar.sessions_window(end, -release_daily.WARMUP_SESSIONS)
+        self.assertEqual(len(dates), 257)
         stocks = {f"U{i}" for i in range(40)}
         essential = set(release_daily.C.BENCHMARKS + release_daily.C.SECTOR_ETFS + ["^VIX"])
         last = pd.DataFrame({"ticker": sorted(stocks | essential), "date": end})
@@ -105,7 +106,7 @@ class ReleaseTest(unittest.TestCase):
             release_backtest.review_predictions(pred, symbols, days)
 
     def test_vcp_helper_uses_existing_engine(self):
-        dates = self.calendar.sessions_window("2026-12-29", -256)
+        dates = self.calendar.sessions_window("2026-12-29", -release_daily.WARMUP_SESSIONS)
         close = np.linspace(100, 195, len(dates))
         close[-21:-1] = [201, 197, 186, 182, 183, 188, 189, 193, 194, 194,
                          194, 195, 195, 196, 196, 196, 197, 197, 197, 198]
