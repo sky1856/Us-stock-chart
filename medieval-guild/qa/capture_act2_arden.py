@@ -307,12 +307,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.4.1',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.5.0',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.4.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.5.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -411,6 +411,36 @@ def run_qa(pw, base, out):
     if moved:
         goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
         pg.evaluate("() => window.__ARDEN_LOOK__(0, 0.52, 13.5)")
+
+    # ── 3.5.0 @MUSE Batch 30 수목·정원·조경 교체 (절차 각진 나무 0기 → SF3D .glb 10종 InstancedMesh) ──
+    b30 = (st.get('stage4') or {}).get('batch30') or {}
+    b30t = b30.get('byType') or {}
+    check('3.5.0 Batch 30 GLB 10종 로드 — royal-oak·cypress·pine·courtyard-shrub·flower-planter·garden-bench·trimmed-hedge·stone-arch-trellis·angel-statue·wooden-fence-gate',
+          b30.get('glbLoaded') == 10 and len(b30.get('glbFailed') or []) == 0
+          and set(b30.get('glbKeys') or []) == {'oak', 'pine', 'cypress', 'shrub', 'planter', 'bench', 'hedge', 'trellis', 'statue', 'fence'},
+          f"loaded {b30.get('glbLoaded')} failed {b30.get('glbFailed')} keys {b30.get('glbKeys')}")
+    check('3.5.0 각진 저폴리 나무·덤불(icosahedron·cone) 0기 — 절차 수목 인스턴스 전면 철거 · SF3D .glb InstancedMesh 10콜 교체 (48기 · 29,070 tris)',
+          b30.get('legacyAngularTrees') == 0 and b30.get('instances') == 48 and b30.get('tris') == 29070
+          and (st.get('trees') or {}).get('angularLegacy') == 0
+          and all(k in b30t for k in ('oak', 'pine', 'cypress', 'shrub', 'planter', 'bench', 'hedge', 'trellis', 'statue', 'fence')),
+          f"legacy {b30.get('legacyAngularTrees')} inst {b30.get('instances')} tris {b30.get('tris')} byType {b30t}")
+    check('3.5.0 수목 35기 — oak 8 · pine 11 · cypress 7 · shrub 9 (외곽 숲·바비칸 진입로·츠빙거 회랑·성안 중정·광장 북 모서리) · 정원 소품 13기 (planter 4 · bench 3 · hedge 2 · trellis 1 · statue 1 · fence 2)',
+          b30t.get('oak') == 8 and b30t.get('pine') == 11 and b30t.get('cypress') == 7 and b30t.get('shrub') == 9
+          and b30t.get('planter') == 4 and b30t.get('bench') == 3 and b30t.get('hedge') == 2 and b30t.get('trellis') == 1
+          and b30t.get('statue') == 1 and b30t.get('fence') == 2
+          and (b30.get('tree') or {}).get('count') == 35 and (b30.get('decor') or {}).get('count') == 13,
+          f"byType {b30t} tree {b30.get('tree')} decor {b30.get('decor')}")
+    check('3.5.0 bottom-center 정규화(normalizeProp 오프셋 반환) · 전 인스턴스 바닥 밀착 0.000m',
+          b30.get('bottomGapM') == 0 and all(isinstance(v, list) and len(v) == 3 for v in (b30.get('heights') or {}).values())
+          and len(b30.get('heights') or {}) == 10,
+          f"bottomGap {b30.get('bottomGapM')}m heights {b30.get('heights')}")
+    check('3.5.0 충돌 · NPC · 문 겹침 0 — 정원 소품 최소 여유 0.65m · 수목 최소 여유 0.51m (충돌원·박스·OBB·가옥 처마 전수)',
+          (b30.get('decor') or {}).get('minGapM', -1) >= 0.50 and (b30.get('tree') or {}).get('minGapM', -1) >= 0.45,
+          f"decor min {((b30.get('decor') or {}).get('minGapM'))}m {((b30.get('decor') or {}).get('worst'))} · tree min {((b30.get('tree') or {}).get('minGapM'))}m {((b30.get('tree') or {}).get('worst'))}")
+    check('3.5.0 성능 예산 유지 — 드로우콜 150↓ · 삼각형 400k↓ · 텍스처 VRAM 60MB↓ (Batch 30 이전 53MB → 58.2MB · 3.4.1 삼각형 384,680 → 3.5.0 395,870)',
+          st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60
+          and st['perf']['textureVram']['mb'] <= 58.5 and st.get('version') == '3.5.0',
+          f"calls {st['render']['calls']} tris {st['render']['triangles']} tex {st['perf']['textureVram']['mb']}MB v{st.get('version')}")
 
     # ── 3.4.0 성벽 순찰로(allure) 석재 계단 4곳 (외성 2 · 내성 2) ──
     s34 = st.get('stage34') or {}
