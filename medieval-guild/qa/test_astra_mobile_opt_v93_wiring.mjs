@@ -1081,6 +1081,55 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     ${functions}
     return {enqueue:prewarmEnqueue,frame(){${frameSource}},pending:()=>prewarmV93Jobs.length};
   `);
+  // The scheduler can delete a pump even if the acknowledgement is lost.
+  for (const scenario of ['adapter-throw', 'scheduler-throw', 'reuse-throw', 'reuse-false', 'reuse-true']) {
+    const scheduler = createFrameWorkScheduler({ now: () => 0, maxJobs: 2 });
+    const queue = createShaderPrewarm(THREE, { compile() {} });
+    let budget;
+    let injected = false;
+    let replacement = null;
+    let replacementRuns = 0;
+    function afterForget(id, removed) {
+      if (!removed || injected) return removed;
+      injected = true;
+      if (scenario.startsWith('reuse')) {
+        replacement = budget.submitSlice(id, () => {
+          replacementRuns += 1;
+          return { done: true };
+        }, { estimateMs: 0.1 });
+      }
+      if (scenario.endsWith('throw')) throw Error('forget acknowledgement lost');
+      return scenario.endsWith('true');
+    }
+    const wrappedScheduler = scenario === 'adapter-throw' ? scheduler : {
+      ...scheduler, forget(id) { return afterForget(id, scheduler.forget(id)); },
+    };
+    budget = createAstraFrameBudgetAdapter(wrappedScheduler, {});
+    const frameBudget = scenario === 'adapter-throw' ? {
+      ...budget, forget(id) { return afterForget(id, budget.forget(id)); },
+    } : budget;
+    const bridge = bindFrame({ prewarm: queue }, { frameBudget, scheduler: wrappedScheduler });
+    const material = new THREE.MeshBasicMaterial();
+    const receipt = bridge.enqueue('ack-loss', material);
+    bridge.frame();
+    const firstPending = bridge.pending();
+    for (let frame = 0; frame < 10; frame++) bridge.frame();
+    const state = budget.inspect();
+    const expectedJobs = scenario.startsWith('reuse') ? 1 : 0;
+    console.log('forget response', scenario, firstPending, bridge.pending(), state.scheduler.jobs.length, state.jobs.length, replacementRuns);
+    check('retirement reconciled ' + scenario, injected && firstPending === 0 && bridge.pending() === 0);
+    check('adapter and scheduler agree ' + scenario, state.scheduler.jobs.length === expectedJobs && state.jobs.length === expectedJobs);
+    check('material receipt preserved ' + scenario, receipt.verify?.() === 'done' && queue.remaining() === 0);
+    if (expectedJobs) {
+      check('new generation executed ' + scenario, replacement?.ok && replacementRuns === 1 &&
+        state.scheduler.jobs[0]?.id === replacement.id && state.scheduler.jobs[0]?.state === 'done' &&
+        state.jobs[0]?.kind === 'slice');
+    }
+    material.dispose();
+    queue.dispose();
+    budget.dispose();
+    scheduler.close();
+  }
   {
     let fail=true, failedJobs=0;
     const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:2});

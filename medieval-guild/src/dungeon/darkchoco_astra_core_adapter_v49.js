@@ -52,6 +52,7 @@
 //    · submitPrewarm(prewarm, { id?, priority?, estimateMs?, deps? }) — prewarm.tickFrame() 1회/프레임.
 //        · 프리워밍 오류(getStats().errors 증가)는 잡 실패로 전파 → 의존 잡들은 #507 이 blocked 처리.
 //        · queues 완료(complete)일 때만 done:true.  dispose 된 프리워머는 실패 처리.
+//        · 지원 스케줄러에서는 수락 응답의 isRetired()로 해당 등록 건의 슬롯 반환 여부를 조회할 수 있다.
 //    · submitSlice(id, run, { estimateMs?, priority?, deps? }) — 스케줄러 run 계약({done, nextEstimateMs?}) 그대로.
 //    · submitStep(id, fn, { estimateMs?, priority?, deps? }) — 한 조각씩 실행하는 백그라운드 작업 편의 래퍼
 //        (fn(info) 가 true 반환 시 완료, {done} 객체 반환도 허용).
@@ -828,8 +829,24 @@ export function createAstraFrameBudgetAdapter(scheduler, opts) {
     return readIntRange(x, [-100, 100], 'priority', label);
   }
   function recordSubmit(res, rec) {
-    if (res && res.ok) { tracked.set(rec.id, rec); submitted += 1; return Object.freeze({ ok: true, id: rec.id, kind: rec.kind, estimateMs: rec.estimateMs, priority: rec.priority, deps: Object.freeze(rec.deps.slice()) }); }
-    return Object.freeze({ ok: false, id: rec.id, reason: res && res.reason ? res.reason : 'rejected' });
+    if (!res || !res.ok) return Object.freeze({ ok: false, id: rec.id, reason: res && res.reason ? res.reason : 'rejected' });
+    tracked.set(rec.id, rec);
+    submitted += 1;
+    const receipt = { ok: true, id: rec.id, kind: rec.kind, estimateMs: rec.estimateMs, priority: rec.priority, deps: Object.freeze(rec.deps.slice()) };
+    if (rec.kind === 'prewarm' && typeof scheduler.jobGeneration === 'function') {
+      let generation;
+      try { generation = scheduler.jobGeneration(rec.id); } catch (e) { /* preserve the accepted receipt */ }
+      if (Number.isSafeInteger(generation)) {
+        receipt.isRetired = () => {
+          const current = scheduler.jobGeneration(rec.id);
+          if (current === generation) return false;
+          if (current !== null && !Number.isSafeInteger(current)) throw new Error('scheduler generation unavailable');
+          if (tracked.get(rec.id) === rec) tracked.delete(rec.id);
+          return true;
+        };
+      }
+    }
+    return Object.freeze(receipt);
   }
 
   /** 백그라운드 작업 조각 — 스케줄러 run 계약({done, nextEstimateMs?}) 그대로 등록. */
@@ -935,8 +952,9 @@ export function createAstraFrameBudgetAdapter(scheduler, opts) {
   function forget(id) {
     if (state.disposed) return DISPOSED_RESULT;
     const rid = resolveId(id);
+    const rec = tracked.get(rid);
     const ok = scheduler.forget(rid);
-    if (ok) tracked.delete(rid);
+    if (ok && tracked.get(rid) === rec) tracked.delete(rid);
     return ok;
   }
   function pending() {
