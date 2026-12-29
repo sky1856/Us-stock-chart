@@ -544,7 +544,7 @@ body.a1-chief-cine #a1CamToggle{opacity:0;pointer-events:none;}
 #a1OrderPop .a1-item-card{max-width:min(560px,92vw);}
 #a1OrderPop p{white-space:pre-line;}
 </style>
-<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=13">
+<link rel="stylesheet" href="./src/act1/act1_hud_v3.css?v=14">
 <!-- #74 캐릭터 창 v3 (투구 메달리온 → 3D 360° 회전 · 11칸 · 칭호 · 스탯 미리보기 · 단일 전투 공식) -->
 <link rel="stylesheet" href="./src/act1/act1_char_window.css?v=5">
 <!-- Batch 12 (PR #868) 통합 — 전직 · 열 갈래 창 + 스킬책 상점 + 계정 공유 창고 (다크 에스프레소 + 앤틱 골드) -->
@@ -1021,8 +1021,8 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_audio.js?v=6"></script>
 <!-- #18·#58·#60 동행 강아지 · 숨은 비밀상자 · 심플 요리 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_dog_kitchen.css?v=2">
-<script src="./src/act1/act1_dog_kitchen.js?v=5"></script>
-<script src="./src/act1/act1_combat.js?v=31"></script>
+<script src="./src/act1/act1_dog_kitchen.js?v=6"></script>
+<script src="./src/act1/act1_combat.js?v=32"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1102,7 +1102,9 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
     if (!P.camera || !P.w || !P.h) return;
     var aspect = P.w / P.h;
     var tf = Math.tan((FOV * Math.PI / 180) / 2);
-    var dist = Math.max(1.12 / tf, 0.46 / (tf * aspect));   /* 세로(발밑~머리 위) · 가로(어깨·검) 모두 안에 — #89 가방 v3 아치 쇼케이스 */
+    /* 2026-12-29 (#83 사용자 지시 가방 캐릭터 작게) — 아치 프레임 안에 머리·어깨·발 여유가 남도록 구도 1.20배 멀리(약 0.83배 크기) */
+    var FIT = 1.20;
+    var dist = Math.max((1.12 * FIT) / tf, (0.46 * FIT) / (tf * aspect));   /* 세로(발밑~머리 위) · 가로(어깨·검) 모두 안에 — #89 가방 v3 아치 쇼케이스 */
     P.camDist = dist;
     P.camera.aspect = aspect;
     P.camera.position.set(0, 1.02, dist);
@@ -1335,7 +1337,7 @@ import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=17';
 </script>
 <!-- 🤝 1막 1번 동료 동행 AI & 2막 2번 동료 · 용병 고용소 기반 (별도 모듈 · 기존 코드 최소 수정) -->
 <link rel="stylesheet" href="./src/act1/act1_companions.css?v=1">
-<script src="./src/act1/act1_companions.js?v=2"></script>
+<script src="./src/act1/act1_companions.js?v=3"></script>
 <script>
 /* #88④ 2026-12-29 — 우상단 메뉴(가방·캐릭터·스킬) 클릭 시 로딩/버벅임 제거: 게임 부팅·기상 컷신이 끝나고
  *  한가해지면 가방 3D 프리뷰 → 캐릭터 창 3D 프리뷰 순서로 미리 렌더러·리그를 만들어 둔다(처음 열어도 로딩 0). */
