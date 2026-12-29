@@ -7,7 +7,7 @@
  *   #87 Carve CC0 22관절 · 10클립 .glb + 다크엔진 스무스 노멀 · 리얼 털 PBR(CanvasTexture roughness/bump/detail + 웜 림라이트)
  *   #90 Mint CC0 실사 저먼 셰퍼드 .glb(24관절 · 11클립 · PBR 3맵 보존) 전면 교체 + 3종 틴트/림라이트 다크엔진 마감
  *   🐾 사족보행 관절 보정 레이어(2026-12-29) — 본 로컬 X축 실측 기반: 팔꿈치 뒤로만 굽힘(<)·손목 과신전/굴곡 한계 · 무릎 과굴곡 금지 · 비절 Z자 유지 ·
- *       고관절 과회전→무릎·비절 연동 · 내전/외전 ±5° · 견갑골 대체 어깨 활주 · footClearance(실제 발바닥 정점 추적)
+ *       고관절 과회전→무릎·비절 연동 · 내전/외전 ±5° · footClearance(실제 발바닥 정점 추적) · v9: 견갑 대체 어깨 활주 제거(어깨 스킨 돌출 원인)
  *
  *  · classic script — act1_combat.js 보다 먼저 로드. window.Act1DogKitchen 으로 노출.
  *  · act1_combat.js 는 dogKit() 헬퍼로 init/update/zoneTarget/indoorTarget/serialize/restore/... 만 호출.
@@ -847,7 +847,7 @@
    *       ④ 무릎: 가동범위 제한(과굴곡 금지 — 원본 Run 내각 10° → ≥ 61°) · 비절: 굴곡/추진 신전 103°~167°
    *       ⑤ 원본 Run 고관절 −160°(대퇴가 위로 꺾여 '웅크린 엉덩이') 과회전을 −84°에서 자르고,
    *          잘라낸 몫을 무릎 굴곡(×0.60)·비절 굴곡(×0.85)으로 연동 → Z자 접힘은 유지, 뻗은 막대기 방지
-   *       ⑥ 견갑골 본 대체: 상완 스윙에 비례해 어깨 관절(FrontUpperLeg 본 위치)을 흉곽 위로 ±2.6cm 활주
+   *       ⑥ (v9 제거) 견갑골 본 대체 어깨 활주 ±2.6cm → 견갑골 본 없는 단일 메시에서 어깨 스킨이 튀어나와 폐지 · FrontUpperLeg 본 위치 rest 고정
    *       ⑦ footClearance: 실제 발바닥 정점(무게≥0.5 정점의 z-빈 하단 hull)을 본 변환으로 추적 → 땅 파고듦 0
    * ══════════════════════════════════════════════════════════════════════ */
   var DOG_JOINTS = (function () {
@@ -857,7 +857,7 @@
     var KNEE = 6.0 * D2R;           /* 소프트 니 (한계 근처에서 C1 연속으로 수렴) */
     var FEM_COUPLE = 0.60;          /* 고관절 초과 굴곡 → 무릎 굴곡 연동 */
     var HOCK_COUPLE = 0.85;         /* 무릎 초과 굴곡 → 비절 굴곡 연동 */
-    var GLIDE_Z = 0.026, GLIDE_Y = 0.0;   /* 견갑 활주 — raw 모델 단위(키 0.8468 기준 ≈ 2.6cm, 수평 활주만: 착지 중 몸높이 개입 방지) */
+    /* 견갑 대체 활주 제거(v9): FrontUpperLeg 본 위치를 옮기면 견갑골 본이 없는 단일 메시에서 어깨 스킨 정점이 가슴 벽에서 툭 튀어나온다(박지훈 님 "강아지 어깨가 튀어나왔는데"). 위치 보정 0 고정. */
 
     /* 클립별 로컬 X 회전 한계 [min, max] (°) — 보행 3클립은 수의학 가동범위로 수렴, 그 외 클립은 안전 가드만 */
     var LIMITS = {
@@ -1025,13 +1025,8 @@
             var U = readTwist(fu.b.quaternion);
             var U2 = softLimit(U, prof.FUp[0] * D2R, prof.FUp[1] * D2R);
             setTwist(THREE, fu.b.quaternion, U2);
-            /* 견갑골 본 대체(보행 한정) — 상완 스윙 비례 어깨 관절 수평 활주 (전방 도달 시 앞, 후방 스윙 시 뒤) */
-            if (isGait) {
-              var tg = Math.max(-1, Math.min(1, U2 / (60 * D2R)));
-              fu.b.position.z = fu.pz - GLIDE_Z * tg;
-              fu.b.position.y = fu.py - GLIDE_Y * tg;
-              fu.b.position.x = fu.px;
-            } else { fu.b.position.set(fu.px, fu.py, fu.pz); }
+            /* 어깨 관절(FrontUpperLeg) 본 위치 = rest 고정 — 견갑 활주 제거(견갑골 본 부재 리그에서 스킨 돌출 원인) */
+            fu.b.position.set(fu.px, fu.py, fu.pz);
           }
           if (fl) { var L = readTwist(fl.b.quaternion); setTwist(THREE, fl.b.quaternion, softLimit(L, prof.FLow[0] * D2R, prof.FLow[1] * D2R)); }
           if (ff) { var F = readTwist(ff.b.quaternion); setTwist(THREE, ff.b.quaternion, softLimit(F, prof.FFt[0] * D2R, prof.FFt[1] * D2R)); }
@@ -1110,7 +1105,7 @@
         apply: apply, metrics: metrics,
         setEnabled: function (v) { enabled = !!v; apply(); },
         isEnabled: function () { return enabled; },
-        info: function () { return { enabled: enabled, rules: 'canine-joint-v1', limits: LIMITS, general: GENERAL, rest: REST, couples: { fem: FEM_COUPLE, hock: HOCK_COUPLE }, glide: [GLIDE_Z, GLIDE_Y], latMaxDeg: LAT_MAX * R2D, padBones: padPts ? Object.keys(padPts) : [] }; },
+        info: function () { return { enabled: enabled, rules: 'canine-joint-v1', limits: LIMITS, general: GENERAL, rest: REST, couples: { fem: FEM_COUPLE, hock: HOCK_COUPLE }, glide: [0, 0], scapulaGlide: false, latMaxDeg: LAT_MAX * R2D, padBones: padPts ? Object.keys(padPts) : [] }; },
         last: last
       };
     }
