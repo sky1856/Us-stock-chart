@@ -46,6 +46,7 @@ PRED_DIR.mkdir(parents=True, exist_ok=True)
 COLS_KEEP = ["date", "ticker", "close", "dollar_vol20", "label", "label_pos",
              "fwd_ret", "label_end"]
 MODELS = ("lgb", "xgb", "cat")
+MODEL_FILES = {"lgb": "lightgbm.txt", "xgb": "xgboost.json", "cat": "catboost.cbm"}
 
 # PHASE 2 — 피처 변형(ablation 이 시사한 제거 조합)
 MKT_FEATS = ["mkt_breadth50", "mkt_breadth200", "mkt_fear_greed"]        # 날짜 단위 → 순위 모델에서 제외
@@ -137,7 +138,8 @@ def _split(year: int | None, final: bool = False, variant: str = "base", horizon
 
 
 def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
-                 final: bool = False, variant: str = "base", horizon: int = 10) -> None:
+                 final: bool = False, variant: str = "base", horizon: int = 10,
+                 model_dir: Path | None = None) -> None:
     tr, va, feats = _split(year, final=final, variant=variant, horizon=horizon)
     log(f"  [{tag}/{kind}] 학습 {len(tr):,}행 · 검증 {len(va):,}행 · 피처 {len(feats)}")
     if len(tr) < 50000 or len(va) == 0:
@@ -153,10 +155,13 @@ def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
     gc.collect()
 
     t0 = time.time()
+    threads = int(os.environ.get("CHOKO_AI_THREADS", "-1"))
     if kind == "lgb":
         import lightgbm as lgb
         p = {k: v for k, v in C.LGB_PARAMS.items() if k != "n_estimators"}
         p["random_state"] = seed
+        if threads > 0:
+            p["num_threads"] = threads
         d = lgb.Dataset(Xtr, label=ytr, feature_name=feats)
         m = lgb.train(p, d, num_boost_round=C.LGB_PARAMS["n_estimators"])
         pred = m.predict(Xva)
@@ -165,16 +170,18 @@ def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
         import xgboost as xgb
         p = {k: v for k, v in C.XGB_PARAMS.items() if k != "n_estimators"}
         p["random_state"] = seed
+        p["nthread"] = threads
         # QuantileDMatrix: 히스토그램 압축 표현 → 메모리 1/3, 정확도 손실 미미
-        dtr = xgb.QuantileDMatrix(Xtr, label=ytr, feature_names=feats, nthread=-1)
+        dtr = xgb.QuantileDMatrix(Xtr, label=ytr, feature_names=feats, nthread=threads)
         m = xgb.train(p, dtr, num_boost_round=C.XGB_PARAMS["n_estimators"])
-        pred = m.predict(xgb.DMatrix(Xva, feature_names=feats, nthread=-1))
+        pred = m.predict(xgb.DMatrix(Xva, feature_names=feats, nthread=threads))
         score = m.get_score(importance_type="gain")
         imp = pd.Series({f: score.get(f, 0.0) for f in feats})
     elif kind == "cat":
         from catboost import CatBoostRegressor
         p = dict(C.CAT_PARAMS)
         p["random_seed"] = seed
+        p["thread_count"] = threads
         if os.environ.get("CAT_LOWMEM") == "1":     # 메모리 한도(2GB VmData)에 걸린 폴드 재시도용
             p["used_ram_limit"] = "600mb"
             p["thread_count"] = 1
@@ -184,6 +191,10 @@ def train_single(kind: str, year: int | None, tag: str, seed: int = C.SEED,
         imp = pd.Series(m.get_feature_importance(), index=feats)
     else:
         raise ValueError(kind)
+
+    if model_dir is not None:
+        model_dir.mkdir(parents=True, exist_ok=True)
+        m.save_model(str(model_dir / MODEL_FILES[kind]))
 
     log(f"  [{tag}/{kind}] 완료 {time.time() - t0:.0f}s · VmData="
         f"{dict(l.split(':', 1) for l in open('/proc/self/status'))['VmData'].strip()}")
@@ -263,6 +274,7 @@ def main() -> None:
     ap.add_argument("--sealed", action="store_true")
     ap.add_argument("--single", choices=MODELS, default=None)
     ap.add_argument("--year", type=int, default=None)
+    ap.add_argument("--model-dir", type=Path)
     ap.add_argument("--tag", default=None)
     ap.add_argument("--final", action="store_true")
     ap.add_argument("--variant", choices=list(VARIANTS), default="base")
@@ -273,7 +285,8 @@ def main() -> None:
     if a.single:
         year = a.year
         tag = a.tag or ("sealed" if year is None else str(year))
-        train_single(a.single, year, tag, final=a.final, variant=a.variant, horizon=a.horizon)
+        train_single(a.single, year, tag, final=a.final, variant=a.variant, horizon=a.horizon,
+                     model_dir=a.model_dir)
         return
 
     if a.final:
