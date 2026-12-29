@@ -186,7 +186,7 @@
 <div id="boot">
   <div class="b-icon">Dark Salt · Act II</div>
   <div class="b-title">아덴 왕성 알현실</div>
-  <div class="b-sub">백회암 열주 · 리브 볼트 · 스테인드글라스 · 왕좌와 공주</div>
+  <div class="b-sub">백회암 열주 · 리브 볼트 · 맑은 고딕 유리창 · 새 왕좌와 공주</div>
   <div class="b-bar"><i id="bootBar"></i></div>
   <div class="b-note" id="bootNote">다크엔진 절차 PBR + 보유 .glb(왕좌·화로·근위·공주·인장함) 구축 중…</div>
 </div>
@@ -195,7 +195,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=3';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=4';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -240,10 +240,10 @@ function buildEnv() {
     const rg = x.createRadialGradient(cx, cy, 2, cx, cy, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(255,246,222,0)');
     x.fillStyle = rg; x.fillRect(cx - r, cy - r, r * 2, r * 2);
   }
-  // v3 — 스테인드글라스 컬러가 대리석 바닥에 반사되도록 환경맵에 보석 톤 창빛 띠를 은은하게 추가
-  for (const [cx, w2, col] of [[34, 16, 'rgba(70,120,235,0.42)'], [76, 11, 'rgba(225,70,82,0.36)'], [128, 20, 'rgba(255,226,160,0.55)'], [182, 12, 'rgba(70,185,135,0.30)'], [222, 15, 'rgba(90,130,240,0.38)']]) {
-    const cg = x.createLinearGradient(0, 26, 0, 76); cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.42, col); cg.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = cg; x.fillRect(cx - w2 / 2, 26, w2, 50);
+  // v3.5 — 스테인드글라스 컬러 반사 제거: 맑은 낮 하늘/햇살의 중성 데이라이트 창빛 띠만 은은하게
+  for (const [cx, w2, col] of [[38, 20, 'rgba(232,242,255,0.30)'], [86, 14, 'rgba(255,248,232,0.34)'], [128, 22, 'rgba(255,246,226,0.42)'], [176, 16, 'rgba(232,242,255,0.28)'], [220, 18, 'rgba(255,248,234,0.30)']]) {
+    const cg = x.createLinearGradient(0, 24, 0, 78); cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.42, col); cg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = cg; x.fillRect(cx - w2 / 2, 24, w2, 54);
   }
   x.fillStyle = 'rgba(232,222,204,0.35)'; x.fillRect(0, 84, W, 20);
   const tex = new THREE.CanvasTexture(cv); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
@@ -507,7 +507,7 @@ const PRINCESS_CFG = {
   skin: 0xE3BFA5,
   frame: { cx: -0.002, cy: 0.158, cz: -0.130, rx: 0.216, ry: 0.282, rz: 0.213, napeZ: 0.104, collarZ: 0.136, backZ: 0.148, tipZ: 0.178, shoulderZ: -0.216, chestZ: -0.345 }
 };
-const princessState = { ok: false, fig: null, hair: null, headPivot: null, bodyPivot: null, baseY: A.princess.standY, crown: null, mantle: null, tris: 0 };
+const princessState = { ok: false, fig: null, hair: null, hairVol: null, tiara: null, headPivot: null, bodyPivot: null, baseY: A.princess.standY, crown: null, mantle: null, tris: 0 };
 
 function stylePrincessMaterials(root, kind) {
   root.traverse((o) => {
@@ -560,26 +560,244 @@ function mergeStaticGroup(root) {
   return n;
 }
 
-function buildCrown(THREE, ringR) {
-  const gold = new THREE.MeshStandardMaterial({ name: 'princess_crown_gold', color: 0xe8bd5e, metalness: 0.92, roughness: 0.24, envMapIntensity: 1.65 });
-  const gem = new THREE.MeshStandardMaterial({ name: 'princess_crown_gem', color: 0x3266e0, metalness: 0.2, roughness: 0.14, emissive: 0x1a45a8, emissiveIntensity: 0.55, envMapIntensity: 1.3 });
-  const g = new THREE.Group(); g.name = 'PrincessCrown';
-  const R = ringR, u = R / 0.38;   // 두상 로컬 단위 기준 비율
-  // 밴드 (두상 로컬 단위 — headPivot scale 0.455 배)
-  const band = new THREE.Mesh(new THREE.TorusGeometry(R, 0.028 * u, 8, 28), gold); band.rotation.x = Math.PI / 2; g.add(band);
-  const band2 = new THREE.Mesh(new THREE.CylinderGeometry(R * 1.01, R * 1.07, 0.115 * u, 24, 1, true), gold); band2.position.y = 0.042 * u; g.add(band2);
-  const pts = [-0.66, -0.33, 0, 0.33, 0.66];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], hgt = (i === 2 ? 0.20 : (i === 1 || i === 3 ? 0.155 : 0.12)) * u * 1.15;
-    const sp = new THREE.Mesh(new THREE.ConeGeometry(0.032 * u, hgt, 4), gold);
-    sp.position.set(Math.sin(a) * R, 0.085 * u + hgt * 0.42, Math.cos(a) * R);
-    sp.rotation.y = a; g.add(sp);
-    const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.019 * u, 8, 6), i === 2 ? gem : gold);
-    pearl.position.set(Math.sin(a) * R, 0.085 * u + hgt * 0.92, Math.cos(a) * R); g.add(pearl);
+/* ══════════════════════════════════════════════════════════════════════════════
+   v3.5 — 공주님 풍성한 헤어 볼륨 + 새 사파이어 슬림 골드 티아라 (두상 피벗 로컬 좌표계 · 단위 = 두상 모델 단위)
+   사용자 피드백: "공주 머리가 많이 빠졌네" — 정수리·관자놀이·옆머리 볼륨 보강.
+   · 머리색: 다크 에스프레소/흑갈색(0x2A1C15) · 부드러운 PBR 결(map·bump) + roughness 0.62 (0.55~0.68 자연 광택)
+   · ① 두피·정수리 볼륨 캡 — 다크엔진 스칼프 캡 지오메트리를 바깥으로 부풀린 두툼한 헤어 셸(살색 틈 0)
+   · ② 가르마에서 양옆 관자놀이로 빗어 넘긴 앞머리 프레임 (2×2)
+   · ③ 양쪽 뺨을 감싸며 어깨·가슴 앞으로 흐르는 긴 옆머리 웨이브 (2×2)
+   · ④ 어깨와 등 뒤로 흘러내리는 긴 웨이브 (5가닥) — 망토(뒤 −0.18) 앞쪽에서 겹침 없이 정돈
+   · 티아라: downloads/crown-option-1-sapphire-tiara.png → SF3D GLB (5봉우리 필리그리 + 중앙 사파이어)
+            → 풍성한 머리 위(이마 띠가 아닌 가르마 상단)에 우아하게 얹힘 (hp-local, 정면 −Z)
+   ══════════════════════════════════════════════════════════════════════════════ */
+const PRINCESS_HAIR_COLOR = 0x2a1c15;
+const PRINCESS_HAIR_ROUGH = 0.62;
+const HEAD_C = { cx: -0.002, cy: 0.158, cz: -0.130, rx: 0.216, ry: 0.282, rz: 0.213 };
+const TIARA_CFG = {
+  url: './assets/models/princess-arden-tiara-sapphire-sf3d.glb?v=1',
+  widthLocal: 0.430,      // 두상 로컬 단위 ≈ 19.3cm — 풍성해진 머리 볼륨 실측 폭(0.42~0.43)에 맞춤
+  ring: { x: -0.002, y: 0.405, z: -0.124 },   // 밴드 링 중심(두상 로컬) — 가르마 상단 정수리 위 (이마 띠 아님)
+  tiltX: 0.30,            // 뒤로 살짝 젖혀 얹은 디아뎀 각도(rad)
+  modelRing: { x: -0.008, y: -0.290, z: -0.130 }   // GLB 원본의 밴드 링 중심(실측)
+};
+
+function smoothT01(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a || 1))); return t * t * (3 - 2 * t); }
+function hDir(aDeg, thDeg) { const a = aDeg * Math.PI / 180, th = thDeg * Math.PI / 180; return [Math.sin(a) * Math.sin(th), Math.cos(th), -Math.cos(a) * Math.sin(th)]; }
+function hRad(aDeg, thDeg) { const d = hDir(aDeg, thDeg); const q = (d[0] / HEAD_C.rx) ** 2 + (d[1] / HEAD_C.ry) ** 2 + (d[2] / HEAD_C.rz) ** 2; return 1 / Math.sqrt(Math.max(1e-9, q)); }
+function hPt(aDeg, thDeg, extra) { const d = hDir(aDeg, thDeg); const r = hRad(aDeg, thDeg) + extra; return [HEAD_C.cx + d[0] * r, HEAD_C.cy + d[1] * r, HEAD_C.cz + d[2] * r]; }
+
+/* 헤어 볼륨용 절차 PBR 텍스처 — 다크 에스프레소 가닥 결(map) + 같은 캔버스 흑백(bump) */
+function makeHairVolTextures(THREE) {
+  const W = 256, H = 512;
+  let seed = 20261230;
+  const rnd = () => { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  g.fillStyle = '#2a1c15'; g.fillRect(0, 0, W, H);
+  // 가닥 다발(clump) — 세로로 흐르는 머리카락 결
+  for (let c = 0; c < 26; c++) {
+    const cx = (c + 0.5) / 26 * W + (rnd() - 0.5) * 10;
+    const cw = (W / 26) * (0.6 + rnd() * 0.8);
+    const amp = 2 + rnd() * 5, freq = 0.004 + rnd() * 0.005, ph = rnd() * 6.283;
+    const n = 4 + ((rnd() * 5) | 0);
+    for (let k = 0; k < n; k++) {
+      const off = (k / Math.max(1, n - 1) - 0.5) * cw;
+      const lum = 0.62 + rnd() * 0.66, warm = rnd();
+      const r = Math.min(255, 0x2a * lum * (1 + 0.85 * warm)), gg = Math.min(255, 0x1c * lum * (1 + 0.42 * warm)), b = Math.min(255, 0x15 * lum);
+      g.strokeStyle = `rgba(${r | 0},${gg | 0},${b | 0},${(0.55 + rnd() * 0.4).toFixed(3)})`;
+      g.lineWidth = 0.8 + rnd() * 2.0;
+      g.beginPath(); g.moveTo(cx + off, -10);
+      for (let y = 0; y <= H + 10; y += 12) g.lineTo(cx + off + Math.sin(y * freq + ph) * amp * 0.5 + Math.sin(y * freq * 2.7 + ph * 1.3) * amp * 0.25, y);
+      g.stroke();
+    }
   }
-  const jem = new THREE.Mesh(new THREE.SphereGeometry(0.027 * u, 8, 6), gem); jem.position.set(0, 0.042 * u, R * 1.05); jem.scale.set(1, 1.25, 0.55); g.add(jem);
-  g.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
+  // 은은한 윤기 가닥 (따뜻한 브라운 하이라이트) — 어두운 흑갈색 사이로 자연스러운 결 반짝임
+  for (let k = 0; k < 36; k++) {
+    const x = rnd() * W, ph = rnd() * 6.28, amp = 1.5 + rnd() * 3, f = 0.003 + rnd() * 0.004;
+    g.strokeStyle = `rgba(164,118,80,${(0.14 + rnd() * 0.22).toFixed(3)})`; g.lineWidth = 0.9 + rnd() * 1.5;
+    g.beginPath(); g.moveTo(x, 0);
+    for (let y = 0; y <= H; y += 10) g.lineTo(x + Math.sin(y * f + ph) * amp, y);
+    g.stroke();
+  }
+  // 정수리 윤기 밴드 (가로 방향 부드러운 광택 — 머리 카락이 빛을 머금은 느낌)
+  const sh = g.createLinearGradient(0, H * 0.10, 0, H * 0.42);
+  sh.addColorStop(0, 'rgba(150,104,68,0.0)'); sh.addColorStop(0.5, 'rgba(150,104,68,0.16)'); sh.addColorStop(1, 'rgba(150,104,68,0.0)');
+  g.fillStyle = sh; g.fillRect(0, H * 0.10, W, H * 0.32);
+  const map = new THREE.CanvasTexture(cv); map.name = 'princess_hair_vol_map';
+  map.colorSpace = THREE.SRGBColorSpace; map.wrapS = map.wrapT = THREE.RepeatWrapping; map.anisotropy = 4; map.needsUpdate = true;
+  // bump — 흑백 변환 캔버스
+  const cb = document.createElement('canvas'); cb.width = W; cb.height = H; const gb = cb.getContext('2d');
+  gb.drawImage(cv, 0, 0);
+  try { gb.globalCompositeOperation = 'saturation'; gb.fillStyle = 'rgba(128,128,128,1)'; gb.fillRect(0, 0, W, H); gb.globalCompositeOperation = 'source-over'; } catch (e) { /* noop */ }
+  const bump = new THREE.CanvasTexture(cb); bump.name = 'princess_hair_vol_bump';
+  bump.colorSpace = THREE.NoColorSpace; bump.wrapS = bump.wrapT = THREE.RepeatWrapping; bump.needsUpdate = true;
+  return { map, bump };
+}
+
+/* 3D 볼륨 락 — CatmullRom 경로를 따라 타원 단면(폭 w · 두께 t)을 쓸어내린 굵은 웨이브 가닥 (정면에서도 두께가 보인다) */
+function sweptHairLock(THREE, ctrl, wFn, tFn, segs, radial, seed) {
+  const pts = ctrl.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal', 0.5);
+  const pos = [], uv = [], idx = [];
+  const P = new THREE.Vector3(), Tn = new THREE.Vector3(), N = new THREE.Vector3(), S = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i <= segs; i++) {
+    const v = i / segs;
+    curve.getPointAt(v, P); curve.getTangentAt(v, Tn).normalize();
+    N.set(P.x - HEAD_C.cx, P.y - HEAD_C.cy, P.z - HEAD_C.cz);
+    if (P.y < -0.02) N.set(P.x - HEAD_C.cx, -0.10, P.z - (HEAD_C.cz + 0.04));   // 어깨 아래로 내려가면 몸통 축 기준 바깥 법선
+    if (N.lengthSq() < 1e-8) N.set(0, 0, -1);
+    N.normalize();
+    S.crossVectors(N, Tn); if (S.lengthSq() < 1e-8) S.set(1, 0, 0); S.normalize();
+    N.crossVectors(Tn, S).normalize();
+    const w = wFn(v) * 0.5, t = tFn(v) * 0.5;
+    for (let r = 0; r <= radial; r++) {
+      const ang = r / radial * Math.PI * 2;
+      const sw = Math.cos(ang) * w, tw = Math.sin(ang) * t;
+      pos.push(P.x + S.x * sw + N.x * tw, P.y + S.y * sw + N.y * tw, P.z + S.z * sw + N.z * tw);
+      uv.push((r / radial) * 1.6 + seed * 0.21, v * 2.6 + seed * 0.37);
+    }
+  }
+  for (let i = 0; i < segs; i++) for (let r = 0; r < radial; r++) {
+    const a = i * (radial + 1) + r, b = a + 1, c = a + (radial + 1), d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
   return g;
+}
+
+function buildPrincessHairVolume(THREE, hair) {
+  const out = { group: null, locks: 0, capThickMax: 0, mat: null, capTris: 0, lockTris: 0 };
+  const grp = new THREE.Group(); grp.name = 'PrincessHairVolume';
+  const tex = makeHairVolTextures(THREE);
+  const mat = new THREE.MeshStandardMaterial({ name: 'princess_hair_volume_espresso', map: tex.map, bumpMap: tex.bump, bumpScale: 0.22, roughness: PRINCESS_HAIR_ROUGH, metalness: 0.0, envMapIntensity: 0.30, color: 0xffffff, side: THREE.DoubleSide });
+  out.mat = mat;
+
+  /* ① 두피·정수리 볼륨 캡 — 다크엔진 스칼프 캡을 바깥으로 부풀린 두툼한 헤어 셸
+        (헤어라인 경계 uv.y→0 은 −0.014 로 기존 캡 안쪽에 감춰 하드 엣지 0 · 정수리·측면 +0.048 볼륨) */
+  try {
+    const cap = hair && hair.group ? hair.group.getObjectByName('hair-scalp-cap') : null;
+    if (cap && cap.geometry && cap.geometry.attributes.position) {
+      const g0 = cap.geometry, p0 = g0.attributes.position, uv0 = g0.attributes.uv;
+      const n = p0.count; const pos = new Float32Array(n * 3), uv = new Float32Array(n * 2);
+      let maxEx = -9;
+      for (let i = 0; i < n; i++) {
+        const px = p0.getX(i), py = p0.getY(i), pz = p0.getZ(i);
+        const dx = px - HEAD_C.cx, dy = py - HEAD_C.cy, dz = pz - HEAD_C.cz;
+        const r = Math.hypot(dx, dy, dz) || 1e-6;
+        const thDeg = Math.acos(Math.max(-1, Math.min(1, dy / r))) * 180 / Math.PI;
+        const aDeg = Math.atan2(dx, -dz) * 180 / Math.PI;
+        const uvy = uv0 ? uv0.getY(i) : 1;              // 1 = 정수리, 0 = 헤어라인 경계
+        const t = uvy;
+        // 헤어라인 경계(t→0)는 −0.012 로 기존 캡 안쪽에 감춰 두툼한 테두리(모자 쓴 느낌) 0
+        // 정수리쪽은 52% 감량 (머리 꼭대기 높이 유지 · 실루엣은 側面·後頭部로 퍼지게)
+        const amp = 0.052 * smoothT01(0.14, 0.55, t) * (1 - 0.52 * smoothT01(0.72, 1.0, t));
+        const side = 0.58 + 0.42 * smoothT01(15, 80, Math.abs(aDeg));   // 앞(가르마)은 덜, 측면·뒤는 더
+        const ex = -0.012 * (1 - smoothT01(0.0, 0.14, t)) + amp * side;
+        if (ex > maxEx) maxEx = ex;
+        const r2 = r + ex;
+        pos[i * 3] = HEAD_C.cx + dx / r * r2; pos[i * 3 + 1] = HEAD_C.cy + dy / r * r2; pos[i * 3 + 2] = HEAD_C.cz + dz / r * r2;
+        uv[i * 2] = (aDeg + 180) / 360 * 5.0; uv[i * 2 + 1] = (thDeg / 180) * 3.0;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      if (g0.index) g.setIndex(g0.index.clone());
+      g.computeVertexNormals();
+      const capMesh = new THREE.Mesh(g, mat); capMesh.name = 'PrincessHairVolumeCap';
+      capMesh.castShadow = false; capMesh.receiveShadow = false; capMesh.frustumCulled = false; capMesh.renderOrder = 1;
+      grp.add(capMesh);
+      out.capThickMax = +maxEx.toFixed(3);
+      out.capTris = Math.round((g.index ? g.index.count : p0.count) / 3);
+    }
+  } catch (e) { /* noop */ }
+
+  /* ②~④ 3D 볼륨 락 */
+  const segs = 18, radial = 7;
+  const addLock = (ctrl, wFn, tFn, seed) => {
+    const geo = sweptHairLock(THREE, ctrl, wFn, tFn, segs, radial, seed);
+    const mesh = new THREE.Mesh(geo, mat); mesh.name = 'PrincessHairLock_' + (out.locks++);
+    mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false; grp.add(mesh);
+    out.lockTris += segs * radial * 2;
+  };
+
+  // ② 가르마에서 양옆 관자놀이로 빗어 넘긴 슬림한 앞머리 프레임 (이마는 드러내고 헤어라인·관자놀이 살색 틈 0)
+  for (const sd of [-1, 1]) {
+    addLock([
+      hPt(sd * 4, 10, 0.006), hPt(sd * 10, 20, 0.026), hPt(sd * 20, 32, 0.034),
+      hPt(sd * 32, 43, 0.036), hPt(sd * 44, 53, 0.034), hPt(sd * 54, 64, 0.028), hPt(sd * 62, 77, 0.020), hPt(sd * 66, 86, 0.014)
+    ], (v) => (0.072 + 0.034 * Math.sin(v * Math.PI)) * (1 - 0.52 * Math.pow(v, 2.4)),
+       (v) => (0.022 + 0.008 * Math.sin(v * Math.PI)) * (1 - 0.50 * Math.pow(v, 2.0)), 1 + sd);
+    addLock([
+      hPt(sd * 24, 34, 0.010), hPt(sd * 38, 47, 0.026), hPt(sd * 50, 59, 0.030),
+      hPt(sd * 58, 72, 0.026), hPt(sd * 64, 86, 0.016)
+    ], (v) => (0.050 + 0.020 * Math.sin(v * Math.PI)) * (1 - 0.50 * Math.pow(v, 2.2)),
+       (v) => (0.016 + 0.006 * Math.sin(v * Math.PI)) * (1 - 0.50 * Math.pow(v, 2.0)), 3 + sd);
+  }
+
+  // ③ 양쪽 뺨을 감싸며 어깨·가슴 앞으로 흐르는 긴 옆머리 웨이브 (두꺼운 메인 + 가는 안쪽 가닥 · 부드러운 S 웨이브)
+  for (const sd of [-1, 1]) {
+    addLock([
+      hPt(sd * 66, 78, 0.016), hPt(sd * 70, 90, 0.026),
+      [sd * 0.232, 0.070, -0.226], [sd * 0.222, -0.020, -0.238], [sd * 0.206, -0.120, -0.214],
+      [sd * 0.224, -0.250, -0.236], [sd * 0.204, -0.390, -0.260], [sd * 0.218, -0.520, -0.250], [sd * 0.196, -0.650, -0.262]
+    ], (v) => (0.098 + 0.040 * Math.sin(Math.min(1, v * 1.5) * Math.PI)) * (1 - 0.80 * Math.pow(v, 2.6)),
+       (v) => (0.032 + 0.012 * Math.sin(v * Math.PI)) * (1 - 0.72 * Math.pow(v, 2.2)), 5 + sd);
+    addLock([
+      hPt(sd * 56, 70, 0.014), hPt(sd * 60, 84, 0.022),
+      [sd * 0.206, 0.085, -0.262], [sd * 0.200, 0.010, -0.266], [sd * 0.190, -0.065, -0.246], [sd * 0.202, -0.165, -0.226]
+    ], (v) => (0.050 + 0.022 * Math.sin(Math.min(1, v * 1.4) * Math.PI)) * (1 - 0.78 * Math.pow(v, 2.4)),
+       (v) => (0.020 + 0.008 * Math.sin(v * Math.PI)) * (1 - 0.70 * Math.pow(v, 2.0)), 7 + sd);
+  }
+
+  // ④ 어깨와 등 뒤로 자연스럽게 흘러내리는 긴 웨이브 5가닥 (망토 뒤 −0.18 앞쪽에서 겹침 없이 정돈)
+  for (let k = 0; k < 5; k++) {
+    const s = k / 2 - 1;
+    const wv = (k % 2 ? 1 : -1) * 0.014;
+    addLock([
+      hPt(180 - s * 46, 46, 0.018), hPt(180 - s * 40, 78, 0.044), hPt(180 - s * 34, 104, 0.050),
+      [s * 0.110 + wv * 0.4, 0.020, 0.186], [s * 0.150 + wv, -0.150, 0.306],
+      [s * 0.168 - wv, -0.330, 0.420], [s * 0.152 + wv * 1.2, -0.510, 0.482], [s * 0.138 - wv * 0.8, -0.680, 0.470]
+    ], (v) => (0.118 + 0.030 * Math.sin(Math.min(1, v * 1.4) * Math.PI)) * (1 - 0.72 * Math.pow(v, 2.6)),
+       (v) => (0.036 + 0.012 * Math.sin(v * Math.PI)) * (1 - 0.66 * Math.pow(v, 2.2)), 9 + k);
+  }
+  out.group = grp;
+  return out;
+}
+
+/* 새 사파이어 슬림 골드 티아라 — SF3D GLB(시안 1안) 정규화: 밴드 링 중심을 피벗 원점으로 → 가르마 상단 정수리 위에 착석 */
+function buildSapphireTiara(THREE, gltfScene) {
+  const g = new THREE.Group(); g.name = 'PrincessCrown';
+  const src = gltfScene.clone(true);
+  src.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
+    const ml = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of ml) {
+      if (!m) continue;
+      m.side = THREE.DoubleSide;
+      m.metalness = Math.max(m.metalness === undefined ? 0.72 : m.metalness, 0.74);
+      m.roughness = Math.min(m.roughness === undefined ? 0.30 : m.roughness, 0.30);
+      m.envMapIntensity = 1.2;
+      for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[k]) { m[k].anisotropy = 4; m[k].needsUpdate = true; }
+      m.needsUpdate = true;
+    }
+  });
+  src.updateMatrixWorld(true);
+  const bb = new THREE.Box3().setFromObject(src); const size = bb.getSize(new THREE.Vector3());
+  const s = TIARA_CFG.widthLocal / size.x;
+  src.scale.setScalar(s);
+  src.position.set(-TIARA_CFG.modelRing.x * s, -TIARA_CFG.modelRing.y * s, -TIARA_CFG.modelRing.z * s);
+  const piv = new THREE.Group(); piv.name = 'PrincessTiaraPivot';
+  piv.position.set(TIARA_CFG.ring.x, TIARA_CFG.ring.y, TIARA_CFG.ring.z);
+  piv.rotation.x = TIARA_CFG.tiltX;
+  piv.add(src); g.add(piv);
+  g.updateMatrixWorld(true);
+  const b2 = new THREE.Box3().setFromObject(g); const sz = b2.getSize(new THREE.Vector3());
+  return { group: g, size: sz, scale: s };
 }
 
 /* v3 — 공주 로열 블루 망토 직물 PBR: 미세 직조 + 세로 주름 음영 + 어깨→밑단 그라데이션 + 금 트리밍(테두리/밑단) */
@@ -688,8 +906,11 @@ function buildRoyalMantle(THREE) {
 async function loadPrincess() {
   const loader = new GLTFLoader();
   try {
-    const [gh, gb] = await Promise.all([loader.loadAsync(PRINCESS_CFG.head), loader.loadAsync(PRINCESS_CFG.body)]);
-    capGltfTextures(gh.scene, 512); capGltfTextures(gb.scene, 512);
+    const [gh, gb, gt] = await Promise.all([
+      loader.loadAsync(PRINCESS_CFG.head), loader.loadAsync(PRINCESS_CFG.body),
+      loader.loadAsync(TIARA_CFG.url).catch((e) => { probe.errors.push('tiaraLoad: ' + String(e && e.message || e)); return null; })
+    ]);
+    capGltfTextures(gh.scene, 512); capGltfTextures(gb.scene, 512); if (gt) capGltfTextures(gt.scene, 256);
     stylePrincessMaterials(gh.scene, 'head'); stylePrincessMaterials(gb.scene, 'body');
 
     const fig = new THREE.Group(); fig.name = 'PrincessArden';
@@ -703,12 +924,13 @@ async function loadPrincess() {
     const hp = new THREE.Group(); hp.name = 'princess-head-pivot'; hp.rotation.y = Math.PI;
     hp.scale.setScalar(PRINCESS_CFG.headScale); hp.position.set(0, PRINCESS_CFG.headY, PRINCESS_CFG.headZ);
     hp.add(gh.scene);
-    // 다크엔진 헤어 (hair_darkengine.js 전역 · THREE 주입)
+    fig.add(hp);
+    // 다크엔진 헤어 (hair_darkengine.js 전역 · THREE 주입) — v3.5 다크 에스프레소/흑갈색
     try {
       if (window.HairDarkEngine) {
         const hair = window.HairDarkEngine.create({ THREE, frame: PRINCESS_CFG.frame, skinColor: PRINCESS_CFG.skin, maxAniso: 4, headScene: gh.scene });
         hp.add(hair.group);
-        hair.setStyle('long'); hair.setColor('sapphire'); hair.setWind(false);   // 실내 — 바람 끔(정적 → 62가닥 1메시로 병합)
+        hair.setStyle('long'); hair.setColor('espresso'); hair.setWind(false);   // 실내 — 바람 끔(정적 → 62가닥 1메시로 병합)
         hair.group.traverse((o) => {
           if (!o.isMesh) return; o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false;
           const ml = Array.isArray(o.material) ? o.material : [o.material];
@@ -717,33 +939,30 @@ async function loadPrincess() {
         princessState.hair = hair;
       }
     } catch (e) { probe.errors.push('hair: ' + String(e && e.message || e)); }
-    // 금관 — 두상 피벗에 부착 (두상 로컬 단위 · 두상 실제 바운딩박스에서 반지름·높이 자동 산정)
-    let cR = 0.38, cY = 0.30, cZ = -0.08;
+    // v3.5 — 풍성한 헤어 볼륨 (두피 볼륨 캡 + 앞머리·옆머리·뒷머리 3D 볼륨 락) · 병합 전에 스칼프 캡 지오메트리로 셸 생성
     try {
-      fig.add(hp); fig.updateMatrixWorld(true);
-      const hb = new THREE.Box3(); gh.scene.traverse((o) => { if (o.isMesh) hb.expandByObject(o); });
-      const invHp = new THREE.Matrix4().copy(hp.matrixWorld).invert();
-      const lb = hb.clone().applyMatrix4(invHp);
-      const lw = lb.max.x - lb.min.x, lh = lb.max.y - lb.min.y;
-      // v3 — 이마 위 검은 띠처럼 뜨던 위치를 두피·헤어 라인 상단으로 올리고 반지름을 머리 윗머리에 맞춤
-      cR = lw * 0.322; cY = lb.max.y - lh * 0.072; cZ = (lb.min.z + lb.max.z) / 2 - 0.004;
-      probe.crownBox = { lw: +lw.toFixed(3), lh: +lh.toFixed(3), min: lb.min.toArray().map((v) => +v.toFixed(3)), max: lb.max.toArray().map((v) => +v.toFixed(3)), cR: +cR.toFixed(3), cY: +cY.toFixed(3), cZ: +cZ.toFixed(3) };
-    } catch (e) { probe.errors.push('crownFit: ' + String(e && e.message || e)); }
-    const crown = buildCrown(THREE, cR);
-    crown.position.set(0, cY, cZ);
-    crown.rotation.x = -0.075;   // 앞쪽을 살짝 올려 이마에 얹히는 자연스러운 착석
-    hp.add(crown); princessState.crown = crown;
-    fig.add(hp);
+      const hv = buildPrincessHairVolume(THREE, princessState.hair);
+      hp.add(hv.group); princessState.hairVol = hv;
+    } catch (e) { probe.errors.push('hairVol: ' + String(e && e.message || e)); }
+    // v3.5 — 새 사파이어 슬림 골드 티아라 (시안 1안 SF3D GLB) · 가르마 상단 정수리 위에 착석 (이마 띠 아님)
+    try {
+      if (gt) {
+        const ti = buildSapphireTiara(THREE, gt.scene);
+        hp.add(ti.group); princessState.crown = ti.group; princessState.tiara = ti;
+        probe.tiaraFit = { width: +ti.size.x.toFixed(3), height: +ti.size.y.toFixed(3), depth: +ti.size.z.toFixed(3), scale: +ti.scale.toFixed(4), ring: TIARA_CFG.ring, tiltX: TIARA_CFG.tiltX };
+      }
+    } catch (e) { probe.errors.push('tiara: ' + String(e && e.message || e)); }
     // 로열 블루 망토 (인물 로컬 좌표)
     const mantle = buildRoyalMantle(THREE);
     fig.add(mantle); princessState.mantle = mantle;
 
     scene.add(fig);
     fig.updateMatrixWorld(true);
-    // 드로우콜 절감 — 헤어 가닥(62메시)·금관(13)·망토(7)을 재질별 1메시로 병합
+    // 드로우콜 절감 — 헤어 가닥(62메시)·볼륨 락(14)·티아라·망토(7)을 재질별 1메시로 병합
     let mergedN = 0;
     try { if (princessState.hair) mergedN += mergeStaticGroup(princessState.hair.group); } catch (e) { probe.errors.push('hairMerge: ' + String(e && e.message || e)); }
-    try { mergedN += mergeStaticGroup(crown); } catch (e) { probe.errors.push('crownMerge: ' + String(e && e.message || e)); }
+    try { if (princessState.hairVol) mergedN += mergeStaticGroup(princessState.hairVol.group); } catch (e) { probe.errors.push('hairVolMerge: ' + String(e && e.message || e)); }
+    try { if (princessState.crown) mergedN += mergeStaticGroup(princessState.crown); } catch (e) { probe.errors.push('crownMerge: ' + String(e && e.message || e)); }
     try { mergedN += mergeStaticGroup(mantle); } catch (e) { probe.errors.push('mantleMerge: ' + String(e && e.message || e)); }
     probe.princessMerged = mergedN;
     princessState.fig = fig; princessState.headPivot = hp; princessState.bodyPivot = bp; princessState.ok = true;
@@ -1032,7 +1251,7 @@ window.__THRONE_INFO__ = () => {
     camera: { mode: cam.mode, view: cam.view, preset: presetState.name, yaw: +(cam.mode === 'preset' ? presetState.yaw : cam.yaw).toFixed(3), pos: camera.position.toArray().map((v) => +v.toFixed(2)), fov: camera.fov },
     activePoi: activePoi ? activePoi.id : null, dialogOpen: dialog.classList.contains('show'), lastPoi: probe.lastPoi, talkCount: probe.talkCount,
     dlgName: dlgName.textContent, dlgText: dlgText.textContent,
-    princess: { ok: princessState.ok, hasHair: !!princessState.hair, hasCrown: !!princessState.crown, hasMantle: !!princessState.mantle, tris: Math.round(princessState.tris), pos: princessState.fig ? princessState.fig.position.toArray().map((v) => +v.toFixed(2)) : null,
+    princess: { ok: princessState.ok, hasHair: !!princessState.hair, hasHairVol: !!princessState.hairVol, hasCrown: !!princessState.crown, hasMantle: !!princessState.mantle, tris: Math.round(princessState.tris), pos: princessState.fig ? princessState.fig.position.toArray().map((v) => +v.toFixed(2)) : null,
       hairState: princessState.hair && princessState.hair.getState ? princessState.hair.getState() : null },
     audio: audio.getState(),
     ui,
@@ -1087,7 +1306,13 @@ window.__THRONE_HEIGHTS__ = () => {
       princessState.fig.traverse((o) => { if (!o.isMesh) return; let p = o, skip = false; while (p) { if (p === princessState.crown) { skip = true; break; } p = p.parent; } if (!skip) ex.expandByObject(o); });
       const crownBB = princessState.crown ? bbOf(princessState.crown) : null;
       const hairBB = princessState.hair ? bbOf(princessState.hair.group) : null;
-      out.princess = { ...all, heightExclCrown: +(ex.max.y - A.princess.standY).toFixed(3), topExclCrown: +ex.max.y.toFixed(3), footY: +all.minY.toFixed(3), crownMinY: crownBB ? crownBB.minY : null, crownMaxY: crownBB ? crownBB.maxY : null, crownHeight: crownBB ? crownBB.height : null, hairTopY: hairBB ? hairBB.maxY : null, crownSeated: crownBB ? crownBB.minY <= ex.max.y - 0.005 : false, x: +princessState.fig.position.x.toFixed(3) };
+      // v3.5 — 풍성한 헤어 볼륨(PrincessHairVolume) 포함 실루엣 + 두상 단독 폭(볼륨 비교)
+      const hv = princessState.fig.getObjectByName('PrincessHairVolume');
+      const hvBB = hv ? bbOf(hv) : null;
+      const hdBB = (() => { try { return princessState.headPivot && princessState.headPivot.children[0] ? bbOf(princessState.headPivot.children[0]) : null; } catch (e) { return null; } })();
+      out.hairVolume = hvBB ? { ...hvBB, locks: princessState.hairVol ? princessState.hairVol.locks : 0, capThickMax: princessState.hairVol ? princessState.hairVol.capThickMax : 0 } : null;
+      out.headOnly = hdBB;
+      out.princess = { ...all, heightExclCrown: +(ex.max.y - A.princess.standY).toFixed(3), topExclCrown: +ex.max.y.toFixed(3), footY: +all.minY.toFixed(3), crownMinY: crownBB ? crownBB.minY : null, crownMaxY: crownBB ? crownBB.maxY : null, crownHeight: crownBB ? crownBB.height : null, crownWidth: crownBB ? crownBB.width : null, crownCenterX: crownBB ? crownBB.centerX : null, hairTopY: hairBB ? hairBB.maxY : null, hairMaxY: hvBB ? +Math.max(hairBB ? hairBB.maxY : -9, hvBB.maxY).toFixed(3) : (hairBB ? hairBB.maxY : null), hairWidthWithVol: hvBB ? +Math.max(hairBB ? hairBB.width : 0, hvBB.width).toFixed(3) : (hairBB ? hairBB.width : null), crownSeated: crownBB ? crownBB.minY <= ex.max.y - 0.005 : false, x: +princessState.fig.position.x.toFixed(3) };
     }
     if (heroState.model) { const b = bbOf(playerRoot); out.hero = { ...b, x: +player.x.toFixed(3), z: +player.z.toFixed(3) }; }
     if (princessState.mantle) out.mantle = bbOf(princessState.mantle);
@@ -1096,6 +1321,42 @@ window.__THRONE_HEIGHTS__ = () => {
     const gs = [];
     world.group.traverse((o) => { if (o.name === 'ThronePropsGLB') o.children.forEach((c) => { const b = new T.Box3().setFromObject(c); const h = b.max.y - b.min.y; if (h > 1.55 && h < 1.98 && b.min.y > 0.6) gs.push({ minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3), height: +h.toFixed(3), x: +((b.min.x + b.max.x) / 2).toFixed(2) }); }); });
     out.guards = gs.sort((a, b) => a.x - b.x);
+  } catch (e) { out.error = String(e && e.message || e); }
+  return out;
+};
+
+/* ── v3.5 실측 — 풍성한 헤어 볼륨 · 머리색/광택 · 새 사파이어 티아라 착석 ── */
+window.__THRONE_HAIR__ = () => {
+  const T = THREE; const out = {};
+  try {
+    const hv = princessState.hairVol;
+    const mat = hv && hv.mat ? hv.mat : null;
+    out.volume = hv ? { exists: !!hv.group, locks: hv.locks, capThickMax: hv.capThickMax, capTris: hv.capTris || 0, lockTris: hv.lockTris || 0 } : { exists: false };
+    out.material = mat ? { name: mat.name, type: mat.type, roughness: mat.roughness, metalness: mat.metalness, hasMap: !!mat.map, hasBump: !!mat.bumpMap, envMapIntensity: mat.envMapIntensity, colorHex: '#' + (mat.color ? mat.color.getHexString() : '') } : null;
+    out.hairColor = { espresso: (window.HairDarkEngine && window.HairDarkEngine.COLOR_PRESETS && window.HairDarkEngine.COLOR_PRESETS.espresso) ? '#' + window.HairDarkEngine.COLOR_PRESETS.espresso.hair.toString(16).padStart(6, '0') : null, state: princessState.hair && princessState.hair.getState ? princessState.hair.getState() : null };
+    // 실루엣 실측 — 두상 단독 폭 대비 헤어(볼륨 포함) 폭 · 정수리 높이
+    const bb = (o) => new T.Box3().setFromObject(o);
+    const fig = princessState.fig;
+    if (fig) {
+      const head = princessState.headPivot && princessState.headPivot.children[0];
+      const hb = head ? bb(head) : null;
+      const hg = princessState.hair ? bb(princessState.hair.group) : null;
+      const vg = fig.getObjectByName('PrincessHairVolume');
+      const vb = vg ? bb(vg) : null;
+      out.silhouette = {
+        headWidth: hb ? +(hb.max.x - hb.min.x).toFixed(3) : null, headTopY: hb ? +hb.max.y.toFixed(3) : null,
+        hairWidth: (hg || vb) ? +Math.max(hg ? hg.max.x - hg.min.x : 0, vb ? vb.max.x - vb.min.x : 0).toFixed(3) : null,
+        hairTopY: (hg || vb) ? +Math.max(hg ? hg.max.y : -9, vb ? vb.max.y : -9).toFixed(3) : null,
+        volWidth: vb ? +(vb.max.x - vb.min.x).toFixed(3) : null, volDepth: vb ? +(vb.max.z - vb.min.z).toFixed(3) : null,
+        volMinY: vb ? +vb.min.y.toFixed(3) : null, volMaxY: vb ? +vb.max.y.toFixed(3) : null
+      };
+    }
+    const crown = princessState.crown;
+    if (crown) {
+      const cb = bb(crown);
+      const mats = []; crown.traverse((o) => { if (o.isMesh && o.material) { const ml = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ml) if (m && !mats.find((x) => x.name === m.name && x.uuid === m.uuid)) mats.push({ name: m.name, type: m.type, roughness: +(m.roughness || 0).toFixed(3), metalness: +(m.metalness || 0).toFixed(3), hasMap: !!m.map, envMapIntensity: m.envMapIntensity }); } });
+      out.tiara = { exists: true, group: crown.name, minY: +cb.min.y.toFixed(3), maxY: +cb.max.y.toFixed(3), height: +(cb.max.y - cb.min.y).toFixed(3), width: +(cb.max.x - cb.min.x).toFixed(3), depth: +(cb.max.z - cb.min.z).toFixed(3), centerX: +((cb.min.x + cb.max.x) / 2).toFixed(3), centerZ: +((cb.min.z + cb.max.z) / 2).toFixed(3), scale: princessState.tiara ? +princessState.tiara.scale.toFixed(4) : null, tiltX: TIARA_CFG.tiltX, mats };
+    } else out.tiara = { exists: false };
   } catch (e) { out.error = String(e && e.message || e); }
   return out;
 };
