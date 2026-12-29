@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.2.0(흰성 1안: 아이보리 백석 + 로열 블루 지붕) 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.3.0(내성 둔턱 잔디 + 완전 백색성) 캡처 + QA (2026-12-29).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads):
-  act2-arden-white-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
-  act2-arden-white-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
-  act2-arden-white-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
-  act2-arden-white-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
-  act2-arden-white-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
-  act2-arden-white-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
-  act2-arden-white-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
-  act2-arden-white-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
-  act2-arden-white-windmill.png   풍차 언덕 + 입체 밀밭 3곳
+  act2-arden-mound-grass-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)
+  act2-arden-mound-grass-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점
+  act2-arden-mound-grass-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
+  act2-arden-mound-grass-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
+  act2-arden-mound-grass-market.png     중앙 시장 광장
+  act2-arden-mound-grass-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·잔디 둔턱)
+  act2-arden-mound-grass-dock.png       포부르 강변 부두
+  act2-arden-mound-grass-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-mound-grass-windmill.png   풍차 언덕 + 입체 밀밭 3곳
   /workspace/work/arden_outer_city_probe.json
+
+  전 단계(3.2.0 아이보리 백석) 기준선은 act2-arden-white-*.png 로 보존 → before-after 비교 시트의 BEFORE 행.
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
 
@@ -34,16 +36,16 @@ DOWNLOADS = '/workspace/downloads'
 PAGE = 'act2_arden.html'
 
 SHOTS = [
-    # id, cam preset, w, h, mobile, filename  (3.2.0 흰성 산출물은 act2-arden-white-* — 전 단계 v3-5-* 는 before 로 보존)
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-white-overview'),
-    ('street', 'street', 1440, 900, False, 'act2-arden-white-street'),
-    ('mobile', 'street', 844, 390, True, 'act2-arden-white-mobile'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-white-gate'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-white-market'),
-    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-white-citadel'),
-    ('dock', 'dock', 1440, 900, False, 'act2-arden-white-dock'),
-    ('front', 'front', 1440, 900, False, 'act2-arden-white-front'),
-    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-white-windmill'),
+    # id, cam preset, w, h, mobile, filename  (3.3.0 산출물은 act2-arden-mound-grass-* — 3.2.0 act2-arden-white-* 는 before 로 보존)
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-mound-grass-overview'),
+    ('street', 'street', 1440, 900, False, 'act2-arden-mound-grass-street'),
+    ('mobile', 'street', 844, 390, True, 'act2-arden-mound-grass-mobile'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-mound-grass-gate'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-mound-grass-market'),
+    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-mound-grass-citadel'),
+    ('dock', 'dock', 1440, 900, False, 'act2-arden-mound-grass-dock'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-mound-grass-front'),
+    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-mound-grass-windmill'),
 ]
 
 
@@ -183,8 +185,20 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.2.0',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.3.0',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
+    s33 = st.get('stage33') or {}
+    mg = s33.get('moundGrass') or {}
+    check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
+          st.get('version') == '3.3.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
+          f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
+    pw = s33.get('pureWhite') or {}
+    am = pw.get('ashlarMeanRGB') or [0, 0, 0]
+    check('3.3 완전 백색성 — 백회석 화이트 팔레트(평균 휘도 0.57→0.80 · 쿨톤 B≥R) · 얇은 쿨그레이 줄눈(0.042m) · bump/roughnessMap·풍화 유지',
+          (pw.get('ashlarLuma') or 0) >= 0.78 and am[2] >= am[0] and pw.get('jointHalfWidthM', 9) <= 0.045 and pw.get('roughnessMap') is True and pw.get('bumpScaleStone', 0) >= 2.4
+          and len(pw.get('stoneColor') or []) == 3 and min(pw.get('stoneColor') or [0]) >= 0.99,
+          f"ashlar mean {am} luma {pw.get('ashlarLuma')} joint {pw.get('jointColorRGB')} w {pw.get('jointHalfWidthM')} rough {pw.get('roughnessMap')} bump {pw.get('bumpScaleStone')}")
 
     # ── WASD 이동 : 진입 스폰(바비칸 앞 전초 0, 97.5) 에서 W(북쪽) → 바비칸 아치 통과 ──
     p0 = pg.evaluate("() => window.__ARDEN_SIM__(1, 0.033)")
