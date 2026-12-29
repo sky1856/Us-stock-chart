@@ -30,7 +30,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const MODULE_ID = 'arden_throne_room_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·미니맵·앵커가 같은 표를 읽는다) ── */
 export const THRONE_LAYOUT = Object.freeze({
@@ -50,7 +50,7 @@ export const THRONE_LAYOUT = Object.freeze({
   archApexY: 12.0,
   archPairs: Object.freeze([[-15.0, -8.5], [-8.5, -2.0], [-2.0, 4.5], [4.5, 11.0], [11.0, 17.5]]),
   dais: Object.freeze({ z0: -24.0, z1: -16.2, topY: 0.72, stepCount: 4, stepRise: 0.18, stepRun: 0.64, stepHalfW: 6.0, platHalfW: 5.7 }),
-  throne: Object.freeze({ x: 0, z: -22.72, height: 3.42, xz: 1.12 }),
+  throne: Object.freeze({ x: 0, z: -22.95, height: 2.28, xz: 1.0, rotY: 0 }),
   princess: Object.freeze({ x: 0, z: -20.5, standY: 0.72 }),
   guards: Object.freeze([{ x: -2.82, z: -19.35 }, { x: 2.82, z: -19.35 }]),
   braziers: Object.freeze([{ x: -5.15, z: -12.75 }, { x: 5.15, z: -12.75 }]),
@@ -92,7 +92,7 @@ function tileFbm(u, v, period, seed, oct = 3) {
 /* 512/256 절차 텍스처 굽기 — [r,g,b,height,roughness?] → map · bumpMap · roughnessMap */
 function makeTex(size, fn, tileM, name) {
   const rgba = new Uint8Array(size * size * 4), hgt = new Uint8Array(size * size * 4), rgh = new Uint8Array(size * size * 4);
-  let hasRough = false, sumR = 0, sumG = 0, sumB = 0;
+  let hasRough = false, sumR = 0, sumG = 0, sumB = 0, sumRough = 0, minRough = 9, maxRough = -9;
   for (let y = 0; y < size; y++) {
     const v = (y + 0.5) / size;
     for (let x = 0; x < size; x++) {
@@ -101,7 +101,8 @@ function makeTex(size, fn, tileM, name) {
       sumR += c[0]; sumG += c[1]; sumB += c[2];
       const hh = c8(c[3]); hgt[i] = hgt[i + 1] = hgt[i + 2] = hh; hgt[i + 3] = 255;
       if (c.length > 4) hasRough = true;
-      const rr = c8(c.length > 4 ? c[4] : 0.9); rgh[i] = rgh[i + 1] = rgh[i + 2] = rr; rgh[i + 3] = 255;
+      const rv = c.length > 4 ? c[4] : 0.9; sumRough += rv; if (rv < minRough) minRough = rv; if (rv > maxRough) maxRough = rv;
+      const rr = c8(rv); rgh[i] = rgh[i + 1] = rgh[i + 2] = rr; rgh[i + 3] = 255;
     }
   }
   const toCv = (buf) => {
@@ -121,6 +122,7 @@ function makeTex(size, fn, tileM, name) {
   if (hasRough) res.roughnessMap = mk(toCv(rgh), false, '_rough');
   const np = size * size;
   res.meanRGB = [+(sumR / np).toFixed(4), +(sumG / np).toFixed(4), +(sumB / np).toFixed(4)];
+  res.roughMean = +(sumRough / np).toFixed(4); res.roughMin = +minRough.toFixed(4); res.roughMax = +maxRough.toFixed(4);
   return res;
 }
 
@@ -139,37 +141,41 @@ function paintAshlar(u, v, seed = 311) {
   const dx = Math.min(fx, 1 - fx) * bw, dy = Math.min(fy, 1 - fy) * bh;
   const edge = Math.min(dx, dy);
   // v2 — 아덴성 v3.3.0 완전 백색성: 줄눈을 더 얇고(0.007→0.028m) 연한 쿨그레이 모르타르로 · 갈색기 제거
-  const jt = 1 - smoothT(0.007, 0.027, edge);
+  // v3 — 벽돌 격자감 완화: 줄눈을 더 가늘고(3~15mm) 모르타르 대비를 낮춘 회반죽/대리석 벽면
+  const jt = 1 - smoothT(0.003, 0.015, edge);
   const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 23), r4 = hash2i(cc, rc, seed + 41);
   const nMac = tileFbm(u, v, 3, seed + 31, 3), nMid = tileFbm(u, v, 11, seed + 43, 2), nFin = tileFbm(u, v, 46, seed + 57, 2);
   // 맑은 백회암·대리석 화이트 — 쿨그레이·푸른 기운의 미세 블록 편차 (아덴성 v3.3.0 과 동일 팔레트)
   const pal = [
-    [0.940, 0.945, 0.950], [0.965, 0.965, 0.960], [0.905, 0.915, 0.930], [0.985, 0.980, 0.970],
-    [0.880, 0.895, 0.920], [0.845, 0.865, 0.900], [0.955, 0.948, 0.930]
+    [0.940, 0.946, 0.952], [0.955, 0.958, 0.960], [0.922, 0.930, 0.940], [0.966, 0.964, 0.958],
+    [0.906, 0.918, 0.936], [0.884, 0.898, 0.920], [0.950, 0.944, 0.930]
   ];
   const pa = pal[Math.floor(r1 * pal.length) % pal.length], pb = pal[Math.floor(r2 * pal.length) % pal.length];
   const mx = 0.25 + 0.5 * r3;
   let r = pa[0] + (pb[0] - pa[0]) * mx, g = pa[1] + (pb[1] - pa[1]) * mx, b = pa[2] + (pb[2] - pa[2]) * mx;
-  const bv = 0.93 + 0.14 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.018;
+  const bv = 0.955 + 0.07 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.012;
   r = (r + warm) * bv; g = g * bv; b = (b - warm * 0.8) * bv;
   // 베벨은 은은하게(줄눈 둘레가 어두워 굵어 보이지 않도록) · 상단 하이라이트 · 블록 아래 먼지 그늘
   const bevel = smoothT(0.0, 0.10, edge);
   const topHi = 1 - smoothT(0.0, 0.18, fy), botAO = smoothT(0.60, 1.0, fy);
-  const shade = (0.862 + 0.138 * bevel) * (0.895 + 0.21 * nMac) * (0.935 + 0.13 * nMid) * (0.955 + 0.09 * nFin) * (1 + 0.045 * topHi - 0.10 * botAO);
+  // v3 — 회반죽/대리석 결: 블록 대비는 은은하게, 구름·세로 결·미세 입자를 더해 단단한 격자 느낌을 없앤다
+  const plaster = tileFbm(u, v, 5, seed + 201, 4);
+  const cloud = tileFbm(u, v, 3, seed + 217, 3);
+  const shade = (0.965 + 0.035 * bevel) * (0.94 + 0.10 * nMac) * (0.968 + 0.064 * nMid) * (0.978 + 0.044 * nFin) * (1 + 0.014 * topHi - 0.028 * botAO) * (0.958 + 0.055 * plaster + 0.04 * (cloud - 0.5));
   r *= shade; g *= shade; b *= shade;
   const streak = tileFbm(u, v, 7, seed + 71, 3);
-  const st = clamp01((streak - 0.54) * 2.2) * 0.075;
+  const st = clamp01((streak - 0.55) * 1.7) * 0.045;
   r *= 1 - st * 0.97; g *= 1 - st * 0.97; b *= 1 - st * 0.95;
   const lich = tileFbm(u, v, 5, seed + 103, 3);
   const lichM = clamp01((lich - 0.64) * 3.2) * (0.55 + 0.45 * nFin) * (1 - jt);
-  r += (0.83 - r) * lichM * 0.16; g += (0.835 - g) * lichM * 0.16; b += (0.82 - b) * lichM * 0.16;
-  // 줄눈 — 얇고 연한 쿨그레이 모르타르 (아덴성 v3.3.0 색 · 갈색기 0)
-  const jn = 0.86 + 0.24 * nMid;
-  const jr = 0.618 * jn, jg = 0.642 * jn, jb = 0.688 * jn;
+  r += (0.87 - r) * lichM * 0.12; g += (0.873 - g) * lichM * 0.12; b += (0.86 - b) * lichM * 0.12;
+  // 줄눈 — 가늘고 부드러운 회백색 모르타르 (대비 최소 · 거의 이음새처럼만 보이게)
+  const jn = 0.945 + 0.10 * nMid;
+  const jr = 0.836 * jn, jg = 0.850 * jn, jb = 0.872 * jn;
   const outR = r + (jr - r) * jt, outG = g + (jg - g) * jt, outB = b + (jb - b) * jt;
-  const hs = 0.62 + 0.24 * bevel + 0.12 * (nMid - 0.5) + 0.10 * (nFin - 0.5) + 0.08 * (r2 - 0.5);
-  const hj = 0.24 + 0.07 * nMid + 0.05 * nFin;
-  const rough = clamp01(0.86 - 0.10 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.06 + jt * 0.08);
+  const hs = 0.56 + 0.16 * bevel + 0.10 * (nMid - 0.5) + 0.08 * (nFin - 0.5) + 0.07 * (r2 - 0.5);
+  const hj = 0.32 + 0.07 * nMid + 0.05 * nFin;
+  const rough = clamp01(0.84 - 0.08 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.06 + jt * 0.05);
   return [clamp01(outR), clamp01(outG), clamp01(outB), clamp01(hs + (hj - hs) * jt), rough];
 }
 
@@ -190,39 +196,51 @@ function paintTrim(u, v, seed = 4409) {
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(h), clamp01(rough)];
 }
 
-/* ③ 알현실 대리석 격자 타일 — 4.8m 타일 · 4×4 (1.2m 판) · 아이보리-그레이 편차 + 은은한 결 + 반광(rough≈0.35) */
+/* ③ 알현실 폴리시드 대리석 — 4.8m 타일 · 3×3 큰 판(1.6m) · 아이보리/펄 화이트 + 회색·금빛 마블 베인
+   roughness 0.16~0.30 (반광 폴리시드) · 얇은 줄눈 · 미세한 결 물결 — 촛불·창빛이 바닥에 맺히도록 */
 function paintFloorMarble(u, v, seed = 2207) {
   const N = 3, gx = u * N, gy = v * N;
   const tx = Math.floor(gx), ty = Math.floor(gy), fx = gx - tx, fy = gy - ty;
   const bw = 4.8 / N;
   const du = Math.min(fx, 1 - fx) * bw, dv = Math.min(fy, 1 - fy) * bw;
   const edge = Math.min(du, dv);
-  const jt = 1 - smoothT(0.004, 0.017, edge);
+  // 줄눈은 가늘고 부드럽게 — 대리석 판 사이 1cm 이음새
+  const jt = 1 - smoothT(0.002, 0.010, edge);
   const r1 = hash2i(tx, ty, seed + 5), r2 = hash2i(tx, ty, seed + 17), r3 = hash2i(tx, ty, seed + 29);
   const check = (tx + ty) & 1;
-  // 타일 팔레트 — 따뜻한 아이보리 다수 + 쿨그레이 타일(체크 편향)
-  const warmR = 0.868 + 0.036 * r1, warmG = 0.844 + 0.034 * r1, warmB = 0.790 + 0.030 * r1;
-  const coolR = 0.748 + 0.048 * r1, coolG = 0.740 + 0.044 * r1, coolB = 0.716 + 0.038 * r1;
-  const coolMix = clamp01(0.10 + 0.5 * r2 * r2 + (check ? 0.34 : 0));
+  // 펄 화이트·아이보리 대리석 판 — 판마다 아주 은은한 온도/명도 편차 (체커 격자 강조 없음)
+  const warmR = 0.902 + 0.034 * r1, warmG = 0.886 + 0.032 * r1, warmB = 0.848 + 0.030 * r1;
+  const coolR = 0.862 + 0.036 * r1, coolG = 0.872 + 0.034 * r1, coolB = 0.884 + 0.030 * r1;
+  const coolMix = clamp01(0.12 + 0.18 * r2 + (check ? 0.09 : 0.0));
   let r = warmR + (coolR - warmR) * coolMix, g = warmG + (coolG - warmG) * coolMix, b = warmB + (coolB - warmB) * coolMix;
-  // 대리석 결 — 부드러운 구름 + 가는 맥
-  const cl1 = tileFbm(u, v, 3, seed + 41, 3), cl2 = tileFbm(u, v, 9, seed + 53, 3), cl3 = tileFbm(u, v, 24, seed + 67, 2);
-  const vein1 = Math.pow(clamp01(1 - Math.abs(cl1 - 0.5) * 7.5), 2.2);
-  const vein2 = Math.pow(clamp01(1 - Math.abs(cl2 - 0.5) * 9.0), 2.4);
-  const vein = vein1 * 0.62 + vein2 * 0.38;
-  const va = 0.10 + 0.12 * r3;
-  const cloud = 0.955 + 0.09 * (cl1 - 0.5) + 0.06 * (cl2 - 0.5) + 0.035 * (cl3 - 0.5);
+  // 마블 베인 — 도메인 워프한 흐르는 결 (회색 주맥 + 금빛·은은한 옅은 맥)
+  const w1 = tileFbm(u, v, 3, seed + 41, 3), w2 = tileFbm(u, v, 5, seed + 47, 3);
+  const wu = mod(u + 0.14 * (w1 - 0.5), 1), wv = mod(v + 0.14 * (w2 - 0.5), 1);
+  const cl1 = tileFbm(wu, wv, 3, seed + 53, 4), cl2 = tileFbm(wu, wv, 7, seed + 67, 3), cl3 = tileFbm(wu, wv, 19, seed + 79, 2);
+  const veinDark = Math.pow(clamp01(1 - Math.abs(cl1 - 0.5) * 5.2), 2.5) * (0.55 + 0.45 * r3);
+  const veinFine = Math.pow(clamp01(1 - Math.abs(cl2 - 0.5) * 8.5), 2.8);
+  const veinGold = Math.pow(clamp01(1 - Math.abs(cl2 + cl3 * 0.18 - 0.52) * 6.5), 3.0) * 0.80;
+  const cloud = 0.962 + 0.08 * (w1 - 0.5) + 0.055 * (cl1 - 0.5) + 0.028 * (cl3 - 0.5);
   r *= cloud; g *= cloud; b *= cloud;
-  r -= vein * va * 0.85; g -= vein * va * 0.90; b -= vein * va * 0.92;
-  // 반사광(반짝임) — 특정 타일·결 위 미세 밝은 결
-  const glint = Math.pow(clamp01(tileFbm(u, v, 6, seed + 83, 2) - 0.60), 1.5) * 0.10;
-  r += glint; g += glint; b += glint * 0.95;
-  const rough = clamp01(0.30 + 0.12 * cl2 + 0.07 * vein + 0.10 * (r2 - 0.5) + 0.55 * jt + 0.06 * cloud);
-  const hs = 0.58 + 0.05 * (cl3 - 0.5) + 0.05 * (r1 - 0.5) - 0.04 * vein;
-  const hj = 0.16 + 0.05 * cl2;
-  const jn = 0.90 + 0.16 * cl3;
-  const jr = 0.690 * jn, jg = 0.692 * jn, jb = 0.708 * jn;
+  // 회색 주맥 (대리석 특유의 깊은 결)
+  const vd = Math.min(0.32, veinDark * 0.26 + veinFine * 0.075);
+  r += (0.42 - r) * vd; g += (0.45 - g) * vd; b += (0.51 - b) * vd;
+  // 금빛·샴페인 보조 맥 — 아주 옅게
+  const vg = veinGold * (0.11 + 0.06 * r2);
+  r += (0.80 - r) * vg; g += (0.69 - g) * vg; b += (0.49 - b) * vg;
+  // 결 위 미세한 반사광 (폴리시드 표면의 밝은 물결)
+  const glint = Math.pow(clamp01(tileFbm(wu, wv, 6, seed + 83, 2) - 0.60), 1.5) * 0.07;
+  r += glint; g += glint; b += glint * 0.96;
+  // 폴리시드 대리석 거칠기 0.16~0.30 — 결을 따라 미세하게 달라진다
+  let rough = 0.168 + 0.070 * cl2 + 0.042 * (r2 - 0.5) + 0.055 * veinDark + 0.035 * (1 - cloud) + 0.02 * (cl3 - 0.5);
+  rough = Math.max(0.16, Math.min(0.275, rough));
+  const hs = 0.50 + 0.035 * (cl3 - 0.5) + 0.03 * (r1 - 0.5) - 0.045 * veinDark - 0.02 * veinGold;
+  const hj = 0.12 + 0.04 * cl2;
+  // 얇은 미색 줄눈
+  const jn = 0.91 + 0.15 * cl3;
+  const jr = 0.705 * jn, jg = 0.695 * jn, jb = 0.680 * jn;
   r += (jr - r) * jt; g += (jg - g) * jt; b += (jb - b) * jt;
+  rough = rough + (0.30 - rough) * jt;
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(hs + (hj - hs) * jt), clamp01(rough)];
 }
 
@@ -277,92 +295,172 @@ function makeCarpetTexture() {
 }
 
 /* ⑤ 고딕 스테인드글라스 아틀라스 768×512 — 3칸: [0] 측창A [1] 중앙 대창 [2] 측창B
-   창 형상은 지오메트리(고딕 아치)가 자르므로 텍스처는 셀 전체를 유리 패널로 채운다(검은 빈칸 0). */
+   v3 — 깊은 사파이어·루비·에메랄드·앰버 보석 톤 + 두꺼운 흑철 납선 + 역광 그라데이션(중앙 밝고 가장자리 진함)
+        + 유리 물결/파편 하이라이트. 창 형상은 고딕 아치 지오메트리가 자른다. */
 function makeGlassAtlas() {
   const CW = 256, CH = 512, cv = document.createElement('canvas'); cv.width = CW * 3; cv.height = CH;
   const x = cv.getContext('2d');
+  const LEAD = '#07080d';
   const JEWEL = [
-    [214, 66, 66], [70, 112, 224], [244, 196, 84], [72, 176, 122], [140, 92, 196], [240, 140, 60], [88, 188, 212], [250, 238, 198],
-    [252, 222, 136], [206, 86, 148], [120, 190, 236], [232, 108, 78], [246, 232, 176], [96, 150, 210]
+    [22, 54, 142], [30, 84, 188], [36, 104, 208], [148, 24, 42], [190, 48, 58], [104, 18, 32],
+    [14, 104, 70], [26, 138, 92], [186, 110, 24], [228, 168, 56], [252, 224, 150], [74, 40, 132],
+    [112, 62, 158], [20, 104, 126], [228, 188, 86], [248, 238, 206]
   ];
+  const pickJewel = (px, py, h) => {
+    let pool;
+    if (py < 165) pool = [0, 1, 2, 12, 10, 11, 8, 9, 13];             // 아치 머리 — 사파이어·바이올렛·금
+    else if (py < 365) pool = [3, 4, 6, 7, 8, 1, 10, 2, 13, 12, 14];   // 중앙 — 루비·에메랄드·사파이어·앰버
+    else pool = [0, 2, 3, 4, 6, 8, 10, 11, 13, 14];                   // 아래 — 깊은 파랑·루비·에메랄드
+    const idx = pool[Math.floor(h * pool.length) % pool.length];
+    return JEWEL[idx];
+  };
   const cells = [
     { seed: 47, kind: 'saintA' }, { seed: 11, kind: 'crown' }, { seed: 83, kind: 'saintB' }
   ];
   cells.forEach((cell, ci) => {
     const ox = ci * CW;
     x.save(); x.beginPath(); x.rect(ox, 0, CW, CH); x.clip(); x.translate(ox, 0);
-    const img = x.createImageData(CW, CH); const data = img.data;
-    const cols = 6, rows = 13, colW = CW / cols, rowH = CH / rows;
-    for (let py = 0; py < CH; py++) {
-      const row = Math.min(rows - 1, Math.floor(py / rowH)), ry = py - row * rowH;
-      const roff = (row & 1) * (colW * 0.5);
-      for (let px = 0; px < CW; px++) {
-        const i = (py * CW + px) * 4;
-        const cxf = (px + roff) / colW, col = Math.floor(cxf), fx = (cxf - col) * colW;
-        const dxp = Math.min(fx, colW - fx), dyp = Math.min(ry, rowH - ry);
-        const ed = Math.min(dxp, dyp);
-        if (ed < 1.9) { data[i] = 40; data[i + 1] = 30; data[i + 2] = 22; data[i + 3] = 255; continue; }  // 납선 (따뜻한 흑갈색)
-        const h1 = hash2i(mod(col, cols), row, cell.seed + 7), h2 = hash2i(mod(col, cols), row, cell.seed + 19), h3 = hash2i(mod(col, cols), row, cell.seed + 31);
-        const jc = JEWEL[Math.floor(h1 * JEWEL.length) % JEWEL.length];
-        // 파편 유리 — 위쪽 밝게 · 가장자리 살짝 어둡게 · 중앙 발광
-        const inner = 0.98 + 0.30 * h2 + 0.16 * (1 - ry / rowH) - 0.20 * smoothT(3.8, 1.9, ed);
-        const glow = 1 + 0.26 * Math.exp(-((px - CW / 2) * (px - CW / 2) + (py - CH * 0.34) * (py - CH * 0.34)) / 14000);
-        const k = inner * glow * (0.96 + 0.10 * h3);
-        data[i] = Math.min(255, jc[0] * k); data[i + 1] = Math.min(255, jc[1] * k); data[i + 2] = Math.min(255, jc[2] * k); data[i + 3] = 255;
+    x.fillStyle = LEAD; x.fillRect(0, 0, CW, CH);
+    // ── 불규칙 파편 유리 모자이크 + 두꺼운 납선(납 캐임) ──
+    let y = 0, row = 0;
+    while (y < CH) {
+      const rh = Math.max(15, Math.min(29, 19 + Math.round(hash2i(row, ci, cell.seed + 3) * 11)));
+      let x0 = 0, col = 0;
+      while (x0 < CW) {
+        let cw = 18 + Math.round(hash2i(col, row, cell.seed + 5) * 19);
+        if (CW - x0 - cw < 12) cw = CW - x0;
+        const h1 = hash2i(col, row, cell.seed + 11), h2 = hash2i(col, row, cell.seed + 23), h3 = hash2i(col, row, cell.seed + 37);
+        const jc = pickJewel(x0, y, h1);
+        const light = 0.78 + 0.42 * h2;
+        const cA = `rgb(${Math.min(255, jc[0] * light * 1.16) | 0},${Math.min(255, jc[1] * light * 1.16) | 0},${Math.min(255, jc[2] * light * 1.16) | 0})`;
+        const cB = `rgb(${jc[0] * light * 0.92 | 0},${jc[1] * light * 0.92 | 0},${jc[2] * light * 0.92 | 0})`;
+        const cC = `rgb(${jc[0] * light * 0.58 | 0},${jc[1] * light * 0.58 | 0},${jc[2] * light * 0.58 | 0})`;
+        const gr = x.createLinearGradient(x0, y, x0 + cw, y + rh);
+        gr.addColorStop(0, cA); gr.addColorStop(0.52, cB); gr.addColorStop(1, cC);
+        x.fillStyle = gr; x.fillRect(x0 + 2, y + 2, Math.max(1, cw - 4), Math.max(1, rh - 4));
+        // 파편 경사면 하이라이트
+        if (h3 > 0.28) {
+          x.beginPath(); x.moveTo(x0 + 3, y + 3); x.lineTo(x0 + cw * 0.56, y + 3); x.lineTo(x0 + 3, y + rh * 0.64); x.closePath();
+          x.fillStyle = `rgba(255,246,224,${(0.07 + 0.11 * h3).toFixed(3)})`; x.fill();
+        }
+        // 유리 물결 미세 노이즈 (파편 안쪽)
+        if (h3 < 0.34) { x.beginPath(); x.arc(x0 + cw * 0.68, y + rh * 0.62, Math.max(1.2, rh * 0.12), 0, 7); x.fillStyle = 'rgba(255,255,255,0.10)'; x.fill(); }
+        x.strokeStyle = LEAD; x.lineWidth = 3.8; x.strokeRect(x0 + 1.9, y + 1.9, Math.max(1, cw - 3.8), Math.max(1, rh - 3.8));
+        x0 += cw; col++;
       }
+      y += rh; row++;
     }
-    x.putImageData(img, ox, 0);
-    // ── 인물 — 로브 입은 왕실 인물 + 후광 + 등불 ──
-    const figure = (fx, baseY, h, robeCol, robeCol2, flip, haloCol) => {
+    // ── 유리 물결 빛줄기 (투명감) ──
+    x.save(); x.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 5; k++) {
+      const sx = 18 + hash2i(k, ci, cell.seed + 51) * 214;
+      const lg = x.createLinearGradient(sx, 0, sx + 46, CH);
+      lg.addColorStop(0, 'rgba(255,250,232,0)'); lg.addColorStop(0.5, 'rgba(255,250,232,0.065)'); lg.addColorStop(1, 'rgba(255,250,232,0)');
+      x.fillStyle = lg; x.save(); x.transform(1, 0.12, 0, 1, 0, 0); x.fillRect(sx - 22, -30, 90, CH + 60); x.restore();
+    }
+    // ── 역광: 중앙은 밝게 빛나고 가장자리는 진하게 감싼다 ──
+    const bg = x.createRadialGradient(CW * 0.50, CH * 0.43, 14, CW * 0.50, CH * 0.42, CH * 0.70);
+    bg.addColorStop(0, 'rgba(255,246,220,0.38)'); bg.addColorStop(0.32, 'rgba(255,236,196,0.17)'); bg.addColorStop(0.68, 'rgba(190,212,255,0.05)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = bg; x.fillRect(0, 0, CW, CH);
+    x.restore();
+    const ed = x.createRadialGradient(CW * 0.50, CH * 0.44, CH * 0.26, CW * 0.50, CH * 0.44, CH * 0.74);
+    ed.addColorStop(0, 'rgba(4,8,22,0)'); ed.addColorStop(0.68, 'rgba(4,8,22,0.20)'); ed.addColorStop(1, 'rgba(4,8,22,0.68)');
+    x.fillStyle = ed; x.fillRect(0, 0, CW, CH);
+    // ── 고딕 캐노피(석조 트레이서리) — 납선 안쪽 석회색 하이라이트 ──
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    x.lineWidth = 8; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(32, 436); x.quadraticCurveTo(32, 112, CW / 2, 54); x.quadraticCurveTo(CW - 32, 112, CW - 32, 436); x.stroke();
+    x.lineWidth = 2.2; x.strokeStyle = 'rgba(250,228,170,0.55)'; x.beginPath(); x.moveTo(35, 430); x.quadraticCurveTo(35, 116, CW / 2, 60); x.quadraticCurveTo(CW - 35, 116, CW - 35, 430); x.stroke();
+    for (const sx of [19, CW - 19]) {
+      x.lineWidth = 6; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(sx, 430); x.lineTo(sx, 128); x.stroke();
+      x.lineWidth = 1.8; x.strokeStyle = 'rgba(248,214,140,.52)'; x.beginPath(); x.moveTo(sx - 2, 426); x.lineTo(sx - 2, 132); x.stroke();
+      for (let yy = 158; yy < 430; yy += 43) { x.fillStyle = 'rgba(232,180,82,.85)'; x.beginPath(); x.arc(sx, yy, 3.8, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = LEAD; x.stroke(); }
+    }
+    // 캐노피 첨두 소아치 장식
+    x.lineWidth = 4.5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(76, 150); x.quadraticCurveTo(104, 104, 128, 88); x.quadraticCurveTo(152, 104, 180, 150); x.stroke();
+    x.lineWidth = 1.8; x.strokeStyle = 'rgba(255,236,184,.6)'; x.beginPath(); x.moveTo(80, 148); x.quadraticCurveTo(106, 108, 128, 93); x.quadraticCurveTo(150, 108, 176, 148); x.stroke();
+
+    // ── 인물 — 로브 입은 왕실 인물 + 후광 + 등불/홀 ──
+    const figure = (fx, baseY, h, topC, midC, botC, flip, haloCol, royal) => {
       x.save(); x.translate(fx, baseY); if (flip) x.scale(-1, 1);
-      x.beginPath(); x.arc(0, -h * 0.86, h * 0.155, 0, Math.PI * 2); x.fillStyle = haloCol; x.fill();
-      x.lineWidth = 5; x.strokeStyle = '#241a12'; x.stroke();
-      x.beginPath(); x.moveTo(-h * 0.055, -h * 0.78); x.quadraticCurveTo(-h * 0.21, -h * 0.45, -h * 0.23, 0); x.lineTo(h * 0.25, 0);
-      x.quadraticCurveTo(h * 0.21, -h * 0.45, h * 0.065, -h * 0.78); x.closePath();
-      const rg = x.createLinearGradient(-h * 0.2, 0, h * 0.2, 0); rg.addColorStop(0, robeCol2); rg.addColorStop(0.5, robeCol); rg.addColorStop(1, robeCol2);
-      x.fillStyle = rg; x.fill(); x.lineWidth = 5; x.strokeStyle = '#241a12'; x.stroke();
-      x.lineWidth = 2.4; x.strokeStyle = 'rgba(30,22,14,0.65)';
-      for (const u of [-0.11, 0.02, 0.14]) { x.beginPath(); x.moveTo(u * h, -h * 0.62); x.quadraticCurveTo(u * h * 1.5, -h * 0.3, u * h * 1.55, -h * 0.02); x.stroke(); }
-      x.beginPath(); x.arc(0, -h * 0.845, h * 0.075, 0, Math.PI * 2); x.fillStyle = '#f0d2b4'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#241a12'; x.stroke();
-      if (cell.kind === 'crown') {
-        x.beginPath(); x.moveTo(-h * 0.09, -h * 0.90); x.lineTo(-h * 0.075, -h * 0.975); x.lineTo(-h * 0.02, -h * 0.93); x.lineTo(0, -h * 0.99);
-        x.lineTo(h * 0.02, -h * 0.93); x.lineTo(h * 0.075, -h * 0.975); x.lineTo(h * 0.09, -h * 0.90); x.closePath(); x.fillStyle = '#f4cc64'; x.fill(); x.lineWidth = 2.5; x.strokeStyle = '#241a12'; x.stroke();
+      // 후광
+      const hg = x.createRadialGradient(0, -h * 0.86, 2, 0, -h * 0.86, h * 0.18);
+      hg.addColorStop(0, '#fff6cc'); hg.addColorStop(0.55, haloCol); hg.addColorStop(1, 'rgba(190,126,42,0.35)');
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.16, 0, 7); x.fillStyle = hg; x.fill(); x.lineWidth = 6; x.strokeStyle = LEAD; x.stroke();
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.16, 0, 7); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,232,158,.8)'; x.stroke();
+      // 로브
+      x.beginPath(); x.moveTo(-h * 0.06, -h * 0.75); x.bezierCurveTo(-h * 0.16, -h * 0.71, -h * 0.20, -h * 0.48, -h * 0.245, -h * 0.02); x.lineTo(-h * 0.255, 0);
+      x.quadraticCurveTo(0, h * 0.035, h * 0.265, 0); x.lineTo(h * 0.245, -h * 0.02); x.bezierCurveTo(h * 0.20, -h * 0.48, h * 0.16, -h * 0.71, h * 0.06, -h * 0.75); x.closePath();
+      const rg = x.createLinearGradient(-h * 0.25, 0, h * 0.25, 0);
+      rg.addColorStop(0, botC); rg.addColorStop(0.26, midC); rg.addColorStop(0.50, topC); rg.addColorStop(0.74, midC); rg.addColorStop(1, botC);
+      x.fillStyle = rg; x.fill(); x.lineWidth = 6; x.strokeStyle = LEAD; x.stroke();
+      // 로브 주름
+      x.lineWidth = 3.2; x.strokeStyle = 'rgba(4,8,20,0.58)';
+      for (const u of [-0.14, -0.04, 0.07, 0.16]) { x.beginPath(); x.moveTo(u * h, -h * 0.63); x.quadraticCurveTo(u * h * 1.25, -h * 0.33, u * h * 1.42, -h * 0.02); x.stroke(); }
+      x.lineWidth = 2.1; x.strokeStyle = 'rgba(255,238,196,0.22)';
+      for (const u of [-0.09, 0.02, 0.11]) { x.beginPath(); x.moveTo(u * h, -h * 0.60); x.quadraticCurveTo(u * h * 1.22, -h * 0.32, u * h * 1.36, -h * 0.03); x.stroke(); }
+      // 금 장식 깃 / 허리띠
+      x.lineWidth = 4.6; x.strokeStyle = '#d9a84a'; x.beginPath(); x.moveTo(-h * 0.125, -h * 0.60); x.quadraticCurveTo(0, -h * 0.53, h * 0.13, -h * 0.60); x.stroke();
+      x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,236,170,.9)'; x.beginPath(); x.moveTo(-h * 0.12, -h * 0.595); x.quadraticCurveTo(0, -h * 0.535, h * 0.125, -h * 0.595); x.stroke();
+      x.lineWidth = 3.8; x.strokeStyle = '#c9963e'; x.beginPath(); x.moveTo(-h * 0.15, -h * 0.36); x.quadraticCurveTo(0, -h * 0.33, h * 0.15, -h * 0.36); x.stroke();
+      // 얼굴
+      x.beginPath(); x.ellipse(0, -h * 0.835, h * 0.07, h * 0.084, 0, 0, 7); x.fillStyle = '#f1d3b4'; x.fill(); x.lineWidth = 3.2; x.strokeStyle = LEAD; x.stroke();
+      // 머리카락/베일
+      if (royal) {
+        x.beginPath(); x.arc(0, -h * 0.865, h * 0.085, Math.PI * 1.02, Math.PI * 1.98); x.lineWidth = 8; x.strokeStyle = royal === 'king' ? '#4a3524' : '#3a2028'; x.stroke();
+        // 왕관
+        x.beginPath(); x.moveTo(-h * 0.085, -h * 0.89); x.lineTo(-h * 0.075, -h * 0.975); x.lineTo(-h * 0.025, -h * 0.925); x.lineTo(0, -h * 0.995);
+        x.lineTo(h * 0.025, -h * 0.925); x.lineTo(h * 0.075, -h * 0.975); x.lineTo(h * 0.085, -h * 0.89); x.closePath();
+        const cg = x.createLinearGradient(0, -h, 0, -h * 0.88); cg.addColorStop(0, '#fff0b2'); cg.addColorStop(1, '#c28a2c');
+        x.fillStyle = cg; x.fill(); x.lineWidth = 2.6; x.strokeStyle = LEAD; x.stroke();
       } else {
-        x.beginPath(); x.arc(0, -h * 0.87, h * 0.082, Math.PI * 1.02, Math.PI * 1.98); x.lineWidth = 4.5; x.strokeStyle = '#5b3d24'; x.stroke();
+        // 베일/두건
+        x.beginPath(); x.arc(0, -h * 0.86, h * 0.086, Math.PI * 0.98, Math.PI * 2.02); x.lineWidth = 9; x.strokeStyle = '#3f2e56'; x.stroke();
+        x.beginPath(); x.arc(0, -h * 0.86, h * 0.086, Math.PI * 0.98, Math.PI * 2.02); x.lineWidth = 2; x.strokeStyle = 'rgba(255,220,150,.55)'; x.stroke();
       }
-      x.lineWidth = 4.5; x.strokeStyle = '#241a12';
-      x.beginPath(); x.moveTo(h * 0.05, -h * 0.62); x.quadraticCurveTo(h * 0.21, -h * 0.56, h * 0.25, -h * 0.48); x.stroke();
-      x.lineWidth = 4; x.strokeStyle = '#d9a94a';
-      x.strokeRect(h * 0.205, -h * 0.455, h * 0.09, h * 0.105);
-      x.beginPath(); x.arc(h * 0.25, -h * 0.405, h * 0.030, 0, Math.PI * 2); x.fillStyle = '#fff0b8'; x.fill();
+      // 팔 + 손
+      x.lineWidth = 5.5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(h * 0.07, -h * 0.60); x.quadraticCurveTo(h * 0.19, -h * 0.54, h * 0.245, -h * 0.455); x.stroke();
+      // 등불/홀 (손 위 오브젝트 + 발광)
+      const lgx = h * 0.26, lgy = -h * 0.44;
+      const lg = x.createRadialGradient(lgx, lgy - h * 0.04, 1, lgx, lgy - h * 0.04, h * 0.11);
+      lg.addColorStop(0, 'rgba(255,246,196,0.95)'); lg.addColorStop(0.45, 'rgba(255,196,92,0.55)'); lg.addColorStop(1, 'rgba(255,170,60,0)');
+      x.fillStyle = lg; x.beginPath(); x.arc(lgx, lgy - h * 0.04, h * 0.11, 0, 7); x.fill();
+      x.lineWidth = 3.2; x.strokeStyle = LEAD; x.strokeRect(lgx - h * 0.038, lgy - h * 0.085, h * 0.076, h * 0.10);
+      x.fillStyle = '#fff0b0'; x.fillRect(lgx - h * 0.026, lgy - h * 0.070, h * 0.052, h * 0.070);
+      x.lineWidth = 2.4; x.strokeStyle = '#d9a84a'; x.beginPath(); x.moveTo(lgx, lgy + h * 0.02); x.lineTo(lgx, lgy + h * 0.18); x.stroke();
       x.restore();
     };
-    const baseY = 418, fh = 250;
+    const baseY = 414;
     if (cell.kind === 'crown') {
-      figure(86, baseY, fh, '#4a5cb8', '#2f3c86', false, '#f7e09a');
-      figure(172, baseY, fh * 0.97, '#c04a50', '#8a2c36', true, '#f7e09a');
+      figure(82, baseY, 218, '#4a78e2', '#2749a8', '#14276e', false, '#f6d988', 'king');
+      figure(174, baseY, 214, '#e35762', '#a52238', '#641224', true, '#f6d988', 'queen');
     } else if (cell.kind === 'saintA') {
-      figure(126, baseY, fh, '#4a8c66', '#2e6044', false, '#f4dc96');
+      figure(128, baseY, 226, '#43ad7a', '#1f7d5b', '#0d4a37', false, '#f1d483', null);
     } else {
-      figure(130, baseY, fh, '#9a5cb0', '#68387c', false, '#f4dc96');
+      figure(128, baseY, 226, '#9b74d8', '#5c3ba0', '#33206a', false, '#f1d483', null);
     }
-    // ── 아치 머리 원형 로제트 메달리온 ──
-    const medY = 62, medR = 27;
-    x.beginPath(); x.arc(CW / 2, medY, medR + 5, 0, Math.PI * 2); x.fillStyle = '#2a1f16'; x.fill();
-    x.beginPath(); x.arc(CW / 2, medY, medR, 0, Math.PI * 2); x.fillStyle = '#fff3cf'; x.fill();
-    for (let k = 0; k < 6; k++) {
-      const a = k / 6 * Math.PI * 2 + 0.3;
-      x.beginPath(); x.arc(CW / 2 + Math.cos(a) * medR * 0.58, medY + Math.sin(a) * medR * 0.58, medR * 0.26, 0, Math.PI * 2);
-      const jc = JEWEL[(k * 3 + cell.seed) % JEWEL.length]; x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill();
-      x.lineWidth = 2.6; x.strokeStyle = '#241a12'; x.stroke();
+    // ── 아치 머리 원형 로제트 메달리온 (보석 꽃잎 + 납 테두리) ──
+    const medY = 66, medR = 26;
+    x.beginPath(); x.arc(CW / 2, medY, medR + 6, 0, 7); x.fillStyle = LEAD; x.fill();
+    const mg = x.createRadialGradient(CW / 2 - 5, medY - 6, 2, CW / 2, medY, medR); mg.addColorStop(0, '#fff8d8'); mg.addColorStop(0.55, '#edc86c'); mg.addColorStop(1, '#9d6a24');
+    x.beginPath(); x.arc(CW / 2, medY, medR, 0, 7); x.fillStyle = mg; x.fill();
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2 + 0.25;
+      const jc = JEWEL[(k * 5 + cell.seed) % JEWEL.length];
+      x.beginPath(); x.ellipse(CW / 2 + Math.cos(a) * medR * 0.60, medY + Math.sin(a) * medR * 0.60, medR * 0.24, medR * 0.14, a, 0, 7);
+      x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill(); x.lineWidth = 2.4; x.strokeStyle = LEAD; x.stroke();
     }
-    x.beginPath(); x.arc(CW / 2, medY, medR * 0.26, 0, Math.PI * 2); x.fillStyle = '#f8e4a8'; x.fill(); x.lineWidth = 2.6; x.strokeStyle = '#241a12'; x.stroke();
-    // 셀 경계 납 테두리
-    x.lineWidth = 8; x.strokeStyle = '#221a14'; x.strokeRect(0, 0, CW, CH);
-    // 중앙 밝은 온기 (역광 느낌)
-    const vg = x.createRadialGradient(CW / 2, 190, 20, CW / 2, 220, 300);
-    vg.addColorStop(0, 'rgba(255,250,228,0.22)'); vg.addColorStop(0.6, 'rgba(255,246,214,0.05)'); vg.addColorStop(1, 'rgba(30,18,10,0.20)');
-    x.fillStyle = vg; x.fillRect(0, 0, CW, CH);
+    x.beginPath(); x.arc(CW / 2, medY, medR * 0.24, 0, 7); x.fillStyle = '#fff0ae'; x.fill(); x.lineWidth = 2.6; x.strokeStyle = LEAD; x.stroke();
+    // ── 하단 유리 띠 — 금·보석 다이아몬드 인레이 ──
+    x.fillStyle = 'rgba(8,10,18,0.55)'; x.fillRect(0, 442, CW, 46);
+    x.lineWidth = 5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(0, 442); x.lineTo(CW, 442); x.moveTo(0, 486); x.lineTo(CW, 486); x.stroke();
+    for (let k = 0; k < 7; k++) {
+      const cx2 = 22 + k * 35, jc = JEWEL[(k * 3 + cell.seed + 2) % JEWEL.length];
+      x.beginPath(); x.moveTo(cx2, 451); x.lineTo(cx2 + 13, 464); x.lineTo(cx2, 477); x.lineTo(cx2 - 13, 464); x.closePath();
+      x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill(); x.lineWidth = 2.6; x.strokeStyle = LEAD; x.stroke();
+      x.fillStyle = 'rgba(255,246,220,.35)'; x.beginPath(); x.moveTo(cx2, 453); x.lineTo(cx2 + 6, 460); x.lineTo(cx2 - 5, 460); x.closePath(); x.fill();
+    }
+    // ── 셀 경계 납 테두리 ──
+    x.lineWidth = 9; x.strokeStyle = LEAD; x.strokeRect(0, 0, CW, CH);
     x.restore();
   });
   const t = new THREE.CanvasTexture(cv);
@@ -484,6 +582,27 @@ function makePatchTexture() {
   const t = new THREE.CanvasTexture(cv); t.name = 'throne_patch'; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
   return t;
 }
+/* 스테인드글라스 바닥 반사 패치 — 사파이어·루비·앰버 빛이 부드럽게 번지는 색 유리 (128×128) */
+function makeStainedPatchTexture() {
+  const s = 128, cv = document.createElement('canvas'); cv.width = cv.height = s; const x = cv.getContext('2d');
+  const img = x.createImageData(s, s); const d = img.data;
+  for (let py = 0; py < s; py++) for (let px = 0; px < s; px++) {
+    const u = (px + 0.5) / s, v = (py + 0.5) / s;
+    const edge = smoothT(0, 0.24, u) * smoothT(0, 0.24, 1 - u) * smoothT(0, 0.24, v) * smoothT(0, 0.24, 1 - v);
+    const b1 = Math.exp(-Math.pow((u - 0.24 - 0.16 * Math.sin(v * Math.PI)) / 0.17, 2));
+    const b2 = Math.exp(-Math.pow((u - 0.52 + 0.10 * Math.sin(v * Math.PI * 1.3)) / 0.14, 2));
+    const b3 = Math.exp(-Math.pow((u - 0.78 - 0.06 * Math.cos(v * Math.PI)) / 0.16, 2));
+    const sum = b1 + b2 + b3 + 0.001;
+    const r = (88 * b1 + 246 * b2 + 252 * b3) / sum, g = (140 * b1 + 86 * b2 + 214 * b3) / sum, b = (255 * b1 + 84 * b2 + 118 * b3) / sum;
+    const streak = 0.72 + 0.28 * Math.sin(v * Math.PI * 5 + u * 2.4);
+    const a = clamp01(edge * (b1 + b2 + b3) * 0.92 * streak);
+    const i = (py * s + px) * 4; d[i] = clamp01(r / 255) * 255; d[i + 1] = clamp01(g / 255) * 255; d[i + 2] = clamp01(b / 255) * 255; d[i + 3] = a * 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.name = 'throne_glass_patch'; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
+  return t;
+}
+
 /* 환경맵(IBL) — 밝은 대리석 홀 + 창밖 햇살 (PMREM 용 에퀴렉트 256×128) */
 function makeEnvTexture() {
   const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
@@ -668,7 +787,8 @@ export function createArdenThroneRoom(opts = {}) {
     module: MODULE_ID, version: MODULE_VERSION,
     columns: 0, arches: 0, banners: 0, windows: 0, sconces: 0, braziers: 0, guards: 0, steps: 0,
     glbs: 0, glbTris: 0, glbTexDownscaled: 0, glbTexCapMB: 0, glbTexCap: 0,
-    tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0
+    tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0,
+    pilasters: 0, niches: 0, dadoPanels: 0, wallShields: 0, sconceGlowPools: 0, floorInlay: 0, rainbowPatches: 0
   };
   const ownedTextures = [];
   const timeRef = { t: 0 };
@@ -686,20 +806,30 @@ export function createArdenThroneRoom(opts = {}) {
   const texGlow = makeGlowTexture();
   const texBeam = makeBeamTexture();
   const texPatch = makePatchTexture();
+  const texGlassPatch = makeStainedPatchTexture();
   const texEnv = makeEnvTexture();
   ownedTextures.push(texAshlar.map, texAshlar.bumpMap, texAshlar.roughnessMap, texTrim.map, texTrim.bumpMap, texTrim.roughnessMap,
-    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texCarpet, texGlass, texBanner, texFlame, texGlow, texBeam, texPatch, texEnv);
+    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texCarpet, texGlass, texBanner, texFlame, texGlow, texBeam, texPatch, texGlassPatch, texEnv);
 
   const mats = {
-    wall: new THREE.MeshStandardMaterial({ name: 'throne_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.62, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.34, side: THREE.DoubleSide }),
-    vault: new THREE.MeshStandardMaterial({ name: 'throne_vault_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.50, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xdcdde2, envMapIntensity: 0.24, side: THREE.DoubleSide }),
-    carved: new THREE.MeshStandardMaterial({ name: 'throne_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.34, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
-    floor: new THREE.MeshStandardMaterial({ name: 'throne_floor_marble', map: texFloor.map, bumpMap: texFloor.bumpMap, bumpScale: 0.32, roughnessMap: texFloor.roughnessMap, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.75 }),
+    wall: new THREE.MeshStandardMaterial({ name: 'throne_white_ashlar_plaster', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.14, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
+    vault: new THREE.MeshStandardMaterial({ name: 'throne_vault_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.12, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xdcdde2, envMapIntensity: 0.24, side: THREE.DoubleSide }),
+    carved: new THREE.MeshStandardMaterial({ name: 'throne_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.28, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
+    // v3 — 폴리시드 대리석: roughnessMap 0.16~0.30 + clearcoat + PMREM 환경반사
+    floor: new THREE.MeshPhysicalMaterial({ name: 'throne_floor_marble_polished', map: texFloor.map, bumpMap: texFloor.bumpMap, bumpScale: 0.065, roughnessMap: texFloor.roughnessMap, roughness: 1.0, metalness: 0.02, clearcoat: 0.36, clearcoatRoughness: 0.14, envMapIntensity: 0.96, reflectivity: 0.62 }),
+    inlay: new THREE.MeshStandardMaterial({ name: 'throne_floor_inlay_darkgold', color: 0x9e7b45, roughness: 0.36, metalness: 0.72, envMapIntensity: 0.85, side: THREE.DoubleSide }),
     carpet: new THREE.MeshStandardMaterial({ name: 'throne_carpet_royal', map: texCarpet, roughness: 0.94, metalness: 0.0, envMapIntensity: 0.12, side: THREE.DoubleSide }),
-    glass: new THREE.MeshStandardMaterial({ name: 'throne_stained_glass', map: texGlass, emissiveMap: texGlass, emissive: 0xffffff, emissiveIntensity: 0.72, color: 0xa8a8a8, roughness: 0.42, metalness: 0.0, envMapIntensity: 0.25, side: THREE.DoubleSide }),
+    // v3 — 깊은 보석 톤 + 역광 그라데이션 유리 (납선·물결은 아틀라스에 구움)
+    glass: new THREE.MeshPhysicalMaterial({ name: 'throne_stained_glass_jewel', map: texGlass, emissiveMap: texGlass, emissive: 0xffffff, emissiveIntensity: 0.98, color: 0xd9dcec, roughness: 0.22, metalness: 0.02, clearcoat: 0.55, clearcoatRoughness: 0.10, envMapIntensity: 0.72, side: THREE.DoubleSide }),
+    // v3 — 밝은 백회암 벽 위에서도 하얗게 타지 않도록 가산(Additive) 대신 일반 알파 혼합의 은은한 워시
+    glassGlow: new THREE.MeshBasicMaterial({ name: 'throne_glass_halo', map: texGlow, color: 0xfff2d2, transparent: true, opacity: 0.11, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide, toneMapped: true }),
+    sconceGlow: new THREE.MeshBasicMaterial({ name: 'throne_sconce_wall_pool', map: texGlow, color: 0xff9a48, transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide, toneMapped: true }),
+    // v3 — 벽감·다도 패널: 벽돌 무늬가 없는 매끈한 석회/대리석 회반죽
+    recess: new THREE.MeshStandardMaterial({ name: 'throne_niche_plaster_recess', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.12, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xc8c1b6, envMapIntensity: 0.16, side: THREE.DoubleSide }),
+    panel: new THREE.MeshStandardMaterial({ name: 'throne_dado_wainscot_panel', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.09, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xeee7dc, envMapIntensity: 0.24, side: THREE.DoubleSide }),
     gold: new THREE.MeshStandardMaterial({ name: 'throne_gold', color: 0xd9ab54, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.15, side: THREE.DoubleSide }),
     iron: new THREE.MeshStandardMaterial({ name: 'throne_iron', color: 0x2a2a2e, roughness: 0.58, metalness: 0.62, envMapIntensity: 0.55 }),
-    velvet: new THREE.MeshStandardMaterial({ name: 'throne_royal_velvet', color: 0x1f3f86, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.14, side: THREE.DoubleSide }),
+    velvet: new THREE.MeshStandardMaterial({ name: 'throne_royal_velvet', color: 0x1f3f86, roughness: 0.92, metalness: 0.0, envMapIntensity: 0.14, side: THREE.DoubleSide }),
     banner: new THREE.MeshStandardMaterial({ name: 'throne_banner', map: texBanner, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.14, transparent: false, alphaTest: 0.5, side: THREE.DoubleSide }),
     coal: new THREE.MeshStandardMaterial({ name: 'throne_coal', color: 0x331106, emissive: 0xff6a1c, emissiveIntensity: 1.5, roughness: 0.9, metalness: 0.0 }),
     wood: new THREE.MeshStandardMaterial({ name: 'throne_door_wood', color: 0x452c1b, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.22 }),
@@ -718,6 +848,42 @@ export function createArdenThroneRoom(opts = {}) {
     const mesh = new THREE.Mesh(g, mats.floor);
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, L.floorY, zMid); mesh.receiveShadow = true; mesh.name = 'ThroneFloor';
     group.add(mesh);
+  }
+
+  /* ── 3.1b 로열 다이아몬드 인레이 보더 — 폴리시드 대리석 바닥에 얇은 흑금(黑金) 상감
+        카펫 양옆 2열 레일 + 다이아몬드 체인 · 1 드로우콜(1 메시) · 그림자 캐스터 제외 ── */
+  {
+    let pieces = 0;
+    const yIn = L.floorY + 0.012;
+    const seg = (x1, z1, x2, z2, thick = 0.032, yy = yIn) => {
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      B.add('inlay', boxG(thick, 0.008, len), (x1 + x2) / 2, yy, (z1 + z2) / 2, 0, Math.atan2(dx, dz), 0);
+      pieces += 1;
+    };
+    const zTop = L.carpet.frontZ - 0.15, zBot = STEP_FRONT_Z + 0.55;
+    for (const side of [-1, 1]) {
+      const xc = side * (L.carpet.halfW + 0.72);
+      // 2열 평행 레일
+      for (const dx of [-0.22, 0.22]) {
+        B.add('inlay', boxG(0.032, 0.008, zTop - zBot), xc + dx, yIn, (zTop + zBot) / 2);
+        pieces += 1;
+      }
+      // 다이아몬드 체인 — 1.25m 간격
+      const hw = 0.21, hl = 0.40;
+      for (let z = zTop - 0.72; z > zBot + 0.5; z -= 1.25) {
+        seg(xc, z - hl, xc + hw, z); seg(xc + hw, z, xc, z + hl); seg(xc, z + hl, xc - hw, z); seg(xc - hw, z, xc, z - hl);
+        // 가운데 작은 금빛 점
+        B.add('inlay', sphG(0.035, 6), xc, yIn + 0.004, z, 0, 0, 0, 1, 0.35, 1); pieces += 1;
+      }
+    }
+    // 단상 앞 띠 — 플랫폼 위 1줄 다이아몬드
+    const yTopIn = DAIS.topY + 0.012;
+    for (let x = -4.8; x <= 4.81; x += 1.6) {
+      if (Math.abs(x) < 1.9) continue;
+      seg(x, -16.42, x + 0.26, -16.72, 0.032, yTopIn); seg(x + 0.26, -16.72, x, -17.02, 0.032, yTopIn);
+      seg(x, -17.02, x - 0.26, -16.72, 0.032, yTopIn); seg(x - 0.26, -16.72, x, -16.42, 0.032, yTopIn);
+    }
+    stats.floorInlay = pieces;
   }
 
   /* ── 3.2 카펫 러너 — 평지 → 4단 계단 → 단상 (연속 리본) ── */
@@ -907,7 +1073,76 @@ export function createArdenThroneRoom(opts = {}) {
     B.add('carved', boxG(bw.rose * 2.1, 0.055, 0.065), bw.cx, roseY, zT);
     B.add('carved', boxG(0.055, bw.rose * 2.1, 0.065), bw.cx, roseY, zT);
     for (const s of [-1, 1]) B.add('carved', boxG(0.065, 0.60, 0.075), bw.cx + s * bw.W * 0.30, springYAbs + 0.30, zT);
+    // v3 — 창 뒤 은은한 역광 헤일로(부드러운 엣지, 가산 발광 · 1드로우콜에 병합)
+    B.push('glassGlow', new THREE.PlaneGeometry(bw.W * 2.25, bw.H * 1.55), trsM(bw.cx, bw.sill + bw.H * 0.47, L.zBack + 0.028));
     stats.windows += 1;
+  }
+
+  /* ── 3.7a 벽면 완화 — 장식 필레스터 · 허리/코니스 몰딩 · 아치형 벽감 · 벽부 방패 · 다도 패널 ── */
+  {
+    // ① 뒷벽 장식 필레스터 2기 (±5.95 · 측창 바깥) — 세로 홈(플루팅)과 주두·기단
+    for (const px of [-5.95, 5.95]) {
+      B.add('detail', boxG(0.44, 11.35, 0.30), px, 6.62, L.zBack + 0.15);
+      B.add('detail', boxG(0.62, 0.28, 0.42), px, 0.72, L.zBack + 0.21);
+      B.add('detail', boxG(0.58, 0.22, 0.40), px, 12.28, L.zBack + 0.20);
+      B.add('detail', cylG(0.31, 0.43, 0.34, 8), px, 11.96, L.zBack + 0.19);
+      for (const fx of [-0.11, 0, 0.11]) B.add('detail', boxG(0.032, 10.4, 0.032), px + fx, 6.45, L.zBack + 0.315);
+      stats.pilasters += 1;
+    }
+    // ② 허리 몰딩(창 아래) · 상단 코니스 — 수평 리듬으로 딱딱한 격자를 분할 (돌출은 얇게)
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.14, 0.20), 0, 4.42, L.zBack + 0.10);
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.10, 0.17), 0, 4.56, L.zBack + 0.085);
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.22, 0.36), 0, 12.44, L.zBack + 0.18);
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.13, 0.28), 0, 12.62, L.zBack + 0.14);
+
+    // ③ 아치형 음각 벽감 2곳 (±8.58) + 벽부 거치 왕실 방패(3D 두께·금 테두리·그림자) — 바닥 단독 방패 제거
+    const wallShieldShape = (w, h) => {
+      const s = new THREE.Shape();
+      s.moveTo(-w / 2, h); s.lineTo(w / 2, h); s.lineTo(w / 2, h * 0.42);
+      s.quadraticCurveTo(w / 2, h * 0.08, 0, 0); s.quadraticCurveTo(-w / 2, h * 0.08, -w / 2, h * 0.42); s.closePath();
+      return s;
+    };
+    for (const sx of [-8.58, 8.58]) {
+      const W = 2.05, sill = 4.72, spring = 2.55, H = 4.55;
+      const shape = new THREE.Shape();
+      shape.moveTo(-W / 2, 0); shape.lineTo(-W / 2, spring);
+      const pts = pointedArchPts(-W / 2, W / 2, spring, H, 8);
+      for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i][0], pts[i][1]);
+      shape.lineTo(W / 2, 0); shape.closePath();
+      B.push('recess', new THREE.ShapeGeometry(shape, 3), trsM(sx, sill, L.zBack + 0.036));
+      const pAbs = pointedArchPts(sx - W / 2, sx + W / 2, sill + spring, sill + H, 10);
+      const fr = sweepRib(pAbs, 'xy', L.zBack + 0.10, 0.11, 0.11, 0.5);
+      if (fr) B.push('detail', fr);
+      for (const s of [-1, 1]) B.add('detail', boxG(0.16, spring, 0.18), sx + s * (W / 2 + 0.02), sill + spring / 2, L.zBack + 0.10);
+      B.add('detail', boxG(W + 0.42, 0.16, 0.24), sx, sill - 0.08, L.zBack + 0.12);
+      // 벽감 안 벽부 방패 — 3D 엠보스(금 테두리 0.06m + 로열블루 벨벳 + 금 왕관)
+      B.push('gold', new THREE.ExtrudeGeometry(wallShieldShape(0.86, 1.08), { depth: 0.062, bevelEnabled: false, curveSegments: 4 }), trsM(sx, 5.94, L.zBack + 0.118));
+      B.push('velvet', new THREE.ExtrudeGeometry(wallShieldShape(0.72, 0.92), { depth: 0.028, bevelEnabled: false, curveSegments: 4 }), trsM(sx, 6.02, L.zBack + 0.188));
+      B.add('gold', boxG(0.34, 0.062, 0.030), sx, 6.40, L.zBack + 0.228);
+      for (const cxx of [-0.12, 0, 0.12]) B.add('gold', coneG(0.052, 0.125, 4), sx + cxx, 6.49, L.zBack + 0.228);
+      B.add('gold', sphG(0.038, 8), sx, 6.80, L.zBack + 0.222);
+      stats.wallShields += 1; stats.niches += 1;
+    }
+
+    // ④ 다도(허리 벽패널) — 뒷벽·측랑 외벽·입구벽 하단에 얕은 부조 패널 (대비 은은 · 그림자 캐스터 제외)
+    const panelY = 1.58, panelH = 1.65;
+    for (let px = -10.2; px <= 10.21; px += 1.7) {
+      B.add('panel', boxG(1.42, panelH, 0.032), px, panelY, L.zBack + 0.030); stats.dadoPanels += 1;
+    }
+    for (const side of [-1, 1]) {
+      for (let pz = -20.2; pz <= 20.21; pz += 2.6) {
+        B.add('panel', boxG(0.032, panelH, 2.14), side * (L.aisleOuterX - 0.016), panelY, pz); stats.dadoPanels += 1;
+      }
+    }
+    for (let px = -10.2; px <= 10.21; px += 1.7) {
+      if (Math.abs(px) < 2.3) continue;
+      B.add('panel', boxG(1.42, panelH, 0.032), px, panelY, L.zFront - 0.030); stats.dadoPanels += 1;
+    }
+    // 측랑 외벽 허리 몰딩·코니스 띠 (기존 2.72 띠 위) — 수평선으로 벽을 부드럽게
+    for (const side of [-1, 1]) {
+      B.add('detail', boxG(0.10, 0.13, lenZ), side * (L.aisleOuterX - 0.065), 4.42, zMid);
+      B.add('detail', boxG(0.12, 0.18, lenZ), side * (L.aisleOuterX - 0.075), 10.78, zMid);
+    }
   }
 
   /* ── 3.8 측랑 외벽 스테인드글라스 창 4개씩 (좌/우) + 창 프레임 ── */
@@ -935,6 +1170,8 @@ export function createArdenThroneRoom(opts = {}) {
       B.add('carved', boxG(0.10, springH, 0.10), side * (L.aisleOuterX - 0.10), sill + springH / 2, z);
       B.add('carved', boxG(0.10, 0.10, W), side * (L.aisleOuterX - 0.10), sill + springH * 0.62, z);
       B.add('carved', new THREE.TorusGeometry(0.30, 0.038, 5, 16), side * (L.aisleOuterX - 0.10), sill + springH + (H - springH) * 0.42, z, 0, Math.PI / 2, 0);
+      // v3 — 측랑 창 역광 헤일로
+      B.push('glassGlow', new THREE.PlaneGeometry(W * 2.3, H * 1.65), new THREE.Matrix4().makeRotationY(side < 0 ? Math.PI / 2 : -Math.PI / 2).setPosition(side * (L.aisleOuterX - 0.028), sill + H * 0.46, z));
       stats.windows += 1; wi += 1;
     }
   }
@@ -1007,6 +1244,9 @@ export function createArdenThroneRoom(opts = {}) {
       const fm = M.clone().multiply(trsM(0, 0.42, 0.30, 0, a, 0, scale, scale, scale));
       B.push('flame', fg, fm);
     }
+    // v3 — 벽면 주황빛 광원 풀: 스콘스 뒤 벽에 부드러운 가산 글로우 쿼드 (원근·벽 법선 정합)
+    B.push('sconceGlow', new THREE.PlaneGeometry(2.35 * scale, 2.35 * scale), M.clone().multiply(trsM(0, 0.10, 0.016)));
+    stats.sconceGlowPools += 1;
     const wp = new THREE.Vector3(0, 0.44, 0.32).applyMatrix4(M);
     glowPoints.small.push([wp.x, wp.y, wp.z]);
     stats.sconces += 1;
@@ -1021,38 +1261,16 @@ export function createArdenThroneRoom(opts = {}) {
     for (const z of [-12.6, 4.0, 12.2]) addSconce(wallX, 4.4, z, ry, 0.95);
   }
 
-  /* ── 3.12 왕실 방패 2면 (근위 기사 옆 — 금 테두리 + 로열 블루 + 금 왕관) ── */
-  function shieldShape(w, h) {
-    const s = new THREE.Shape();
-    s.moveTo(-w / 2, h); s.lineTo(w / 2, h); s.lineTo(w / 2, h * 0.42);
-    s.quadraticCurveTo(w / 2, h * 0.08, 0, 0); s.quadraticCurveTo(-w / 2, h * 0.08, -w / 2, h * 0.42); s.closePath();
-    return s;
-  }
-  for (let gi = 0; gi < 2; gi++) {
-    const g = L.guards[gi], sgn = gi === 0 ? -1 : 1;
-    const sx = g.x + sgn * 0.78, sz = g.z + 0.34, sy = DAIS.topY;
-    const M = trsM(sx, sy, sz, -0.10, sgn * -0.28, 0);
-    const shGeo = new THREE.ExtrudeGeometry(shieldShape(0.62, 0.86), { depth: 0.045, bevelEnabled: false, curveSegments: 6 });
-    shGeo.computeBoundingBox();
-    const shBox = shGeo.boundingBox.clone().applyMatrix4(M);
-    groundChecks.push({ id: 'shield-' + (gi === 0 ? 'L' : 'R'), label: '왕실 방패 ' + (gi === 0 ? '좌' : '우') + ' (문장 방패)', surfaceY: DAIS.topY, fixedMinY: +shBox.min.y.toFixed(4) });
-    B.push('gold', shGeo, M.clone());
-    B.push('velvet', new THREE.ExtrudeGeometry(shieldShape(0.52, 0.76), { depth: 0.05, bevelEnabled: false, curveSegments: 6 }), M.clone().multiply(trsM(0, 0.05, 0.025)));
-    // 금 왕관 문장
-    const cg = trsM(0, 0.56, 0.082);
-    const cm = M.clone().multiply(cg);
-    B.push('gold', boxG(0.24, 0.05, 0.02), cm.clone());
-    for (const cx of [-0.09, 0, 0.09]) B.push('gold', coneG(0.038, 0.09, 4), cm.clone().multiply(trsM(cx, 0.07, 0)));
-  }
+  /* ── 3.12 (v3) 바닥 단독 방패 제거 — 왕실 방패 2면은 3.7a 뒷벽 아치 벽감 안 3D 벽부 거치로 이동 ── */
 
   /* ── 3.13 광원 FX: 창 광선 빔 1메시 · 바닥 햇살 패치 1메시 (병합 → 각 1 드로우콜) ── */
-  const shaftMat = new THREE.MeshBasicMaterial({ name: 'throne_shaft', map: texBeam, color: 0xfff0cf, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
-  const patchMat = new THREE.MeshBasicMaterial({ name: 'throne_sunpatch', map: texPatch, color: 0xffecc2, transparent: true, opacity: 0.17, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+  const shaftMat = new THREE.MeshBasicMaterial({ name: 'throne_shaft', map: texBeam, color: 0xfff3dc, transparent: true, opacity: 0.072, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+  const patchMat = new THREE.MeshBasicMaterial({ name: 'throne_sunpatch', map: texPatch, color: 0xffecc2, transparent: true, opacity: 0.105, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
   {
-    // 창(뒷벽)에서 단상 방향으로 내리쬐는 광선 빔 — 십자 2장 쿼드 × 3창 = 1 메시
+    // 창(뒷벽)에서 단상 방향으로 내리쬐는 soft 엣지 광선 빔 — 창당 2~3줄, 십자 2장 쿼드 = 1 메시
     const pos = [], uv = [];
     const dir = new THREE.Vector3(0.288, -0.750, 0.596);
-    for (const [cx, cy, w] of [[0, 6.6, 2.1], [-5.3, 6.9, 1.5], [5.3, 6.9, 1.5]]) {
+    for (const [cx, cy, w] of [[0.0, 7.8, 1.25], [-0.66, 7.3, 0.95], [0.66, 7.3, 0.95], [-4.42, 7.25, 0.90], [4.42, 7.25, 0.90]]) {
       const T = new THREE.Vector3(cx, cy, L.zBack + 0.35);
       const LEN = cy / 0.750;
       const B = T.clone().addScaledVector(dir, LEN);
@@ -1095,6 +1313,25 @@ export function createArdenThroneRoom(opts = {}) {
     const merged = mergeGeometries(list, false);
     const patchMesh = new THREE.Mesh(merged, patchMat); patchMesh.name = 'ThroneSunPatches'; patchMesh.renderOrder = 3; patchMesh.frustumCulled = false;
     group.add(patchMesh);
+  }
+  {
+    // v3 — 스테인드글라스 컬러 빛 반사 패치 (사파이어·루비·앰버) · 1 메시 · 가산 발광 · 과노출 0
+    const stainedMat = new THREE.MeshBasicMaterial({ name: 'throne_glass_reflection', map: texGlassPatch, color: 0xffffff, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+    const list = [];
+    const defs = [
+      { x: 2.95, z: -10.3, w: 2.5, d: 4.7, ry: 0.34 }, { x: -2.7, z: -11.1, w: 2.1, d: 4.3, ry: 0.34 },
+      { x: 7.6, z: -9.9, w: 1.8, d: 4.2, ry: 0.34 }, { x: -7.2, z: -11.5, w: 1.7, d: 4.0, ry: 0.34 },
+      { x: 3.2, z: -1.2, w: 2.0, d: 4.0, ry: 0.34 }, { x: -5.7, z: 4.4, w: 1.8, d: 3.8, ry: 0.34 }, { x: 6.2, z: 5.8, w: 1.7, d: 3.8, ry: 0.34 }
+    ];
+    for (const p of defs) {
+      const g = new THREE.PlaneGeometry(p.w, p.d);
+      g.applyMatrix4(trsM(p.x, 0.052, p.z, -Math.PI / 2, p.ry, 0));
+      list.push(g.toNonIndexed());
+    }
+    const merged = mergeGeometries(list, false);
+    const sm = new THREE.Mesh(merged, stainedMat); sm.name = 'ThroneStainedReflections'; sm.renderOrder = 3; sm.frustumCulled = false;
+    group.add(sm);
+    stats.rainbowPatches = defs.length;
   }
 
   /* ── 3.13b 간접 AO 그라데이션 데칼 — 열주·벽 발치 · 볼트 스프링잉 · 측랑 천장 · 단상 계단 모서리 (1메시 · 1드로우콜) ── */
@@ -1189,13 +1426,14 @@ export function createArdenThroneRoom(opts = {}) {
       wall: { cast: true, receive: true }, vault: { cast: false, receive: true }, carved: { cast: true, receive: true }, gold: { cast: true, receive: true },
       iron: { cast: true, receive: true }, velvet: { cast: true, receive: true }, banner: { cast: false, receive: false },
       coal: { cast: false, receive: false }, wood: { cast: true, receive: true }, glass: { cast: false, receive: false },
-      flame: { cast: false, receive: false }
+      flame: { cast: false, receive: false }, detail: { cast: false, receive: true }, recess: { cast: false, receive: true },
+      inlay: { cast: false, receive: true }, panel: { cast: false, receive: true }, sconceGlow: { cast: false, receive: false }, glassGlow: { cast: false, receive: false }
     }
   });
   group.add(hall);
   stats.tris += hall.userData.tris; Object.assign(stats.perKey, hall.userData.perKey);
   // glass · banner · flame 은 라이트 FX 로 그림자 받지 않게
-  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':banner') || o.name.endsWith(':flame'))) { o.renderOrder = 2; } });
+  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':banner') || o.name.endsWith(':flame') || o.name.endsWith(':glassGlow'))) { o.renderOrder = 2; } if (o.isMesh && (o.name.endsWith(':sconceGlow') || o.name.endsWith(':inlay'))) o.renderOrder = 3; });
 
   /* ── 3.15 불티(잔불)·글로우 포인트(Points 1드로우콜) · 공중 먼지 ── */
   let glowBigPts = null, glowSmallPts = null, dustPts = null;
@@ -1222,8 +1460,8 @@ export function createArdenThroneRoom(opts = {}) {
   }
 
   /* ── 3.16 조명 ── */
-  const hemi = new THREE.HemisphereLight(0xf2ecdf, 0xb9b2a4, 0.46); group.add(hemi);
-  const sun = new THREE.DirectionalLight(0xffe4b4, 2.95);
+  const hemi = new THREE.HemisphereLight(0xf2ecdf, 0xb9b2a4, 0.44); group.add(hemi);
+  const sun = new THREE.DirectionalLight(0xffe4b4, 2.52);
   sun.position.set(...L.sun.pos); sun.target.position.set(...L.sun.target);
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 4; sun.shadow.camera.far = 96;
@@ -1239,6 +1477,8 @@ export function createArdenThroneRoom(opts = {}) {
     pl.position.set(b.x, 3.5, b.z + 0.15);
     group.add(pl); brazierLights.push({ light: pl, base: 44, phase: b.x * 0.7 + b.z, speed: 7.3 });
   }
+  // v3 — 뒷벽 스콘스의 주황빛 벽면 풀은 3.11 의 가산 글로우 쿼드(sconceGlow)로 처리
+  //      (벽 0.8m 앞 포인트라이트는 확산광이 과노출을 만들어 제거 — 과노출 0)
   dyn.lights = brazierLights;
 
   /* ── 3.17 보유 .glb 로드·배치 (왕좌 · 화로 2 · 근위 2 · 왕실 인장함) ── */
@@ -1283,6 +1523,54 @@ export function createArdenThroneRoom(opts = {}) {
         }
       }
     });
+  }
+  /* v3 — 왕좌 GLB 단일 재질(금속 0.85 · 거칠기 0.26)을 픽셀 단위로 분리:
+     진홍 벨벳(붉은 채도 높은 픽셀)은 roughness 0.95 · metalness 0.02 매트 벨벳, 금장/목재는 0.33 / 0.86 유지. */
+  function applyThroneMatte(root) {
+    const info = { velvetRoughness: 0.95, velvetMetalness: 0.02, goldRoughness: 0.33, goldMetalness: 0.86, coverage: 0, textures: 0 };
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      const ml = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of ml) {
+        if (!m || m.userData.throneMatteApplied || !m.map || !m.map.image) continue;
+        try {
+          const img = m.map.image; const W = Math.min(512, img.width || 512), H = Math.min(512, img.height || 512);
+          // ① roughness/metalness 맵 캔버스
+          const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const cx = cv.getContext('2d'); cx.drawImage(img, 0, 0, W, H);
+          const src = cx.getImageData(0, 0, W, H), d = src.data;
+          const out = cx.createImageData(W, H), od = out.data;
+          // ② baseColor 재채색 캔버스 — SF3D 베이크에 박힌 분홍빛 광택 하이라이트를 죽이고 진홍 벨벳 결로 정리
+          const cvc = document.createElement('canvas'); cvc.width = W; cvc.height = H; const cxc = cvc.getContext('2d'); cxc.drawImage(img, 0, 0, W, H);
+          const colImg = cxc.getImageData(0, 0, W, H), cd = colImg.data; let redPx = 0;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const i = (y * W + x) * 4;
+            const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+            const redness = (r - Math.max(g, b)) / (r + 0.001);          // 진홍: 0.65~0.85 · 금/목재: 0.15~0.38
+            const mask = clamp01((redness - 0.44) / 0.16) * clamp01((r - 0.10) / 0.12);
+            if (mask > 0.5) redPx += 1;
+            const rough = 0.33 + (0.95 - 0.33) * mask;
+            const metal = 0.86 + (0.02 - 0.86) * mask;
+            od[i] = 255; od[i + 1] = c8(rough); od[i + 2] = c8(metal); od[i + 3] = 255;
+            if (mask > 0.01) {
+              const lum = 0.55 * r + 0.32 * g + 0.13 * b;
+              const weave = 1 + 0.032 * Math.sin((x + y) * 2.1) + 0.015 * Math.sin(x * 3.7 - y * 2.3);
+              const nr = Math.min(0.70, (0.30 + 0.52 * lum) * weave), ng = Math.min(0.135, (0.028 + 0.085 * lum) * weave), nb = Math.min(0.155, (0.038 + 0.100 * lum) * weave);
+              cd[i] = c8(r + (nr - r) * mask); cd[i + 1] = c8(g + (ng - g) * mask); cd[i + 2] = c8(b + (nb - b) * mask);
+            }
+          }
+          cx.putImageData(out, 0, 0); cxc.putImageData(colImg, 0, 0);
+          const tex = new THREE.CanvasTexture(cv); tex.name = 'throne_velvet_matte_rm';
+          tex.colorSpace = THREE.NoColorSpace; tex.wrapS = m.map.wrapS; tex.wrapT = m.map.wrapT; tex.flipY = m.map.flipY; tex.needsUpdate = true;
+          const colTex = new THREE.CanvasTexture(cvc); colTex.name = 'throne_velvet_crimson_map';
+          colTex.colorSpace = THREE.SRGBColorSpace; colTex.wrapS = m.map.wrapS; colTex.wrapT = m.map.wrapT; colTex.flipY = m.map.flipY; colTex.anisotropy = m.map.anisotropy || 4; colTex.needsUpdate = true;
+          ownedTextures.push(tex, colTex);
+          m.map = colTex; m.roughnessMap = tex; m.metalnessMap = tex; m.roughness = 1.0; m.metalness = 1.0; m.envMapIntensity = 0.60; m.needsUpdate = true;
+          m.userData.throneMatteApplied = true; m.userData.throneMatte = info;
+          info.coverage = +((redPx / (W * H)) * 100).toFixed(1); info.textures += 1; info.recolor = true;
+        } catch (e) { /* 캔버스 실패 시 기본 재질 유지 */ }
+      }
+    });
+    return info;
   }
   function normalizeProp(srcScene, { height, castShadow = false, receiveShadow = true, tone = null, xz = 1 }) {
     const obj = srcScene.clone(true);
@@ -1351,14 +1639,23 @@ export function createArdenThroneRoom(opts = {}) {
       done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
     }));
 
-    /* ① 왕좌 (b24-arden-royal-throne-sf3d) — 단상 중앙, 정면 +Z, 높이 2.62m */
+    /* ① 왕좌 (b24-arden-royal-throne-sf3d) — x=0 정중앙 · rotY=0 정면 수직 · 높이 2.28m · 매트 벨벳 */
     if (res.throne) {
       capSceneTextures(res.throne, GLB_CAP.throne);
       const p = normalizeProp(res.throne, { height: L.throne.height, tone: 'slight', xz: L.throne.xz });
-      placeProp(p, L.throne.x, DAIS.topY, L.throne.z);
-      propsGroup.add(p.obj);
-      addShadowProxy(L.throne.x, DAIS.topY + L.throne.height * 0.5, L.throne.z, 2.1, L.throne.height, 1.5);
-      groundChecks.push({ id: 'throne', label: '왕좌 (b24-arden-royal-throne)', surfaceY: DAIS.topY, obj: p.obj });
+      const matte = applyThroneMatte(p.obj);
+      // 정렬 앵커(회전 0) 안에 GLB 정면(+Z) 배치 — 위치·회전을 정확히 x=0, rotY=0 으로 고정
+      const anchor = new THREE.Group(); anchor.name = 'ThroneAnchor';
+      anchor.position.set(L.throne.x, DAIS.topY, L.throne.z); anchor.rotation.set(0, L.throne.rotY, 0);
+      p.obj.position.set(p.off[0], p.off[1], p.off[2]); p.obj.updateMatrixWorld(true);
+      anchor.add(p.obj); anchor.updateMatrixWorld(true);
+      propsGroup.add(anchor);
+      const tbb = new THREE.Box3().setFromObject(anchor); const tsz = tbb.getSize(new THREE.Vector3());
+      stats.thronePlacement = { x: L.throne.x, z: L.throne.z, rotY: L.throne.rotY, anchorRotY: +anchor.rotation.y.toFixed(4),
+        height: +tsz.y.toFixed(3), width: +tsz.x.toFixed(3), depth: +tsz.z.toFixed(3), centerX: +((tbb.min.x + tbb.max.x) / 2).toFixed(4),
+        velvetRoughness: matte.velvetRoughness, velvetMetalness: matte.velvetMetalness, velvetCoverage: matte.coverage, matteTextures: matte.textures };
+      addShadowProxy(L.throne.x, DAIS.topY + L.throne.height * 0.5, L.throne.z, 1.28, L.throne.height, 1.02);
+      groundChecks.push({ id: 'throne', label: '왕좌 (b24-arden-royal-throne · 2.28m · 매트 벨벳)', surfaceY: DAIS.topY, obj: p.obj });
       stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
     }
     /* ② 화로 2기 (b24-arden-brazier-tall-sf3d) + 절차 불꽃·장작·포인트라이트 */
@@ -1399,11 +1696,12 @@ export function createArdenThroneRoom(opts = {}) {
       capSceneTextures(res.guard, GLB_CAP.default);
       for (let i = 0; i < 2; i++) {
         const gd = L.guards[i];
-        const p = normalizeProp(res.guard, { height: 1.88, tone: 'silver' });
+        const p = normalizeProp(res.guard, { height: 1.82, tone: 'silver' });
         p.obj.rotation.y = Math.PI + (i === 0 ? 0.14 : -0.14);   // 정면(+Z)에서 살짝 중앙(공주)으로 모은 자세
         placeProp(p, gd.x, DAIS.topY, gd.z);
         propsGroup.add(p.obj);
-        addShadowProxy(gd.x, DAIS.topY + 0.94, gd.z, 0.78, 1.88, 0.62);
+        addShadowProxy(gd.x, DAIS.topY + 0.91, gd.z, 0.78, 1.82, 0.62);
+        stats.guardHeight = 1.82;
         groundChecks.push({ id: 'guard-' + (i === 0 ? 'L' : 'R'), label: '왕실 근위 기사 ' + (i === 0 ? '좌' : '우') + ' (b16-npc-castle-guard · 창 포함)', surfaceY: DAIS.topY, obj: p.obj });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.guards += 1;
@@ -1495,7 +1793,7 @@ export function createArdenThroneRoom(opts = {}) {
     // 불꽃 재질 미세 맥동
     mats.flame.opacity = 0.90 + 0.07 * Math.sin(t * 11.0) + 0.03 * Math.sin(t * 17.3);
     for (const m of dyn.glowMats) if (m && m.opacity !== undefined) m.opacity = (m.userData ? m.userData.base : (m.userData = { base: m.opacity }).base) * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
-    shaftMat.opacity = 0.17 + 0.025 * Math.sin(t * 0.55);
+    shaftMat.opacity = 0.066 + 0.012 * Math.sin(t * 0.55);
     // 먼지 부유
     if (dyn.dust) {
       const p = dyn.dust.geometry.attributes.position, base = dyn.dustBase;
@@ -1530,8 +1828,15 @@ export function createArdenThroneRoom(opts = {}) {
       braziers: stats.braziers, guards: stats.guards, steps: stats.steps, pois: stats.pois, colliders: stats.colliders,
       glbs: stats.glbs, glbTris: stats.glbTris, glbLoaded: stats.glbLoaded || [], glbFailed: stats.glbFailed || {},
       tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
+      pilasters: stats.pilasters, niches: stats.niches, dadoPanels: stats.dadoPanels, wallShields: stats.wallShields,
+      sconceGlowPools: stats.sconceGlowPools, floorInlay: stats.floorInlay, rainbowPatches: stats.rainbowPatches,
+      thronePlacement: stats.thronePlacement || null, guardHeight: stats.guardHeight || null,
       ground: getGroundContact(),
       ashlarMeanRGB: texAshlar.meanRGB, floorMeanRGB: texFloor.meanRGB,
+      floorRough: { mean: texFloor.roughMean, min: texFloor.roughMin, max: texFloor.roughMax },
+      ashlarRough: { mean: texAshlar.roughMean, min: texAshlar.roughMin, max: texAshlar.roughMax },
+      glassMat: { type: mats.glass.type, emissiveIntensity: mats.glass.emissiveIntensity, roughness: mats.glass.roughness, clearcoat: mats.glass.clearcoat, envMapIntensity: mats.glass.envMapIntensity },
+      floorMat: { type: mats.floor.type, roughness: mats.floor.roughness, clearcoat: mats.floor.clearcoat, clearcoatRoughness: mats.floor.clearcoatRoughness, envMapIntensity: mats.floor.envMapIntensity },
       env: { hemi: hemi.intensity, sun: sun.intensity, sunPos: sun.position.toArray().map((v) => +v.toFixed(2)) },
       roof: { wallTop: L.wallTop, vaultApex: L.vaultApex, aisleCeil: L.aisleCeil },
       perf: { glbTexDownscaled: stats.glbTexDownscaled, glbTexCapMB: stats.glbTexCapMB, glbTexCap: stats.glbTexCap }

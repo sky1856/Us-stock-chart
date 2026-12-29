@@ -5,13 +5,13 @@
   python3 qa/capture_act2_throne_room.py --shots overview,princess
   python3 qa/capture_act2_throne_room.py --qa-only
 
-산출(기본 → /workspace/downloads) — v2 (2차 디테일 패스):
-  act2-throne-room-v2-overview.png     데스크톱 1440×900 — 기준 시안과 같은 3인칭 정면 구도(기본 시점 2/3)
-  act2-throne-room-v2-princess.png     공주님 근접 + 한글 알현 대화창
-  act2-throne-room-v2-mobile.png       모바일 가로 844×390 실화면 (HUD·조이스틱)
-  act2-throne-room-v2-compare.png      좌: 기준 시안 / 우: 2차 실구현 비교 시트
-  act2-throne-room-v2-before-after.png 위: 1차(PR #972) / 아래: 2차 패스 (overview·princess·mobile 3쌍)
-  act2-throne-room-v2-hall.png / -aisle.png / -closeup.png  프리셋 컷
+산출(기본 → /workspace/downloads) — v3 (3차 리마스터: 망토·왕좌·유리창·벽·대리석·방패·공주 비율):
+  act2-throne-room-v3-overview.png     데스크톱 1440×900 — 기준 시안과 같은 3인칭 정면 구도(기본 시점 2/3)
+  act2-throne-room-v3-princess.png     공주님 근접 + 한글 알현 대화창
+  act2-throne-room-v3-mobile.png       모바일 가로 844×390 실화면 (HUD·조이스틱)
+  act2-throne-room-v3-compare.png      좌: 기준 시안 / 우: 3차 실구현 비교 시트
+  act2-throne-room-v3-before-after.png 위: v2(PR #973/IMG_3647) / 아래: v3 리마스터 (overview·princess·closeup 3쌍)
+  act2-throne-room-v3-hall.png / -aisle.png / -closeup.png  프리셋 컷
   /workspace/work/act2_throne_room_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -32,14 +32,16 @@ REF_IMG = os.path.join(DOWNLOADS, 'arden-throne-3-honest-webgl.png')
 PAGE = 'act2_throne_room.html'
 
 SHOTS = [
-    ('overview', 1440, 900, False, 'act2-throne-room-v2-overview'),
-    ('princess', 1440, 900, False, 'act2-throne-room-v2-princess'),
-    ('mobile', 844, 390, True, 'act2-throne-room-v2-mobile'),
-    ('hall', 1440, 900, False, 'act2-throne-room-v2-hall'),
-    ('aisle', 1440, 900, False, 'act2-throne-room-v2-aisle'),
-    ('closeup', 1440, 900, False, 'act2-throne-room-v2-closeup'),
+    ('overview', 1440, 900, False, 'act2-throne-room-v3-overview'),
+    ('princess', 1440, 900, False, 'act2-throne-room-v3-princess'),
+    ('mobile', 844, 390, True, 'act2-throne-room-v3-mobile'),
+    ('hall', 1440, 900, False, 'act2-throne-room-v3-hall'),
+    ('aisle', 1440, 900, False, 'act2-throne-room-v3-aisle'),
+    ('closeup', 1440, 900, False, 'act2-throne-room-v3-closeup'),
 ]
-V1_SHOTS = {'overview': 'act2-throne-room-overview.png', 'princess': 'act2-throne-room-princess.png', 'mobile': 'act2-throne-room-mobile.png'}
+# v2 (PR #973) 스냅샷 — 전/후 비교 시트 상단 (원본 downloads/v2 는 덮지 않는다)
+V2_SNAP = '/workspace/work/v2_snapshot'
+V2_SHOTS = {'overview': 'act2-throne-room-v2-overview.png', 'princess': 'act2-throne-room-v2-princess.png', 'closeup': 'act2-throne-room-v2-closeup.png'}
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -121,11 +123,12 @@ def run_shots(pw, base, wanted, out):
         path = f'{DOWNLOADS}/{fname}.png'
         pg.screenshot(path=path, timeout=240000)
         info = pg.evaluate("() => window.__THRONE_INFO__()")
+        hts = pg.evaluate("() => window.__THRONE_HEIGHTS__ ? window.__THRONE_HEIGHTS__() : null")
         st = info['stats']
         out['shots'].append({'id': sid, 'path': path, 'ready_s': ready_s, 'shot_s': shot_s, 'size': [w, h],
                              'errors': info['errors'][:6],
                              'stats': {k: st.get(k) for k in ('tris', 'columns', 'arches', 'banners', 'windows', 'sconces', 'braziers', 'guards', 'glbs', 'glbTris', 'pois')},
-                             'render': st.get('render'), 'perf': st.get('perf'), 'princess': info['princess'], 'dialogOpen': info['dialogOpen']})
+                             'render': st.get('render'), 'perf': st.get('perf'), 'princess': info['princess'], 'dialogOpen': info['dialogOpen'], 'heights': hts})
         for k in ('console', 'pageerrors', 'requestfailed', 'http_errors'):
             out[k].extend([dict(e, shot=sid) if isinstance(e, dict) else f'{sid}: {e}' for e in bucket[k]])
         print('shot', sid, path, 'ready', ready_s, 's · shot', shot_s, 's · tris', st.get('tris'), 'calls', (st.get('render') or {}).get('calls'),
@@ -161,27 +164,71 @@ def run_qa(pw, base, out):
     check('공주님 조립 — princess-arden-v6 두상+몸체 · 다크엔진 헤어(긴웨이브·흑발) · 금관 · 로열블루 망토',
           pv.get('ok') and pv.get('hasHair') and pv.get('hasCrown') and pv.get('hasMantle') and (pv.get('hairState') or {}).get('ribbonCount', 0) > 0 and (pv.get('hairState') or {}).get('style') == 'long',
           f"ok {pv.get('ok')} hair {pv.get('hasHair')} crown {pv.get('hasCrown')} mantle {pv.get('hasMantle')} tris {pv.get('tris')} hairState {(pv.get('hairState') or {}).get('style')}/{(pv.get('hairState') or {}).get('color')}/ribbons {(pv.get('hairState') or {}).get('ribbonCount')}")
-    # ── v2: 바닥 밀착 전수 검사 (모듈 소품 + 공주 + 플레이어) ──
+    # ── v3: 바닥 밀착 전수 검사 (모듈 소품 + 공주 + 플레이어) — 바닥 단독 방패 제거 ──
     gr = pg.evaluate("() => window.__THRONE_GROUND__()")
-    need = ['guard-L', 'guard-R', 'throne', 'brazier-L', 'brazier-R', 'crest', 'crest-table', 'shield-L', 'shield-R', 'princess', 'player']
+    need = ['guard-L', 'guard-R', 'throne', 'brazier-L', 'brazier-R', 'crest', 'crest-table', 'princess', 'player']
     got = [x['id'] for x in gr]
     bad = [x for x in gr if abs(x['delta']) > 0.03]
     maxd = max(abs(x['delta']) for x in gr) if gr else 99
-    check('전 소품·인형 바닥 밀착 — |bbox.min.y − surfaceY| ≤ 0.03m (근위 2 · 왕좌 · 화로 2 · 인장함 · 탁자 · 방패 2 · 공주 · 플레이어)',
-          len(gr) >= 11 and all(k in got for k in need) and not bad,
+    check('전 소품·인형 바닥 밀착 — |bbox.min.y − surfaceY| ≤ 0.03m (근위 2 · 왕좌 · 화로 2 · 인장함 · 탁자 · 공주 · 플레이어) · 바닥 단독 방패 0',
+          len(gr) >= 9 and all(k in got for k in need) and not bad and not any(str(x).startswith('shield') for x in got),
           f"items {len(gr)} maxΔ {maxd:.4f}m bad {[(x['id'], x['delta']) for x in bad][:4]} · " + ' '.join(f"{x['id']}:{x['delta']:+.3f}" for x in gr))
     out['ground'] = gr
-    # ── v2: 플레이어 망토·판금 장화 ──
+    # ── v3: 공주/영웅/근위/왕좌 실측 키 비교 + 왕좌 정렬·매트 벨벳 ──
+    hts = pg.evaluate("() => window.__THRONE_HEIGHTS__()")
+    out['heights'] = hts
+    tp = st.get('thronePlacement') or {}
+    check('v3 왕좌 정렬·비율 — x=0 정중앙 · rotY=0 정면 수직(기울기 0) · 높이 2.20~2.35m(2.28m) · 바닥 밀착 0.000m',
+          tp.get('x') == 0 and tp.get('rotY') == 0 and tp.get('anchorRotY') == 0 and 2.20 <= tp.get('height', 0) <= 2.35 and abs(tp.get('centerX', 9)) < 0.005
+          and abs((hts.get('throne') or {}).get('x', 9)) < 0.001 and abs((hts.get('throne') or {}).get('rotY', 9)) < 0.001 and abs((hts.get('throne') or {}).get('height', 0) - 2.28) < 0.03,
+          f"x {tp.get('x')} rotY {tp.get('rotY')} anchorRotY {tp.get('anchorRotY')} h {tp.get('height')}m w {tp.get('width')} d {tp.get('depth')} centerX {tp.get('centerX')} · api {hts.get('throne')}")
+    check('v3 왕좌 붉은 벨벳 매트 — 벨벳 픽셀 roughness 0.95 ≥ 0.92 · metalness 0.02 ≤ 0.05 · 픽셀별 러프니스/메탈 맵 적용',
+          tp.get('velvetRoughness', 0) >= 0.92 and tp.get('velvetMetalness', 9) <= 0.05 and tp.get('velvetCoverage', 0) >= 3 and tp.get('matteTextures', 0) >= 1,
+          f"velvet rough {tp.get('velvetRoughness')} metal {tp.get('velvetMetalness')} coverage {tp.get('velvetCoverage')}% textures {tp.get('matteTextures')}")
+    pp = hts.get('princess') or {}; hp = hts.get('hero') or {}; gd = hts.get('guards') or []
+    g_ok = len(gd) == 2 and all(1.80 <= g.get('height', 0) <= 1.85 for g in gd)
+    check('v3 공주 키·스케일 보정 — 왕관 제외 1.70m(1.68~1.72) · 발끝 min.y 0.72 · x=0 정중앙 · 금관 두피 착석(머리 꼭대기 아래)',
+          1.68 <= pp.get('heightExclCrown', 0) <= 1.72 and abs(pp.get('footY', 9) - 0.72) <= 0.03 and abs(pp.get('x', 9)) < 0.001 and bool(pp.get('crownSeated')) and pp.get('crownMinY', 9) <= pp.get('topExclCrown', -9) - 0.005,
+          f"heightExclCrown {pp.get('heightExclCrown')}m (incl crown {pp.get('height')}m) footY {pp.get('footY')} x {pp.get('x')} crown {pp.get('crownMinY')}~{pp.get('crownMaxY')} vs hairTop {pp.get('hairTopY')} seated {pp.get('crownSeated')}")
+    check('v3 키 비교 — 공주 1.70m(왕관 제외) · 영웅 1.80m · 근위 1.82m · 왕좌 2.28m (공주/왕좌 0.75 비율 · 왕좌 등받이가 어깨·머리를 감쌈)',
+          1.78 <= hp.get('height', 0) <= 1.83 and g_ok and 2.20 <= (hts.get('throne') or {}).get('height', 0) <= 2.35 and 0.70 <= pp.get('heightExclCrown', 0) / max(0.01, (hts.get('throne') or {}).get('height', 1)) <= 0.80,
+          f"princess {pp.get('heightExclCrown')}m · hero {hp.get('height')}m · guards {[g.get('height') for g in gd]}m · throne {(hts.get('throne') or {}).get('height')}m · ratio {pp.get('heightExclCrown', 0) / max(0.01, (hts.get('throne') or {}).get('height', 1)):.3f}")
+    # ── v3: 망토 천 질감 · 공주 망토 모음 · 공주/영웅/근위/왕좌 실측 ──
     hd = pg.evaluate("() => window.__THRONE_HERO__()")
-    check('플레이어 v2 — 곡면 드레이프 붉은 망토(26×16 격자 · 주름 · 둥근 밑단) + 어깨 롤 + 판금 사바톤 2',
-          hd.get('hasCloak') and hd.get('cloakTris', 0) >= 700 and hd.get('sabaton') == 2 and hd.get('roll', 0) >= 1,
+    cm = hd.get('cloakMat') or {}; mm = hd.get('mantleMat') or {}; mbb = hd.get('mantleBB') or {}
+    check('v3 망토 천 질감 — 영웅·공주 망토 MeshPhysicalMaterial + sheen 벨벳 + map/bumpMap/roughnessMap 직물 PBR · 판금 브러시드+금장',
+          cm.get('type') == 'MeshPhysicalMaterial' and mm.get('type') == 'MeshPhysicalMaterial' and cm.get('sheen', 0) >= 0.5 and mm.get('sheen', 0) >= 0.5
+          and cm.get('hasMap') and cm.get('hasBump') and cm.get('hasRoughnessMap') and mm.get('hasMap') and mm.get('hasBump') and mm.get('hasRoughnessMap')
+          and cm.get('metalness', 9) <= 0.05 and mm.get('metalness', 9) <= 0.05 and hd.get('steelMeshes', 0) >= 12 and hd.get('goldTrim', 0) >= 4,
+          f"cloak {cm.get('type')} sheen {cm.get('sheen')} sheenR {cm.get('sheenRoughness')} maps {cm.get('hasMap')}/{cm.get('hasBump')}/{cm.get('hasRoughnessMap')} · mantle {mm.get('type')} sheen {mm.get('sheen')} maps {mm.get('hasMap')}/{mm.get('hasBump')}/{mm.get('hasRoughnessMap')} steel {hd.get('steelMeshes')} goldTrim {hd.get('goldTrim')}")
+    check('v3 공주 파란 망토 모음 — 어깨 뒤로 우아하게 흐르는 좁은 폭(≤1.35m · 이전 1.68m) · 세로 주름·물결 밑단',
+          mbb.get('width', 9) <= 1.35 and mbb.get('width', 0) >= 0.95 and mbb.get('height', 0) >= 1.30 and hd.get('roll', 0) >= 1 and hd.get('sabaton', 0) == 2,
+          f"mantle bbox w {mbb.get('width')}m h {mbb.get('height')}m d {mbb.get('depth')}m (v2 1.68m) · roll {hd.get('roll')} sabaton {hd.get('sabaton')}")
+    # ── v3: 플레이어 망토·판금 장화 ──
+    hd = pg.evaluate("() => window.__THRONE_HERO__()")
+    check('v3 플레이어 — 곡면 드레이프 붉은 벨벳 망토(34×20 격자 · 주름 · 물결 밑단) + 어깨 롤 + 판금 사바톤 2',
+          hd.get('hasCloak') and hd.get('cloakTris', 0) >= 1000 and hd.get('sabaton') == 2 and hd.get('roll', 0) >= 1,
           f"cloak {hd.get('hasCloak')} tris {hd.get('cloakTris')} verts {hd.get('cloakDrapeVerts')} roll {hd.get('roll')} sabaton {hd.get('sabaton')} bb {hd.get('cloakBB')}")
-    out['hero_v2'] = hd
-    # ── v2: ashlar 톤 (아덴성 v3.3.0 쿨 화이트) + AO 데칼 ──
+    out['hero_v3'] = hd
+    # ── v3: ashlar 톤 (부드러운 회반죽·대리석 벽) + AO 데칼 ──
     am = st.get('ashlarMeanRGB') or [0, 0, 0]
-    check('백회암 ashlar v3.3.0 톤(맑은 쿨 화이트 · B≥R · 평균 명도 0.80+) + 간접 AO 그라데이션 데칼 60쿼드+',
+    check('v3 백회암 벽 톤(맑은 쿨 화이트 · B≥R · 평균 명도 0.80+) + 간접 AO 그라데이션 데칼 60쿼드+',
           am[2] >= am[0] - 0.002 and sum(am) / 3 >= 0.80 and st.get('aoQuads', 0) >= 60,
-          f"ashlarMeanRGB {am} luma {sum(am)/3:.3f} aoQuads {st.get('aoQuads')} floorMeanRGB {st.get('floorMeanRGB')}")
+          f"ashlarMeanRGB {am} luma {sum(am)/3:.3f} ashlarRough {st.get('ashlarRough')} aoQuads {st.get('aoQuads')} floorMeanRGB {st.get('floorMeanRGB')}")
+    # ── v3: 벽면 입체 장식 ──
+    check('v3 벽면 딱딱함 해소 — 장식 필레스터 2 · 아치 벽감 2 · 벽부 방패 2(3D 두께·바닥 단독 제거) · 다도 패널 40+ · 스콘스 벽면 광원 풀 10',
+          st.get('pilasters', 0) >= 2 and st.get('niches', 0) >= 2 and st.get('wallShields', 0) >= 2 and st.get('dadoPanels', 0) >= 40 and st.get('sconceGlowPools', 0) == 10,
+          f"pilasters {st.get('pilasters')} niches {st.get('niches')} wallShields {st.get('wallShields')} dadoPanels {st.get('dadoPanels')} sconceGlowPools {st.get('sconceGlowPools')}")
+    # ── v3: 스테인드글라스 보석 톤·역광·트레이서리 ──
+    gm = st.get('glassMat') or {}
+    check('v3 스테인드글라스 — 보석 톤 아틀라스·역광 유리(MeshPhysicalMaterial · emissive 1.0+ · clearcoat 0.55 · roughness 0.22) + 창 헤일로·소프트 광선·컬러 반사 패치 7',
+          gm.get('type') == 'MeshPhysicalMaterial' and gm.get('emissiveIntensity', 0) >= 0.95 and gm.get('clearcoat', 0) >= 0.4 and gm.get('roughness', 9) <= 0.30 and st.get('rainbowPatches', 0) >= 6,
+          f"glassMat {gm} · rainbowPatches {st.get('rainbowPatches')} · windows {st.get('windows')}")
+    # ── v3: 폴리시드 대리석 바닥 ──
+    fr = st.get('floorRough') or {}; fm = st.get('floorMat') or {}
+    check('v3 바닥 폴리시드 대리석 — roughnessMap 0.16~0.30(mean 0.22) · clearcoat 0.38 · PMREM 반사 · 흑금 다이아몬드 인레이 100+',
+          0.16 <= fr.get('min', 9) <= 0.18 and 0.26 <= fr.get('max', 9) <= 0.31 and 0.18 <= fr.get('mean', 9) <= 0.26 and fm.get('type') == 'MeshPhysicalMaterial' and fm.get('clearcoat', 0) >= 0.3 and fm.get('envMapIntensity', 0) >= 0.9 and st.get('floorInlay', 0) >= 100,
+          f"floorRough {fr} · floorMat {fm} · floorInlay {st.get('floorInlay')} · floorMeanRGB {st.get('floorMeanRGB')}")
     r = st['render']; vram = (pf.get('textureVram') or {}).get('mb', 999)
     check('성능 예산(정적 프레임) — 드로우콜 ≤120 · 렌더 삼각형 ≤300,000 · 텍스처 VRAM ≤50MB',
           r['calls'] <= 120 and r['triangles'] <= 300000 and vram <= 50,
@@ -315,6 +362,16 @@ def run_mobile_qa(pw, base, out):
     rect = pg.evaluate("() => { const d = document.getElementById('dialog'); const r = d.getBoundingClientRect(); return { open: d.classList.contains('show'), x: r.left, y: r.top, w: r.width, h: r.height, iw: innerWidth, ih: innerHeight }; }")
     check('모바일 알현 대화창 — 화면 안 · 잘림 0', rect['open'] and rect['x'] >= 0 and rect['y'] >= 0 and rect['x'] + rect['w'] <= rect['iw'] + 0.5 and rect['y'] + rect['h'] <= rect['ih'] + 0.5,
           f"rect {rect['x']:.0f},{rect['y']:.0f} {rect['w']:.0f}x{rect['h']:.0f} view {rect['iw']}x{rect['ih']}")
+    hts = pg.evaluate("() => window.__THRONE_HEIGHTS__()")
+    hd = pg.evaluate("() => window.__THRONE_HERO__()")
+    pp = hts.get('princess') or {}; hp = hts.get('hero') or {}; gd = hts.get('guards') or []; tr = hts.get('throne') or {}
+    check('모바일 v3 키·정렬 — 공주 왕관 제외 1.68~1.72m · 영웅 1.78~1.83m · 근위 2명 1.80~1.85m · 왕좌 2.20~2.35m · x=0',
+          1.68 <= pp.get('heightExclCrown', 0) <= 1.72 and abs(pp.get('footY', 9) - 0.72) <= 0.03 and 1.78 <= hp.get('height', 0) <= 1.83 and len(gd) == 2 and all(1.80 <= g.get('height', 0) <= 1.85 for g in gd) and 2.20 <= tr.get('height', 0) <= 2.35 and abs(tr.get('x', 9)) < 0.001,
+          f"princess {pp.get('heightExclCrown')}m · hero {hp.get('height')}m · guards {[g.get('height') for g in gd]}m · throne {tr.get('height')}m x {tr.get('x')}")
+    cm = hd.get('cloakMat') or {}; mm = hd.get('mantleMat') or {}; mbb = hd.get('mantleBB') or {}
+    check('모바일 v3 망토 — 영웅·공주 MeshPhysicalMaterial sheen + 직물 map/bump/rough 맵 · 공주 망토 폭 ≤1.35m',
+          cm.get('type') == 'MeshPhysicalMaterial' and mm.get('type') == 'MeshPhysicalMaterial' and cm.get('sheen', 0) >= 0.5 and mm.get('sheen', 0) >= 0.5 and cm.get('hasBump') and mm.get('hasBump') and mbb.get('width', 9) <= 1.35,
+          f"cloak {cm.get('type')} sheen {cm.get('sheen')} · mantle {mm.get('type')} sheen {mm.get('sheen')} w {mbb.get('width')}m")
     r = info['stats']['render']; pf = info['stats']['perf']; vram = (pf.get('textureVram') or {}).get('mb', 999)
     check('모바일 성능 예산 — 콜 ≤120 · 삼각형 ≤300,000 · VRAM ≤50MB', r['calls'] <= 120 and r['triangles'] <= 300000 and vram <= 50, f"calls {r['calls']} tris {r['triangles']} vram {vram}MB")
     out['mobile'] = m
@@ -325,13 +382,13 @@ def run_mobile_qa(pw, base, out):
 
 
 def build_compare(out):
-    """좌: 기준 시안 (arden-throne-3-honest-webgl.png) / 우: 2차 실구현 (act2-throne-room-v2-overview.png) 비교 시트."""
+    """좌: 기준 시안 (arden-throne-3-honest-webgl.png) / 우: 3차 리마스터 실구현 (act2-throne-room-v3-overview.png) 비교 시트."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except Exception as e:
         print('compare skip (PIL 없음):', e)
         return None
-    ref_p, impl_p = REF_IMG, f'{DOWNLOADS}/act2-throne-room-v2-overview.png'
+    ref_p, impl_p = REF_IMG, f'{DOWNLOADS}/act2-throne-room-v3-overview.png'
     if not (os.path.exists(ref_p) and os.path.exists(impl_p)):
         print('compare skip (이미지 없음)'); return None
     ref = Image.open(ref_p).convert('RGB'); impl = Image.open(impl_p).convert('RGB')
@@ -350,36 +407,40 @@ def build_compare(out):
     except Exception:
         f_title = ImageFont.load_default(); f_sub = ImageFont.load_default()
     d.text((pad, 20), '기준 시안 — 3안 · 다크엔진 WebGL 실구현 기준', font=f_title, fill=(255, 232, 178))
-    d.text((pad * 2 + r2.width, 20), '2차 패스(v2) — act2_throne_room.html (1440×900 · 기본 시점 2/3)', font=f_title, fill=(255, 232, 178))
+    d.text((pad * 2 + r2.width, 20), '3차 리마스터(v3) — act2_throne_room.html (1440×900 · 기본 시점 2/3)', font=f_title, fill=(255, 232, 178))
     sheet.paste(r2, (pad, head)); sheet.paste(i2, (pad * 2 + r2.width, head))
     d.rectangle([pad - 1, head - 1, pad + r2.width, head + H], outline=(214, 168, 92), width=2)
     d.rectangle([pad * 2 + r2.width - 1, head - 1, pad * 2 + r2.width + i2.width, head + H], outline=(214, 168, 92), width=2)
     d.text((pad, head + H + 6), 'downloads/arden-throne-3-honest-webgl.png (1344×756)', font=f_sub, fill=(190, 170, 132))
-    d.text((pad * 2 + r2.width, head + H + 6), 'downloads/act2-throne-room-v2-overview.png · 쿨 화이트 백회암 · AO 데칼 · 바닥 밀착 · 곡면 망토', font=f_sub, fill=(190, 170, 132))
-    outp = f'{DOWNLOADS}/act2-throne-room-v2-compare.png'
+    d.text((pad * 2 + r2.width, head + H + 6), 'downloads/act2-throne-room-v3-overview.png · 벨벳 망토 · 2.28m 매트 벨벳 왕좌 · 보석 유리 · 필레스터/벽감 · 폴리시드 대리석', font=f_sub, fill=(190, 170, 132))
+    outp = f'{DOWNLOADS}/act2-throne-room-v3-compare.png'
     sheet.save(outp)
     print('compare sheet', outp, sheet.size, flush=True)
     return outp
 
 
 def build_before_after(out):
-    """위: 1차(PR #972) / 아래: 2차 패스 — overview · princess · mobile 3쌍 비교 시트."""
+    """위: v2 (PR #973 / IMG_3647 지적 기준) / 아래: v3 리마스터 — overview · princess · closeup 3쌍 비교 시트."""
     try:
         from PIL import Image, ImageDraw, ImageFont
     except Exception as e:
         print('before-after skip (PIL 없음):', e)
         return None
-    cols = [('overview', 'overview 1440×900'), ('princess', 'princess 1440×900'), ('mobile', 'mobile 844×390')]
+    cols = [('overview', 'overview 1440×900'), ('princess', 'princess 1440×900'), ('closeup', 'closeup 1440×900')]
     imgs = []
     for key, label in cols:
-        p1 = f'{DOWNLOADS}/{V1_SHOTS[key]}'; p2 = f'{DOWNLOADS}/act2-throne-room-v2-{key}.png'
+        p1 = f'{V2_SNAP}/{V2_SHOTS[key]}'
+        if not os.path.exists(p1):
+            p1 = f'{DOWNLOADS}/{V2_SHOTS[key]}'
+        p2 = f'{DOWNLOADS}/act2-throne-room-v3-{key}.png'
         if not (os.path.exists(p1) and os.path.exists(p2)):
             print('before-after skip (이미지 없음)', p1, p2); return None
         imgs.append((Image.open(p1).convert('RGB'), Image.open(p2).convert('RGB'), label))
     CW = 560
     def fit(im):
         return im.resize((CW, round(im.height * CW / im.width)), Image.LANCZOS)
-    rows = [(0, '1차 · PR #972 (머지 c20ae564)'), (1, '2차 패스 · v2 (근위 파묻힘 수정 · 쿨 화이트 ashlar · AO · 곡면 망토/판금 장화 · 왕좌 노출 · 모바일 여백)')]
+    rows = [(0, 'v2 (PR #973 · IMG_3647 지적 기준) — 망토 색종이 · 왕좌 3.42m 기울어짐 · 파스텔 유리 · 벽 격자 · 바닥 평면 · 바닥 방패 · 공주 왜소'),
+            (1, 'v3 리마스터 — 벨벳 PBR 망토 · 2.28m 매트 벨벳 왕좌 · 보석 유리+트레이서리 · 필레스터/벽감/다도 · 폴리시드 대리석+인레이 · 벽부 방패 · 공주 1.70m')]
     crops = [[fit(t[0]) for t in imgs], [fit(t[1]) for t in imgs]]
     pad, head, gap = 24, 78, 18
     rowH = [max(c.height for c in crops[r]) for r in range(2)]
@@ -387,7 +448,7 @@ def build_before_after(out):
     H = head + sum(rowH) + gap * 2 + 64 + pad
     sheet = Image.new('RGB', (W, H), (18, 14, 10)); d = ImageDraw.Draw(sheet)
     try:
-        f_t = ImageFont.truetype('/workspace/.fonts/NanumGothic-Bold.ttf', 26); f_s = ImageFont.truetype('/workspace/.fonts/NanumGothic-Regular.ttf', 15)
+        f_t = ImageFont.truetype('/workspace/.fonts/NanumGothic-Bold.ttf', 24); f_s = ImageFont.truetype('/workspace/.fonts/NanumGothic-Regular.ttf', 15)
     except Exception:
         f_t = ImageFont.load_default(); f_s = ImageFont.load_default()
     y = 16
@@ -399,7 +460,7 @@ def build_before_after(out):
         y += rowH[r] + gap
     for ci, (_, label) in enumerate(cols):
         d.text((pad + ci * (CW + gap), H - 34), label, font=f_s, fill=(190, 170, 132))
-    outp = f'{DOWNLOADS}/act2-throne-room-v2-before-after.png'
+    outp = f'{DOWNLOADS}/act2-throne-room-v3-before-after.png'
     sheet.save(outp); print('before-after sheet', outp, sheet.size, flush=True)
     return outp
 
