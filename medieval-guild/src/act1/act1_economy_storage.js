@@ -16,13 +16,14 @@ const managedKeys = new Set(Object.values(ECONOMY_KEYS));
 export function createAct1EconomyStorage(
   getStorage = () => globalThis.window?.localStorage ?? globalThis.localStorage,
   page = null,
+  canWrite = () => true,
 ) {
   let staged = null;
   let reloadRequired = false;
 
   // Another document changed the account. Its saved state and our live
   // inventory can no longer be combined safely, even after journal recovery.
-  // Storage events are asynchronous, so this is not a simultaneous-write lock.
+  // Also listen for older clients that do not participate in Web Locks.
   page?.addEventListener?.('storage', event => {
     if (event.key !== null && event.key !== ECONOMY_JOURNAL_KEY && !managedKeys.has(event.key)) return;
     try {
@@ -75,7 +76,7 @@ export function createAct1EconomyStorage(
   }
 
   function recover() {
-    if (staged || reloadRequired) return false;
+    if (staged || reloadRequired || !canWrite()) return false;
     try { recoverJournal(getStorage()); return true; } catch { return false; }
   }
 
@@ -97,7 +98,7 @@ export function createAct1EconomyStorage(
       return;
     }
     if (managedKeys.has(key)) {
-      if (reloadRequired) throw Error('economy reload required');
+      if (reloadRequired || !canWrite()) throw Error('economy reload required');
       recoverJournal(storage);
     }
     if (value === null) storage.removeItem(key);
@@ -105,7 +106,7 @@ export function createAct1EconomyStorage(
   }
 
   function transact(requiredKeys, stageWrites) {
-    if (staged || reloadRequired) return { ok: false, reason: 'recovery_required' };
+    if (staged || reloadRequired || !canWrite()) return { ok: false, reason: 'recovery_required' };
     let storage;
     try { storage = getStorage(); recoverJournal(storage); }
     catch { return { ok: false, reason: 'recovery_required' }; }
@@ -169,7 +170,65 @@ export function createAct1EconomyStorage(
   });
 }
 
-export const act1Storage = createAct1EconomyStorage(undefined, globalThis.window);
+// Acquire before any importing module can recover a journal or load live state.
+// Never queue an already-loaded tab behind a writer with newer inventory.
+async function openSession(page) {
+  let writable = false;
+  const store = createAct1EconomyStorage(() => page.localStorage, page, () => writable);
+  let release;
+  let closed = false;
+  function warn(message) {
+    const doc = page.document;
+    if (!doc?.body || doc.getElementById('act1-save-blocked')) return;
+    const dialog = doc.createElement('dialog');
+    dialog.id = 'act1-save-blocked';
+    dialog.textContent = message;
+    const retry = doc.createElement('button');
+    retry.textContent = '다시 불러오기';
+    retry.onclick = () => page.location.reload();
+    dialog.append(' ', retry);
+    doc.body.append(dialog);
+    dialog.addEventListener('cancel', event => event.preventDefault());
+    if (dialog.showModal) dialog.showModal();
+    else dialog.open = true;
+  }
+  page.addEventListener('pagehide', () => {
+    closed = true;
+    writable = false;
+    release?.();
+  }, { once: true });
+  page.addEventListener('pageshow', event => {
+    if (closed && event.persisted) warn('저장 기록을 다시 불러와야 합니다.');
+  });
+  try {
+    const locks = page.navigator.locks;
+    // Older browsers still have the cross-document storage listener.
+    if (!locks) {
+      writable = true;
+      return store;
+    }
+    const granted = await new Promise((ready, reject) => {
+      locks.request(ECONOMY_JOURNAL_KEY, { mode: 'exclusive', ifAvailable: true }, lock => {
+        if (!lock || closed) return ready(false);
+        return new Promise(done => {
+          release = done;
+          ready(true);
+        });
+      }).catch(reject);
+    });
+    writable = granted && !closed;
+    if (!writable && !closed) warn('다른 탭에서 여정을 진행 중입니다. 해당 탭을 닫고 다시 불러오세요.');
+  } catch {
+    writable = false;
+    warn('저장 권한을 확인하지 못했습니다. 브라우저 설정을 확인하세요.');
+  }
+  return store;
+}
+
+const page = globalThis.window;
+export const act1Storage = page?.navigator && page.addEventListener
+  ? await openSession(page)
+  : createAct1EconomyStorage(undefined, page);
 
 export function saveAct1Economy(snapshot, auxiliaryKeys, saveAuxiliary) {
   if (typeof snapshot !== 'function') return { ok: false, reason: 'no_character_save' };

@@ -8,12 +8,13 @@ const localStorage = {
   removeItem: key => data.delete(key),
 };
 
-async function tab(id) {
+async function tab(id, locks) {
   const page = new EventTarget();
   page.localStorage = localStorage;
+  page.navigator = { locks };
   globalThis.window = page;
   const mod = await import('../src/act1/act1_economy_storage.js?tab=' + id);
-  return { ...mod, notify(key, storageArea = localStorage) {
+  return { ...mod, page, notify(key, storageArea = localStorage) {
     page.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea }));
   } };
 }
@@ -42,3 +43,78 @@ for (const change of ['character', 'backup', 'job', 'shop', 'stash', 'journal', 
     assert.equal(fresh.resetAct1Journey().ok, true);
   });
 }
+
+// Use Node 24's real Web Locks implementation without delivering any storage events.
+test('only one open tab writes, then a fresh session can take over', async () => {
+  data.clear();
+  const locks = globalThis.navigator.locks;
+  assert.ok(locks);
+  const tabs = [await tab('left', locks), await tab('right', locks)];
+  const writers = tabs.filter(t => t.act1Storage.recover());
+  assert.equal(writers.length, 1);
+  const [owner] = writers;
+  const other = tabs.find(t => t !== owner);
+  const k = owner.ECONOMY_KEYS;
+  owner.act1Storage.setItem(k.character, 'axe');
+  const deposit = t => t.act1Storage.transact([k.character, k.stash], () => {
+    t.act1Storage.setItem(k.character, 'empty');
+    t.act1Storage.setItem(k.stash, 'axe');
+    return { ok: true };
+  });
+  assert.equal(deposit(owner).ok, true);
+  assert.equal(deposit(other).reason, 'recovery_required');
+  assert.throws(() => other.act1Storage.setItem(k.character, 'axe'), /reload required/);
+  assert.equal(other.resetAct1Journey().ok, false);
+  assert.deepEqual([...data.values()], ['empty', 'axe']);
+  owner.page.dispatchEvent(new Event('pagehide'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(owner.act1Storage.recover(), false);
+  assert.equal(other.act1Storage.recover(), false);
+  const fresh = await tab('afterClose', locks);
+  assert.equal(fresh.act1Storage.recover(), true);
+  assert.equal(fresh.act1Storage.getItem(k.stash), 'axe');
+  fresh.page.dispatchEvent(new Event('pagehide'));
+});
+
+test('lock request failure does not enable a competing writer', async () => {
+  const denied = await tab('denied', { request: async () => { throw Error('denied'); } });
+  assert.equal(denied.resetAct1Journey().ok, false);
+});
+
+test('two isolated workers contend for the same save before any storage event', { timeout: 5000 }, async t => {
+  const { Worker } = await import('node:worker_threads');
+  const { once } = await import('node:events');
+  const url = new URL('../src/act1/act1_economy_storage.js', import.meta.url).href;
+  const workers = Array.from({ length: 2 }, () => new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    globalThis.window = Object.assign(new EventTarget(), {
+      navigator: globalThis.navigator,
+      localStorage: { getItem: () => null },
+    });
+    parentPort.on('message', async () => {
+      const { act1Storage } = await import(workerData);
+      parentPort.postMessage(act1Storage.recover());
+    });
+    parentPort.postMessage('ready');
+  `, { eval: true, workerData: url }));
+  t.after(() => Promise.all(workers.map(worker => worker.terminate())));
+  await Promise.all(workers.map(worker => once(worker, 'message')));
+  const results = workers.map(worker => once(worker, 'message'));
+  for (const worker of workers) worker.postMessage('start');
+  assert.deepEqual((await Promise.all(results)).flat().sort(), [false, true]);
+});
+
+test('page hidden during acquisition cannot resume as a writer', async () => {
+  let announce;
+  const pending = new Promise(resolve => { announce = resolve; });
+  const opening = tab('closing', { request: (key, options, grant) => {
+    announce(grant);
+    return Promise.resolve();
+  } });
+  const grant = await pending;
+  globalThis.window.dispatchEvent(new Event('pagehide'));
+  grant({});
+  const closed = await opening;
+  assert.equal(closed.act1Storage.recover(), false);
+  assert.equal(closed.resetAct1Journey().ok, false);
+});

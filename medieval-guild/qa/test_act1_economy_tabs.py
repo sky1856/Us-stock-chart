@@ -54,7 +54,10 @@ def check(browser, url):
               sessionStorage.setItem(k.character, 'unrelated');
             }""")
             old.wait_for_function("events.includes('settings')", timeout=3000)
-            assert old.evaluate("store.recover()")
+            assert first.evaluate("store.recover()")
+            assert old.evaluate("!!navigator.locks && !store.recover()")
+            assert old.locator("#act1-save-blocked").is_visible()
+            assert old.evaluate("trade('early').reason") == "recovery_required"
             if action == "clear":
                 first.evaluate("localStorage.clear()")
                 old.wait_for_function("events.includes(null)", timeout=3000)
@@ -75,6 +78,8 @@ def check(browser, url):
             assert not old.evaluate("store.recover()")
             expected = None if action == "clear" else "new"
             assert first.evaluate("[store.getItem(k.character),store.getItem(k.stash)]") == [expected]*2
+            first.close()
+            assert not old.evaluate("store.recover()")
             old.close()
             assert open_tab(context, url).evaluate("trade('fresh').ok")
             print(action, "PASS")
