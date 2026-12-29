@@ -91,6 +91,7 @@ jobs:
             git worktree add --detach --no-checkout "$RUNNER_TEMP/aiq-state" HEAD
             git -C "$RUNNER_TEMP/aiq-state" switch --orphan ai-quant-data
           fi
+          git -C "$RUNNER_TEMP/aiq-state" sparse-checkout disable
           if [[ "$mode" == backtest && -n "$CRON" && -s "$RUNNER_TEMP/aiq-state/scorecard.json" ]]; then
             mode=skip
           fi
