@@ -126,10 +126,11 @@
   #boot .b-note{font-size:11px;color:#7d6f5b;margin-top:2px;}
 
   @media (max-width:960px){
-    #medal{width:58px;height:58px;} #vitals{min-width:132px;} #heroName{font-size:11.5px;} #heroName small{display:none;}
+    #medal{width:58px;height:58px;} #vitals{min-width:120px;} #heroName{font-size:11.5px;} #heroName small{display:none;}
     .vbar{height:11px;} .vbar.mp{height:9px;}
-    .medalBtn{height:32px;padding:0 10px;font-size:11px;border-radius:16px;} .medalBtn b{min-width:18px;height:18px;font-size:10px;}
-    #btnExit{padding:0 9px;}
+    #hudRight{gap:5px;right:calc(10px + var(--sar));}
+    .medalBtn{height:32px;padding:0 9px;font-size:10.5px;letter-spacing:-.01em;border-radius:16px;gap:4px;} .medalBtn b{min-width:18px;height:18px;font-size:10px;}
+    #btnExit{padding:0 8px;}
     #zoneBanner .zb-title{font-size:19px;} #zoneBanner .zb-sub{font-size:9.5px;}
     #poiPrompt{bottom:calc(66px + var(--sab));font-size:12px;padding:7px 14px 7px 8px;}
     #dialog{bottom:calc(66px + var(--sab));padding:10px 14px;} #dialog .dlg-text{font-size:11.5px;line-height:1.55;} #dialog .dlg-name{font-size:12px;margin-bottom:4px;}
@@ -194,7 +195,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=1';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -275,9 +276,10 @@ function dressHero(model) {
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.92, metalness: o.m ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: 0.35 });
   const mats = {
     wool: M(0x3a3540), woolIn: M(0x342f39, { side: THREE.DoubleSide }), pants: M(0x3d3a34), linen: M(0xc3b291),
-    leather: M(0x4a3323, { r: 0.8 }), boot: M(0x2a211b, { r: 0.86 }),
-    cloak: M(0x9c2224, { r: 0.92, side: THREE.DoubleSide }), cloakShade: M(0x7c1b1e, { r: 0.94, side: THREE.DoubleSide }),
-    metal: M(0xc59a4a, { r: 0.35, m: 0.8 }), steel: M(0xb9c0cc, { r: 0.36, m: 0.75 })
+    leather: M(0x4a3323, { r: 0.8 }),
+    cloak: M(0x92201f, { r: 0.90, side: THREE.DoubleSide }), cloakShade: M(0x741a1c, { r: 0.92, side: THREE.DoubleSide }),
+    metal: M(0xc59a4a, { r: 0.35, m: 0.8 }), steel: M(0xb9c0cc, { r: 0.36, m: 0.75 }),
+    bootSteel: M(0x8f98a9, { r: 0.34, m: 0.76 })
   };
   const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1);
   const bp = (n) => {
@@ -305,23 +307,71 @@ function dressHero(model) {
     const l1 = sh.distanceTo(el), l2 = el.distanceTo(ha);
     { const g = new THREE.CylinderGeometry(0.086, 0.072, l1 * 1.0, 10); addTo(g, mats.steel, sh.clone().lerp(el, 0.5), qFromTo(sh, el), 'DEF-upper_arm' + s); }
     { const g = new THREE.SphereGeometry(0.115, 10, 8); g.scale(1.04, 0.82, 1.0); addTo(g, mats.steel, sh.clone().add(new THREE.Vector3(0, 0.012, 0)), null, 'DEF-upper_arm' + s); }
-    { const g = new THREE.CylinderGeometry(0.074, 0.062, l2 * 0.78, 10); addTo(g, mats.steel, el.clone().lerp(ha, 0.42), qFromTo(el, ha), 'DEF-forearm' + s); }
-    { const g = new THREE.CylinderGeometry(0.06, 0.056, 0.09, 10); addTo(g, mats.leather, el.clone().lerp(ha, 0.9), qFromTo(el, ha), 'DEF-forearm' + s); }
-    // ③ 판금 다리·장화
+    { const g = new THREE.CylinderGeometry(0.076, 0.060, l2 * 0.92, 12); addTo(g, mats.steel, el.clone().lerp(ha, 0.46), qFromTo(el, ha), 'DEF-forearm' + s); }
+    { const g = new THREE.SphereGeometry(0.078, 12, 9); g.scale(1.0, 0.9, 1.02); addTo(g, mats.steel, el.clone(), null, 'DEF-forearm' + s); }
+    { const g = new THREE.CylinderGeometry(0.062, 0.058, 0.085, 12); addTo(g, mats.leather, el.clone().lerp(ha, 0.95), qFromTo(el, ha), 'DEF-forearm' + s); }
+    // ③ 판금 다리·판금 장화 (v2 — 매끈한 곡면: 큐이스 · 폴린 · 그리브 · 발목 코터 · 사바톤 3파츠)
     const hip = bp('DEF-thigh' + s), kn = bp('DEF-shin' + s), an = bp('DEF-foot' + s), toe = bp('DEF-toe' + s);
     const lt = hip.distanceTo(kn), ls = kn.distanceTo(an);
-    { const g = new THREE.CylinderGeometry(0.108, 0.088, lt * 1.0, 10); addTo(g, mats.steel, hip.clone().lerp(kn, 0.5), qFromTo(hip, kn), 'DEF-thigh' + s); }
-    { const g = new THREE.SphereGeometry(0.088, 10, 8); g.scale(1, 0.86, 1); addTo(g, mats.steel, kn.clone(), null, 'DEF-shin' + s); }
-    { const g = new THREE.CylinderGeometry(0.086, 0.068, ls * 0.9, 10); addTo(g, mats.steel, kn.clone().lerp(an, 0.45), qFromTo(kn, an), 'DEF-shin' + s); }
-    { const g = new THREE.CylinderGeometry(0.09, 0.084, 0.24, 10); addTo(g, mats.boot, kn.clone().lerp(an, 0.76), qFromTo(kn, an), 'DEF-shin' + s); }
-    { const dir = new THREE.Vector3(toe.x - an.x, 0, toe.z - an.z); const len = dir.length() * 1.15; dir.normalize();
-      const g = new THREE.BoxGeometry(0.12, 0.095, len); const c = an.clone().lerp(toe, 0.55); c.y = 0.05;
-      addTo(g, mats.boot, c, new THREE.Quaternion().setFromUnitVectors(fwd, dir), 'DEF-foot' + s); }
+    { const g = new THREE.CylinderGeometry(0.116, 0.094, lt * 1.10, 14); g.scale(1, 1, 0.94); addTo(g, mats.steel, hip.clone().lerp(kn, 0.48), qFromTo(hip, kn), 'DEF-thigh' + s); }
+    { const g = new THREE.SphereGeometry(0.094, 14, 10); g.scale(1.0, 0.88, 1.05); addTo(g, mats.steel, kn.clone(), null, 'DEF-shin' + s); }
+    { const g = new THREE.CylinderGeometry(0.090, 0.066, ls * 0.98, 14); g.scale(1, 1, 0.92); addTo(g, mats.steel, kn.clone().lerp(an, 0.46), qFromTo(kn, an), 'DEF-shin' + s); }
+    { const g = new THREE.CylinderGeometry(0.074, 0.087, 0.085, 14); g.scale(1, 1, 0.94); addTo(g, mats.steel, kn.clone().lerp(an, 0.90), qFromTo(kn, an), 'DEF-shin' + s); }
+    {
+      // 사바톤 — 발등 타원체 + 앞코 캡 + 뒤꿈치 + 발목 가드 (발 애니메이션 원본을 완전히 덮는 크기 · 발바닥 y≈0 밀착)
+      const dir = new THREE.Vector3(toe.x - an.x, 0, toe.z - an.z); const fl = dir.length(); dir.normalize();
+      const qF = new THREE.Quaternion().setFromUnitVectors(fwd, dir);
+      const c = an.clone().lerp(toe, 0.58); c.y = 0.060;
+      const g = new THREE.SphereGeometry(1, 16, 10); g.scale(0.078, 0.060, fl * 1.08);
+      addTo(g, mats.bootSteel, c, qF, 'DEF-foot' + s).name = 'hero_sabaton_' + s;
+      const cap = new THREE.SphereGeometry(1, 16, 8); cap.scale(0.072, 0.055, 0.085);
+      addTo(cap, mats.bootSteel, c.clone().addScaledVector(dir, fl * 0.72), qF, 'DEF-foot' + s);
+      const heel = new THREE.SphereGeometry(1, 14, 8); heel.scale(0.076, 0.062, 0.090);
+      addTo(heel, mats.bootSteel, c.clone().addScaledVector(dir, -fl * 0.80), qF, 'DEF-foot' + s);
+      const ank = new THREE.SphereGeometry(1, 14, 10); ank.scale(0.072, 0.070, 0.078);
+      addTo(ank, mats.bootSteel, an.clone().add(new THREE.Vector3(0, 0.015, 0)), null, 'DEF-foot' + s);
+    }
   }
-  // ④ 붉은 망토 (등 뒤 — 시안의 선홍 망토) + 금 어깨 버클
-  { const g = new THREE.CylinderGeometry(0.262, 0.365, 1.02, 16, 1, true, Math.PI * 0.64, Math.PI * 0.72); addTo(g, mats.cloak, new THREE.Vector3(0, 0.92, -0.055), null, 'DEF-spine003'); }
-  { const g = new THREE.CylinderGeometry(0.272, 0.32, 0.28, 14, 1, true, Math.PI * 0.69, Math.PI * 0.62); addTo(g, mats.cloakShade, new THREE.Vector3(0, 1.31, -0.05), null, 'DEF-spine003'); }
-  { for (const sx of [-1, 1]) { const g = new THREE.SphereGeometry(0.04, 8, 6); addTo(g, mats.metal, new THREE.Vector3(sx * 0.14, 1.41, 0.085), null, 'DEF-spine003'); } }
+  // ④ 붉은 망토 — 사다리꼴 곡면 드레이프 (v2: 네모 판 → 어깨에서 밑단으로 퍼지는 곡면 + 세로 주름 + 둥근 밑단) + 어깨 롤 · 금 버클
+  {
+    const NU = 26, NV = 16;
+    const yTop = 1.41, yHemC = 0.30, yHemS = 0.43;            // 윗단(어깨선) · 밑단 높이 (중앙이 더 길고 양옆이 짧은 둥근 밑단)
+    const rTop = 0.232, rHem = 0.505;                          // 윗단 반지름 → 밑단 반지름 (사다리꼴 퍼짐)
+    const phiTop = 0.90, phiHem = 1.30;                        // 뒤 중심(−Z)에서 좌우로 벌어지는 각
+    const ZS = 0.88, zEdge = -0.02;
+    const pos = [], uv = [], idx = [];
+    for (let iv = 0; iv <= NV; iv++) {
+      const v = iv / NV;
+      const yc = yTop + (yHemC - yTop) * v;
+      const r = rTop + (rHem - rTop) * Math.pow(v, 1.15);
+      const phiMax = phiTop + (phiHem - phiTop) * v;
+      const foldAmp = 0.105 * Math.pow(v, 1.2);               // 주름은 밑으로 갈수록 깊어진다 (음영이 또렷하게)
+      for (let iu = 0; iu <= NU; iu++) {
+        const u = iu / NU, phi = (u * 2 - 1) * phiMax;         // phi 0 = 등 정중앙
+        const fold = Math.sin(phi * 4.4 + v * 1.1) * foldAmp + Math.sin(phi * 2.0 - v * 0.8) * foldAmp * 0.55;
+        const rr = r + fold;
+        pos.push(Math.sin(phi) * rr, yc + (yHemS - yHemC) * Math.pow(Math.abs(u * 2 - 1), 1.8) * v,
+          -Math.cos(phi) * rr * ZS + zEdge - 0.06 * v * v);
+        uv.push(u, v);
+      }
+    }
+    for (let iv = 0; iv < NV; iv++) for (let iu = 0; iu < NU; iu++) {
+      const a = iv * (NU + 1) + iu, b = a + 1, c = a + NU + 1, d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    addTo(g, mats.cloak, new THREE.Vector3(0, 0, 0), null, 'DEF-spine003').name = 'hero_cloak';
+    // 어깨 롤 — 목 뒤를 감도는 두툼한 망토 윗단 (파이프 튜브)
+    const rp = [];
+    for (let i = 0; i <= 16; i++) { const u = i / 8 - 1, phi = u * phiTop * 1.02;
+      rp.push(new THREE.Vector3(Math.sin(phi) * (rTop + 0.006), yTop + 0.004 - 0.014 * u * u, -Math.cos(phi) * (rTop + 0.006) * ZS + zEdge)); }
+    const roll = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rp), 22, 0.024, 6, false);
+    addTo(roll, mats.cloakShade, new THREE.Vector3(0, 0, 0), null, 'DEF-spine003').name = 'hero_cloak_roll';
+  }
+  { for (const sx of [-1, 1]) { const g = new THREE.SphereGeometry(0.044, 10, 8); g.scale(1, 1, 0.55); addTo(g, mats.metal, new THREE.Vector3(sx * 0.15, 1.405, 0.088), null, 'DEF-spine003'); } }
 }
 
 /* 텍스처 상한 다운스케일 (VRAM 예산) */
@@ -852,7 +902,8 @@ window.__THRONE_INFO__ = () => {
     bgmLabel: btnBgm.textContent.trim(), camLabel: btnCam.textContent.trim(), hudRight: document.querySelectorAll('#hudRight .medalBtn').length,
     joyOn: joyZone.classList.contains('on'), dialogOpen: dialog.classList.contains('show'), poiPromptShown: poiPrompt.classList.contains('show'),
     scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, innerW: innerWidth, innerH: innerHeight,
-    combatButtons: document.querySelectorAll('[data-combat], #attackBtn, #skillWheel').length
+    combatButtons: document.querySelectorAll('[data-combat], #attackBtn, #skillWheel').length,
+    hudGap: (() => { const v = document.getElementById('vitals').getBoundingClientRect(), e = btnExit.getBoundingClientRect(); return { gap: Math.round(e.left - v.right), vitalsRight: Math.round(v.right), exitLeft: Math.round(e.left), exitRight: Math.round(e.right) }; })()
   };
   const render = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, points: renderer.info.render.points };
   return {
@@ -867,6 +918,28 @@ window.__THRONE_INFO__ = () => {
     ui,
     stats: Object.assign({}, st, { render, perf: Object.assign({}, st.perf, { textureVram: vram, heroDownscaled: downscaleLog.count }) })
   };
+};
+
+/* ── 바닥 밀착 실측 (모듈 소품 + 공주 + 플레이어) ── */
+window.__THRONE_GROUND__ = () => {
+  const list = world.getGroundContact ? world.getGroundContact() : [];
+  try {
+    if (princessState.fig) { const bb = new THREE.Box3().setFromObject(princessState.fig); const sy = A.princess.standY;
+      list.push({ id: 'princess', label: '아덴의 공주 (드레스·망토 · princess-arden-v6)', minY: +bb.min.y.toFixed(4), surfaceY: +sy.toFixed(3), delta: +(bb.min.y - sy).toFixed(4) }); }
+  } catch (e) { /* noop */ }
+  try {
+    if (heroState.model) { const bb = new THREE.Box3().setFromObject(playerRoot); const sy = world.groundHeight(player.x, player.z);
+      list.push({ id: 'player', label: '플레이어 순례 기사 (판금 부츠)', minY: +bb.min.y.toFixed(4), surfaceY: +sy.toFixed(3), delta: +(bb.min.y - sy).toFixed(4) }); }
+  } catch (e) { /* noop */ }
+  return list;
+};
+window.__THRONE_HERO__ = () => {
+  let cloak = null, sabaton = 0, roll = 0;
+  playerRoot.traverse((o) => { if (!o.isMesh) return; if (o.name === 'hero_cloak') cloak = o; if (o.name === 'hero_cloak_roll') roll += 1; if (o.name && o.name.startsWith('hero_sabaton_')) sabaton += 1; });
+  const tris = (o) => o && o.geometry ? Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) : 0;
+  let cloakBB = null;
+  if (cloak) { const bb = new THREE.Box3(); cloak.geometry.computeBoundingBox(); cloakBB = [cloak.geometry.boundingBox.min.toArray().map((v) => +v.toFixed(3)), cloak.geometry.boundingBox.max.toArray().map((v) => +v.toFixed(3))]; }
+  return { hasCloak: !!cloak, cloakTris: tris(cloak), cloakDrapeVerts: cloak ? cloak.geometry.attributes.position.count : 0, roll: roll, sabaton: sabaton, cloakBB };
 };
 
 /* ── 리사이즈 ── */
