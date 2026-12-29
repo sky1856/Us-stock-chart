@@ -194,7 +194,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenCathedral, estimateTextureVramMB, CATHEDRAL_LAYOUT } from './src/act2/arden_cathedral_v1.js?v=1';
+import { createArdenCathedral, estimateTextureVramMB, CATHEDRAL_LAYOUT } from './src/act2/arden_cathedral_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -273,12 +273,87 @@ function playHero(name, fade = 0.24) {
 function dressHero(model) {
   model.updateMatrixWorld(true);
   const M = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.92, metalness: o.m ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: 0.35 });
+  /* ── v2(1.1.0) 알현실 v3 표준 — 망토 벨벳/직조 PBR + 브러시드 메탈 PBR (절차 텍스처 · Math.random 0) ── */
+  const h2 = (a, b, s) => { let h = Math.imul((a | 0) + 1013, 374761393) ^ Math.imul((b | 0) + 7919, 668265263) ^ Math.imul((s | 0) + 17, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); h ^= h >>> 16; return ((h >>> 0) % 100003) / 100003; };
+  const smT = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a || 1))); return t * t * (3 - 2 * t); };
+  function makeCloakTextures() {
+    const S = 512;
+    const mkCv = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+    const cM = mkCv(), cB = mkCv(), cR = mkCv();
+    const xM = cM.getContext('2d'), xB = cB.getContext('2d'), xR = cR.getContext('2d');
+    const iM = xM.createImageData(S, S), iB = xB.createImageData(S, S), iR = xR.createImageData(S, S);
+    const dM = iM.data, dB = iB.data, dR = iR.data;
+    for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+      const u = (px + 0.5) / S, v = (py + 0.5) / S;   // v=0 어깨 → v=1 밑단
+      const i = (py * S + px) * 4;
+      // 미세 직조 결 — 가로·세로 실 교차 + 섬유 노이즈
+      const thV = 0.5 + 0.5 * Math.sin(u * Math.PI * 2 * 128 + Math.sin(v * 9.0) * 0.7);
+      const thH = 0.5 + 0.5 * Math.sin(v * Math.PI * 2 * 160 + Math.sin(u * 7.0) * 0.5);
+      const fiber = h2(px >> 1, py >> 1, 7) * 0.6 + h2(px >> 2, py >> 2, 11) * 0.4;
+      const weave = thV * 0.42 + thH * 0.36 + fiber * 0.22;
+      // 세로 주름 음영 — 어깨에서 밑단으로 깊어지는 부드러운 골
+      const ph = Math.sin(u * Math.PI * 2 * 6.0 + Math.sin(v * 2.6 + 0.4) * 0.55) * 0.55 + Math.sin(u * Math.PI * 2 * 11.0 + 1.7 + v * 1.3) * 0.30 + Math.sin(u * Math.PI * 2 * 3.0 - 0.6) * 0.15;
+      const fold = (ph * 0.5 + 0.5);
+      const foldShade = 0.64 + 0.50 * fold * (0.55 + 0.45 * smT(0.0, 0.75, v));
+      // 어깨→밑단 그라데이션: 어깨 짙은 암적 · 중단 풍성한 크림슨 · 밑단 어두운 결
+      const grad = 0.80 + 0.28 * Math.sin(Math.PI * Math.min(1, Math.max(0, v * 0.94 + 0.06))) - 0.18 * smT(0.82, 1.0, v);
+      // 금·암적 테두리 트리밍 — 밑단 2줄 + 어깨 칼라 띠
+      const hemBand = smT(0.948, 0.956, v) * (1 - smT(0.984, 0.992, v));
+      const hemLine = smT(0.930, 0.936, v) * (1 - smT(0.946, 0.951, v));
+      const collar = 1 - smT(0.012, 0.030, v);
+      const trim = Math.max(hemBand * 0.95, collar * 0.80);
+      const trimLine = Math.max(hemLine, 0.0);
+      // 기본 벨벳 색 (깊은 크림슨)
+      let r = 0.575 * foldShade * grad, g = 0.085 * foldShade * grad, b = 0.092 * foldShade * grad;
+      // 금실 트리밍
+      r += ((0.86 + 0.10 * weave) - r) * trim; g += ((0.68 + 0.08 * weave) - g) * trim; b += ((0.32 + 0.06 * weave) - b) * trim;
+      // 암적색 봉제선 (밑단 안쪽)
+      r += (0.26 - r) * trimLine; g += (0.035 - g) * trimLine; b += (0.04 - b) * trimLine;
+      dM[i] = Math.max(0, Math.min(255, Math.round(r * 255))); dM[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255))); dM[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255))); dM[i + 3] = 255;
+      // bump — 직조 실 + 주름 골 + 트리밍 요철
+      const hgt = 0.46 + 0.26 * (weave - 0.5) * 2 + 0.22 * (fold - 0.5) - 0.10 * trim + 0.06 * trimLine;
+      const hb = Math.max(0, Math.min(255, Math.round(hgt * 255))); dB[i] = dB[i + 1] = dB[i + 2] = hb; dB[i + 3] = 255;
+      // roughness 0.90~0.95 — 매트 벨벳 (직조에 따라 미세 편차)
+      const rough = Math.max(0.90, Math.min(0.95, 0.905 + 0.045 * (1 - weave) * 0.8 + 0.02 * (fiber - 0.5)));
+      const rb = Math.round(rough * 255); dR[i] = dR[i + 1] = dR[i + 2] = rb; dR[i + 3] = 255;
+    }
+    xM.putImageData(iM, 0, 0); xB.putImageData(iB, 0, 0); xR.putImageData(iR, 0, 0);
+    const mkTex = (cv, srgb, nm) => { const t = new THREE.CanvasTexture(cv); t.name = nm; t.wrapS = THREE.RepeatWrapping; t.wrapT = THREE.ClampToEdgeWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t; };
+    return { map: mkTex(cM, true, 'hero_cloak_velvet_map'), bumpMap: mkTex(cB, false, 'hero_cloak_velvet_bump'), roughnessMap: mkTex(cR, false, 'hero_cloak_velvet_rough') };
+  }
+  function makeBrushedMetalTextures() {
+    const S = 256;
+    const mkCv = () => { const c = document.createElement('canvas'); c.width = c.height = S; return c; };
+    const cM = mkCv(), cB = mkCv(), cR = mkCv();
+    const xM = cM.getContext('2d'), xB = cB.getContext('2d'), xR = cR.getContext('2d');
+    const iM = xM.createImageData(S, S), iB = xB.createImageData(S, S), iR = xR.createImageData(S, S);
+    const dM = iM.data, dB = iB.data, dR = iR.data;
+    for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+      const i = (py * S + px) * 4;
+      // 브러시드 메탈 — 가로 방향 미세 긁힘 결 (행 단위 스트리크 + 긴 섬유)
+      const streak = h2(0, py, 31) * 0.55 + h2(Math.floor(px / 16), py, 37) * 0.30 + h2(px >> 2, py >> 1, 41) * 0.15;
+      const band = 0.5 + 0.5 * Math.sin(py * 0.42 + Math.sin(py * 0.07) * 2.0);
+      const s = Math.max(0, Math.min(1, streak * 0.8 + band * 0.2));
+      const c = 0.62 + 0.30 * s;
+      dM[i] = Math.max(0, Math.min(255, Math.round(c * 0.97 * 255))); dM[i + 1] = Math.max(0, Math.min(255, Math.round(c * 1.0 * 255))); dM[i + 2] = Math.max(0, Math.min(255, Math.round(c * 1.05 * 255))); dM[i + 3] = 255;
+      const hb = Math.round((0.5 + 0.5 * (s - 0.5)) * 255); dB[i] = dB[i + 1] = dB[i + 2] = hb; dB[i + 3] = 255;
+      const rb = Math.round((0.26 + 0.20 * (1 - s)) * 255); dR[i] = dR[i + 1] = dR[i + 2] = rb; dR[i + 3] = 255;
+    }
+    xM.putImageData(iM, 0, 0); xB.putImageData(iB, 0, 0); xR.putImageData(iR, 0, 0);
+    const mkTex = (cv, srgb, nm) => { const t = new THREE.CanvasTexture(cv); t.name = nm; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return t; };
+    return { map: mkTex(cM, true, 'hero_brushed_metal_map'), bumpMap: mkTex(cB, false, 'hero_brushed_metal_bump'), roughnessMap: mkTex(cR, false, 'hero_brushed_metal_rough') };
+  }
+  const cloakTex = makeCloakTextures();
+  const brushedTex = makeBrushedMetalTextures();
+  const cloakMat = new THREE.MeshPhysicalMaterial({ name: 'hero_cloak_velvet', map: cloakTex.map, bumpMap: cloakTex.bumpMap, bumpScale: 0.03, roughnessMap: cloakTex.roughnessMap, roughness: 1.0, metalness: 0.0, sheen: 0.55, sheenRoughness: 0.68, sheenColor: new THREE.Color(0xff8f76), envMapIntensity: 0.22, side: THREE.DoubleSide });
+  const cloakShadeMat = new THREE.MeshPhysicalMaterial({ name: 'hero_cloak_velvet_roll', map: cloakTex.map, bumpMap: cloakTex.bumpMap, bumpScale: 0.03, roughnessMap: cloakTex.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xb4b4b4, sheen: 0.5, sheenRoughness: 0.7, sheenColor: new THREE.Color(0xff7e66), envMapIntensity: 0.2, side: THREE.DoubleSide });
   const mats = {
     wool: M(0x3a3540), woolIn: M(0x342f39, { side: THREE.DoubleSide }), pants: M(0x3d3a34), linen: M(0xc3b291),
     leather: M(0x4a3323, { r: 0.8 }),
-    cloak: M(0x92201f, { r: 0.90, side: THREE.DoubleSide }), cloakShade: M(0x741a1c, { r: 0.92, side: THREE.DoubleSide }),
-    metal: M(0xc59a4a, { r: 0.35, m: 0.8 }), steel: M(0xb9c0cc, { r: 0.36, m: 0.75 }),
-    bootSteel: M(0x8f98a9, { r: 0.34, m: 0.76 })
+    cloak: cloakMat, cloakShade: cloakShadeMat,
+    metal: new THREE.MeshStandardMaterial({ name: 'hero_brushed_gold_trim', map: brushedTex.map, bumpMap: brushedTex.bumpMap, bumpScale: 0.012, roughnessMap: brushedTex.roughnessMap, roughness: 1.0, metalness: 0.84, color: 0xffd9a0, envMapIntensity: 0.85, side: THREE.DoubleSide }),
+    steel: new THREE.MeshStandardMaterial({ name: 'hero_brushed_steel', map: brushedTex.map, bumpMap: brushedTex.bumpMap, bumpScale: 0.012, roughnessMap: brushedTex.roughnessMap, roughness: 1.0, metalness: 0.80, color: 0xf2f6ff, envMapIntensity: 0.62, side: THREE.DoubleSide }),
+    bootSteel: new THREE.MeshStandardMaterial({ name: 'hero_brushed_boot_steel', map: brushedTex.map, bumpMap: brushedTex.bumpMap, bumpScale: 0.012, roughnessMap: brushedTex.roughnessMap, roughness: 1.0, metalness: 0.78, color: 0xdde5f2, envMapIntensity: 0.58, side: THREE.DoubleSide })
   };
   const up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1);
   const bp = (n) => {
@@ -399,7 +474,7 @@ async function loadHero() {
     const model = gltf.scene;
     capGltfTextures(model, 512);
     model.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
-    model.scale.setScalar(1.14);
+    model.scale.setScalar(1.02);   // v2 실척 — 영웅 실측 키 ~1.80m (알현실 v3 표준)
     playerRoot.add(model);
     heroState.model = model;
     heroState.mixer = new THREE.AnimationMixer(model);
@@ -715,12 +790,45 @@ window.__CATHEDRAL_GROUND__ = () => {
   return list;
 };
 window.__CATHEDRAL_HERO__ = () => {
-  let cloak = null, sabaton = 0, roll = 0;
-  playerRoot.traverse((o) => { if (!o.isMesh) return; if (o.name === 'hero_cloak') cloak = o; if (o.name === 'hero_cloak_roll') roll += 1; if (o.name && o.name.startsWith('hero_sabaton_')) sabaton += 1; });
+  let cloak = null, cloakRoll = null, sabaton = 0, roll = 0, steel = null, goldTrim = null, boot = null;
+  playerRoot.traverse((o) => {
+    if (!o.isMesh) return; if (o.name === 'hero_cloak') cloak = o; if (o.name === 'hero_cloak_roll') { roll += 1; cloakRoll = o; }
+    if (o.name && o.name.startsWith('hero_sabaton_')) sabaton += 1;
+    const mn = o.material && o.material.name;
+    if (mn === 'hero_brushed_steel' && !steel) steel = o.material;
+    if (mn === 'hero_brushed_gold_trim' && !goldTrim) goldTrim = o.material;
+    if (mn === 'hero_brushed_boot_steel' && !boot) boot = o.material;
+  });
   const tris = (o) => o && o.geometry ? Math.round((o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3) : 0;
   let cloakBB = null;
   if (cloak) { cloak.geometry.computeBoundingBox(); cloakBB = [cloak.geometry.boundingBox.min.toArray().map((v) => +v.toFixed(3)), cloak.geometry.boundingBox.max.toArray().map((v) => +v.toFixed(3))]; }
-  return { hasCloak: !!cloak, cloakTris: tris(cloak), cloakDrapeVerts: cloak ? cloak.geometry.attributes.position.count : 0, roll: roll, sabaton: sabaton, cloakBB };
+  const mi = (m) => {
+    if (!m) return null;
+    const o = { name: m.name, type: m.type, map: !!m.map, bumpMap: !!m.bumpMap, roughnessMap: !!m.roughnessMap, roughness: m.roughness, metalness: m.metalness, sheen: m.sheen ?? null, sheenRoughness: m.sheenRoughness ?? null, clearcoat: m.clearcoat ?? null };
+    try {
+      const im = m.roughnessMap && m.roughnessMap.image;
+      if (im && im.getContext) {
+        const d = im.getContext('2d').getImageData(0, 0, im.width, im.height).data;
+        let lo = 1, hi = 0; for (let i = 0; i < d.length; i += 4 * 97) { const v = d[i] / 255; if (v < lo) lo = v; if (v > hi) hi = v; }
+        o.roughMin = +lo.toFixed(3); o.roughMax = +hi.toFixed(3);
+      }
+    } catch (e) { /* noop */ }
+    return o;
+  };
+  let height = null;
+  try { if (heroState.model) { const bb = new THREE.Box3().setFromObject(playerRoot); height = +(bb.max.y - world.groundHeight(player.x, player.z)).toFixed(3); } } catch (e) { /* noop */ }
+  return { hasCloak: !!cloak, cloakTris: tris(cloak), cloakDrapeVerts: cloak ? cloak.geometry.attributes.position.count : 0, roll: roll, sabaton: sabaton, cloakBB, height,
+    cloakMat: mi(cloak && cloak.material), cloakRollMat: mi(cloakRoll && cloakRoll.material), steelMat: mi(steel), goldTrimMat: mi(goldTrim), bootMat: mi(boot) };
+};
+window.__CATHEDRAL_HEIGHTS__ = () => {
+  const list = world.getObjectHeights ? world.getObjectHeights() : [];
+  try {
+    if (heroState.model) {
+      const bb = new THREE.Box3().setFromObject(playerRoot); const sy = world.groundHeight(player.x, player.z);
+      list.unshift({ id: 'player', label: '플레이어 순례 기사 (영웅)', height: +(bb.max.y - sy).toFixed(3), surfaceY: +sy.toFixed(3), maxY: +bb.max.y.toFixed(3) });
+    }
+  } catch (e) { /* noop */ }
+  return list;
 };
 
 /* ── 리사이즈 ── */

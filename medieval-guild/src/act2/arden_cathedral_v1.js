@@ -13,15 +13,23 @@
          황금 등불  assets/models/relics/relic-lantern-stage3-sf3d.glb
          대사제 NPC  assets/glb/merc-healer-priest.glb
          보조 화로  assets/models/batch24/b24-arden-brazier-tall-sf3d.glb (2기)
-   반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · getGroundContact() · dispose()
+   반환 API: group · ready(Promise) · update(dt) · blocked(x,z) · groundHeight(x,z) · pois · anchors · getStats() · getGroundContact() · getObjectHeights() · dispose()
    좌표: X 좌우 · Z 깊이(입구 +Z → 제단 −Z) · Y 위. 바닥 y=0, 단상 top y=0.72.
+
+   ── v1.1.0 (2차 리마스터 · 알현실 v3 실내 표준 적용 · 2026-12-30) ──
+     · 벽면 ashlar v3 — 얇은 쿨그레이 줄눈(3~15mm) + 회반죽·대리석 결 · 장식 필라스터 20 · 다도 패널 53 · 코니스 몰딩 · 스콘스 벽면 광원 풀 16
+     · 스테인드글라스 v3 — 깊은 사파이어·루비·에메랄드·앰버 보석 톤 + 두꺼운 흑철 납선 + 역광 그라데이션 + 유리 물결 · MeshPhysical clearcoat
+       + 역광 헤일로 19 + 부드러운 소프트 햇살 + 바닥 스테인드글라스 컬러 빛 패치 9
+     · 폴리시드 대리석 바닥 — 4.8m 타일 3×3 판 · 회색·금빛 마블 베인 · roughnessMap 0.16~0.30 · clearcoat 0.38 · 로열 다이아몬드 인레이(중앙 통로 2열 레일 + 체인 + 단상 앞 띠)
+     · 실척 비율 — 영웅 1.80m · 대사제 1.75m · 석제 제단 1.22m · 황금 등불 0.84m · 다크 오크 긴 의자 0.95m · 금 촛대 1.70m
+     · (HTML) 영웅 붉은 망토 벨벳/직조 PBR(직조 map·bumpMap·roughness 0.90~0.95·sheen·금/암적 트리밍) + 어깨·팔·장화 브러시드 메탈 PBR
    ═════════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const MODULE_ID = 'arden_cathedral_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·앵커가 같은 표를 읽는다) ── */
 export const CATHEDRAL_LAYOUT = Object.freeze({
@@ -42,8 +50,8 @@ export const CATHEDRAL_LAYOUT = Object.freeze({
   archPairs: Object.freeze([[-11.5, -4.5], [-4.5, 2.5], [2.5, 9.5], [9.5, 16.5]]),
   dais: Object.freeze({ z0: -20.5, z1: -14.6, topY: 0.72, stepCount: 4, stepRise: 0.18, stepRun: 0.64, stepHalfW: 5.1, platHalfW: 4.8 }),
   altar: Object.freeze({ x: 0, z: -17.35, height: 1.22, xz: 1.30 }),
-  lantern: Object.freeze({ x: 0, z: -17.35, height: 0.86 }),
-  priest: Object.freeze({ x: -2.15, z: -15.55, standY: 0.72, height: 1.82, yaw: 0.22 }),
+  lantern: Object.freeze({ x: 0, z: -17.35, height: 0.84 }),
+  priest: Object.freeze({ x: -2.15, z: -15.55, standY: 0.72, height: 1.75, yaw: 0.22 }),
   candelabras: Object.freeze([{ x: -3.0, z: -17.0 }, { x: 3.0, z: -17.0 }]),
   braziers: Object.freeze([{ x: -4.55, z: -11.7 }, { x: 4.55, z: -11.7 }]),
   lectern: Object.freeze({ x: 2.45, z: -15.75 }),
@@ -104,7 +112,7 @@ function noise2p(u, v, pu, pv, seed) {
 /* 512/256 절차 텍스처 굽기 — [r,g,b,height,roughness?] → map · bumpMap · roughnessMap */
 function makeTex(size, fn, tileM, name) {
   const rgba = new Uint8Array(size * size * 4), hgt = new Uint8Array(size * size * 4), rgh = new Uint8Array(size * size * 4);
-  let hasRough = false, sumR = 0, sumG = 0, sumB = 0;
+  let hasRough = false, sumR = 0, sumG = 0, sumB = 0, sumRough = 0, minRough = 9, maxRough = -9;
   for (let y = 0; y < size; y++) {
     const v = (y + 0.5) / size;
     for (let x = 0; x < size; x++) {
@@ -113,7 +121,8 @@ function makeTex(size, fn, tileM, name) {
       sumR += c[0]; sumG += c[1]; sumB += c[2];
       const hh = c8(c[3]); hgt[i] = hgt[i + 1] = hgt[i + 2] = hh; hgt[i + 3] = 255;
       if (c.length > 4) hasRough = true;
-      const rr = c8(c.length > 4 ? c[4] : 0.9); rgh[i] = rgh[i + 1] = rgh[i + 2] = rr; rgh[i + 3] = 255;
+      const rv = c.length > 4 ? c[4] : 0.9; sumRough += rv; if (rv < minRough) minRough = rv; if (rv > maxRough) maxRough = rv;
+      const rr = c8(rv); rgh[i] = rgh[i + 1] = rgh[i + 2] = rr; rgh[i + 3] = 255;
     }
   }
   const toCv = (buf) => {
@@ -133,6 +142,7 @@ function makeTex(size, fn, tileM, name) {
   if (hasRough) res.roughnessMap = mk(toCv(rgh), false, '_rough');
   const np = size * size;
   res.meanRGB = [+(sumR / np).toFixed(4), +(sumG / np).toFixed(4), +(sumB / np).toFixed(4)];
+  res.roughMean = +(sumRough / np).toFixed(4); res.roughMin = +minRough.toFixed(4); res.roughMax = +maxRough.toFixed(4);
   return res;
 }
 
@@ -150,7 +160,8 @@ function paintAshlar(u, v, seed = 311) {
   const bw = 3 / cols, bh = 3 * ASHLAR_ROWS[row];
   const dx = Math.min(fx, 1 - fx) * bw, dy = Math.min(fy, 1 - fy) * bh;
   const edge = Math.min(dx, dy);
-  const jt = 1 - smoothT(0.007, 0.027, edge);
+  // v2(1.1.0) — 벽돌 격자감 완화: 줄눈을 더 가늘고(3~15mm) 모르타르 대비를 낮춘 회반죽/대리석 벽면 (알현실 v3 표준)
+  const jt = 1 - smoothT(0.003, 0.015, edge);
   const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 23), r4 = hash2i(cc, rc, seed + 41);
   const nMac = tileFbm(u, v, 3, seed + 31, 3), nMid = tileFbm(u, v, 11, seed + 43, 2), nFin = tileFbm(u, v, 46, seed + 57, 2);
   const pal = [
@@ -164,20 +175,24 @@ function paintAshlar(u, v, seed = 311) {
   r = (r + warm) * bv; g = g * bv; b = (b - warm * 0.8) * bv;
   const bevel = smoothT(0.0, 0.10, edge);
   const topHi = 1 - smoothT(0.0, 0.18, fy), botAO = smoothT(0.60, 1.0, fy);
-  const shade = (0.862 + 0.138 * bevel) * (0.895 + 0.21 * nMac) * (0.935 + 0.13 * nMid) * (0.955 + 0.09 * nFin) * (1 + 0.045 * topHi - 0.10 * botAO);
+  // v3 — 회반죽/대리석 결: 블록 대비는 은은하게, 구름·세로 결·미세 입자를 더해 단단한 격자 느낌을 없앤다
+  const plaster = tileFbm(u, v, 5, seed + 201, 4);
+  const cloud = tileFbm(u, v, 3, seed + 217, 3);
+  const shade = (0.935 + 0.065 * bevel) * (0.935 + 0.11 * nMac) * (0.962 + 0.076 * nMid) * (0.975 + 0.05 * nFin) * (1 + 0.022 * topHi - 0.045 * botAO) * (0.958 + 0.055 * plaster + 0.04 * (cloud - 0.5));
   r *= shade; g *= shade; b *= shade;
   const streak = tileFbm(u, v, 7, seed + 71, 3);
-  const st = clamp01((streak - 0.54) * 2.2) * 0.075;
+  const st = clamp01((streak - 0.55) * 1.7) * 0.045;
   r *= 1 - st * 0.97; g *= 1 - st * 0.97; b *= 1 - st * 0.95;
   const lich = tileFbm(u, v, 5, seed + 103, 3);
   const lichM = clamp01((lich - 0.64) * 3.2) * (0.55 + 0.45 * nFin) * (1 - jt);
-  r += (0.83 - r) * lichM * 0.16; g += (0.835 - g) * lichM * 0.16; b += (0.82 - b) * lichM * 0.16;
-  const jn = 0.86 + 0.24 * nMid;
-  const jr = 0.618 * jn, jg = 0.642 * jn, jb = 0.688 * jn;
+  r += (0.87 - r) * lichM * 0.12; g += (0.873 - g) * lichM * 0.12; b += (0.86 - b) * lichM * 0.12;
+  // 줄눈 — 가늘고 부드러운 회백색 모르타르 (대비 최소 · 쿨 화이트 유지)
+  const jn = 0.88 + 0.17 * nMid;
+  const jr = 0.742 * jn, jg = 0.766 * jn, jb = 0.800 * jn;
   const outR = r + (jr - r) * jt, outG = g + (jg - g) * jt, outB = b + (jb - b) * jt;
-  const hs = 0.62 + 0.24 * bevel + 0.12 * (nMid - 0.5) + 0.10 * (nFin - 0.5) + 0.08 * (r2 - 0.5);
-  const hj = 0.24 + 0.07 * nMid + 0.05 * nFin;
-  const rough = clamp01(0.86 - 0.10 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.06 + jt * 0.08);
+  const hs = 0.56 + 0.16 * bevel + 0.10 * (nMid - 0.5) + 0.08 * (nFin - 0.5) + 0.07 * (r2 - 0.5);
+  const hj = 0.32 + 0.07 * nMid + 0.05 * nFin;
+  const rough = clamp01(0.84 - 0.08 * r2 + 0.06 * (nFin - 0.5) + lichM * 0.06 + jt * 0.05);
   return [clamp01(outR), clamp01(outG), clamp01(outB), clamp01(hs + (hj - hs) * jt), rough];
 }
 
@@ -198,45 +213,53 @@ function paintTrim(u, v, seed = 4409) {
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(h), clamp01(rough)];
 }
 
-/* ③ 대성당 바닥 — 큰 석판(3.2m 타일 · 4단 × 3~4판) · 아이보리 편차 + 은은한 결 + 반광(rough≈0.45) */
-const SLAB_ROWS = [0.26, 0.25, 0.24, 0.25];
-const SLAB_COLS = [3, 4, 3, 2];
-const SLAB_OFF = [0.00, 0.38, 0.62, 0.16];
-function paintFloorSlab(u, v, seed = 2711) {
-  let row = 0, ry0 = 0, ry1 = SLAB_ROWS[0];
-  while (row < 3 && v >= ry1) { row++; ry0 = ry1; ry1 += SLAB_ROWS[row]; }
-  const fy = clamp01((v - ry0) / (ry1 - ry0));
-  const cols = SLAB_COLS[row];
-  const cu = u * cols + SLAB_OFF[row], col = Math.floor(cu), fx = cu - col;
-  const rc = row, cc = mod(col, cols);
-  const bw = 3.2 / cols, bh = 3.2 * SLAB_ROWS[row];
-  const dx = Math.min(fx, 1 - fx) * bw, dy = Math.min(fy, 1 - fy) * bh;
-  const edge = Math.min(dx, dy);
-  const jt = 1 - smoothT(0.005, 0.018, edge);
-  const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 29), r4 = hash2i(cc, rc, seed + 47);
-  // 따뜻한 아이보리 다수 + 쿨그레이 석판 소수
-  const wr = 0.878 + 0.038 * r1, wg = 0.858 + 0.036 * r1, wb = 0.818 + 0.032 * r1;
-  const cr = 0.792 + 0.040 * r1, cg = 0.790 + 0.038 * r1, cb = 0.776 + 0.034 * r1;
-  const cm = clamp01(0.06 + 0.52 * r2 * r2);
-  let r = wr + (cr - wr) * cm, g = wg + (cg - wg) * cm, b = wb + (cb - wb) * cm;
-  const bv = 0.94 + 0.11 * r3;
-  r *= bv; g *= bv; b *= bv;
-  const cl1 = tileFbm(u, v, 3, seed + 41, 3), cl2 = tileFbm(u, v, 9, seed + 53, 3), cl3 = tileFbm(u, v, 22, seed + 67, 2);
-  const cloud = 0.955 + 0.085 * (cl1 - 0.5) + 0.055 * (cl2 - 0.5) + 0.03 * (cl3 - 0.5);
+/* ③ 대성당 폴리시드 대리석 — 4.8m 타일 · 3×3 큰 판(1.6m) · 아이보리/펄 화이트 + 회색·금빛 마블 베인
+   roughness 0.16~0.30 (반광 폴리시드) · 얇은 줄눈 · 미세한 결 물결 — 알현실 v3 표준
+   창 빛·촛불·장미창 그림자가 바닥에 고급스럽게 맺히도록 */
+function paintFloorMarble(u, v, seed = 2711) {
+  const N = 3, gx = u * N, gy = v * N;
+  const tx = Math.floor(gx), ty = Math.floor(gy), fx = gx - tx, fy = gy - ty;
+  const bw = 4.8 / N;
+  const du = Math.min(fx, 1 - fx) * bw, dv = Math.min(fy, 1 - fy) * bw;
+  const edge = Math.min(du, dv);
+  // 줄눈은 가늘고 부드럽게 — 대리석 판 사이 1cm 이음새
+  const jt = 1 - smoothT(0.002, 0.010, edge);
+  const r1 = hash2i(tx, ty, seed + 5), r2 = hash2i(tx, ty, seed + 17), r3 = hash2i(tx, ty, seed + 29);
+  const check = (tx + ty) & 1;
+  // 펄 화이트·아이보리 대리석 판 — 판마다 아주 은은한 온도/명도 편차 (체커 격자 강조 없음)
+  const warmR = 0.902 + 0.034 * r1, warmG = 0.886 + 0.032 * r1, warmB = 0.848 + 0.030 * r1;
+  const coolR = 0.862 + 0.036 * r1, coolG = 0.872 + 0.034 * r1, coolB = 0.884 + 0.030 * r1;
+  const coolMix = clamp01(0.12 + 0.18 * r2 + (check ? 0.09 : 0.0));
+  let r = warmR + (coolR - warmR) * coolMix, g = warmG + (coolG - warmG) * coolMix, b = warmB + (coolB - warmB) * coolMix;
+  // 마블 베인 — 도메인 워프한 흐르는 결 (회색 주맥 + 금빛·은은한 옅은 맥)
+  const w1 = tileFbm(u, v, 3, seed + 41, 3), w2 = tileFbm(u, v, 5, seed + 47, 3);
+  const wu = mod(u + 0.14 * (w1 - 0.5), 1), wv = mod(v + 0.14 * (w2 - 0.5), 1);
+  const cl1 = tileFbm(wu, wv, 3, seed + 53, 4), cl2 = tileFbm(wu, wv, 7, seed + 67, 3), cl3 = tileFbm(wu, wv, 19, seed + 79, 2);
+  const veinDark = Math.pow(clamp01(1 - Math.abs(cl1 - 0.5) * 5.2), 2.5) * (0.55 + 0.45 * r3);
+  const veinFine = Math.pow(clamp01(1 - Math.abs(cl2 - 0.5) * 8.5), 2.8);
+  const veinGold = Math.pow(clamp01(1 - Math.abs(cl2 + cl3 * 0.18 - 0.52) * 6.5), 3.0) * 0.80;
+  const cloud = 0.962 + 0.08 * (w1 - 0.5) + 0.055 * (cl1 - 0.5) + 0.028 * (cl3 - 0.5);
   r *= cloud; g *= cloud; b *= cloud;
-  const vein = Math.pow(clamp01(1 - Math.abs(cl1 - 0.5) * 8.5), 2.4) * 0.55 + Math.pow(clamp01(1 - Math.abs(cl2 - 0.5) * 10), 2.6) * 0.45;
-  const va = (0.04 + 0.07 * r4) * (1 - jt);
-  r -= vein * va * 0.88; g -= vein * va * 0.90; b -= vein * va * 0.86;
-  const bevel = smoothT(0.0, 0.09, edge);
-  const shade = 0.925 + 0.075 * bevel;
-  r *= shade; g *= shade; b *= shade;
-  const jn = 0.90 + 0.14 * cl2;
-  const jr = 0.640 * jn, jg = 0.634 * jn, jb = 0.622 * jn;
+  // 회색 주맥 (대리석 특유의 깊은 결)
+  const vd = Math.min(0.24, veinDark * 0.20 + veinFine * 0.055);
+  r += (0.49 - r) * vd; g += (0.52 - g) * vd; b += (0.57 - b) * vd;
+  // 금빛·샴페인 보조 맥 — 아주 옅게
+  const vg = veinGold * (0.10 + 0.05 * r2);
+  r += (0.80 - r) * vg; g += (0.69 - g) * vg; b += (0.49 - b) * vg;
+  // 결 위 미세한 반사광 (폴리시드 표면의 밝은 물결)
+  const glint = Math.pow(clamp01(tileFbm(wu, wv, 6, seed + 83, 2) - 0.60), 1.5) * 0.07;
+  r += glint; g += glint; b += glint * 0.96;
+  // 폴리시드 대리석 거칠기 0.16~0.30 — 결을 따라 미세하게 달라진다
+  let rough = 0.168 + 0.070 * cl2 + 0.042 * (r2 - 0.5) + 0.055 * veinDark + 0.035 * (1 - cloud) + 0.02 * (cl3 - 0.5);
+  rough = Math.max(0.16, Math.min(0.275, rough));
+  const hs = 0.50 + 0.035 * (cl3 - 0.5) + 0.03 * (r1 - 0.5) - 0.045 * veinDark - 0.02 * veinGold;
+  const hj = 0.12 + 0.04 * cl2;
+  // 얇은 미색 줄눈
+  const jn = 0.91 + 0.15 * cl3;
+  const jr = 0.705 * jn, jg = 0.695 * jn, jb = 0.680 * jn;
   r += (jr - r) * jt; g += (jg - g) * jt; b += (jb - b) * jt;
-  const hs = 0.58 + 0.05 * (cl3 - 0.5) + 0.05 * (r3 - 0.5) - 0.04 * vein;
-  const hj = 0.18 + 0.05 * cl2;
-  const rough = clamp01(0.42 + 0.14 * cl2 + 0.08 * vein + 0.12 * (r2 - 0.5) + 0.42 * jt + 0.05 * cloud);
-  return [clamp01(r), clamp01(g), clamp01(b), clamp01(hs + (hj - hs) * jt), rough];
+  rough = rough + (0.30 - rough) * jt;
+  return [clamp01(r), clamp01(g), clamp01(b), clamp01(hs + (hj - hs) * jt), clamp01(rough)];
 }
 
 /* ④ 다크 오크 (성당 긴 의자 · 독서대) — 1.2m 타일 · 가는 나뭇결 + 판 이음 + 반광 */
@@ -259,145 +282,267 @@ function paintOak(u, v, seed = 8123) {
   return [clamp01(r), clamp01(g), clamp01(b), clamp01(h), rough];
 }
 
-/* ⑤ 고딕 스테인드글라스 아틀라스 1024×512 — [0..512] 원형 장미창 · [512..768] 랜싯 A · [768..1024] 랜싯 B */
-const GLASS_JEWEL = [
-  [214, 66, 66], [70, 112, 224], [244, 196, 84], [72, 176, 122], [140, 92, 196], [240, 140, 60], [88, 188, 212], [250, 238, 198],
-  [252, 222, 136], [206, 86, 148], [120, 190, 236], [232, 108, 78], [246, 232, 176], [96, 150, 210]
-];
+/* ⑤ 고딕 스테인드글라스 아틀라스 1024×512 — [0..512] 원형 장미창 · [512..768] 랜싯 A · [768..1024] 랜싯 B
+   v2(1.1.0) — 알현실 v3 표준: 깊은 사파이어·루비·에메랄드·앰버 보석 톤 + 두꺼운 흑철 납선(lead cames)
+        + 중앙 역광 투과 그라데이션 + 미세 유리 물결/파편 하이라이트 (크레파스 블록 느낌 0) */
 function makeGlassAtlas() {
   const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
-  x.fillStyle = '#1e1711'; x.fillRect(0, 0, W, H);
+  const LEAD = '#07080d';
+  const JEWEL = [
+    [22, 54, 142], [30, 84, 188], [36, 104, 208], [148, 24, 42], [190, 48, 58], [104, 18, 32],
+    [14, 104, 70], [26, 138, 92], [186, 110, 24], [228, 168, 56], [252, 224, 150], [74, 40, 132],
+    [112, 62, 158], [20, 104, 126], [228, 188, 86], [248, 238, 206]
+  ];
+  const pickJewel = (px, py, h) => {
+    let pool;
+    if (py < 165) pool = [0, 1, 2, 12, 10, 11, 8, 9, 13];             // 아치 머리 — 사파이어·바이올렛·금
+    else if (py < 365) pool = [3, 4, 6, 7, 8, 1, 10, 2, 13, 12, 14];   // 중앙 — 루비·에메랄드·사파이어·앰버
+    else pool = [0, 2, 3, 4, 6, 8, 10, 11, 13, 14];                   // 아래 — 깊은 파랑·루비·에메랄드
+    const idx = pool[Math.floor(h * pool.length) % pool.length];
+    return JEWEL[idx];
+  };
 
-  /* ── 장미창 (0..512) — 12겹 꽃잎 + 6겹 내화 + 중심 태양, 납선 테두리 ── */
+  /* ── 원형 장미창 (0..512) — 12겹 꽃잎 + 6겹 내화 + 중심 태양, 흑철 납선 + 역광 ── */
   {
     const S = 512, img = x.createImageData(S, S), d = img.data;
     const CX = 256, CY = 256, R = 244;
-    const petalCol = [[248, 214, 120], [74, 108, 214], [228, 84, 74], [80, 168, 232], [136, 96, 204], [244, 168, 70], [90, 196, 150], [250, 236, 180]];
-    const bgCol = [[46, 66, 150], [32, 104, 128], [72, 52, 142], [36, 88, 168], [110, 62, 122], [40, 116, 150]];
+    const petalCol = [[30, 84, 188], [190, 48, 58], [228, 168, 56], [26, 138, 92], [112, 62, 158], [228, 188, 86], [36, 104, 208], [148, 24, 42]];
+    const innerCol = [[36, 104, 208], [228, 168, 56], [190, 48, 58], [26, 138, 92], [112, 62, 158], [252, 224, 150]];
+    const bgCol = [[22, 54, 142], [20, 104, 126], [74, 40, 132], [30, 84, 188], [104, 18, 32], [14, 104, 70]];
     for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
       const i = (py * S + px) * 4;
       const dx = (px + 0.5 - CX) / R, dy = (py + 0.5 - CY) / R;   // 캔버스 y는 아래로 +, uv 도 동일(flipY)
       const rr = Math.hypot(dx, dy);
-      let cr = 30, cg = 24, cb = 18, a = 255;
+      let cr = 7, cg = 8, cb = 13, a = 255;
       if (rr <= 1.0) {
         const ang = Math.atan2(dy, dx);
         const turn = (ang / (Math.PI * 2) + 1) % 1;          // 0..1
-        // 납선: 외곽 링 · 중간 링 · 내부 링
-        let lead = rr > 0.955 || (rr > 0.555 && rr < 0.585) || (rr > 0.235 && rr < 0.262);
-        // 12 스포크
+        // 납선: 외곽 링 · 중간 링 · 내부 링 + 12 스포크 (두꺼운 흑철 납선)
+        let lead = rr > 0.942 || (rr > 0.538 && rr < 0.596) || (rr > 0.218 && rr < 0.276);
         const sp12 = turn * 12; const sd = Math.abs(sp12 - Math.round(sp12)) / 12 * (Math.PI * 2) * rr * R;
-        if (sd < 2.8) lead = true;
-        // 바탕 유리 (8 섹터)
-        const sec = Math.floor(turn * 8) % bgCol.length; const bc = bgCol[sec];
+        if (sd < 4.4) lead = true;
+        // 바탕 유리 (6 섹터) — 깊은 보석 톤 + 파편 편차 + 미세 유리 결
+        const sec = Math.floor(turn * 12) % bgCol.length; const bc = bgCol[sec];
         const hsec = hash2i(Math.floor(turn * 24), Math.floor(rr * 9), 71);
-        let k = (0.72 + 0.26 * hsec) * (1.0 + 0.34 * Math.exp(-rr * rr * 3.4));
+        const micro = hash2i(px >> 1, py >> 1, 113);
+        const grain = tileNoise(px / S * 6, py / S * 6, 6, 131);
+        let k = (0.64 + 0.36 * hsec) * (0.88 + 0.24 * micro) * (0.90 + 0.20 * grain) * (1.0 + 0.42 * Math.exp(-rr * rr * 2.6));
         cr = bc[0] * k; cg = bc[1] * k; cb = bc[2] * k;
-        // 12 바깥 꽃잎 (r 0.78 · 반지름 0.20)
+        // 12 바깥 꽃잎 (r 0.77 · 반지름 0.196)
         {
           const kp = Math.round(turn * 12 - 0.5); const a2 = (kp + 0.5) / 12 * Math.PI * 2;
-          const pdx = dx - Math.cos(a2) * 0.78, pdy = dy - Math.sin(a2) * 0.78; const pd = Math.hypot(pdx, pdy) * R;
-          if (pd < 0.205 * R) {
+          const pdx = dx - Math.cos(a2) * 0.77, pdy = dy - Math.sin(a2) * 0.77; const pd = Math.hypot(pdx, pdy) * R;
+          if (pd < 0.196 * R) {
             const pc = petalCol[mod(kp, petalCol.length)];
-            const pk = 0.82 + 0.28 * (1 - pd / (0.205 * R)) + 0.12 * hash2i(mod(kp, 12), 5, 19);
+            const facet = hash2i(px >> 2, py >> 2, 197);
+            const pk = (0.70 + 0.36 * (1 - pd / (0.196 * R)) + 0.22 * facet) * (1.0 + 0.30 * Math.exp(-rr * rr * 2.2));
             cr = pc[0] * pk; cg = pc[1] * pk; cb = pc[2] * pk;
-            if (pd > 0.205 * R - 3.0) lead = true;
+            if (pd > 0.196 * R - 4.8) lead = true;
+            if (pd < 4.4) lead = true;
           }
         }
-        // 6 안쪽 꽃잎 (r 0.41 · 반지름 0.13)
+        // 6 안쪽 꽃잎 (r 0.40 · 반지름 0.128)
         {
           const kp = Math.round(turn * 6 - 0.5); const a2 = (kp + 0.5) / 6 * Math.PI * 2;
-          const pdx = dx - Math.cos(a2) * 0.41, pdy = dy - Math.sin(a2) * 0.41; const pd = Math.hypot(pdx, pdy) * R;
-          if (pd < 0.135 * R) {
-            const pc = petalCol[mod(kp * 2 + 1, petalCol.length)];
-            const pk = 0.95 + 0.24 * (1 - pd / (0.135 * R));
+          const pdx = dx - Math.cos(a2) * 0.40, pdy = dy - Math.sin(a2) * 0.40; const pd = Math.hypot(pdx, pdy) * R;
+          if (pd < 0.128 * R) {
+            const pc = innerCol[mod(kp, innerCol.length)];
+            const facet = hash2i(px >> 2, py >> 2, 211);
+            const pk = (0.86 + 0.30 * (1 - pd / (0.128 * R)) + 0.18 * facet) * (1.0 + 0.24 * Math.exp(-rr * rr * 2.4));
             cr = pc[0] * pk; cg = pc[1] * pk; cb = pc[2] * pk;
-            if (pd > 0.135 * R - 2.6) lead = true;
+            if (pd > 0.128 * R - 4.2) lead = true;
           }
         }
-        // 중심 태양 (r < 0.235)
-        if (rr < 0.235) {
-          const kk = 1.02 + 0.30 * (1 - rr / 0.235);
-          cr = 250 * kk; cg = 226 * kk; cb = 150 * kk;
-          if (rr < 0.085) { cr = 255; cg = 246 * 1.0; cb = 210; }
+        // 중심 태양 (r < 0.218) — 밝은 앰버빛 역광 심지
+        if (rr < 0.218) {
+          const sun = hash2i(px >> 1, py >> 1, 229);
+          const kk = 0.92 + 0.36 * (1 - rr / 0.218) + 0.10 * sun;
+          cr = 250 * kk; cg = 214 * kk; cb = 128 * kk;
+          if (rr < 0.085) { cr = 255; cg = 242; cb = 196; }
         }
-        if (lead) { cr = 36; cg = 27; cb = 19; }
-        // 가장자리 비네트
-        if (rr > 0.86) { const e = 1 - (rr - 0.86) / 0.14 * 0.22; cr *= e; cg *= e; cb *= e; }
+        // 유리 표면 하이라이트 (파편 광택)
+        const hl = clamp01((micro - 0.78) * 4.2) * 0.18;
+        cr += 255 * hl; cg += 240 * hl; cb += 205 * hl;
+        // 가장자리 비네트 (역광 감쇠)
+        if (rr > 0.80) { const e = 1 - (rr - 0.80) / 0.20 * 0.52; cr *= e; cg *= e; cb *= e; }
+        if (lead) { cr = 7; cg = 8; cb = 13; }
       }
       d[i] = Math.min(255, cr); d[i + 1] = Math.min(255, cg); d[i + 2] = Math.min(255, cb); d[i + 3] = a;
     }
     x.putImageData(img, 0, 0);
+    // ── 중앙 역광 글로우 (바깥 빛 투과) ──
+    const bg = x.createRadialGradient(CX, CY, 8, CX, CY, R * 1.02);
+    bg.addColorStop(0, 'rgba(255,244,214,0.34)'); bg.addColorStop(0.34, 'rgba(255,230,186,0.15)'); bg.addColorStop(0.72, 'rgba(190,212,255,0.04)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = bg; x.beginPath(); x.arc(CX, CY, R, 0, 7); x.fill();
+    // 중앙 태양 광선 (은은한 투과 빛살)
+    x.save(); x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
+    for (let k = 0; k < 12; k++) {
+      const a = k / 12 * Math.PI * 2 + 0.13;
+      x.strokeStyle = k % 2 ? 'rgba(255,238,196,0.10)' : 'rgba(255,236,190,0.16)'; x.lineWidth = k % 2 ? 5 : 8;
+      x.beginPath(); x.moveTo(CX + Math.cos(a) * 46, CY + Math.sin(a) * 46); x.lineTo(CX + Math.cos(a) * 214, CY + Math.sin(a) * 214); x.stroke();
+    }
+    x.restore();
   }
 
-  /* ── 랜싯 2칸 (512..768 · 768..1024) — 성인 입상 + 아치 머리 로제트 메달리온 (알현실 아틀라스 계승) ── */
+  /* ── 랜싯 2칸 (512..768 · 768..1024) — 불규칙 파편 유리 모자이크 + 흑철 납선 + 역광 + 성인 입상 ── */
   const CW = 256, CH = 512;
   const cells = [{ ox: 512, seed: 47, kind: 'saintA' }, { ox: 768, seed: 83, kind: 'saintB' }];
-  cells.forEach((cell) => {
+  cells.forEach((cell, ci) => {
     const ox = cell.ox;
-    const img = x.createImageData(CW, CH); const data = img.data;
-    const cols = 6, rows = 13, colW = CW / cols, rowH = CH / rows;
-    for (let py = 0; py < CH; py++) {
-      const row = Math.min(rows - 1, Math.floor(py / rowH)), ry = py - row * rowH;
-      const roff = (row & 1) * (colW * 0.5);
-      for (let px = 0; px < CW; px++) {
-        const i = (py * CW + px) * 4;
-        const cxf = (px + roff) / colW, col = Math.floor(cxf), fx = (cxf - col) * colW;
-        const dxp = Math.min(fx, colW - fx), dyp = Math.min(ry, rowH - ry);
-        const ed = Math.min(dxp, dyp);
-        if (ed < 1.9) { data[i] = 40; data[i + 1] = 30; data[i + 2] = 22; data[i + 3] = 255; continue; }
-        const h1 = hash2i(mod(col, cols), row, cell.seed + 7), h2 = hash2i(mod(col, cols), row, cell.seed + 19), h3 = hash2i(mod(col, cols), row, cell.seed + 31);
-        const jc = GLASS_JEWEL[Math.floor(h1 * GLASS_JEWEL.length) % GLASS_JEWEL.length];
-        const inner = 0.98 + 0.30 * h2 + 0.16 * (1 - ry / rowH) - 0.20 * smoothT(3.8, 1.9, ed);
-        const glow = 1 + 0.26 * Math.exp(-((px - CW / 2) * (px - CW / 2) + (py - CH * 0.34) * (py - CH * 0.34)) / 14000);
-        const k = inner * glow * (0.96 + 0.10 * h3);
-        data[i] = Math.min(255, jc[0] * k); data[i + 1] = Math.min(255, jc[1] * k); data[i + 2] = Math.min(255, jc[2] * k); data[i + 3] = 255;
+    x.save(); x.beginPath(); x.rect(ox, 0, CW, CH); x.clip(); x.translate(ox, 0);
+    x.fillStyle = LEAD; x.fillRect(0, 0, CW, CH);
+    // ── 불규칙 파편 유리 모자이크 + 두꺼운 납선(납 캐임) ──
+    let y = 0, row = 0;
+    while (y < CH) {
+      const rh = Math.max(15, Math.min(29, 19 + Math.round(hash2i(row, ci, cell.seed + 3) * 11)));
+      let x0 = 0, col = 0;
+      while (x0 < CW) {
+        let cw = 18 + Math.round(hash2i(col, row, cell.seed + 5) * 19);
+        if (CW - x0 - cw < 12) cw = CW - x0;
+        const h1 = hash2i(col, row, cell.seed + 11), h2 = hash2i(col, row, cell.seed + 23), h3 = hash2i(col, row, cell.seed + 37);
+        const jc = pickJewel(x0, y, h1);
+        const light = 0.78 + 0.42 * h2;
+        const cA = `rgb(${Math.min(255, jc[0] * light * 1.16) | 0},${Math.min(255, jc[1] * light * 1.16) | 0},${Math.min(255, jc[2] * light * 1.16) | 0})`;
+        const cB = `rgb(${jc[0] * light * 0.92 | 0},${jc[1] * light * 0.92 | 0},${jc[2] * light * 0.92 | 0})`;
+        const cC = `rgb(${jc[0] * light * 0.58 | 0},${jc[1] * light * 0.58 | 0},${jc[2] * light * 0.58 | 0})`;
+        const gr = x.createLinearGradient(x0, y, x0 + cw, y + rh);
+        gr.addColorStop(0, cA); gr.addColorStop(0.52, cB); gr.addColorStop(1, cC);
+        x.fillStyle = gr; x.fillRect(x0 + 2, y + 2, Math.max(1, cw - 4), Math.max(1, rh - 4));
+        // 파편 경사면 하이라이트
+        if (h3 > 0.28) {
+          x.beginPath(); x.moveTo(x0 + 3, y + 3); x.lineTo(x0 + cw * 0.56, y + 3); x.lineTo(x0 + 3, y + rh * 0.64); x.closePath();
+          x.fillStyle = `rgba(255,246,224,${(0.07 + 0.11 * h3).toFixed(3)})`; x.fill();
+        }
+        // 유리 물결 미세 노이즈 (파편 안쪽)
+        if (h3 < 0.34) { x.beginPath(); x.arc(x0 + cw * 0.68, y + rh * 0.62, Math.max(1.2, rh * 0.12), 0, 7); x.fillStyle = 'rgba(255,255,255,0.10)'; x.fill(); }
+        x.strokeStyle = LEAD; x.lineWidth = 3.8; x.strokeRect(x0 + 1.9, y + 1.9, Math.max(1, cw - 3.8), Math.max(1, rh - 3.8));
+        x0 += cw; col++;
       }
+      y += rh; row++;
     }
-    x.putImageData(img, ox, 0);
-    x.save(); x.translate(ox, 0);
-    const figure = (fx, baseY, h, robeCol, robeCol2, flip, haloCol) => {
+    // ── 유리 물결 빛줄기 (투명감) ──
+    x.save(); x.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 5; k++) {
+      const sx = 18 + hash2i(k, ci, cell.seed + 51) * 214;
+      const lg = x.createLinearGradient(sx, 0, sx + 46, CH);
+      lg.addColorStop(0, 'rgba(255,250,232,0)'); lg.addColorStop(0.5, 'rgba(255,250,232,0.065)'); lg.addColorStop(1, 'rgba(255,250,232,0)');
+      x.fillStyle = lg; x.save(); x.transform(1, 0.12, 0, 1, 0, 0); x.fillRect(sx - 22, -30, 90, CH + 60); x.restore();
+    }
+    // ── 역광: 중앙은 밝게 빛나고 가장자리는 진하게 감싼다 ──
+    const bg = x.createRadialGradient(CW * 0.50, CH * 0.43, 14, CW * 0.50, CH * 0.42, CH * 0.70);
+    bg.addColorStop(0, 'rgba(255,246,220,0.38)'); bg.addColorStop(0.32, 'rgba(255,236,196,0.17)'); bg.addColorStop(0.68, 'rgba(190,212,255,0.05)'); bg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = bg; x.fillRect(0, 0, CW, CH);
+    x.restore();
+    const ed = x.createRadialGradient(CW * 0.50, CH * 0.44, CH * 0.26, CW * 0.50, CH * 0.44, CH * 0.74);
+    ed.addColorStop(0, 'rgba(4,8,22,0)'); ed.addColorStop(0.68, 'rgba(4,8,22,0.20)'); ed.addColorStop(1, 'rgba(4,8,22,0.68)');
+    x.fillStyle = ed; x.fillRect(0, 0, CW, CH);
+    // ── 고딕 캐노피(석조 트레이서리) — 납선 안쪽 석회색 하이라이트 ──
+    x.lineCap = 'round'; x.lineJoin = 'round';
+    x.lineWidth = 8; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(32, 436); x.quadraticCurveTo(32, 112, CW / 2, 54); x.quadraticCurveTo(CW - 32, 112, CW - 32, 436); x.stroke();
+    x.lineWidth = 2.2; x.strokeStyle = 'rgba(250,228,170,0.55)'; x.beginPath(); x.moveTo(35, 430); x.quadraticCurveTo(35, 116, CW / 2, 60); x.quadraticCurveTo(CW - 35, 116, CW - 35, 430); x.stroke();
+    for (const sx of [19, CW - 19]) {
+      x.lineWidth = 6; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(sx, 430); x.lineTo(sx, 128); x.stroke();
+      x.lineWidth = 1.8; x.strokeStyle = 'rgba(248,214,140,.52)'; x.beginPath(); x.moveTo(sx - 2, 426); x.lineTo(sx - 2, 132); x.stroke();
+      for (let yy = 158; yy < 430; yy += 43) { x.fillStyle = 'rgba(232,180,82,.85)'; x.beginPath(); x.arc(sx, yy, 3.8, 0, 7); x.fill(); x.lineWidth = 2; x.strokeStyle = LEAD; x.stroke(); }
+    }
+    // 캐노피 첨두 소아치 장식
+    x.lineWidth = 4.5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(76, 150); x.quadraticCurveTo(104, 104, 128, 88); x.quadraticCurveTo(152, 104, 180, 150); x.stroke();
+    x.lineWidth = 1.8; x.strokeStyle = 'rgba(255,236,184,.6)'; x.beginPath(); x.moveTo(80, 148); x.quadraticCurveTo(106, 108, 128, 93); x.quadraticCurveTo(150, 108, 176, 148); x.stroke();
+
+    // ── 인물 — 로브 입은 성인 + 후광 + 등불 ──
+    const figure = (fx, baseY, h, topC, midC, botC, flip, haloCol, royal) => {
       x.save(); x.translate(fx, baseY); if (flip) x.scale(-1, 1);
-      x.beginPath(); x.arc(0, -h * 0.86, h * 0.155, 0, Math.PI * 2); x.fillStyle = haloCol; x.fill();
-      x.lineWidth = 5; x.strokeStyle = '#241a12'; x.stroke();
-      x.beginPath(); x.moveTo(-h * 0.055, -h * 0.78); x.quadraticCurveTo(-h * 0.21, -h * 0.45, -h * 0.23, 0); x.lineTo(h * 0.25, 0);
-      x.quadraticCurveTo(h * 0.21, -h * 0.45, h * 0.065, -h * 0.78); x.closePath();
-      const rg = x.createLinearGradient(-h * 0.2, 0, h * 0.2, 0); rg.addColorStop(0, robeCol2); rg.addColorStop(0.5, robeCol); rg.addColorStop(1, robeCol2);
-      x.fillStyle = rg; x.fill(); x.lineWidth = 5; x.strokeStyle = '#241a12'; x.stroke();
-      x.lineWidth = 2.4; x.strokeStyle = 'rgba(30,22,14,0.65)';
-      for (const u of [-0.11, 0.02, 0.14]) { x.beginPath(); x.moveTo(u * h, -h * 0.62); x.quadraticCurveTo(u * h * 1.5, -h * 0.3, u * h * 1.55, -h * 0.02); x.stroke(); }
-      x.beginPath(); x.arc(0, -h * 0.845, h * 0.075, 0, Math.PI * 2); x.fillStyle = '#f0d2b4'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#241a12'; x.stroke();
-      x.beginPath(); x.arc(0, -h * 0.87, h * 0.082, Math.PI * 1.02, Math.PI * 1.98); x.lineWidth = 4.5; x.strokeStyle = '#5b3d24'; x.stroke();
-      x.lineWidth = 4.5; x.strokeStyle = '#241a12';
-      x.beginPath(); x.moveTo(h * 0.05, -h * 0.62); x.quadraticCurveTo(h * 0.21, -h * 0.56, h * 0.25, -h * 0.48); x.stroke();
-      x.lineWidth = 4; x.strokeStyle = '#d9a94a';
-      x.strokeRect(h * 0.205, -h * 0.455, h * 0.09, h * 0.105);
-      x.beginPath(); x.arc(h * 0.25, -h * 0.405, h * 0.030, 0, Math.PI * 2); x.fillStyle = '#fff0b8'; x.fill();
+      // 후광
+      const hg = x.createRadialGradient(0, -h * 0.86, 2, 0, -h * 0.86, h * 0.18);
+      hg.addColorStop(0, '#fff6cc'); hg.addColorStop(0.55, haloCol); hg.addColorStop(1, 'rgba(190,126,42,0.35)');
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.16, 0, 7); x.fillStyle = hg; x.fill(); x.lineWidth = 6; x.strokeStyle = LEAD; x.stroke();
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.16, 0, 7); x.lineWidth = 1.5; x.strokeStyle = 'rgba(255,232,158,.8)'; x.stroke();
+      // 로브
+      x.beginPath(); x.moveTo(-h * 0.06, -h * 0.75); x.bezierCurveTo(-h * 0.16, -h * 0.71, -h * 0.20, -h * 0.48, -h * 0.245, -h * 0.02); x.lineTo(-h * 0.255, 0);
+      x.quadraticCurveTo(0, h * 0.035, h * 0.265, 0); x.lineTo(h * 0.245, -h * 0.02); x.bezierCurveTo(h * 0.20, -h * 0.48, h * 0.16, -h * 0.71, h * 0.06, -h * 0.75); x.closePath();
+      const rg = x.createLinearGradient(-h * 0.25, 0, h * 0.25, 0);
+      rg.addColorStop(0, botC); rg.addColorStop(0.26, midC); rg.addColorStop(0.50, topC); rg.addColorStop(0.74, midC); rg.addColorStop(1, botC);
+      x.fillStyle = rg; x.fill(); x.lineWidth = 6; x.strokeStyle = LEAD; x.stroke();
+      // 로브 주름
+      x.lineWidth = 3.2; x.strokeStyle = 'rgba(4,8,20,0.58)';
+      for (const u of [-0.14, -0.04, 0.07, 0.16]) { x.beginPath(); x.moveTo(u * h, -h * 0.63); x.quadraticCurveTo(u * h * 1.25, -h * 0.33, u * h * 1.42, -h * 0.02); x.stroke(); }
+      x.lineWidth = 2.1; x.strokeStyle = 'rgba(255,238,196,0.22)';
+      for (const u of [-0.09, 0.02, 0.11]) { x.beginPath(); x.moveTo(u * h, -h * 0.60); x.quadraticCurveTo(u * h * 1.22, -h * 0.32, u * h * 1.36, -h * 0.03); x.stroke(); }
+      // 금 장식 깃 / 허리띠
+      x.lineWidth = 4.6; x.strokeStyle = '#d9a84a'; x.beginPath(); x.moveTo(-h * 0.125, -h * 0.60); x.quadraticCurveTo(0, -h * 0.53, h * 0.13, -h * 0.60); x.stroke();
+      x.lineWidth = 1.6; x.strokeStyle = 'rgba(255,236,170,.9)'; x.beginPath(); x.moveTo(-h * 0.12, -h * 0.595); x.quadraticCurveTo(0, -h * 0.535, h * 0.125, -h * 0.595); x.stroke();
+      x.lineWidth = 3.8; x.strokeStyle = '#c9963e'; x.beginPath(); x.moveTo(-h * 0.15, -h * 0.36); x.quadraticCurveTo(0, -h * 0.33, h * 0.15, -h * 0.36); x.stroke();
+      // 얼굴
+      x.beginPath(); x.ellipse(0, -h * 0.835, h * 0.07, h * 0.084, 0, 0, 7); x.fillStyle = '#f1d3b4'; x.fill(); x.lineWidth = 3.2; x.strokeStyle = LEAD; x.stroke();
+      // 베일/두건
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.086, Math.PI * 0.98, Math.PI * 2.02); x.lineWidth = 9; x.strokeStyle = '#3f2e56'; x.stroke();
+      x.beginPath(); x.arc(0, -h * 0.86, h * 0.086, Math.PI * 0.98, Math.PI * 2.02); x.lineWidth = 2; x.strokeStyle = 'rgba(255,220,150,.55)'; x.stroke();
+      // 팔 + 손
+      x.lineWidth = 5.5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(h * 0.07, -h * 0.60); x.quadraticCurveTo(h * 0.19, -h * 0.54, h * 0.245, -h * 0.455); x.stroke();
+      // 등불 (손 위 오브젝트 + 발광)
+      const lgx = h * 0.26, lgy = -h * 0.44;
+      const lg = x.createRadialGradient(lgx, lgy - h * 0.04, 1, lgx, lgy - h * 0.04, h * 0.11);
+      lg.addColorStop(0, 'rgba(255,246,196,0.95)'); lg.addColorStop(0.45, 'rgba(255,196,92,0.55)'); lg.addColorStop(1, 'rgba(255,170,60,0)');
+      x.fillStyle = lg; x.beginPath(); x.arc(lgx, lgy - h * 0.04, h * 0.11, 0, 7); x.fill();
+      x.lineWidth = 3.2; x.strokeStyle = LEAD; x.strokeRect(lgx - h * 0.038, lgy - h * 0.085, h * 0.076, h * 0.10);
+      x.fillStyle = '#fff0b0'; x.fillRect(lgx - h * 0.026, lgy - h * 0.070, h * 0.052, h * 0.070);
+      x.lineWidth = 2.4; x.strokeStyle = '#d9a84a'; x.beginPath(); x.moveTo(lgx, lgy + h * 0.02); x.lineTo(lgx, lgy + h * 0.18); x.stroke();
       x.restore();
     };
-    const baseY = 428, fh = 262;
-    if (cell.kind === 'saintA') figure(128, baseY, fh, '#4a8c66', '#2e6044', false, '#f4dc96');
-    else figure(130, baseY, fh, '#9a5cb0', '#68387c', false, '#f4dc96');
-    const medY = 58, medR = 27;
-    x.beginPath(); x.arc(CW / 2, medY, medR + 5, 0, Math.PI * 2); x.fillStyle = '#2a1f16'; x.fill();
-    x.beginPath(); x.arc(CW / 2, medY, medR, 0, Math.PI * 2); x.fillStyle = '#fff3cf'; x.fill();
-    for (let k = 0; k < 6; k++) {
-      const a = k / 6 * Math.PI * 2 + 0.3;
-      x.beginPath(); x.arc(CW / 2 + Math.cos(a) * medR * 0.58, medY + Math.sin(a) * medR * 0.58, medR * 0.26, 0, Math.PI * 2);
-      const jc = GLASS_JEWEL[(k * 3 + cell.seed) % GLASS_JEWEL.length]; x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill();
-      x.lineWidth = 2.6; x.strokeStyle = '#241a12'; x.stroke();
+    const baseY = 414;
+    if (cell.kind === 'saintA') figure(128, baseY, 226, '#43ad7a', '#1f7d5b', '#0d4a37', false, '#f1d483', null);
+    else figure(128, baseY, 226, '#9b74d8', '#5c3ba0', '#33206a', false, '#f1d483', null);
+    // ── 아치 머리 원형 로제트 메달리온 (보석 꽃잎 + 납 테두리) ──
+    const medY = 66, medR = 26;
+    x.beginPath(); x.arc(CW / 2, medY, medR + 6, 0, 7); x.fillStyle = LEAD; x.fill();
+    const mg = x.createRadialGradient(CW / 2 - 5, medY - 6, 2, CW / 2, medY, medR); mg.addColorStop(0, '#fff8d8'); mg.addColorStop(0.55, '#edc86c'); mg.addColorStop(1, '#9d6a24');
+    x.beginPath(); x.arc(CW / 2, medY, medR, 0, 7); x.fillStyle = mg; x.fill();
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2 + 0.25;
+      const jc = JEWEL[(k * 5 + cell.seed) % JEWEL.length];
+      x.beginPath(); x.ellipse(CW / 2 + Math.cos(a) * medR * 0.60, medY + Math.sin(a) * medR * 0.60, medR * 0.24, medR * 0.14, a, 0, 7);
+      x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill(); x.lineWidth = 2.4; x.strokeStyle = LEAD; x.stroke();
     }
-    x.beginPath(); x.arc(CW / 2, medY, medR * 0.26, 0, Math.PI * 2); x.fillStyle = '#f8e4a8'; x.fill(); x.lineWidth = 2.6; x.strokeStyle = '#241a12'; x.stroke();
-    x.lineWidth = 8; x.strokeStyle = '#221a14'; x.strokeRect(0, 0, CW, CH);
-    const vg = x.createRadialGradient(CW / 2, 190, 20, CW / 2, 220, 300);
-    vg.addColorStop(0, 'rgba(255,250,228,0.22)'); vg.addColorStop(0.6, 'rgba(255,246,214,0.05)'); vg.addColorStop(1, 'rgba(30,18,10,0.20)');
-    x.fillStyle = vg; x.fillRect(0, 0, CW, CH);
+    x.beginPath(); x.arc(CW / 2, medY, medR * 0.24, 0, 7); x.fillStyle = '#fff0ae'; x.fill(); x.lineWidth = 2.6; x.strokeStyle = LEAD; x.stroke();
+    // ── 하단 유리 띠 — 금·보석 다이아몬드 인레이 ──
+    x.fillStyle = 'rgba(8,10,18,0.55)'; x.fillRect(0, 442, CW, 46);
+    x.lineWidth = 5; x.strokeStyle = LEAD; x.beginPath(); x.moveTo(0, 442); x.lineTo(CW, 442); x.moveTo(0, 486); x.lineTo(CW, 486); x.stroke();
+    for (let k = 0; k < 7; k++) {
+      const cx2 = 22 + k * 35, jc = JEWEL[(k * 3 + cell.seed + 2) % JEWEL.length];
+      x.beginPath(); x.moveTo(cx2, 451); x.lineTo(cx2 + 13, 464); x.lineTo(cx2, 477); x.lineTo(cx2 - 13, 464); x.closePath();
+      x.fillStyle = `rgb(${jc[0]},${jc[1]},${jc[2]})`; x.fill(); x.lineWidth = 2.6; x.strokeStyle = LEAD; x.stroke();
+      x.fillStyle = 'rgba(255,246,220,.35)'; x.beginPath(); x.moveTo(cx2, 453); x.lineTo(cx2 + 6, 460); x.lineTo(cx2 - 5, 460); x.closePath(); x.fill();
+    }
+    // ── 셀 경계 납 테두리 ──
+    x.lineWidth = 9; x.strokeStyle = LEAD; x.strokeRect(0, 0, CW, CH);
     x.restore();
   });
 
   const t = new THREE.CanvasTexture(cv);
   t.name = 'cathedral_glass_atlas'; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true;
+  return t;
+}
+
+/* 스테인드글라스 바닥 반사 패치 — 사파이어·루비·앰버 빛이 부드럽게 번지는 색 유리 (128×128) */
+function makeStainedPatchTexture() {
+  const s = 128, cv = document.createElement('canvas'); cv.width = cv.height = s; const x = cv.getContext('2d');
+  const img = x.createImageData(s, s); const d = img.data;
+  for (let py = 0; py < s; py++) for (let px = 0; px < s; px++) {
+    const u = (px + 0.5) / s, v = (py + 0.5) / s;
+    const edge = smoothT(0, 0.24, u) * smoothT(0, 0.24, 1 - u) * smoothT(0, 0.24, v) * smoothT(0, 0.24, 1 - v);
+    const b1 = Math.exp(-Math.pow((u - 0.24 - 0.16 * Math.sin(v * Math.PI)) / 0.17, 2));
+    const b2 = Math.exp(-Math.pow((u - 0.52 + 0.10 * Math.sin(v * Math.PI * 1.3)) / 0.14, 2));
+    const b3 = Math.exp(-Math.pow((u - 0.78 - 0.06 * Math.cos(v * Math.PI)) / 0.16, 2));
+    const sum = b1 + b2 + b3 + 0.001;
+    const r = (88 * b1 + 246 * b2 + 252 * b3) / sum, g = (140 * b1 + 86 * b2 + 214 * b3) / sum, b = (255 * b1 + 84 * b2 + 118 * b3) / sum;
+    const streak = 0.72 + 0.28 * Math.sin(v * Math.PI * 5 + u * 2.4);
+    const a = clamp01(edge * (b1 + b2 + b3) * 0.92 * streak);
+    const i = (py * s + px) * 4; d[i] = clamp01(r / 255) * 255; d[i + 1] = clamp01(g / 255) * 255; d[i + 2] = clamp01(b / 255) * 255; d[i + 3] = a * 255;
+  }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.name = 'cathedral_glass_patch'; t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.needsUpdate = true;
   return t;
 }
 
@@ -602,7 +747,8 @@ export function createArdenCathedral(opts = {}) {
     columns: 0, arches: 0, vaultBays: 0, ribs: 0, windows: 0, rose: 0, lancets: 0, aisleWindows: 0, clereWindows: 0,
     sconces: 0, braziers: 0, candelabras: 0, pews: 0, steps: 0,
     glbs: 0, glbTris: 0, glbTexDownscaled: 0, glbTexCapMB: 0, glbTexCap: 0,
-    tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0
+    tris: 0, perKey: {}, pois: 0, colliders: 0, aoQuads: 0,
+    pilasters: 0, dadoPanels: 0, sconceGlowPools: 0, floorInlay: 0, glassHalo: 0, glassPatches: 0
   };
   const ownedTextures = [];
   const timeRef = { t: 0 };
@@ -612,23 +758,30 @@ export function createArdenCathedral(opts = {}) {
   /* ── 텍스처 · 재질 ── */
   const texAshlar = makeTex(512, (u, v) => paintAshlar(u, v, 311), 4.0, 'cathedral_ashlar');
   const texTrim = makeTex(256, (u, v) => paintTrim(u, v, 4409), 1.5, 'cathedral_trim');
-  const texFloor = makeTex(512, (u, v) => paintFloorSlab(u, v, 2711), 3.2, 'cathedral_floor');
+  const texFloor = makeTex(512, (u, v) => paintFloorMarble(u, v, 2711), 4.8, 'cathedral_floor');
   const texOak = makeTex(256, (u, v) => paintOak(u, v, 8123), 1.2, 'cathedral_oak');
   const texGlass = makeGlassAtlas();
   const texFlame = makeFlameTexture();
   const texGlow = makeGlowTexture();
   const texBeam = makeBeamTexture();
   const texPatch = makePatchTexture();
+  const texGlassPatch = makeStainedPatchTexture();
   ownedTextures.push(texAshlar.map, texAshlar.bumpMap, texAshlar.roughnessMap, texTrim.map, texTrim.bumpMap, texTrim.roughnessMap,
-    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texOak.map, texOak.bumpMap, texOak.roughnessMap, texGlass, texFlame, texGlow, texBeam, texPatch);
+    texFloor.map, texFloor.bumpMap, texFloor.roughnessMap, texOak.map, texOak.bumpMap, texOak.roughnessMap, texGlass, texFlame, texGlow, texBeam, texPatch, texGlassPatch);
 
   const mats = {
-    wall: new THREE.MeshStandardMaterial({ name: 'cathedral_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.62, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.34, side: THREE.DoubleSide }),
-    vault: new THREE.MeshStandardMaterial({ name: 'cathedral_vault_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.50, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xdcdde2, envMapIntensity: 0.24, side: THREE.DoubleSide }),
-    carved: new THREE.MeshStandardMaterial({ name: 'cathedral_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.34, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
-    floor: new THREE.MeshStandardMaterial({ name: 'cathedral_floor_slab', map: texFloor.map, bumpMap: texFloor.bumpMap, bumpScale: 0.30, roughnessMap: texFloor.roughnessMap, roughness: 1.0, metalness: 0.02, envMapIntensity: 0.72 }),
+    wall: new THREE.MeshStandardMaterial({ name: 'cathedral_white_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.34, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.34, side: THREE.DoubleSide }),
+    vault: new THREE.MeshStandardMaterial({ name: 'cathedral_vault_ashlar', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.30, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xdcdde2, envMapIntensity: 0.24, side: THREE.DoubleSide }),
+    carved: new THREE.MeshStandardMaterial({ name: 'cathedral_carved_marble', map: texTrim.map, bumpMap: texTrim.bumpMap, bumpScale: 0.28, roughnessMap: texTrim.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.32, side: THREE.DoubleSide }),
+    // v2 — 폴리시드 대리석: roughnessMap 0.16~0.30 + clearcoat + PMREM 환경반사 (알현실 v3 표준)
+    floor: new THREE.MeshPhysicalMaterial({ name: 'cathedral_floor_marble_polished', map: texFloor.map, bumpMap: texFloor.bumpMap, bumpScale: 0.055, roughnessMap: texFloor.roughnessMap, roughness: 1.0, metalness: 0.02, clearcoat: 0.38, clearcoatRoughness: 0.13, envMapIntensity: 1.05, reflectivity: 0.62 }),
+    inlay: new THREE.MeshStandardMaterial({ name: 'cathedral_floor_inlay_darkgold', color: 0x9e7b45, roughness: 0.36, metalness: 0.72, envMapIntensity: 0.85, side: THREE.DoubleSide }),
     wood: new THREE.MeshStandardMaterial({ name: 'cathedral_dark_oak', map: texOak.map, bumpMap: texOak.bumpMap, bumpScale: 0.42, roughnessMap: texOak.roughnessMap, roughness: 1.0, metalness: 0.0, envMapIntensity: 0.30, side: THREE.DoubleSide }),
-    glass: new THREE.MeshStandardMaterial({ name: 'cathedral_stained_glass', map: texGlass, emissiveMap: texGlass, emissive: 0xffffff, emissiveIntensity: 0.78, color: 0xa8a8a8, roughness: 0.42, metalness: 0.0, envMapIntensity: 0.25, side: THREE.DoubleSide }),
+    // v2 — 깊은 보석 톤 + 역광 그라데이션 유리 (납선·물결은 아틀라스에 구움 · 알현실 v3 표준)
+    glass: new THREE.MeshPhysicalMaterial({ name: 'cathedral_stained_glass_jewel', map: texGlass, emissiveMap: texGlass, emissive: 0xffffff, emissiveIntensity: 1.02, color: 0xd9dcec, roughness: 0.22, metalness: 0.02, clearcoat: 0.55, clearcoatRoughness: 0.10, envMapIntensity: 0.72, side: THREE.DoubleSide }),
+    glassGlow: new THREE.MeshBasicMaterial({ name: 'cathedral_glass_halo', map: texGlow, color: 0xfff0c8, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true }),
+    sconceGlow: new THREE.MeshBasicMaterial({ name: 'cathedral_sconce_wall_pool', map: texGlow, color: 0xffa252, transparent: true, opacity: 0.46, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true }),
+    recess: new THREE.MeshStandardMaterial({ name: 'cathedral_niche_recess', map: texAshlar.map, bumpMap: texAshlar.bumpMap, bumpScale: 0.18, roughnessMap: texAshlar.roughnessMap, roughness: 1.0, metalness: 0.0, color: 0xc8c2b8, envMapIntensity: 0.16, side: THREE.DoubleSide }),
     gold: new THREE.MeshStandardMaterial({ name: 'cathedral_gold', color: 0xd9ab54, roughness: 0.34, metalness: 0.86, envMapIntensity: 1.15, side: THREE.DoubleSide }),
     iron: new THREE.MeshStandardMaterial({ name: 'cathedral_iron', color: 0x2a2a2e, roughness: 0.58, metalness: 0.62, envMapIntensity: 0.55 }),
     wax: new THREE.MeshStandardMaterial({ name: 'cathedral_candle_wax', color: 0xf0e2c2, emissive: 0x6a4a1c, emissiveIntensity: 0.35, roughness: 0.62, metalness: 0.0, envMapIntensity: 0.2 }),
@@ -642,7 +795,7 @@ export function createArdenCathedral(opts = {}) {
   const VSPRING = L.wallTop;                        // 볼트 시점 13.6 (아치 시점 8.6 과 구분)
   const RISE = L.vaultApex - L.wallTop;             // 3.2
 
-  /* ── 3.1 바닥 석판 (21.2 × 42.5 · uv 미터) ── */
+  /* ── 3.1 폴리시드 대리석 바닥 (21.2 × 42.5 · uv 미터 · 4.8m 타일) ── */
   {
     const g = new THREE.PlaneGeometry(L.aisleOuterX * 2, lenZ);
     const uv = g.attributes.uv;
@@ -650,6 +803,40 @@ export function createArdenCathedral(opts = {}) {
     const mesh = new THREE.Mesh(g, mats.floor);
     mesh.rotation.x = -Math.PI / 2; mesh.position.set(0, L.floorY, zMid); mesh.receiveShadow = true; mesh.name = 'CathedralFloor';
     group.add(mesh);
+  }
+
+  /* ── 3.1b 로열 다이아몬드 인레이 보더 — 폴리시드 대리석 바닥에 얇은 흑금(黑金) 상감
+        중앙 통로 2열 레일 + 다이아몬드 체인 · 단상 앞 띠 · 1 드로우콜(1 메시) · 그림자 캐스터 제외 ── */
+  {
+    let pieces = 0;
+    const yIn = L.floorY + 0.012;
+    const seg = (x1, z1, x2, z2, thick = 0.032, yy = yIn) => {
+      const dx = x2 - x1, dz = z2 - z1, len = Math.hypot(dx, dz);
+      B.add('inlay', boxG(thick, 0.008, len), (x1 + x2) / 2, yy, (z1 + z2) / 2, 0, Math.atan2(dx, dz), 0);
+      pieces += 1;
+    };
+    const zTop = 14.6, zBot = STEP_FRONT_Z + 0.55;
+    for (const side of [-1, 1]) {
+      const xc = side * 0.92;
+      // 2열 평행 레일 (중앙 통로 가장자리 안쪽)
+      for (const dx of [-0.21, 0.21]) {
+        B.add('inlay', boxG(0.032, 0.008, zTop - zBot), xc + dx, yIn, (zTop + zBot) / 2);
+        pieces += 1;
+      }
+      // 다이아몬드 체인 — 1.25m 간격
+      const hw = 0.20, hl = 0.38;
+      for (let z = zTop - 0.72; z > zBot + 0.5; z -= 1.25) {
+        seg(xc, z - hl, xc + hw, z); seg(xc + hw, z, xc, z + hl); seg(xc, z + hl, xc - hw, z); seg(xc - hw, z, xc, z - hl);
+        B.add('inlay', sphG(0.034, 6), xc, yIn + 0.004, z, 0, 0, 0, 1, 0.35, 1); pieces += 1;
+      }
+    }
+    // 단상 앞 띠 — 플랫폼 위 1줄 다이아몬드
+    const yTopIn = DAIS.topY + 0.012;
+    for (let x = -4.4; x <= 4.41; x += 1.1) {
+      seg(x, -14.88, x + 0.24, -15.14, 0.032, yTopIn); seg(x + 0.24, -15.14, x, -15.40, 0.032, yTopIn);
+      seg(x, -15.40, x - 0.24, -15.14, 0.032, yTopIn); seg(x - 0.24, -15.14, x, -14.88, 0.032, yTopIn);
+    }
+    stats.floorInlay = pieces;
   }
 
   /* ── 3.2 아케이드 벽 (좌/우 · 첨두 아치 4 베이 · 아치 몰딩 2겹) ── */
@@ -836,7 +1023,9 @@ export function createArdenCathedral(opts = {}) {
       const a2 = (k + 0.5) / 12 * Math.PI * 2;
       B.add('carved', new THREE.TorusGeometry(R * 0.19, 0.038, 5, 16), Math.cos(a2) * R * 0.78, cy + Math.sin(a2) * R * 0.78, zT);
     }
-    stats.windows += 1; stats.rose = 1;
+    // v2 — 장미창 뒤 은은한 역광 헤일로(부드러운 엣지, 가산 발광)
+    B.push('glassGlow', new THREE.PlaneGeometry(R * 5.2, R * 5.2), trsM(0, cy, L.zBack + 0.026));
+    stats.windows += 1; stats.rose = 1; stats.glassHalo += 1;
   }
   // ② 쌍둥이 랜싯창
   for (const lw of L.lancets) {
@@ -858,7 +1047,54 @@ export function createArdenCathedral(opts = {}) {
     B.add('carved', boxG(0.26 * 2.0, 0.05, 0.07), lw.cx, roseY, zT);
     B.add('carved', boxG(0.05, 0.26 * 2.0, 0.07), lw.cx, roseY, zT);
     for (const s of [-1, 1]) B.add('carved', boxG(0.06, 0.52, 0.08), lw.cx + s * lw.W * 0.30, springYAbs + 0.28, zT);
-    stats.windows += 1; stats.lancets += 1;
+    // v2 — 랜싯창 역광 헤일로
+    B.push('glassGlow', new THREE.PlaneGeometry(lw.W * 2.35, lw.H * 1.55), trsM(lw.cx, lw.sill + lw.H * 0.47, L.zBack + 0.028));
+    stats.windows += 1; stats.lancets += 1; stats.glassHalo += 1;
+  }
+
+  /* ── 3.7a 벽면 완화 — 장식 필라스터 · 허리/코니스 몰딩 · 다도 패널 (알현실 v3 표준) ── */
+  {
+    const pilH = 10.9, pilCY = 6.42;
+    // ① 뒷벽 장식 필라스터 (세로 플루팅 + 기단·주두) — 구조 필레스터(±5.3 · ±9.9) 사이사이
+    for (const px of [-10.18, -7.6, -3.7, 3.7, 7.6, 10.18]) {
+      B.add('detail', boxG(0.44, pilH, 0.28), px, pilCY, L.zBack + 0.15);
+      B.add('detail', boxG(0.60, 0.30, 0.40), px, 0.62, L.zBack + 0.20);
+      B.add('detail', boxG(0.56, 0.22, 0.38), px, 11.92, L.zBack + 0.19);
+      B.add('detail', cylG(0.30, 0.42, 0.32, 8), px, 11.62, L.zBack + 0.18);
+      for (const fx of [-0.11, 0, 0.11]) B.add('detail', boxG(0.032, pilH - 0.9, 0.032), px + fx, 6.3, L.zBack + 0.296);
+      stats.pilasters += 1;
+    }
+    // ② 허리 몰딩(dado rail) · 상단 코니스 — 수평 리듬으로 딱딱한 격자 분할
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.12, 0.26), 0, 2.70, L.zBack + 0.14);
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.22, 0.34), 0, 12.86, L.zBack + 0.17);
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.13, 0.28), 0, 13.04, L.zBack + 0.13);
+    // ③ 다도(허리 벽패널) — 뒷벽·측랑 외벽·입구벽 하단에 얕은 부조 패널 (대비 은은 · 그림자 캐스터 제외)
+    const panelY = 1.45, panelH = 1.55;
+    for (let px = -10.0; px <= 10.01; px += 1.7) {
+      B.add('recess', boxG(1.40, panelH, 0.032), px, panelY, L.zBack + 0.030); stats.dadoPanels += 1;
+    }
+    for (const side of [-1, 1]) {
+      for (let pz = -20.2; pz <= 20.21; pz += 2.6) {
+        B.add('recess', boxG(0.032, panelH, 2.14), side * (L.aisleOuterX - 0.016), panelY, pz); stats.dadoPanels += 1;
+      }
+      // 측랑 외벽 장식 필라스터 (창 사이 · 세로 부조)
+      for (const pz of [17.2, 9.5, 2.5, -4.5, -12.0, -17.5, 20.9]) {
+        B.add('detail', boxG(0.28, 7.4, 0.42), side * (L.aisleOuterX - 0.14), 5.9, pz);
+        B.add('detail', boxG(0.40, 0.28, 0.58), side * (L.aisleOuterX - 0.20), 2.70, pz);
+        B.add('detail', boxG(0.36, 0.22, 0.54), side * (L.aisleOuterX - 0.18), 9.72, pz);
+        B.add('detail', cylG(0.25, 0.32, 0.24, 8), side * (L.aisleOuterX - 0.17), 9.48, pz);
+        for (const fz of [-0.11, 0, 0.11]) B.add('detail', boxG(0.032, 6.7, 0.032), side * (L.aisleOuterX - 0.292), 5.9, pz + fz);
+        stats.pilasters += 1;
+      }
+      // 측랑 외벽 허리 몰딩·코니스 띠 — 수평선으로 벽을 부드럽게
+      B.add('detail', boxG(0.14, 0.20, lenZ), side * (L.aisleOuterX - 0.09), 2.70, zMid);
+      B.add('detail', boxG(0.16, 0.22, lenZ), side * (L.aisleOuterX - 0.10), 10.78, zMid);
+    }
+    for (let px = -10.0; px <= 10.01; px += 1.7) {
+      if (Math.abs(px) < 2.3) continue;
+      B.add('recess', boxG(1.40, panelH, 0.032), px, panelY, L.zFront - 0.030); stats.dadoPanels += 1;
+    }
+    B.add('detail', boxG(L.aisleOuterX * 2, 0.12, 0.26), 0, 2.70, L.zFront - 0.14);
   }
 
   /* ── 3.8 측랑 외벽 스테인드글라스 창 4개씩 (좌/우) ── */
@@ -880,7 +1116,9 @@ export function createArdenCathedral(opts = {}) {
       B.add('carved', boxG(0.10, 0.10, W), side * (L.aisleOuterX - 0.10), sill + springH * 0.62, z);
       B.add('carved', boxG(0.10, 0.09, W), side * (L.aisleOuterX - 0.10), sill + springH * 0.30, z);
       B.add('carved', new THREE.TorusGeometry(0.275, 0.042, 5, 16), side * (L.aisleOuterX - 0.10), sill + springH + (H - springH) * 0.42, z, 0, Math.PI / 2, 0);
-      stats.windows += 1; stats.aisleWindows += 1; wi += 1;
+      // v2 — 측랑 창 역광 헤일로
+      B.push('glassGlow', new THREE.PlaneGeometry(W * 2.3, H * 1.55), new THREE.Matrix4().makeRotationY(side < 0 ? Math.PI / 2 : -Math.PI / 2).setPosition(side * (L.aisleOuterX - 0.028), sill + H * 0.46, z));
+      stats.windows += 1; stats.aisleWindows += 1; stats.glassHalo += 1; wi += 1;
     }
   }
 
@@ -896,7 +1134,9 @@ export function createArdenCathedral(opts = {}) {
       const fr = sweepRib(ptsSorted, 'zy', side * (L.wallIn - 0.06), 0.085, 0.09, 0.4);
       if (fr) B.push('carved', fr);
       B.add('carved', boxG(0.16, 0.09, W + 0.30), side * (L.wallIn - 0.07), sill - 0.05, z);
-      stats.windows += 1; stats.clereWindows += 1;
+      // v2 — 고창 역광 헤일로
+      B.push('glassGlow', new THREE.PlaneGeometry(W * 2.3, H * 1.75), new THREE.Matrix4().makeRotationY(side < 0 ? Math.PI / 2 : -Math.PI / 2).setPosition(side * (L.wallIn - 0.012), sill + H * 0.46, z));
+      stats.windows += 1; stats.clereWindows += 1; stats.glassHalo += 1;
     }
   }
 
@@ -916,13 +1156,14 @@ export function createArdenCathedral(opts = {}) {
   }
   const ALTAR_PLINTH_TOP = DAIS.topY + 0.28;
 
-  /* ── 3.11 다크 오크 성당 긴 의자 36기 (신랑 좌/우 10줄 + 측랑 좌/우 8줄) ── */
+  /* ── 3.11 다크 오크 성당 긴 의자 36기 (신랑 좌/우 10줄 + 측랑 좌/우 8줄)
+        v2 실척 비율 — 등받이 상단 ~0.95m · 좌석 0.44m · 무릎대 0.11m (거인의자 느낌 제거) ── */
   function pewShape() {
-    // 끝판 프로파일 (로컬 z: −0.46 앞 ~ +0.46 뒤 · y 위)
+    // 끝판 프로파일 (로컬 z: −0.46 앞 ~ +0.46 뒤 · y 위) — 뒤 등받이 0.95m · 앞 팔걸이 0.66m
     const s = new THREE.Shape();
-    s.moveTo(-0.44, 0); s.lineTo(0.44, 0); s.lineTo(0.44, 1.26);
-    s.quadraticCurveTo(0.40, 1.30, 0.30, 1.24); s.lineTo(0.14, 1.06);
-    s.lineTo(-0.30, 0.98); s.quadraticCurveTo(-0.40, 0.96, -0.44, 0.86); s.closePath();
+    s.moveTo(-0.44, 0); s.lineTo(0.44, 0); s.lineTo(0.44, 0.95);
+    s.quadraticCurveTo(0.40, 0.975, 0.30, 0.94); s.lineTo(0.14, 0.80);
+    s.lineTo(-0.30, 0.74); s.quadraticCurveTo(-0.40, 0.72, -0.44, 0.66); s.closePath();
     return s;
   }
   function addPew(xc, x0, x1, zc, id) {
@@ -933,15 +1174,15 @@ export function createArdenCathedral(opts = {}) {
       const cxP = sx < 0 ? xc - w / 2 + 0.09 : xc + w / 2;   // Ry−90°: extrude z(0..0.09) → world x(cxP−0.09..cxP)
       B.push('wood', g, trsM(cxP, 0, zc, 0, -Math.PI / 2, 0), tr);
     }
-    // 좌석 판 · 등받이 · 등받이 상단 캡 · 무릎대 · 책꽂이 턱
-    B.add('wood', boxG(w - 0.16, 0.075, 0.46), xc, 0.475, zc - 0.02, 0, 0, 0, 1, 1, 1, tr);
-    B.add('wood', boxG(w - 0.16, 0.62, 0.075), xc, 0.80, zc + 0.30, 0.10, 0, 0, 1, 1, 1, tr);
-    B.add('wood', boxG(w - 0.10, 0.055, 0.12), xc, 1.105, zc + 0.335, 0.10, 0, 0, 1, 1, 1, tr);
+    // 좌석 판 (y 0.44) · 등받이 (y 0.47~0.93) · 등받이 상단 캡 (상단 0.95) · 무릎대 · 앞 커뮤니언 레일
+    B.add('wood', boxG(w - 0.16, 0.065, 0.46), xc, 0.44, zc - 0.02, 0, 0, 0, 1, 1, 1, tr);
+    B.add('wood', boxG(w - 0.16, 0.46, 0.075), xc, 0.695, zc + 0.30, 0.10, 0, 0, 1, 1, 1, tr);
+    B.add('wood', boxG(w - 0.10, 0.055, 0.12), xc, 0.9225, zc + 0.335, 0.10, 0, 0, 1, 1, 1, tr);
     B.add('wood', boxG(w - 0.16, 0.06, 0.24), xc, 0.11, zc - 0.36, 0, 0, 0, 1, 1, 1, tr);
-    B.add('wood', boxG(w - 0.16, 0.05, 0.10), xc, 0.97, zc - 0.40, 0, 0, 0, 1, 1, 1, tr);
-    // 좌석 아래 받침 기둥 2개
-    for (const sx of [-1, 1]) B.add('wood', boxG(0.11, 0.44, 0.40), xc + sx * (w / 2 - 0.25), 0.22, zc + 0.02, 0, 0, 0, 1, 1, 1, tr);
-    groundChecks.push({ id, label: '성당 긴 의자 ' + id, surfaceY: 0, fixedMinY: +tr.min.y.toFixed(4) });
+    B.add('wood', boxG(w - 0.16, 0.045, 0.08), xc, 0.70, zc - 0.415, 0, 0, 0, 1, 1, 1, tr);
+    // 좌석 아래 받침 기둥 2개 (y 0~0.41)
+    for (const sx of [-1, 1]) B.add('wood', boxG(0.11, 0.41, 0.40), xc + sx * (w / 2 - 0.25), 0.205, zc + 0.02, 0, 0, 0, 1, 1, 1, tr);
+    groundChecks.push({ id, label: '성당 긴 의자 ' + id, surfaceY: 0, fixedMinY: +tr.min.y.toFixed(4), fixedMaxY: +tr.max.y.toFixed(4) });
     stats.pews += 1;
   }
   for (const side of [-1, 1]) {
@@ -971,6 +1212,9 @@ export function createArdenCathedral(opts = {}) {
       const fm = M.clone().multiply(trsM(0, 0.48, 0.30, 0, a, 0, scale, scale, scale));
       B.push('flame', fg, fm);
     }
+    // v2 — 벽면 주황빛 광원 풀: 스콘스 뒤 벽·기둥에 부드러운 가산 글로우 쿼드 (원근·법선 정합)
+    B.push('sconceGlow', new THREE.PlaneGeometry(2.35 * scale, 2.35 * scale), M.clone().multiply(trsM(0, 0.10, 0.016)));
+    stats.sconceGlowPools += 1;
     const wp = new THREE.Vector3(0, 0.48, 0.32).applyMatrix4(M);
     glowPoints.small.push([wp.x, wp.y, wp.z]);
     stats.sconces += 1;
@@ -1022,11 +1266,12 @@ export function createArdenCathedral(opts = {}) {
       }
       glowPoints.small.push([cx + ox * S, surfaceY + (oy + 0.36) * S, cz]);
     }
-    groundChecks.push({ id, label: '금 촛대 ' + id, surfaceY: +surfaceY.toFixed(3), fixedMinY: +tr.min.y.toFixed(4) });
+    groundChecks.push({ id, label: '금 촛대 ' + id, surfaceY: +surfaceY.toFixed(3), fixedMinY: +tr.min.y.toFixed(4), fixedMaxY: +tr.max.y.toFixed(4) });
     stats.candelabras += 1;
   }
-  addCandelabra(L.candelabras[0].x, DAIS.topY, L.candelabras[0].z, 'candelabra-L', 1.12);
-  addCandelabra(L.candelabras[1].x, DAIS.topY, L.candelabras[1].z, 'candelabra-R', 1.12);
+  // v2 실척 — 촛대 본체(금+밀랍) 상단 ~1.70m (알현실 v3 표준 1.65~1.80m)
+  addCandelabra(L.candelabras[0].x, DAIS.topY, L.candelabras[0].z, 'candelabra-L', 1.0);
+  addCandelabra(L.candelabras[1].x, DAIS.topY, L.candelabras[1].z, 'candelabra-R', 1.0);
 
   function addLectern(cx, surfaceY, cz) {
     const tr = new THREE.Box3();
@@ -1043,7 +1288,7 @@ export function createArdenCathedral(opts = {}) {
     P('wax', boxG(0.46, 0.045, 0.36), -0.25, 1.26, -0.10, -0.44, 0, 0.05);
     P('wax', boxG(0.46, 0.045, 0.36), 0.25, 1.26, -0.10, -0.44, 0, -0.05);
     P('wood', boxG(0.03, 0.60, 0.30), 0, 1.23, -0.11, -0.44, 0, 0);
-    groundChecks.push({ id: 'lectern', label: '독서대(암보)', surfaceY: +surfaceY.toFixed(3), fixedMinY: +tr.min.y.toFixed(4) });
+    groundChecks.push({ id: 'lectern', label: '독서대(암보)', surfaceY: +surfaceY.toFixed(3), fixedMinY: +tr.min.y.toFixed(4), fixedMaxY: +tr.max.y.toFixed(4) });
   }
   addLectern(L.lectern.x, DAIS.topY, L.lectern.z);
 
@@ -1052,16 +1297,17 @@ export function createArdenCathedral(opts = {}) {
     shadowKeys: {
       wall: { cast: true, receive: true }, vault: { cast: false, receive: true }, carved: { cast: true, receive: true }, gold: { cast: true, receive: true },
       iron: { cast: true, receive: true }, wood: { cast: true, receive: true }, glass: { cast: false, receive: false },
+      glassGlow: { cast: false, receive: false }, sconceGlow: { cast: false, receive: false }, recess: { cast: false, receive: true }, inlay: { cast: false, receive: true },
       wax: { cast: false, receive: true }, coal: { cast: false, receive: false }, flame: { cast: false, receive: false }
     }
   });
   group.add(hall);
   stats.tris += hall.userData.tris; Object.assign(stats.perKey, hall.userData.perKey);
-  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':flame'))) o.renderOrder = 2; });
+  hall.traverse((o) => { if (o.isMesh && (o.name.endsWith(':glass') || o.name.endsWith(':flame') || o.name.endsWith(':glassGlow') || o.name.endsWith(':sconceGlow'))) o.renderOrder = 2; });
 
-  /* ── 3.15 광원 FX: 고창 햇살 빔 1메시 · 바닥 햇살 패치 1메시 ── */
-  const shaftMat = new THREE.MeshBasicMaterial({ name: 'cathedral_shaft', map: texBeam, color: 0xffe6b4, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
-  const patchMat = new THREE.MeshBasicMaterial({ name: 'cathedral_sunpatch', map: texPatch, color: 0xffdfa0, transparent: true, opacity: 0.26, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+  /* ── 3.15 광원 FX: 고창 햇살 빔 1메시 · 바닥 햇살 패치 1메시 · 스테인드글라스 컬러 빛 패치 1메시 ── */
+  const shaftMat = new THREE.MeshBasicMaterial({ name: 'cathedral_shaft', map: texBeam, color: 0xfff3dc, transparent: true, opacity: 0.145, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+  const patchMat = new THREE.MeshBasicMaterial({ name: 'cathedral_sunpatch', map: texPatch, color: 0xffecc2, transparent: true, opacity: 0.15, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
   {
     const dir = new THREE.Vector3(-0.55, -0.72, 0.42).normalize();
     const pos = [], uv = [];
@@ -1108,6 +1354,28 @@ export function createArdenCathedral(opts = {}) {
     const merged = mergeGeometries(list, false);
     const patchMesh = new THREE.Mesh(merged, patchMat); patchMesh.name = 'CathedralSunPatches'; patchMesh.renderOrder = 3; patchMesh.frustumCulled = false;
     group.add(patchMesh);
+  }
+  {
+    // v2 — 스테인드글라스 컬러 빛 반사 패치 (사파이어·루비·앰버) · 1 메시 · 가산 발광 · 과노출 0
+    const stainedMat = new THREE.MeshBasicMaterial({ name: 'cathedral_glass_reflection', map: texGlassPatch, color: 0xffffff, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: true });
+    const list = [];
+    const defs = [
+      { x: 0.0, z: -9.4, w: 2.3, d: 4.4, ry: 0.30 }, { x: -2.4, z: -2.2, w: 2.0, d: 4.2, ry: 0.30 },
+      { x: 2.6, z: 0.8, w: 2.0, d: 4.2, ry: 0.30 }, { x: -0.6, z: 5.4, w: 2.2, d: 4.4, ry: 0.30 },
+      { x: 2.4, z: 9.6, w: 2.0, d: 4.0, ry: 0.30 }, { x: -2.8, z: 12.8, w: 1.9, d: 4.0, ry: 0.30 },
+      { x: 7.4, z: 3.2, w: 1.8, d: 4.0, ry: 0.30 }, { x: -7.6, z: 8.4, w: 1.8, d: 4.0, ry: 0.30 },
+      { x: 0.0, z: -15.4, w: 2.4, d: 4.2, ry: 0.30 }
+    ];
+    for (const p of defs) {
+      const g = new THREE.PlaneGeometry(p.w, p.d);
+      const y = p.z < DAIS.z1 ? DAIS.topY + 0.030 : 0.052;
+      g.applyMatrix4(trsM(p.x, y, p.z, -Math.PI / 2, p.ry, 0));
+      list.push(g.toNonIndexed());
+    }
+    const merged = mergeGeometries(list, false);
+    const sm = new THREE.Mesh(merged, stainedMat); sm.name = 'CathedralStainedReflections'; sm.renderOrder = 3; sm.frustumCulled = false;
+    group.add(sm);
+    stats.glassPatches = defs.length; stats.tris += merged.attributes.position.count / 3; stats.perKey.stainedPatches = Math.round(merged.attributes.position.count / 3);
   }
 
   /* ── 3.16 간접 AO 그라데이션 데칼 — 열주 · 벽 · 볼트 스프링잉 · 측랑 천장 · 단상 · 의자 발치 (1메시) ── */
@@ -1388,7 +1656,7 @@ export function createArdenCathedral(opts = {}) {
         acm.name = 'CathedralAltarCandles'; acm.traverse((o) => { o.castShadow = false; });
         group.add(acm); stats.tris += acm.userData.tris;
         acm.updateMatrixWorld(true);
-        groundChecks.push({ id: 'altar-candles', label: '제단 촛대 2구', surfaceY: +acy.toFixed(4), fixedMinY: +new THREE.Box3().setFromObject(acm).min.y.toFixed(4) });
+        groundChecks.push({ id: 'altar-candles', label: '제단 촛대 2구', surfaceY: +acy.toFixed(4), fixedMinY: +new THREE.Box3().setFromObject(acm).min.y.toFixed(4), fixedMaxY: +new THREE.Box3().setFromObject(acm).max.y.toFixed(4) });
       }
     }
     /* ③ 대사제 NPC (merc-healer-priest) — 단상 왼쪽, 정면 +Z 살짝 중앙으로 */
@@ -1515,15 +1783,22 @@ export function createArdenCathedral(opts = {}) {
     }
   }
 
-  /* ── 3.22 바닥 밀착 실측 ── */
+  /* ── 3.22 바닥 밀착 · 실측 높이 ── */
   function getGroundContact() {
     const out = [];
     for (const it of groundChecks) {
-      let minY = it.fixedMinY;
-      if (it.obj) { it.obj.updateMatrixWorld(true); minY = +new THREE.Box3().setFromObject(it.obj).min.y.toFixed(4); }
-      out.push({ id: it.id, label: it.label, minY, surfaceY: +it.surfaceY.toFixed(3), delta: +(minY - it.surfaceY).toFixed(4) });
+      let minY = it.fixedMinY, maxY = it.fixedMaxY;
+      if (it.obj) { it.obj.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(it.obj); minY = +bb.min.y.toFixed(4); maxY = +bb.max.y.toFixed(4); }
+      out.push({ id: it.id, label: it.label, minY, surfaceY: +it.surfaceY.toFixed(3), delta: +(minY - it.surfaceY).toFixed(4),
+        maxY: maxY != null ? +maxY.toFixed(4) : null, height: maxY != null ? +(maxY - it.surfaceY).toFixed(3) : null });
     }
     return out;
+  }
+  /* 대표 오브젝트 실척 높이 비교표 (알현실 v3 표준) */
+  function getObjectHeights() {
+    const g = getGroundContact();
+    const ids = ['altar', 'lantern', 'priest', 'candelabra-L', 'candelabra-R', 'pew-nave-L-1', 'pew-aisle-L-1', 'brazier-L', 'brazier-R', 'lectern', 'altar-candles'];
+    return ids.map((id) => { const x = g.find((v) => v.id === id); return x ? { id, label: x.label, height: x.height, surfaceY: x.surfaceY, maxY: x.maxY } : { id, missing: true }; });
   }
 
   /* ── 3.23 반환 API ── */
@@ -1539,8 +1814,16 @@ export function createArdenCathedral(opts = {}) {
       pews: stats.pews, steps: stats.steps, pois: stats.pois, colliders: stats.colliders,
       glbs: stats.glbs, glbTris: stats.glbTris, glbLoaded: stats.glbLoaded || [], glbFailed: stats.glbFailed || {},
       tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
-      ground: getGroundContact(),
+      pilasters: stats.pilasters, dadoPanels: stats.dadoPanels, sconceGlowPools: stats.sconceGlowPools, floorInlay: stats.floorInlay,
+      glassHalo: stats.glassHalo, glassPatches: stats.glassPatches,
+      ground: getGroundContact(), heights: getObjectHeights(),
       ashlarMeanRGB: texAshlar.meanRGB, floorMeanRGB: texFloor.meanRGB, oakMeanRGB: texOak.meanRGB,
+      texMetrics: {
+        ashlar: { roughMean: texAshlar.roughMean, roughMin: texAshlar.roughMin, roughMax: texAshlar.roughMax },
+        floor: { roughMean: texFloor.roughMean, roughMin: texFloor.roughMin, roughMax: texFloor.roughMax },
+        oak: { roughMean: texOak.roughMean, roughMin: texOak.roughMin, roughMax: texOak.roughMax },
+        floorMat: mats.floor.type, floorClearcoat: mats.floor.clearcoat ?? null, glassMat: mats.glass.type, glassEmissive: mats.glass.emissiveIntensity
+      },
       env: { hemi: hemi.intensity, sun: sun.intensity, sunPos: sun.position.toArray().map((v) => +v.toFixed(2)) },
       roof: { wallTop: L.wallTop, vaultApex: L.vaultApex, aisleCeil: L.aisleCeil },
       altarBox: altarBB ? { minX: +altarBB.min.x.toFixed(3), maxX: +altarBB.max.x.toFixed(3), minZ: +altarBB.min.z.toFixed(3), maxZ: +altarBB.max.z.toFixed(3), maxY: +altarBB.max.y.toFixed(3) } : null,
@@ -1557,7 +1840,7 @@ export function createArdenCathedral(opts = {}) {
 
   return {
     group, ready, update, blocked, groundHeight, pois, anchors, circles, boxes, mats, sun, hemi, fill,
-    getStats, getGroundContact, groundChecks, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
+    getStats, getGroundContact, getObjectHeights, groundChecks, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
     get time() { return timeRef.t; }
   };
 }
