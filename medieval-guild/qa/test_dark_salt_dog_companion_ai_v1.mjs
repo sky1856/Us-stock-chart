@@ -33,4 +33,93 @@ const c=createDogCompanionAI();for(let i=0;i<4097;i++)c.update(base(i));
 const cs=c.serialize();t('cap serialize ok',cs.ok&&cs.snapshot.receipts.length<=512);
 const d=createDogCompanionAI();t('cap restore',d.restore(cs.snapshot,{revision:cs.snapshot.revision}).ok);
 t('cap next tick',d.update(base(4097)).ok);
+
+
+// --- 닷 HOLD 8174428385 regressions ---
+const clone=v=>JSON.parse(JSON.stringify(v));
+// 1 serialize alias: snapshot/result 변조가 내부 상태를 바꾸지 못한다 (deep copy+freeze)
+{
+  const m=createDogCompanionAI();const r0=m.update(base(0));
+  const snap1=m.serialize().snapshot;
+  try{snap1.receipts[0].result.intent.action='grant_antique';}catch{}
+  try{snap1.discoveries.push('x');}catch{}
+  try{r0.intent.action='grant_antique';}catch{}
+  t('alias snapshot frozen',Object.isFrozen(snap1)&&Object.isFrozen(snap1.receipts[0].result.intent));
+  const rep=m.update(base(0));
+  t('alias replay unchanged',rep.intent.action==='idle'&&rep.replay===true&&rep.sideEffect===false);
+  t('fresh sideEffect true',r0.sideEffect===true);
+}
+// 2 restore 위조 receipt 완전검증 (atomic 포함)
+{
+  const m=createDogCompanionAI();m.update(base(0));m.update(base(1,{command:'pet'}));
+  const good=clone(m.serialize().snapshot);
+  const cases={
+    'grant action':s=>{s.receipts[0].result.intent.action='grant_antique';},
+    'verified true':s=>{s.receipts[0].result.verified=true;},
+    'applied true':s=>{s.receipts[0].result.applied=true;},
+    'sideEffect false stored':s=>{s.receipts[0].result.sideEffect=false;},
+    'reason pairing':s=>{s.receipts[0].result.reason='treasure';},
+    'target non-null idle':s=>{s.receipts[0].result.intent.targetId='chest1';},
+    'bark target missing':s=>{s.receipts[0].result.intent={action:'bark_treasure',targetId:null};s.receipts[0].result.reason='treasure';},
+    'receipt revision seq':s=>{s.receipts[1].result.revision=99;},
+    'tick order':s=>{s.receipts.reverse();},
+    'lastTick mismatch':s=>{s.lastTick=7;},
+    'sig format':s=>{s.receipts[0].sig='whatever';},
+    'sig duplicate':s=>{s.receipts[1].sig=s.receipts[0].sig;},
+    'extra snapshot key':s=>{s.extra=1;},
+    'extra result key':s=>{s.receipts[0].result.item='antique';},
+    'affection mismatch':s=>{s.affection=0.9;},
+    'affection jump':s=>{s.receipts[1].result.affection=0.9;s.affection=0.9;},
+    'barkCd bound':s=>{s.barkCd=99999;},
+    'stayUntil bound':s=>{s.stayUntil=99999;},
+    'discovery without barkCd':s=>{s.discoveries=['chest1'];},
+    'receipt count vs revision':s=>{s.receipts.pop();},
+    'v1 snapshot':s=>{s.v=1;},
+  };
+  for(const[name,mut]of Object.entries(cases)){
+    const bad=clone(good);mut(bad);
+    const inst=createDogCompanionAI();
+    t('forged reject: '+name,inst.restore(bad,{revision:bad.revision}).ok===false);
+  }
+  // atomic: 기존 상태 있는 인스턴스에 위조 restore -> 상태 byte 동일
+  const before=JSON.stringify(m.serialize().snapshot);
+  const bad=clone(good);bad.receipts[0].result.intent.action='grant_antique';bad.revision=good.revision+5;bad.receipts.forEach((r,i)=>r.result.revision=bad.revision-1+i);
+  t('forged atomic',m.restore(bad,{revision:bad.revision}).ok===false&&JSON.stringify(m.serialize().snapshot)===before);
+  // 같은 revision 다른 계보 교체 거부, 동일 snapshot 재복구는 허용
+  const other=createDogCompanionAI();other.update(base(0,{command:'pet'}));other.update(base(1));
+  t('same revision conflict',m.restore(clone(other.serialize().snapshot),{revision:2}).reason==='REVISION_CONFLICT');
+  t('same snapshot idempotent restore',m.restore(clone(good),{revision:2}).ok===true);
+}
+// 3 threats64: 저장/복구 동일 한계, 512 tick 보존
+{
+  const threats=Array.from({length:64},(_,i)=>({id:('threat-'+i+'-').padEnd(60,'x'),x:100+i,z:-100-i,power:1.5,alive:true}));
+  const m=createDogCompanionAI();
+  for(let i=0;i<512;i++)m.update(base(i,{threats}));
+  const ser=m.serialize();
+  t('threats64 512tick serialize',ser.ok&&ser.snapshot.receipts.length===512);
+  const inst=createDogCompanionAI();
+  t('threats64 512tick restore',inst.restore(clone(ser.snapshot),{revision:ser.snapshot.revision}).ok===true);
+  const rep=inst.update(base(511,{threats}));
+  t('threats64 exact replay no side effect',rep.replay===true&&rep.sideEffect===false);
+  t('threats64 variant conflict',inst.update(base(511,{threats:threats.slice(1)})).reason==='TICK_CONFLICT');
+  t('threats64 next tick',inst.update(base(512,{threats})).ok===true);
+  t('evicted tick regression no re-run',inst.update(base(0,{threats})).reason==='TICK_REGRESSION');
+}
+// 4 treasure513: 발견 원장 무축출 bounded 정책, 재짖음 없음, 직접 획득 없음
+{
+  const m=createDogCompanionAI();let barks=0;
+  for(let i=0;i<513;i++){const r=m.update(base(i*301,{treasure:{id:'t'+i,x:3,z:0,hidden:true}}));if(r.intent.action==='bark_treasure')barks++;}
+  t('discovery cap 512 barks',barks===512);
+  t('513th no bark when ledger full',m.update(base(513*301,{treasure:{id:'t513',x:3,z:0,hidden:true}})).intent.action!=='bark_treasure');
+  t('first treasure never re-barks',m.update(base(514*301,{treasure:{id:'t0',x:3,z:0,hidden:true}})).intent.action!=='bark_treasure');
+  const ser=m.serialize();
+  t('discoveries preserved 512',ser.ok&&ser.snapshot.discoveries.length===512&&ser.snapshot.discoveries[0]==='t0');
+  const inst=createDogCompanionAI();
+  t('discovery restore',inst.restore(clone(ser.snapshot),{revision:ser.snapshot.revision}).ok===true);
+  t('restored no re-bark',inst.update(base(515*301,{treasure:{id:'t0',x:3,z:0,hidden:true}})).intent.action!=='bark_treasure');
+  const fetch=inst.update(base(516*301,{command:'fetch',treasure:{id:'t0',x:3,z:0,hidden:false}}));
+  t('fetch intent only no grant fields',fetch.intent.action==='fetch'&&fetch.verified===false&&fetch.applied===false&&!('item'in fetch)&&!('grant'in fetch));
+  const fetchRep=inst.update(base(516*301,{command:'fetch',treasure:{id:'t0',x:3,z:0,hidden:false}}));
+  t('fetch replay no side effect',fetchRep.replay===true&&fetchRep.sideEffect===false);
+}
 console.log(`QA ${p}/${p+f}`);if(f)process.exit(1);
