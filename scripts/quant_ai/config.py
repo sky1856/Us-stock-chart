@@ -10,7 +10,7 @@ from pathlib import Path
 # ---------------------------------------------------------------- 경로
 BASE_DIR = Path(__file__).resolve().parent          # scripts/quant_ai
 REPO_DIR = BASE_DIR.parents[1]                       # 저장소 루트
-DATA_DIR = BASE_DIR / "data"
+DATA_DIR = Path(os.environ.get("CHOKO_AI_DATA_DIR") or BASE_DIR / "data").resolve()
 CACHE_DIR = DATA_DIR / "cache"
 LOG_DIR = DATA_DIR / "logs"
 for _d in (DATA_DIR, CACHE_DIR, LOG_DIR):

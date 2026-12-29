@@ -1,6 +1,29 @@
-# `ai-quant/data/ai_latest.json` — AI 퀀트 실데이터 (schema v0.2)
+# ChoKo QUANT AI 장마감 검색기
 
-`ai-quant/index.html`이 읽는 화면 연동용 파일. 생성기는 **`scripts/quant_ai/predict_phase2.py`**
+## 장마감 운영
+
+미국 정규장 종가를 기준으로 채택안 A의 46개 변수와 LightGBM·XGBoost·CatBoost를 사용해 20거래일 SPY 대비 초과수익 순위를 매깁니다. 미국 상장 주식·상장지수펀드가 일별 순위 대상입니다. 월별 최초 실행 시 세 모델을 학습하고 같은 달 다음 실행에서는 모델 파일을 재사용합니다. 브라우저에서는 당일 시세와 예측 생성 시각을 표시하며 이전 후보는 갱신 지연으로 표시합니다.
+
+GitHub Actions의 **ChoKo AI Quant**가 미국 거래일 기준 23:25 UTC에 자동 갱신합니다. NYSE 달력으로 휴장일, 조기 폐장, 예정 진입일을 확인합니다. 당일 핵심 시세와 신선 종목 비율이 검사 기준을 충족해야 결과를 게시합니다. 결과 브랜치 `ai-quant-data`에 후보·전진 성적 요약 `daily.json`, 날짜별 최초 순위와 정산 결과 `history.json`, 과거 순자산 결과 `scorecard.json`을 저장합니다.
+
+- 후보 행의 VCP는 기존 검색기의 엔진으로 계산합니다. 시장 배지는 QQQ 100일선·200일선 규칙을 적용합니다. 실적 일정은 확인된 예정일 또는 날짜 범위를 표시합니다.
+- 전진 성적은 신호 다음 거래일 시가부터 20거래일 뒤 시가까지 집계합니다. 같은 구간의 SPY에도 같은 편도 비용 0.08%를 적용합니다. 상위 1·3·10개 각각에 대해 전 종목의 시가가 확인된 날짜만 표본에 넣습니다.
+- 주간 일정은 과거 성적표가 비어 있으면 2017년부터 2026년 12월 11일까지 재계산합니다. `backtest`를 수동 실행하면 다시 계산할 수 있습니다. 2022~2026년은 전략 선택에 사용된 기간입니다. 현재 지수 구성 기준의 생존편향이 포함됩니다.
+- 순자산 성적표는 현금과 보유 수량을 평가합니다. 진입·청산 비용을 각각 반영하고 같은 기간의 SPY·QQQ 보유와 나란히 표시합니다. 시가를 확인하지 못한 보유분은 평가액에 반영하고 실현 거래 통계에서 제외합니다.
+
+로컬 출력은 다음과 같이 별도 작업 디렉터리에서 생성할 수 있습니다.
+
+```sh
+python -m pip install -r scripts/quant_ai/requirements-live.txt
+CHOKO_AI_DATA_DIR=/tmp/choko-ai-work python scripts/quant_ai/release_daily.py --state /tmp/choko-ai-output
+CHOKO_AI_DATA_DIR=/tmp/choko-ai-work python scripts/quant_ai/release_backtest.py --state /tmp/choko-ai-output
+```
+
+`release_backtest.py --prepared`는 작업 디렉터리에 원본 가격과 채택안 예측 파일이 준비된 경우 기존 예측으로 성적표를 계산합니다.
+
+## 보관 스냅샷 `ai-quant/data/ai_latest.json` (schema v0.2)
+
+`ai-quant/index.html`의 보관 데이터. 생성기는 **`scripts/quant_ai/predict_phase2.py`**
 (채택안 A · `--tag h20_A --horizon 20`)이고, 시세·규칙 상태판(`data/rules_state.json`)과
 **파일·경로·생성기가 완전히 분리**되어 있다. 둘 중 하나가 깨져도 다른 하나는 그대로 뜬다.
 
@@ -109,7 +132,7 @@
 `ai-quant/index.html` 의 미래형 HUD 터미널 화면. 이전 시안 HUD 화면(MUSE PR #49~#52)을 대체해 `main`에 반영된 버전이다.
 
 - **상단**: 규칙 5종 배지(누르면 하단 규칙 상태판에 룰 설명) · 텔레메트리(UNIVERSE/ENSEMBLE/FEATURES/WATCHLIST/CYCLE/STATUS) · 히어로는 1위 후보의 기대 초과(20D), 오른쪽은 `hit_rate_by_score_bucket.avg_excess_pct` 6점 곡선.
-- **성적표(NAV 재계산 중)**: #52 AIQ-NAV 1단계에 맞춰 누적수익률·MDD·샤프·PF·승률은 화면에 올리지 않고 `재계산 중`으로 둔다(스크립트 상단 `NAV_RECALC` 상수). 재계산이 확정되면 이 값을 `false` 로 바꾸면 같은 자리에 수치가 그대로 나타난다.
+- **성적표(NAV 재계산 중)**: #52 AIQ-NAV 1단계에 맞춰 누적수익률·MDD·샤프·PF·승률은 화면에 올리지 않고 `재계산 중`으로 둔다(스크립트 상단 `NAV_RECALC` 상수). 검사 기준을 통과한 `scorecard.json`을 불러오면 새 결과를 표시한다.
 - **NEURAL NETWORK · DATA FLOW**: 장식용 `<canvas>`(수치 없음). 30fps 제한, 화면 밖·탭 비활성·`prefers-reduced-motion` 에서 정지.
 - **후보 링 게이지**: `score / 1위 score` = **1위 대비 점수 지수(1위=100)**. 실제 점수(4자리)는 카드에 병기 — 종목별 상승 확률 아님.
 - **종목 상세 차트**: 검색기 `scripts/data.js` 에 수록된 종목만 그 종목 시세를 그린다. 미수록 종목(ALAB·HPE 등)은 **같은 기간 QQQ 벤치마크**를 그리고 `QQQ · 벤치마크 120봉 (종목 시세 미수록)` 라벨을 붙인다 — 종목 시세로 오해되지 않게.

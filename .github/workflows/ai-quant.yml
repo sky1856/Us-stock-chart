@@ -1,0 +1,154 @@
+name: ChoKo AI Quant
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/ai-quant.yml'
+      - 'ai-quant/**'
+      - 'scripts/quant_ai/**'
+      - 'scripts/engine.js'
+  schedule:
+    - cron: '25 23 * * 1-5'
+    - cron: '23 9 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'AI 퀀트 실행 항목'
+        type: choice
+        options: [daily, backtest]
+        default: daily
+
+permissions:
+  contents: read
+
+env:
+  CHOKO_AI_THREADS: '4'
+  OPENBLAS_NUM_THREADS: '4'
+  OMP_NUM_THREADS: '4'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /ai-quant/
+            /scripts/quant_ai/
+            /scripts/engine.js
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/quant_ai/requirements-live.txt
+      - run: python -m pip install -r scripts/quant_ai/requirements-live.txt
+      - run: |
+          python scripts/quant_ai/test_trade_eval_nav.py
+          python -m unittest discover -s scripts/quant_ai -p 'test_release.py' -v
+          node --check ai-quant/daily.js
+          node --check scripts/quant_ai/entry_signals.cjs
+
+  publish:
+    if: github.repository == 'sky1856/Us-stock-chart' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    concurrency:
+      group: ai-quant-data
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/quant_ai/
+            /scripts/engine.js
+      - name: 데이터 브랜치 준비
+        id: prepare
+        env:
+          ASKED_MODE: ${{ inputs.mode }}
+          CRON: ${{ github.event.schedule }}
+        run: |
+          set -euo pipefail
+          echo "AIQ_STATE=$RUNNER_TEMP/aiq-state" >> "$GITHUB_ENV"
+          echo "CHOKO_AI_DATA_DIR=$RUNNER_TEMP/aiq-work" >> "$GITHUB_ENV"
+          echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          mode="${ASKED_MODE:-daily}"
+          if [[ "$CRON" == '23 9 * * 0' ]]; then mode=backtest; fi
+          branch='refs/heads/ai-quant-data'
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            git fetch --depth=1 origin "$branch"
+            git worktree add --detach "$RUNNER_TEMP/aiq-state" FETCH_HEAD
+          else
+            rc=$?
+            if [[ "$rc" != 2 ]]; then exit "$rc"; fi
+            git worktree add --detach --no-checkout "$RUNNER_TEMP/aiq-state" HEAD
+            git -C "$RUNNER_TEMP/aiq-state" switch --orphan ai-quant-data
+          fi
+          git -C "$RUNNER_TEMP/aiq-state" sparse-checkout disable
+          if [[ "$mode" == backtest && -n "$CRON" && -s "$RUNNER_TEMP/aiq-state/scorecard.json" ]]; then
+            mode=skip
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        if: steps.prepare.outputs.mode != 'skip'
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: scripts/quant_ai/requirements-live.txt
+      - if: steps.prepare.outputs.mode != 'skip'
+        run: python -m pip install -r scripts/quant_ai/requirements-live.txt
+      - uses: actions/cache@v4
+        if: steps.prepare.outputs.mode == 'daily'
+        with:
+          path: ${{ runner.temp }}/aiq-models
+          key: aiq-a20-model-${{ runner.os }}-${{ steps.prepare.outputs.month }}-${{ hashFiles('scripts/quant_ai/*', 'scripts/quant_ai/data/universe.json', 'scripts/quant_ai/data/earnings.parquet') }}
+      - uses: actions/cache/restore@v4
+        if: steps.prepare.outputs.mode != 'skip'
+        with:
+          path: ${{ runner.temp }}/aiq-work/cache
+          key: aiq-chart-${{ steps.prepare.outputs.mode }}-${{ steps.prepare.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            aiq-chart-${{ steps.prepare.outputs.mode }}-${{ steps.prepare.outputs.date }}-
+      - name: 장마감 후보 갱신
+        if: steps.prepare.outputs.mode == 'daily'
+        run: python scripts/quant_ai/release_daily.py --state "$AIQ_STATE" --models "$RUNNER_TEMP/aiq-models"
+      - name: 과거 성적표 재계산
+        if: steps.prepare.outputs.mode == 'backtest'
+        run: python scripts/quant_ai/release_backtest.py --state "$AIQ_STATE"
+      - uses: actions/cache/save@v4
+        if: failure() && (steps.prepare.outputs.mode == 'daily' || steps.prepare.outputs.mode == 'backtest')
+        with:
+          path: ${{ runner.temp }}/aiq-work/cache
+          key: aiq-chart-${{ steps.prepare.outputs.mode }}-${{ steps.prepare.outputs.date }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: 결과 게시
+        if: steps.prepare.outputs.mode != 'skip'
+        env:
+          MODE: ${{ steps.prepare.outputs.mode }}
+        run: |
+          set -euo pipefail
+          cd "$AIQ_STATE"
+          if [[ "$MODE" == backtest && -e scorecard.json ]]; then
+            git add -- scorecard.json
+          elif [[ -e daily.json && -e history.json ]]; then
+            if [[ -n "$(git status --porcelain -- daily.json)" ]]; then
+              python - <<'PYTHON'
+          import json
+          from datetime import datetime, timezone
+          with open("daily.json", encoding="utf-8") as stream:
+              entry_open = datetime.fromisoformat(json.load(stream)["snapshot"]["entry_open_at"])
+          if datetime.now(timezone.utc) >= entry_open:
+              raise SystemExit("후보 게시 전에 다음 거래일 시가가 지났습니다.")
+          PYTHON
+            fi
+            git add -- daily.json history.json
+          fi
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m "AI 퀀트 ${MODE} 데이터 갱신"
+          git push origin HEAD:refs/heads/ai-quant-data

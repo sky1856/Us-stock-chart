@@ -925,8 +925,8 @@ body{background-color:#03070A;background-image:
         <span class="ttl-top"><i class="lp" aria-hidden="true"></i><b>J.A.R.V.I.S // QUANT</b></span>
         <span>ChoKo QUANT · AI Quant Terminal</span>
       </div>
-      <span class="status" title="화면은 매일 07:15 KST 규칙판 갱신 · AI 후보는 2026-12-11 종가 스냅샷입니다 — 실시간 시세가 아닙니다">
-        <span class="d" aria-hidden="true"></span>SNAPSHOT 12/11
+      <span class="status" title="미국 정규장 종가 기준 AI 후보">
+        <span class="d" aria-hidden="true"></span><span id="aiq-head-status" aria-live="polite">후보 확인 중</span>
       </span>
     </div>
     <div class="clockbox">
@@ -968,7 +968,7 @@ body{background-color:#03070A;background-image:
 <div class="wrap">
 
 
-<section class="jpanel scan-panel" aria-label="AI 퀀트 분석 상태"><div class="scan-title">AI 퀀트 분석 — 스캔중</div><div class="scan-live"><i></i>LIVE</div><div class="scan-sub">선택 후보 <b id="scan-ticker">—</b> · 기대 초과 20D <b id="scan-signal">—</b></div></section>
+<section class="jpanel scan-panel" aria-label="AI 퀀트 분석 상태"><div class="scan-title">AI 퀀트 분석</div><div class="scan-live"><i aria-hidden="true"></i><span id="aiq-scan-status">갱신 확인</span></div><div class="scan-sub">선택 후보 <b id="scan-ticker">—</b> · 기대 초과 20D <b id="scan-signal">—</b></div></section>
   <!-- ══ JARVIS TERMINAL HERO ═══════════════════════════════════════ -->
   <section class="panel hero" aria-label="자비스 터미널 — 선택 후보와 앙상블 코어">
     <div class="hero-top">
@@ -1012,7 +1012,18 @@ body{background-color:#03070A;background-image:
       <div class="list-foot">
         <span>AI 점수 절대값은 <b>보정 전 순위용</b> — 순위 비교에만 쓰세요. · <b id="list-hit-note" title="동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)">구간 적중률 = 동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)</b></span>
         <span class="right tag" id="list-asof">기준일 —</span>
+        <span class="tag" id="list-freshness" aria-live="polite">후보 확인 중</span>
       </div>
+      <details class="candidate-review">
+        <summary>장마감 예측 이력</summary>
+        <p>다음 거래일 시가 진입 · 20거래일 뒤 시가 청산 · 동일 기간 SPY 비교</p>
+        <div id="forward-summary">예측 이력 확인 중</div>
+      </details>
+      <details class="candidate-review">
+        <summary>순자산 백테스트 성적표</summary>
+        <p>현금과 보유 수량 기준 · SPY 및 QQQ에 같은 거래비용 적용 · 현재 지수 구성종목 기준</p>
+        <div id="nav-summary">성적표 재계산 중</div>
+      </details>
     </section>
 
     <section class="jpanel radar-panel" aria-label="레이더 타겟 스캔"><div class="jhead">레이더 · 타겟 스캔</div><canvas id="radar-canvas" aria-hidden="true"></canvas><div class="jcap">후보 위치 = 순위 · 반경 = 기대 초과</div></section>
@@ -1201,6 +1212,7 @@ body{background-color:#03070A;background-image:
 })();
 </script>
 
+<script src="daily.js"></script>
 <script>
 /* AI 실데이터 연동 — data/ai_latest.json (채택안 A · 20거래일 스냅샷)
    · 파일을 못 읽거나 값이 없으면 숫자를 지어내지 않고 — 로 남긴다(규칙 상태판과 파일·경로 분리).
@@ -1210,8 +1222,7 @@ body{background-color:#03070A;background-image:
   var $ = function (id) { return document.getElementById(id); };
   var DATA = null, cur = null, loading = false, waiting = [], chartFail = false;
   var perfPts = null, perfAnimated = false;
-  /* 2026-12-13 #52 AIQ-NAV 1단계 — 성적표(누적·MDD·샤프·PF·승률)는 NAV 재계산 전 화면에 올리지 않는다.
-     재계산이 끝나 검증이 확정되면 이 값을 false 로 바꾸면 아래 수치가 그대로 다시 나타난다. */
+  /* NAV 성적표는 새 재계산 파일을 검증한 뒤 표시한다. */
   var NAV_RECALC = true;
 
   function isNum(v) { return typeof v === 'number' && isFinite(v); }
@@ -1486,6 +1497,12 @@ body{background-color:#03070A;background-image:
     $('pf-last').innerHTML = '<span class="d"></span>최상위 구간 ' + signed(pts[pts.length - 1].v, 2);
   }
 
+  function candidateBadges(pick, snapshot) {
+    return window.AIQDaily.badges(pick, snapshot).map(function (badge) {
+      return '<i class="candidate-chip" data-kind="' + esc(badge[1]) + '">' + esc(badge[0]) + '</i>';
+    }).join('');
+  }
+
   /* ── 후보 리스트 ────────────────────────────────────────────────── */
   function fillList(d) {
     var box = $('pick-body'); if (!box) return;
@@ -1500,7 +1517,8 @@ body{background-color:#03070A;background-image:
       el.setAttribute('data-ticker', p.ticker || '');
       el.setAttribute('aria-pressed', 'false');
       el.innerHTML = '<span class="rk">' + String(p.rank || i + 1).replace(/^(\d)$/, '0$1') + '</span>'
-        + '<span class="id"><b>' + esc(p.ticker || '—') + '</b><span>' + esc(p.name || '') + '</span></span>'
+        + '<span class="id"><b>' + esc(p.ticker || '—') + '</b><span>' + esc(p.name || '') + '</span>'
+        + '<span class="candidate-chips">' + candidateBadges(p, d) + '</span></span>'
         + '<span class="sc"><b>' + signed(p.expected_20d_excess_pct, 2) + '</b><span>' + num(p.score, 4) + '</span></span>'
         + '<span class="ringw"><svg viewBox="0 0 60 60" aria-hidden="true">'
         + '<circle class="rg-track" cx="30" cy="30" r="26"></circle>'
@@ -1884,10 +1902,33 @@ body{background-color:#03070A;background-image:
   });
 
   /* ── 로드 ───────────────────────────────────────────────────────── */
-  fetch('data/ai_latest.json', { cache: 'no-store' })
-    .then(function (res) { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-    .then(function (d) {
+  function markFreshness(d) {
+    var status = window.AIQDaily.freshness(d);
+    var text = {fresh:'장마감 갱신', delayed:'갱신 지연', missing:'후보 확인 불가'}[status];
+    ['list-freshness', 'aiq-head-status', 'aiq-scan-status'].forEach(function (id) { set(id, text); });
+    document.documentElement.setAttribute('data-aiq', status);
+  }
+
+  window.AIQDaily.load().then(async function (results) {
+      var daily = results[0], scorecard = results[1];
+      window.AIQDaily.renderTracking(daily && daily.tracking);
+      window.AIQDaily.renderScorecard(scorecard);
+      var d = daily && daily.snapshot;
+      if (!d) {
+        var res = await fetch('data/ai_latest.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        d = await res.json();
+      }
       if (!d || !Array.isArray(d.picks)) throw new Error('picks missing');
+      if (scorecard) {
+        NAV_RECALC = false;
+        d.validation = Object.fromEntries(Object.entries(scorecard.windows).map(function (pair) {
+          var windowScore = pair[1], strategy = windowScore.portfolios.strategy;
+          return [pair[0], { port: Object.assign({}, strategy, { total: 1 + strategy.total }),
+            trade: { n: windowScore.trades.count, hit: windowScore.trades.hit,
+              excess_mean: windowScore.trades.excess_mean, profit_factor: windowScore.trades.profit_factor_excess } }];
+        }));
+      }
       DATA = d;
       window.AIQ_DATA = d;
       try { document.dispatchEvent(new CustomEvent('aiq:fill', { detail: d })); } catch (e) { }
@@ -1897,14 +1938,15 @@ body{background-color:#03070A;background-image:
       drawRadar(d.market || {});
       set('foot-tag', 'AI 후보 기준일 ' + (d.as_of || '—'));
       set('foot-gen', stamp(d.generated_at));
-      document.documentElement.setAttribute('data-aiq', 'live');
+      markFreshness(d);
+      setInterval(function () { markFreshness(d); }, 60000);
       if (window.innerWidth >= 900) {
         setTimeout(function () { if (cur) loadMarket(function () { drawChart(cur, true); }); }, 1200);
       }
     })
     .catch(function () {
-      document.documentElement.setAttribute('data-aiq', 'fallback');
-      set('list-hit-note', 'AI 후보 데이터(ai_latest.json)를 읽지 못했습니다 — 숫자를 채우지 않고 — 로 표시합니다.');
+      markFreshness(null);
+      set('list-hit-note', 'AI 후보 파일을 읽을 수 없습니다.');
       set('foot-tag', 'AI 후보 데이터 없음');
     });
 })();
@@ -3128,7 +3170,7 @@ body{background-color:#03070A;background-image:
     var pending=window.__coreLinkPending;
     window.__updateCoreLink(pending.ticker,pending.sig,pending.expo);
   }
-  fetch('data/ai_latest.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json();}).then(function(d){
+  function applyCoreData(d) {
     var picks=Array.isArray(d.picks)?d.picks:[], p1=picks[0]||{}, m=d.market||{};
     coreExpo=numOrNaN(m.ai_recommended_exposure);
     if(coreState){ renderCoreLink(coreState.ticker,coreState.sig,coreExpo); return; }
@@ -3136,10 +3178,9 @@ body{background-color:#03070A;background-image:
     window.__arcSignal={power:isFinite(sig)?Math.min(1,Math.abs(sig)/10):.4,negative:isFinite(sig)&&sig<0};
     coreState={ticker:p1.ticker,sig:sig};
     renderCoreLink(p1.ticker,sig,coreExpo);
-  }).catch(function(){
-    if(coreState){ renderCoreLink(coreState.ticker,coreState.sig,coreExpo); return; }
-    window.__arcSignal={power:.4,negative:false};renderCoreLink(null,NaN,NaN);
-  });
+  }
+  if(window.AIQ_DATA) applyCoreData(window.AIQ_DATA);
+  document.addEventListener('aiq:fill', function(event){ applyCoreData(event.detail); });
 })();
 </script>
 
@@ -3168,6 +3209,19 @@ body{background:#02060A!important;background-image:radial-gradient(1px 1px at 12
 .top{background:rgba(3,10,16,.96)!important;border-bottom:1px solid rgba(70,211,239,.5)}
 @media(max-width:640px){.duo{grid-template-columns:1fr}.neural-grid{grid-template-columns:1fr}.hero-stage{min-height:380px}.scan-title{font-size:17px}}
 @media(prefers-reduced-motion:reduce){.scan-live i{animation:none}}
+
+/* 후보별 참고 신호와 접이식 성과 기록 */
+.cand .id .candidate-chips{display:flex;flex-wrap:wrap;gap:3px;white-space:normal;overflow:visible;margin-top:2px}
+.cand .id .candidate-chips:empty{display:none}
+.candidate-chip{font-size:9px;line-height:1.35;font-weight:500;font-style:normal;border:1px solid rgba(94,234,255,.22);color:#B8DDE6;border-radius:3px;padding:1px 4px}
+.candidate-chip[data-kind="warn"]{color:#F4CD9B;border-color:rgba(244,205,155,.35)}
+html[data-aiq="delayed"] #list-freshness,html[data-aiq="delayed"] #aiq-scan-status{color:#F4CD9B}
+html[data-aiq="missing"] #list-freshness,html[data-aiq="missing"] #aiq-scan-status{color:#E7AFB9}
+.candidate-review{padding:8px 14px 10px;border-top:1px solid var(--line3);font-size:12px;color:#BAD5DE}
+.candidate-review summary{cursor:pointer;font-weight:650;color:#D9F6FC}
+.candidate-review p{font-size:11px;margin:7px 0;color:#ACC7D1}
+.candidate-review table{border-collapse:collapse;width:100%;table-layout:fixed;font-size:11px;line-height:1.35;margin:6px 0}
+.candidate-review th,.candidate-review td{padding:5px 2px;border-bottom:1px solid var(--line3);text-align:center;overflow-wrap:anywhere}
 </style>
 <script id="jarvis-full-redesign-js">
 (function(){
