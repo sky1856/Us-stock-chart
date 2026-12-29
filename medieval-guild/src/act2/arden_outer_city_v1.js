@@ -53,6 +53,17 @@
      ② 내성 본관(천수각) 정문 — 정면 벽(z=-32) 중앙 바닥에 백회암 아치 문틀(4.9×6.3m · 열폭 3.3m · 스프링 3.7m) + 다크 오크 양여닫이 아치 문짝(tympanum 포함) + 금빛 문장·징·문고리
         + 석재 계단 2단 + 양옆 벽부 등롱 2기(호박빛 글로우·바닥 빛풀) · 본관 기단(z=-31.55)에 밀착 정렬 · 통행 충돌 박스 + POI 'keepDoor'(왕성 알현실 · 준비 중)
 
+   3.4.0단계 성벽 순찰로(allure) 석재 계단 4곳 + 왕도 대문 포탈 (사용자 지시 "내성 외성 위로 올라가는 계단 누락" · "성짓는거 공부했는데 구조안맞게" · 3.3.1 → 3.4.0)
+     ① 중세 성곽도시(카르카손·로텐부르크) 구조대로 — 성벽 상단은 순찰로(상단 통로면)이고, 거기 오르는 석재 계단은 성벽 '안쪽 면'에 붙여 세운다.
+        · 외성벽(높이 9.8m · r 68) 계단 2곳: 남문 진입 뒤 츠빙거 좌·우 — outer_east(28.6°→45.4°) · outer_west(331.4°→314.6°) · 36단 · 27.0° 경사 · 폭 2.2m
+        · 내성벽(높이 14.5m · r 50) 계단 2곳: 서쪽 빈 통로(west lane) 끝 inner_west(279.4°→261.0°) · 남문 대가로 동측 골목 inner_se(20.6°→39.3°) · 40단 · 43.2° 경사
+        · 계단 = 땅에 0.45m 묻은 속 찬 석재 디딤판(공중 부양 0) + 안쪽 계단식 석재 난간(파라펫 0.9m·코핑) + 기초 옹벽(받침 기단) + 밑·꼭대기 새기둥 · 백회암 trim/base 재질(새 머티리얼 0 · 드로우콜 +0)
+        · 둔턱·부르가주 집·성당·탑·텐트·화로·가로수와 겹침 0 (계단 발판 둘레 전수 실측 — stats.stage34.wallStairs.minClearanceM)
+     ② 성벽 위 실제 도보 이동 — groundHeight() 높이장에 계단 램프 4곳과 성벽 상단 순찰로 띠(외성 r 66.6~68.8 · 내성 r 48.4~51.0 · 총안 안쪽까지)를 넣고,
+        blocked(x,z,y) 가 y(발높이)에 따라 — 지상에서는 벽체 고체(기존 그대로), 상단에서는 순찰로 보행 띠만 허용(안쪽 낙하·바깥 총안 추락 차단, 성문 탑·성탑 충돌원은 그대로 충돌), 계단 발판 위에서만 오르내림 허용 — 으로 동작
+        · 높이장 단차(>1.05m) 차단으로 계단 측면·벽면·순찰로 밖으로는 못 넘어간다 · 안쪽 환상 초록 덤불 2그루(26°·37°, inner_se 계단 자리)만 152.5°·202.5° 빈 자리로 이동(개수·반경 유지)
+     ③ 내성 본관 왕도 대문(keepDoor) — [E] 확인 대사 뒤 한 번 더 [E]로 포탈 이동. act2_throne_room.html 이 아직 없으면(HEAD 404) 안내 문구만 남기고 이동하지 않는다
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -73,7 +84,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.3.1';
+export const MODULE_VERSION = '3.4.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -196,10 +207,85 @@ function stairHeight(x, z) {
   const t = clamp01((z + 10.4) / (-19.8 + 10.4));
   return G + (CIT_TOP - G) * t;
 }
-/** 플레이어 지면 높이 (도개교 · 계단 포함) */
+/* ═════════════════════════════════════════════════════════════════════════════
+   1-b. 3.4.0 — 성벽 순찰로(allure) 계단 4곳 기준표 (높이장 · 충돌 · 지오메트리 · QA 공용)
+   · 중세 성곽도시(카르카손·로텐부르크): 성벽 상단은 순찰로(상단 통로면)이고, 거기 오르는 석재 계단은 성벽 '안쪽 면'에 붙인다.
+   · 각도는 x = sinθ·r, z = cosθ·r (0° = 남 · 90° = 동 · 180° = 북 · 270° = 서).
+   ═════════════════════════════════════════════════════════════════════════════ */
+const DEG = Math.PI / 180;
+function wrapAngle(a) { a = (a + Math.PI) % (Math.PI * 2); if (a < 0) a += Math.PI * 2; return a - Math.PI; }
+const WALL_WALK = Object.freeze({
+  outer: Object.freeze({
+    key: 'outer', R: R_OUT, T: T_OUT, rIn: R_OUT - T_OUT / 2, rOut: R_OUT + T_OUT / 2,        // 66.6 … 69.4
+    topY: G + H_OUT, crenelIn: R_OUT + T_OUT / 2 - 0.32 - 0.55 / 2,                           // 10.25 · 총안 안쪽 면 68.805 (통로 폭 2.205m)
+    gateZones: Object.freeze([Object.freeze([0, 6.0 * DEG]), Object.freeze([Math.PI / 2, 6.0 * DEG])]),   // 문루 패널(±5.06°·±4.63°) + 여유
+    innerPad: 0.25, edgePad: 0.42                                                             // 보행 중심 띠 r ∈ [rIn+0.25, crenelIn−0.42]
+  }),
+  inner: Object.freeze({
+    key: 'inner', R: R_IN, T: T_IN, rIn: R_IN - T_IN / 2, rOut: R_IN + T_IN / 2,              // 48.4 … 51.6
+    topY: G + H_IN, crenelIn: R_IN + T_IN / 2 - 0.32 - 0.55 / 2,                              // 14.95 · 총안 안쪽 면 51.005 (통로 폭 2.605m)
+    gateZones: Object.freeze([Object.freeze([0, 8.5 * DEG]), Object.freeze([Math.PI / 2, 8.0 * DEG])]),   // 문루 패널(±7.82°·±6.89°) + 여유
+    innerPad: 0.25, edgePad: 0.42
+  })
+});
+/* 계단 4곳 — thBottom(지면 0.45) → thTop(성벽 상단 순찰로 높이) · 폭 2.2m(성벽 안쪽 면에 밀착)
+   bay= 양옆 성탑·성문 탑 충돌원과의 여유는 stats.stage34.wallStairs 로 실측(최소 0.68m) */
+const WALL_STAIRS = Object.freeze([
+  Object.freeze({ id: 'outer_east', wall: 'outer', thBottom: 28.6 * DEG,  thTop: 45.4 * DEG,  width: 2.2, steps: 36, bay: '남문 진입 뒤 우측(동) 츠빙거 · 외성벽 안쪽 면' }),
+  Object.freeze({ id: 'outer_west', wall: 'outer', thBottom: 331.4 * DEG, thTop: 314.6 * DEG, width: 2.2, steps: 36, bay: '남문 진입 뒤 좌측(서) 츠빙거 · 외성벽 안쪽 면' }),
+  Object.freeze({ id: 'inner_west', wall: 'inner', thBottom: 279.4 * DEG, thTop: 261.0 * DEG, width: 2.2, steps: 40, bay: '서쪽 빈 통로(west lane) 끝 · 내성벽 안쪽 면' }),
+  Object.freeze({ id: 'inner_se',   wall: 'inner', thBottom: 20.6 * DEG,  thTop: 39.3 * DEG,  width: 2.2, steps: 40, bay: '남문 대가로 동측 성벽 골목 · 내성벽 안쪽 면' })
+]);
+const STAIR_JOIN = 0.45;   // 계단 꼭대기와 순찰로가 겹치는 접합 깊이 (보행 중심 띠가 rIn+0.45 까지 이어짐)
+function inGateZone(w, th) {
+  for (let i = 0; i < w.gateZones.length; i++) if (Math.abs(wrapAngle(th - w.gateZones[i][0])) <= w.gateZones[i][1]) return true;
+  return false;
+}
+/** 성벽 계단 발판 위(벽체 띠 안쪽 폭) + 꼭대기 접합부 — r ∈ [rIn − width − 0.05, rIn] 은 계단 구간 전체, 벽체 두께 위로의 접합(rIn…rIn+STAIR_JOIN)은 꼭대기 3% 구간만 */
+function onWallStair(w, x, z, r) {
+  if (r < w.rIn - 4.0 || r > w.rIn + STAIR_JOIN) return false;
+  const th = Math.atan2(x, z);
+  for (let i = 0; i < WALL_STAIRS.length; i++) {
+    const s = WALL_STAIRS[i]; if (WALL_WALK[s.wall] !== w) continue;
+    if (r < w.rIn - s.width - 0.05) continue;
+    const t = wrapAngle(th - s.thBottom) / wrapAngle(s.thTop - s.thBottom);
+    if (t < 0 || t > 1) continue;
+    if (r > w.rIn && t < 0.97) continue;      // 계단 입구 쪽 벽체 두께 위 공간(허공)으로는 못 건넌다
+    return true;
+  }
+  return false;
+}
+/** (x,z)가 성벽 계단 램프(발판) 위 → { s, t } 또는 null. r ∈ [rIn − width, rIn] */
+function stairSample(x, z) {
+  const r = Math.hypot(x, z);
+  for (let i = 0; i < WALL_STAIRS.length; i++) {
+    const s = WALL_STAIRS[i], w = WALL_WALK[s.wall];
+    if (r < w.rIn - s.width || r > w.rIn) continue;
+    const t = wrapAngle(Math.atan2(x, z) - s.thBottom) / wrapAngle(s.thTop - s.thBottom);
+    if (t < 0 || t > 1) continue;
+    return { s, t };
+  }
+  return null;
+}
+/** 성벽 상단 순찰로(상단 통로면) 위 → topY 또는 null (성문 문루 구간 제외 · 총안 안쪽까지) */
+function wallWalkSample(x, z) {
+  const r = Math.hypot(x, z);
+  for (const key of ['outer', 'inner']) {
+    const w = WALL_WALK[key];
+    if (r < w.rIn || r > w.crenelIn) continue;
+    if (inGateZone(w, Math.atan2(x, z))) continue;
+    return w.topY;
+  }
+  return null;
+}
+/** 플레이어 지면 높이 (도개교 · 내성 계단 · 성벽 순찰로 계단·상단 통로 포함) */
 function groundHeight(x, z) {
   if (Math.abs(x) <= 3.2 && z > 72.4 && z < 85.6) return 0.68;      // 남쪽 도개교
   if (Math.abs(z) <= 2.8 && x > 72.4 && x < 85.6) return 0.68;      // 동쪽 도개교
+  const ws = stairSample(x, z);                                     // 3.4.0: 성벽 순찰로 계단 램프
+  if (ws) { const w = WALL_WALK[ws.s.wall]; return G + (w.topY - G) * ws.t; }
+  const ww = wallWalkSample(x, z);                                  // 3.4.0: 성벽 상단 순찰로
+  if (ww !== null) return ww;
   const sh = stairHeight(x, z);
   if (sh !== null) return sh;
   return terrainHeight(x, z);
@@ -1310,6 +1396,58 @@ function buildFortifications(B, circles, boxColliders, glowSpots, out) {
 
   // ⑦ 츠빙거 회랑 — 잔디 완충 회랑 (내성벽~외성벽 사이 · 가운데 순찰 포석로는 buildZwingerDetail 이 담당)
   B.push('grassPatch', ringWallG(iOut + 0.1, oIn - 0.1, G + 0.005, G + 0.05, 0.02, Math.PI * 2 - 0.02, 60));
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   7-b0. 3.4.0 — 성벽 순찰로(allure) 석재 계단 4곳 (백회암 · 지면에 묻은 속 찬 디딤판 + 안쪽 난간 + 기초 옹벽 + 새기둥)
+   · 위치·치수는 WALL_STAIRS/WALL_WALK 한 표만 읽는다 (groundHeight·blocked 와 같은 기준)
+   · 새 머티리얼 0 · 드로우콜 0 (기존 trim/base 배치에 병합) · 계단당 36~40단
+   ═════════════════════════════════════════════════════════════════════════════ */
+function buildWallWalkStairs(B, out) {
+  const SINK = 0.45;                       // 계단 속을 땅에 0.45m 묻어 공중 부양 0
+  const PAR_T = 0.36, PAR_H = 0.90, COP_W = 0.46, COP_T = 0.14;
+  const list = [];
+  for (const s of WALL_STAIRS) {
+    const w = WALL_WALK[s.wall];
+    const W = s.width, rIn = w.rIn, rC = rIn - W / 2, rPara = rIn - W + 0.18;
+    const baseY = G, topY = w.topY, rise = (topY - baseY) / s.steps;
+    const dth = wrapAngle(s.thTop - s.thBottom);
+    const tread = Math.abs(dth) * rC / s.steps;
+    const ryOf = (th) => th - Math.PI / 2;    // 박스 로컬 X = 방사 방향(폭 W) · 로컬 Z = 접선 방향(디딤면)
+    for (let i = 0; i < s.steps; i++) {
+      const th = s.thBottom + dth * (i + 0.5) / s.steps;
+      const sn = Math.sin(th), cs = Math.cos(th);
+      const yTop = baseY + (i + 1) * rise;
+      // ① 디딤판 — 지면 아래까지 속 찬 석재 블록
+      const hStep = yTop - (baseY - SINK);
+      B.add('trim', boxG(W, hStep, tread + 0.035), sn * rC, baseY - SINK + hStep / 2, cs * rC, 0, ryOf(th), 0);
+      // ② 안쪽 난간(계단식 석재 파라펫 + 코핑) — 발판 위 0.9m
+      const hPar = (yTop + PAR_H) - (baseY - SINK);
+      B.add('trim', boxG(PAR_T, hPar, tread + 0.035), sn * rPara, baseY - SINK + hPar / 2, cs * rPara, 0, ryOf(th), 0);
+      B.add('trim', boxG(COP_W, COP_T, tread + 0.05), sn * rPara, yTop + PAR_H + COP_T / 2, cs * rPara, 0, ryOf(th), 0);
+      // ③ 기초 옹벽(받침 기단) — 안쪽으로 0.12m 내민 base 1단, 지면에 0.1m 드러남
+      B.add('base', boxG(W + 0.12, 0.55, tread + 0.035), sn * (rC - 0.06), baseY - SINK + 0.275, cs * (rC - 0.06), 0, ryOf(th), 0);
+    }
+    // ④ 밑·꼭대기 새기둥 (0.6m 방형 · 난간보다 추 0.25m)
+    {
+      const thB = s.thBottom, thT = s.thTop;
+      B.add('base', boxG(0.6, 1.4, 0.6), Math.sin(thB) * rPara, baseY - SINK + 0.7, Math.cos(thB) * rPara, 0, ryOf(thB), 0);
+      B.add('trim', boxG(0.72, 0.16, 0.72), Math.sin(thB) * rPara, baseY - SINK + 1.48, Math.cos(thB) * rPara, 0, ryOf(thB), 0);
+      B.add('base', boxG(0.6, 1.5, 0.6), Math.sin(thT) * rPara, topY - SINK + 0.75, Math.cos(thT) * rPara, 0, ryOf(thT), 0);
+      B.add('trim', boxG(0.72, 0.16, 0.72), Math.sin(thT) * rPara, topY - SINK + 1.58, Math.cos(thT) * rPara, 0, ryOf(thT), 0);
+    }
+    list.push({
+      id: s.id, wall: s.wall, bay: s.bay, width: W, steps: s.steps,
+      thBottomDeg: +(s.thBottom / DEG).toFixed(2), thTopDeg: +(s.thTop / DEG).toFixed(2),
+      rIn: +rIn.toFixed(2), innerEdgeR: +(rIn - W).toFixed(2), rOuterEdge: rIn, rCenter: +rC.toFixed(2),
+      baseY: +baseY.toFixed(2), topY: +topY.toFixed(2), runM: +(Math.abs(dth) * rC).toFixed(2),
+      slopeDeg: +(Math.atan2(topY - baseY, Math.abs(dth) * rC) * 180 / Math.PI).toFixed(2),
+      riseM: +rise.toFixed(3), treadM: +tread.toFixed(3),
+      bottom: { x: +(Math.sin(s.thBottom) * rC).toFixed(2), z: +(Math.cos(s.thBottom) * rC).toFixed(2) },
+      top: { x: +(Math.sin(s.thTop) * rC).toFixed(2), z: +(Math.cos(s.thTop) * rC).toFixed(2) }
+    });
+  }
+  out.wallStairs = list;
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -2506,7 +2644,8 @@ function buildTrees(group, out, boxColliders, circles) {
   // 2단계: 관목 덤불(환상 도로 물길가 · 중정 · 화분) — 같은 잎 재질 InstancedMesh 1콜
   const bushList = [];
   for (const b of (out.bushes || [])) bushList.push(b);
-  for (const [deg, rr, sc] of [[26, 47.1, 0.6], [37, 46.9, 0.5], [52, 47.2, 0.64], [63, 47.0, 0.52], [118, 47.1, 0.58], [133, 46.9, 0.5], [145, 47.2, 0.62], [160, 47.0, 0.54], [197, 47.1, 0.58], [207, 47.0, 0.5], [222, 47.2, 0.64], [232, 46.9, 0.52], [309, 47.1, 0.58], [320, 47.0, 0.52], [333, 47.2, 0.62], [342, 46.9, 0.54]]) {
+  // 3.4.0: 안쪽 덤불 2그루(26°·37°)는 inner_se 성벽 계단 자리와 겹쳐 152.5°·202.5° 빈 자리로 이동(나머지 14그루·개수 유지)
+  for (const [deg, rr, sc] of [[152.5, 47.0, 0.6], [202.5, 47.0, 0.5], [52, 47.2, 0.64], [63, 47.0, 0.52], [118, 47.1, 0.58], [133, 46.9, 0.5], [145, 47.2, 0.62], [160, 47.0, 0.54], [197, 47.1, 0.58], [207, 47.0, 0.5], [222, 47.2, 0.64], [232, 46.9, 0.52], [309, 47.1, 0.58], [320, 47.0, 0.52], [333, 47.2, 0.62], [342, 46.9, 0.54]]) {
     const a = deg * Math.PI / 180; bushList.push([Math.cos(a) * rr, G + 0.05, Math.sin(a) * rr, sc]);
   }
   for (const c of D.innerCourtyards) bushList.push([c.pos[0] + 1.9, G + 0.05, c.pos[1] - 1.6, 0.5], [c.pos[0] - 1.8, G + 0.05, c.pos[1] - 1.7, 0.44]);
@@ -3090,6 +3229,7 @@ export function createArdenOuterCity(opts = {}) {
   out.lanterns = lanterns.length;
 
   buildFortifications(B, circles, boxColliders, glowSpots, out);
+  buildWallWalkStairs(B, out);   // 3.4.0: 성벽 순찰로 석재 계단 4곳 (외성 2 · 내성 2)
   buildCitadel(B, circles, boxColliders, out, glowSpots, poolSpots);
   buildCathedral(B, boxColliders);
   buildGuildhall(B, boxColliders);
@@ -3242,7 +3382,8 @@ export function createArdenOuterCity(opts = {}) {
 
   /* ⑥ 충돌 판정 · 지면 */
   const CIT_RING = CIT.wallRadiusM, CIT_TH = CIT.wallThicknessM;
-  function blocked(x, z) {
+  const STAIR_STEP_MAX = 1.05;   // 3.4.0: 한 프레임에 넘을 수 있는 높이장 단차 상한(m) — 계단 램프(프레임당 ≤0.2m)는 통과, 벽면·계단 측면·낙하·둔턱 절벽은 차단
+  function blocked(x, z, y) {
     const PR = 0.42;
     const r = Math.hypot(x, z);
     if (r > WORLD_R) return true;
@@ -3250,11 +3391,28 @@ export function createArdenOuterCity(opts = {}) {
       const south = Math.abs(x) <= 2.7 && z > 0, east = Math.abs(z) <= 2.35 && x > 0;
       if (!south && !east) return true;
     }
-    for (const [R, T, hwS, hwE] of [[R_OUT, T_OUT, 2.5, 2.1], [R_IN, T_IN, 2.5, 2.1]]) {
-      if (Math.abs(r - R) < T / 2 + 0.55) {
-        const south = Math.abs(x) <= hwS && z > 0, east = Math.abs(z) <= hwE && x > 0;
-        if (!south && !east) return true;
+    /* 3.4.0: 성벽 고리 — y(발높이)에 따라 다르게 동작한다
+       · 지상(y 생략 또는 성벽 상단보다 낮음): 벽체 그대로 고체(기존 동작과 같다)
+       · 성벽 상단 높이(y ≥ topY − 1.2): 순찰로 보행 띠[rIn+innerPad … crenelIn−edgePad] 안·성문 문루 밖만 허용 — 안쪽 낙하·바깥 총안 추락 차단
+       · 계단 꼭대기 접합부(onWallStair)는 상단 높이에서도 이어진다. 지상에서 계단 발판 위로 오르는 동안에는 계단 폭 만큼 벽체 띠 안쪽을 허용 */
+    const feetY = (typeof y === 'number' && isFinite(y)) ? y : null;
+    for (const key of ['outer', 'inner']) {
+      const w = WALL_WALK[key];
+      if (Math.abs(r - w.R) < w.T / 2 + 0.55) {
+        const south = Math.abs(x) <= 2.5 && z > 0, east = Math.abs(z) <= 2.1 && x > 0;
+        if (!south && !east) {
+          const th = Math.atan2(x, z);
+          const onTop = feetY !== null && feetY >= w.topY - 1.2;
+          const walkBand = onTop && r >= w.rIn + w.innerPad && r <= w.crenelIn - w.edgePad && !inGateZone(w, th);
+          const stairEdge = onWallStair(w, x, z, r);
+          if (!walkBand && !stairEdge) return true;
+        }
       }
+    }
+    /* 3.4.0: 높이장 단차 — 계단·성벽·둔턱처럼 지면 높이가 갑자기 바뀌는 곳(벽면·계단 측면·순찰로 밖 낙하)은 못 넘는다 */
+    if (feetY !== null) {
+      const gy = groundHeight(x, z);
+      if (Math.abs(gy - feetY) > STAIR_STEP_MAX) return true;
     }
     // 바비칸 문루 벽 + 옆 방벽
     const bz = D.moat.barbican.pos[1];
@@ -3309,7 +3467,8 @@ export function createArdenOuterCity(opts = {}) {
     { id: 'citadel', name: '내성 성채 문', x: 0.0, z: -16.6, r: 3.2,
       text: '절벽 위 내성 성채의 문. 석조 계단을 오르면 왕실 천수각이 눈앞에 선다.' },
     { id: 'keepDoor', name: '왕성 알현실 문', x: 0.0, z: -29.4, r: 3.0,
-      text: '「왕성 알현실 · 준비 중」\n금빛 왕관 문장이 새겨진 겹호두나무 대문은 굳게 닫혀 있다. 공주님을 알현하는 의식은 아직 준비 중이다.' },
+      text: '「왕성 알현실 · 준비 중」\n금빛 왕관 문장이 새겨진 겹호두나무 대문이 무거운 소리를 내며 열린다. 공주님을 알현하는 의식은 아직 준비 중이지만, 먼저 알현실 안으로 들어가 볼 수 있다.\n— 한 번 더 [E]를 누르면 알현실로 이동한다.',
+      portal: 'act2_throne_room.html', portalLabel: '왕성 알현실로 들어가기' },   // 3.4.0: 왕도 대문 포탈 — 확인 대사 뒤 재입력으로 이동
     { id: 'windmill', name: '풍차 언덕', x: -88.4, z: 59.2, r: 4.2,
       text: '바람을 받은 풍차 두 기가 밀가루를 빻는다. 밀밭 너머로 성벽이 병풍처럼 둘러 있다.' },
     { id: 'dock', name: '강변 부두', x: 98.4, z: -1.2, r: 3.8,
@@ -3435,6 +3594,40 @@ export function createArdenOuterCity(opts = {}) {
     }
     return { checked, overlapCount: overlap, minClearance: +minC.toFixed(2), worst };
   }
+  /* 3.4.0: 성벽 계단 발판 돌레 전수 실측 — 충돌원·박스·OBB·집 처마까지의 최소 여유(m) + 순찰로 걸을 수 있는 호 구간 */
+  function stairClearance(st) {
+    const thB = st.thBottomDeg * DEG, dth = wrapAngle(st.thTopDeg * DEG - thB);
+    let best = 1e9, who = null, n = 0;
+    for (let i = 0; i <= 120; i++) {
+      const th = thB + dth * i / 120;
+      for (const rr of [st.innerEdgeR, (st.innerEdgeR + st.rIn) / 2, st.rIn]) {
+        const x = Math.sin(th) * rr, z = Math.cos(th) * rr; n += 1;
+        for (const c of circles) { const g = Math.hypot(x - c.x, z - c.z) - c.r; if (g < best) { best = g; who = { kind: 'collider', x: +c.x.toFixed(2), z: +c.z.toFixed(2), r: +c.r.toFixed(2) }; } }
+        for (const b of boxColliders) { const ex = Math.max(b.x1 - x, 0, x - b.x2), ez = Math.max(b.z1 - z, 0, z - b.z2); let g = Math.hypot(ex, ez); if (g === 0) g = -Math.min(x - b.x1, b.x2 - x, z - b.z1, b.z2 - z); if (g < best) { best = g; who = { kind: 'box' }; } }
+        for (const o of obbs) { const dx = x - o.x, dz = z - o.z, tz = dx * o.ca + dz * o.sa, tx = dx * o.sa - dz * o.ca; const ex = Math.max(Math.abs(tx) - o.hw, 0), ez = Math.max(-o.hd - tz, 0, tz - (o.hd + o.front)); let g = Math.hypot(ex, ez); if (g === 0) g = -Math.min(o.hw - Math.abs(tx), tz + o.hd, o.hd + o.front - tz); if (g < best) { best = g; who = { kind: 'obb', x: +o.x.toFixed(2), z: +o.z.toFixed(2) }; } }
+        for (const h of out.houses) {
+          if (!h.eave) continue;
+          const cr = Math.cos(h.ry), sr = Math.sin(h.ry), dx = x - h.x, dz = z - h.z;
+          const lx = dx * cr - dz * sr, lz = dx * sr + dz * cr, { hw, zi, zo } = h.eave;
+          const ex = Math.max(Math.abs(lx) - hw, 0), ez = Math.max(zi - lz, 0, lz - zo); let g = Math.hypot(ex, ez);
+          if (g === 0) g = -Math.min(hw - Math.abs(lx), lz - zi, zo - lz);
+          if (g < best) { best = g; who = { kind: 'houseEave', x: +h.x.toFixed(2), z: +h.z.toFixed(2) }; }
+        }
+      }
+    }
+    return { minClearance: +best.toFixed(2), worst: who, samples: n };
+  }
+  function stairWalkwayBay(st) {
+    const w = WALL_WALK[st.wall];
+    const rMid = (w.rIn + w.innerPad + w.crenelIn - w.edgePad) / 2;
+    const step = 0.25 * DEG, thTop = st.thTopDeg * DEG;
+    const okAt = (th) => !blocked(Math.sin(th) * rMid, Math.cos(th) * rMid, w.topY);
+    let a = thTop, b = thTop, guard = 0;
+    while (guard++ < 400 && okAt(a - step)) a -= step;
+    guard = 0;
+    while (guard++ < 400 && okAt(b + step)) b += step;
+    return { fromDeg: +(((a / DEG) % 360 + 360) % 360).toFixed(2), toDeg: +(((b / DEG) % 360 + 360) % 360).toFixed(2), lengthM: +((b - a) * rMid).toFixed(2), walkR: +rMid.toFixed(2) };
+  }
   function getStats() {
     const npcClr = npcClearances();
     const P = FOUNTAIN_PLINTH;
@@ -3485,7 +3678,18 @@ export function createArdenOuterCity(opts = {}) {
       },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
       moundHouse: computeMoundHouseClearance(),
-      keepDoor: out.keepDoor ? Object.assign({}, out.keepDoor, { poi: (() => { const p = pois.find((q) => q.id === 'keepDoor'); return p ? { id: p.id, name: p.name, x: p.x, z: p.z, r: p.r } : null; })() }) : null,
+      stage34: (() => {
+        const stairs = out.wallStairs.map((st) => Object.assign({}, st, (() => { const c = stairClearance(st), b = stairWalkwayBay(st); return { minClearanceM: c.minClearance, worst: c.worst, samples: c.samples, walkway: b }; })()));
+        return {
+          wallStairs: { count: stairs.length, stairs, minClearanceM: Math.min(...stairs.map((s) => s.minClearanceM)), overlapCount: stairs.filter((s) => s.minClearanceM < 0).length },
+          wallWalk: {
+            outer: { rIn: WALL_WALK.outer.rIn, rOut: WALL_WALK.outer.rOut, crenelIn: +WALL_WALK.outer.crenelIn.toFixed(3), topY: WALL_WALK.outer.topY, walkWidthM: +(WALL_WALK.outer.crenelIn - WALL_WALK.outer.rIn).toFixed(3) },
+            inner: { rIn: WALL_WALK.inner.rIn, rOut: WALL_WALK.inner.rOut, crenelIn: +WALL_WALK.inner.crenelIn.toFixed(3), topY: WALL_WALK.inner.topY, walkWidthM: +(WALL_WALK.inner.crenelIn - WALL_WALK.inner.rIn).toFixed(3) }
+          },
+          keepPortal: { poi: 'keepDoor', target: 'act2_throne_room.html', armedOnFirstInteract: true }
+        };
+      })(),
+      keepDoor: out.keepDoor ? Object.assign({}, out.keepDoor, { poi: (() => { const p = pois.find((q) => q.id === 'keepDoor'); return p ? { id: p.id, name: p.name, x: p.x, z: p.z, r: p.r, portal: p.portal || null, portalLabel: p.portalLabel || null } : null; })() }) : null,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
       detail: {
@@ -3519,6 +3723,7 @@ export function createArdenOuterCity(opts = {}) {
     moduleId: MODULE_ID, version: MODULE_VERSION,
     group, terrain: terrain.mesh, water: water.mesh, waterMat: water.mat, waterUniforms: water.mat.uniforms,
     mats, textures: tex, houses: out.houses, pois, ready, update, getStats, dispose, blocked, zoneAt, groundHeight,
+    wallWalk: WALL_WALK, wallStairs: WALL_STAIRS,
     windmills: out.windmills, windmillSpinners, smoke, glows, pools, fountain: fountFX, wheatTufts, state,
     colliders: { circles, obbs, boxes: boxColliders }, circles, obbs, boxColliders,
     anchors: { spawn: { x: 0, z: 97.5, yaw: Math.PI }, barbican: [0, 89.5], moat: [MOAT_IN, MOAT_OUT], plaza: PLAZA.center, citadel: [CIT_X, CIT_Z] }

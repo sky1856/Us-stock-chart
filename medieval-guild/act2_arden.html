@@ -215,7 +215,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=7';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=8';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
@@ -230,6 +230,7 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage'), bootEl = $('boot'), bootBar = $('bootBar'), bootNote = $('bootNote');
 const minimapCanvas = $('minimapCanvas'), minimapBtn = $('minimapBtn');
 const poiPrompt = $('poiPrompt'), poiName = $('poiName'), dialog = $('dialog'), dlgName = $('dlgName'), dlgText = $('dlgText');
+const poiHint = poiPrompt.querySelector('small'), poiKey = poiPrompt.querySelector('.key');
 const zoneBanner = $('zoneBanner'), hintMove = $('hintMove'), btnCam = $('btnCam'), camStateEl = $('camState');
 const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState');
 const joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob');
@@ -411,7 +412,11 @@ const PRESETS = {
   citadel:   { target: [0.0, 17.0, -33.0], yaw: 0.34, pitch: 0.22, dist: 56, fov: 46 },
   keepdoor:  { target: [0.0, 12.6, -31.5], yaw: 0.0, pitch: 0.33, dist: 10.56, fov: 56 },   // IMG_3646 구도: 영웅이 정문 앞에 선 근접 샷(내성 문루 안쪽 상공)
   dock:      { target: [104.0, 2.5, 1.0], yaw: 1.15, pitch: 0.30, dist: 40, fov: 48 },
-  windmill:  { target: [-96.0, 4.0, 54.0], yaw: -0.55, pitch: 0.26, dist: 40, fov: 48 }
+  windmill:  { target: [-96.0, 4.0, 54.0], yaw: -0.55, pitch: 0.26, dist: 40, fov: 48 },
+  /* 3.4.0: 성벽 순찰로 계단 4곳 + 성벽 위 순찰 전경 샷 */
+  wallstair_outer: { target: [39.0, 5.2, 52.5], yaw: -1.44, pitch: 0.02, dist: 23, fov: 52 },   // 외성 동측 계단(28.6°→45.4°) — 츠빙거 포석로에서 성벽 안쪽 면을 따라 오르는 구도
+  wallstair_inner: { target: [-46.8, 8.0, 0.0], yaw: 1.571, pitch: 0.57, dist: 22.1, fov: 50 },    // 내성 서측 계단(279.4°→261.0°) — 서쪽 빈 통로 상공에서 내성벽 안쪽 면 구도
+  stairs_aerial: { target: [0.0, 4.0, 28.0], yaw: 0.0, pitch: 0.70, dist: 120, fov: 42 }       // 4곳 위치 항공 샷(남반부)
 };
 const presetState = { name: null, target: new THREE.Vector3(), yaw: 0, pitch: 0.4, dist: 50, fov: 42 };
 
@@ -545,12 +550,22 @@ function firstGesture() {
   setTimeout(() => hintMove.classList.add('fade'), 9000);
 }
 
-/* ── 충돌 · 지면 (중세도시학 원형 이중 성벽·해자·부르가주 OBB — world 가 단일 기준) ── */
-function blocked(x, z) { return world.blocked(x, z); }
+/* ── 충돌 · 지면 (중세도시학 원형 이중 성벽·해자·부르가주 OBB — world 가 단일 기준) ──
+   3.4.0: 발높이(player.y)를 함께 넘긴다 — 지상에서는 벽체 고체, 성벽 상단(순찰로)에서는 통로 띠만 통과 */
+function blocked(x, z, y) { return world.blocked(x, z, y); }
 function groundAt(x, z) { return world.groundHeight(x, z); }
 
 /* ── 상호작용 ── */
 let activePoi = null; let dlgTimer = 0;
+let portalArmed = null;          // 3.4.0: 확인 대사를 본 포탈 POI — 한 번 더 [E]로 이동
+let portalBusy = false;
+function resetPrompt() {
+  poiName.textContent = ''; poiHint.textContent = '살펴보기'; poiKey.textContent = 'E';
+}
+function armPortalPrompt(p) {
+  poiName.textContent = p.portalLabel || p.name; poiHint.textContent = '이동'; poiKey.textContent = 'E';
+  poiPrompt.classList.add('show');
+}
 function nearestPoi() {
   let best = null, bd = 1e9;
   for (const p of world.pois) {
@@ -560,18 +575,53 @@ function nearestPoi() {
   return best;
 }
 function tryInteract() {
-  if (!activePoi) return false;
+  if (!activePoi || portalBusy) return false;
+  // 3.4.0: 포탈 POI(왕도 대문) — 첫 [E]는 확인 대사, 두 번째 [E]로 알현실 장면으로 이동
+  if (activePoi.portal && portalArmed === activePoi.id) return usePortal(activePoi);
   dlgName.textContent = activePoi.name;
   dlgText.textContent = activePoi.text;
   dialog.classList.add('show');
   poiPrompt.classList.remove('show');
   clearTimeout(dlgTimer);
-  dlgTimer = setTimeout(() => { dialog.classList.remove('show'); }, 4800);
+  if (activePoi.portal) {
+    portalArmed = activePoi.id;
+    armPortalPrompt(activePoi);
+    dlgTimer = setTimeout(() => { dialog.classList.remove('show'); portalArmed = null; poiHint.textContent = '살펴보기'; poiName.textContent = activePoi ? activePoi.name : ''; }, 6000);
+  } else {
+    dlgTimer = setTimeout(() => { dialog.classList.remove('show'); }, 4800);
+  }
   audio.sfx('interact');
   probe.lastPoi = activePoi.id;
   return true;
 }
+/* 3.4.0: 왕도 대문 → act2_throne_room.html 포탈 — 장면 파일이 아직 배포 전(HEAD 404)이면 이동하지 않고 안내만 남긴다 */
+async function usePortal(poi) {
+  portalBusy = true; portalArmed = null;
+  dlgName.textContent = poi.portalLabel || poi.name;
+  dlgText.textContent = '대문이 활짝 열린다. 잠시 후 왕성 알현실로 들어간다…';
+  dialog.classList.add('show');
+  poiPrompt.classList.remove('show');
+  clearTimeout(dlgTimer);
+  audio.sfx('interact');
+  let reachable = false;
+  try {
+    const res = await fetch(poi.portal, { method: 'HEAD', cache: 'no-store' });
+    reachable = !!(res && res.ok);
+  } catch (e) { reachable = false; }
+  probe.portalTarget = poi.portal;
+  if (reachable) {
+    probe.portalUsed = (probe.portalUsed || 0) + 1;
+    dlgText.textContent = '대문이 활짝 열린다. 「왕성 알현실」로 들어간다…';
+    dlgTimer = setTimeout(() => { location.href = poi.portal; }, 700);
+  } else {
+    probe.portalBlocked = poi.portal;
+    dlgText.textContent = '왕성 알현실의 문은 아직 열리지 않았다. 알현실 공사가 끝나면 이 문으로 들어갈 수 있다.';
+    dlgTimer = setTimeout(() => { dialog.classList.remove('show'); portalBusy = false; resetPrompt(); if (activePoi) { poiName.textContent = activePoi.name; poiHint.textContent = '살펴보기'; poiPrompt.classList.add('show'); } }, 4800);
+  }
+  return true;
+}
 window.__ARDEN_INTERACT__ = () => tryInteract();
+window.__ARDEN_PORTAL_STATE__ = () => ({ armed: portalArmed, busy: portalBusy, target: probe.portalTarget || null, used: probe.portalUsed || 0, blocked: probe.portalBlocked || null, url: location.pathname.split('/').pop() });
 
 /* ── 구역 · 배너 — faubourg(성밖) / city(성안) / citadel(내성) ── */
 let bannerTimer = 0;
@@ -737,8 +787,8 @@ function simulate(dt) {
   if (ml > 0.08) {
     const spd = maxSpeed * Math.min(1, ml);
     const dx = (mx / ml) * spd * d, dz = (mz / ml) * spd * d;
-    const nx = player.x + dx; if (!blocked(nx, player.z)) player.x = nx;
-    const nz = player.z + dz; if (!blocked(player.x, nz)) player.z = nz;
+    const nx = player.x + dx; if (!blocked(nx, player.z, player.y)) player.x = nx;
+    const nz = player.z + dz; if (!blocked(player.x, nz, player.y)) player.z = nz;
     player.x = Math.max(-118, Math.min(118, player.x)); player.z = Math.max(-118, Math.min(118, player.z));
     player.yaw = Math.atan2(mx, mz); player.speed = spd;
   } else { player.speed = 0; }
@@ -759,7 +809,10 @@ function simulate(dt) {
   // 상호작용 감지
   const p = nearestPoi();
   if (p !== activePoi) {
+    if (portalArmed) portalArmed = null;
+    portalBusy = false;
     activePoi = p;
+    resetPrompt();
     if (p) { poiName.textContent = p.name; poiPrompt.classList.add('show'); }
     else poiPrompt.classList.remove('show');
   }
@@ -780,12 +833,17 @@ window.__ARDEN_STEP__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); f
 window.__ARDEN_SIM__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); drawMinimap(); return { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), moving: player.moving, speed: player.speed }; };
 window.__ARDEN_TELEPORT__ = (x, z, yaw) => { player.x = x; player.z = z; if (yaw !== undefined) player.yaw = yaw; player.y = groundAt(x, z); playerRoot.position.set(player.x, player.y, player.z); updateZone(); drawMinimap(); return { x: player.x, z: player.z }; };
 window.__ARDEN_ORBIT__ = (dx, dy) => { cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.07, Math.min(1.28, cam.pitch + dy * 0.0032)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3) }; };
+/* 3.4.0 QA: 게임 카메라 방향·거리 직접 지정(계단 따라 걷기 검증용) */
+window.__ARDEN_LOOK__ = (yaw, pitch, dist) => { if (cam.mode !== 'game') setView(cam.view || 2); if (typeof yaw === 'number') cam.yaw = yaw; if (typeof pitch === 'number') cam.pitch = Math.max(0.07, Math.min(1.28, pitch)); if (typeof dist === 'number') cam.dist = Math.max(5, Math.min(44, dist)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: cam.dist }; };
+/* 3.4.0 QA: 임의 프리셋 카메라(구도 검수용) */
+window.__ARDEN_SNAP_CAM__ = (t, yaw, pitch, dist, fov = 48) => { cam.mode = 'preset'; presetState.name = 'custom'; probe.mode = 'preset:custom'; presetState.target.set(t[0], t[1], t[2]); presetState.yaw = yaw; presetState.pitch = pitch; presetState.dist = dist; presetState.fov = fov; renderFrame(); return window.__ARDEN_VIEW__(); };
 window.__ARDEN_VIEW__ = () => ({ camMode: cam.mode, view: cam.view, yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: cam.dist, fov: cam.fov, pos: camera.position.toArray().map((v) => +v.toFixed(2)) });
 window.__ARDEN_INFO__ = () => ({
   ready: probe.ready, mode: probe.mode, frames: probe.frames, errors: probe.errors.slice(0, 12),
   player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), zone: player.zone, moving: player.moving, speed: player.speed, heroOk: heroState.ok, heroClip: heroState.cur, head: !!heroState.head },
   camera: { mode: cam.mode, view: cam.view, preset: presetState.name, yaw: cam.mode === 'preset' ? +presetState.yaw.toFixed(3) : +cam.yaw.toFixed(3), pos: camera.position.toArray().map((v) => +v.toFixed(2)) },
   activePoi: activePoi ? activePoi.id : null, dialogOpen: dialog.classList.contains('show'), lastPoi: probe.lastPoi || null,
+  poiPrompt: { show: poiPrompt.classList.contains('show'), name: poiName.textContent, hint: poiHint.textContent }, portal: window.__ARDEN_PORTAL_STATE__(),
   poCount: world.pois.length, colliders: world.circles.length + world.obbs.length + world.boxColliders.length, houses: world.houses.length,
   zone: player.zone,
   audio: audio.getState(),

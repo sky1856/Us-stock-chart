@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.3.1 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.4.0 캡처 + QA (2026-12-29).
+  3.4.0 = 성벽 순찰로(allure) 석재 계단 4곳(외성 2 · 내성 2) + 성벽 위 도보 높이장/충돌 + 내성 본관 왕도 대문(keepDoor) → act2_throne_room.html 포탈.
   3.3.1 = 내성 둔턱·주변 집 파묻힘 수정(부르가주 24 + 인필 6, 둔턱 기슭 밖 여유 ≥2.19m) + 내성 본관 왕도 대문(아치 문틀·다크 오크 양여닫이·징·문고리·문장·계단 2단·등롱 2기·POI keepDoor).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
@@ -7,6 +8,11 @@
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads, 3.3.0 기준선 act2-arden-mound-grass-*.png 는 덮지 않고 보존):
+  act2-arden-wall-stairs-outer.png       3.4.0 외성벽 계단(남문 뒤 동측 츠빙거 · 28.6°→45.4°)
+  act2-arden-wall-stairs-inner.png       3.4.0 내성벽 계단(서쪽 빈 통로 끝 · 279.4°→261.0°)
+  act2-arden-wall-stairs-walkway-view.png 3.4.0 영웅이 외성벽 상단 순찰로에 서서 성안을 내려다보는 전경(게임 카메라)
+  act2-arden-wall-stairs-overview.png    3.4.0 항공 위치 샷(성벽 계단 4곳)
+  act2-arden-wall-stairs-sheet.png       3.4.0 4컷 시트(외성 계단 · 내성 계단 · 성벽 위 순찰로 전경 · 항공 위치)
   act2-arden-mound-house-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)
   act2-arden-mound-house-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점
   act2-arden-mound-house-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
@@ -20,7 +26,7 @@
   act2-arden-mound-house-before-after.png  3.3.0(위) ↔ 3.3.1(아래) citadel·overview·market 3쌍 비교 시트
   /workspace/work/arden_outer_city_probe.json
 """
-import argparse, functools, http.server, json, os, socketserver, threading, time
+import argparse, functools, http.server, json, math, os, socketserver, threading, time
 
 os.environ.setdefault('LD_LIBRARY_PATH', '/workspace/.libs/chromium')
 os.environ.setdefault('LP_NUM_THREADS', '2')
@@ -48,7 +54,59 @@ SHOTS = [
     ('dock', 'dock', 1440, 900, False, 'act2-arden-mound-house-dock'),
     ('front', 'front', 1440, 900, False, 'act2-arden-mound-house-front'),
     ('windmill', 'windmill', 1440, 900, False, 'act2-arden-mound-house-windmill'),
+    # 3.4.0 성벽 순찰로 계단 4컷 (외성 계단 · 내성 계단 · 성벽 위 순찰로 전경 · 항공 위치)
+    ('wallstair_outer', 'wallstair_outer', 1440, 900, False, 'act2-arden-wall-stairs-outer'),
+    ('wallstair_inner', 'wallstair_inner', 1440, 900, False, 'act2-arden-wall-stairs-inner'),
+    ('wallstair_walkway', 'game', 1440, 900, False, 'act2-arden-wall-stairs-walkway-view'),
+    ('wallstair_overview', 'stairs_aerial', 1440, 900, False, 'act2-arden-wall-stairs-overview'),
 ]
+# 3.4.0 성벽 위 순찰로 전경 컷: 영웅이 외성 동측 계단 꼭대기에서 이어진 순찰로(θ 40.5° · r 67.7 · y 10.25)에 서서 성안을 내려다본다
+WALL_WALKWAY_SHOT = {'x': 43.95, 'z': 51.49, 'yaw': 3.85, 'camYaw': 0.707, 'camPitch': 0.55, 'camDist': 18.0}
+WALL_STAIR_SHEET = [
+    ('act2-arden-wall-stairs-outer.png', '① 외성벽 계단 · 남문 뒤 동측 츠빙거 (28.6°→45.4° · 36단 · 27.0°)'),
+    ('act2-arden-wall-stairs-inner.png', '② 내성벽 계단 · 서쪽 빈 통로 끝 (279.4°→261.0° · 40단 · 43.7°)'),
+    ('act2-arden-wall-stairs-walkway-view.png', '③ 성벽 위 순찰로 전경 — 영웅이 외성벽 상단에서 성안을 내려다봄'),
+    ('act2-arden-wall-stairs-overview.png', '④ 항공 위치 — 성벽 순찰로 계단 4곳 (외성 2 · 내성 2)'),
+]
+# ── 3.4.0 성벽 계단 도보 검증용 스티어링 JS (계단 중심선을 접선 방향으로 따라 올라 순찰로까지 보행) ──
+CLIMB_STEER_JS = """([thB, thT, sign, topY, walkR, sub, dt]) => {
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  for (let i = 0; i < sub; i++) {
+    const p = window.__ARDEN_INFO__().player;
+    const th = Math.atan2(p.x, p.z), r = Math.hypot(p.x, p.z);
+    const past = sign > 0 ? wrap(th - thT) : wrap(thT - th);
+    let yaw;
+    if (past <= 0 && p.y < topY - 0.45) yaw = sign > 0 ? th - Math.PI / 2 : th + Math.PI / 2;   // 계단 접선(오르막)
+    else if (r < walkR - 0.30) yaw = th + Math.PI;                                                // 꼭대기 → 바깥(순찰로)으로
+    else yaw = sign > 0 ? th - Math.PI / 2 : th + Math.PI / 2;                                    // 순찰로 접선
+    window.__ARDEN_LOOK__(yaw);
+    window.__ARDEN_SIM__(1, dt);
+  }
+  const p = window.__ARDEN_INFO__().player, r = Math.hypot(p.x, p.z);
+  return { x: p.x, z: p.z, y: p.y, r: +r.toFixed(2), thDeg: +(((Math.atan2(p.x, p.z) * 180 / Math.PI) % 360 + 360) % 360).toFixed(2), zone: p.zone };
+}"""
+WALKWAY_WALK_JS = """([sign, sub, dt]) => {
+  for (let i = 0; i < sub; i++) {
+    const p = window.__ARDEN_INFO__().player;
+    const th = Math.atan2(p.x, p.z);
+    window.__ARDEN_LOOK__(sign > 0 ? th + Math.PI / 2 : th - Math.PI / 2);   // 순찰로를 반대 방향(길게 뻗은 쪽)으로 걷는다
+    window.__ARDEN_SIM__(1, dt);
+  }
+  const p = window.__ARDEN_INFO__().player, r = Math.hypot(p.x, p.z);
+  return { x: p.x, z: p.z, y: p.y, r: +r.toFixed(2), thDeg: +(((Math.atan2(p.x, p.z) * 180 / Math.PI) % 360 + 360) % 360).toFixed(2) };
+}"""
+PUSH_JS = """([yaw, sub, dt]) => {
+  window.__ARDEN_LOOK__(yaw);
+  for (let i = 0; i < sub; i++) window.__ARDEN_SIM__(1, dt);
+  const p = window.__ARDEN_INFO__().player, r = Math.hypot(p.x, p.z);
+  return { x: p.x, z: p.z, y: p.y, r: +r.toFixed(2), thDeg: +(((Math.atan2(p.x, p.z) * 180 / Math.PI) % 360 + 360) % 360).toFixed(2) };
+}"""
+
+
+def _wrap_pi(a):
+    return (a + math.pi) % (2 * math.pi) - math.pi
+
+
 # IMG_3646 구도: 영웅이 본관 정문 계단 바로 앞(계단 충돌 앞면 -30.10 + 0.42)에 서서 북쪽(문)을 바라본다
 KEEP_DOOR_SHOT = {'pos': (0.0, -29.72), 'yaw': 3.14159}
 BEFORE_AFTER = [('citadel', 'act2-arden-mound-grass-citadel.png', 'act2-arden-mound-house-citadel.png'),
@@ -78,10 +136,28 @@ def start_server(root):
 
 
 def attach(pg, bucket):
-    pg.on('console', lambda m: bucket['console'].append({'type': m.type, 'text': m.text[:500]}) if m.type == 'error' else None)
+    # 3.4.0: 왕도 대문 포탈의 HEAD 존재 확인(act2_throne_room.html 미배포 시 404)은 기대된 탐침 — 콘솔/HTTP 오류 집계에서 따로 센다
+    def _is_portal_probe(url):
+        return 'act2_throne_room.html' in url
+    def _console(m):
+        if m.type != 'error':
+            return
+        loc = ((m.location or {}).get('url') or '')
+        if _is_portal_probe(loc) and '404' in m.text:
+            bucket['portal_probe_404'] = bucket.get('portal_probe_404', 0) + 1
+            return
+        bucket['console'].append({'type': m.type, 'text': m.text[:500]})
+    def _response(r):
+        if r.status < 400:
+            return
+        if r.request.method == 'HEAD' and _is_portal_probe(r.url):
+            bucket['portal_probe_404'] = bucket.get('portal_probe_404', 0) + 1
+            return
+        bucket['http_errors'].append(str(r.status) + ' ' + r.url[:300])
+    pg.on('console', _console)
     pg.on('pageerror', lambda e: bucket['pageerrors'].append(str(e)[:800]))
     pg.on('requestfailed', lambda r: bucket['requestfailed'].append(r.url[:300] + ' ' + str(r.failure or '')))
-    pg.on('response', lambda r: bucket['http_errors'].append(str(r.status) + ' ' + r.url[:300]) if r.status >= 400 else None)
+    pg.on('response', _response)
 
 
 def goto(pg, url):
@@ -122,6 +198,15 @@ def run_shots(pw, base, wanted, out):
             # IMG_3646 구도: 영웅이 본관 정문 앞에 서고, 남쪽 상공(내성 문루 지봉 너머)에서 문짝·계단·등롱·배너를 한 방에 본다
             pg.evaluate(f"() => window.__ARDEN_TELEPORT__({KEEP_DOOR_SHOT['pos'][0]}, {KEEP_DOOR_SHOT['pos'][1]}, {KEEP_DOOR_SHOT['yaw']})")
             pg.wait_for_timeout(2900)   # 구역 배너(2.6s)가 사라진 뒤 깨끗한 정문 샷
+        if sid == 'wallstair_walkway':
+            # 3.4.0: 영웅이 외성 동측 계단 꼭대기에서 이어진 순찰로에 서서 성안을 내려다본다 (게임 카메라 — 해자 바깥 상공에서 성안 쪽으로)
+            W = WALL_WALKWAY_SHOT
+            pg.evaluate(f"() => window.__ARDEN_TELEPORT__({W['x']}, {W['z']}, {W['yaw']})")
+            pg.evaluate(f"() => window.__ARDEN_LOOK__({W['camYaw']}, {W['camPitch']}, {W['camDist']})")
+            pg.evaluate("() => window.__ARDEN_SIM__(70, 1/30)")   # 카메라 추적(tx/ty/tz) 안정화
+            pg.wait_for_timeout(2900)   # 구역 배너 소거
+        if sid in ('wallstair_outer', 'wallstair_inner'):
+            pg.wait_for_timeout(2900)   # 구역 배너(2.6s) 소거 뒤 깨끗한 샷
         pg.evaluate("() => { window.__ARDEN_STEP__(2, 0.05); }")
         shot_s = round(time.time() - t1, 1)
         pg.wait_for_timeout(180)
@@ -129,10 +214,26 @@ def run_shots(pw, base, wanted, out):
         pg.screenshot(path=path, timeout=240000)
         info = pg.evaluate("() => window.__ARDEN_INFO__()")
         st = info['stats']
-        out['shots'].append({'id': sid, 'path': path, 'ready_s': ready_s, 'shot_s': shot_s, 'size': [w, h],
-                             'errors': info['errors'][:6],
-                             'stats': {k: st.get(k) for k in ('tris', 'houses', 'burgageLots', 'towers', 'pois', 'glbs', 'glbTris', 'windmills', 'wheatFields')},
-                             'render': st.get('render'), 'perf': st.get('perf')})
+        markers = None
+        if sid == 'wallstair_overview':
+            # 3.4.0: 계단 4곳의 화면 좌표를 카메라 투영으로 뽑아 시트에 번호 마커를 찍는다
+            markers = pg.evaluate("""() => {
+              const cam = window.__ARDEN_CAMERA__, T = window.__ARDEN_THREE__;
+              cam.updateMatrixWorld(true); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+              const stairs = window.__ARDEN_INFO__().stats.stage34.wallStairs.stairs;
+              return stairs.map((s) => {
+                const tm = ((s.thBottomDeg + s.thTopDeg) / 2) * Math.PI / 180;
+                const p = new T.Vector3(Math.sin(tm) * s.rCenter, s.topY * 0.55, Math.cos(tm) * s.rCenter).project(cam);
+                return { id: s.id, x: Math.round((p.x * 0.5 + 0.5) * innerWidth), y: Math.round((-p.y * 0.5 + 0.5) * innerHeight), front: p.z < 1 && isFinite(p.x) && isFinite(p.y) };
+              });
+            }""")
+        shot = {'id': sid, 'path': path, 'ready_s': ready_s, 'shot_s': shot_s, 'size': [w, h],
+                'errors': info['errors'][:6],
+                'stats': {k: st.get(k) for k in ('tris', 'houses', 'burgageLots', 'towers', 'pois', 'glbs', 'glbTris', 'windmills', 'wheatFields')},
+                'render': st.get('render'), 'perf': st.get('perf')}
+        if markers:
+            shot['markers'] = markers
+        out['shots'].append(shot)
         for k in ('console', 'pageerrors', 'requestfailed', 'http_errors'):
             out[k].extend([dict(e, shot=sid) if isinstance(e, dict) else f'{sid}: {e}' for e in bucket[k]])
         print('shot', sid, path, 'ready', ready_s, 's · shot', shot_s, 's · tris', st.get('tris'), 'calls', (st.get('render') or {}).get('calls'), 'errors', len(info['errors']), flush=True)
@@ -196,12 +297,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.3.1',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.4.0',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.3.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.4.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -239,6 +340,117 @@ def run_qa(pw, base, out):
     kdlg = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, name: document.getElementById('dlgName').textContent, text: document.getElementById('dlgText').textContent })")
     check('3.3.1 본관 정문 상호작용 대사 「왕성 알현실 · 준비 중」',
           kdlg['open'] and '알현' in kdlg['text'] and '준비 중' in kdlg['text'], kdlg['name'] + ' / ' + kdlg['text'][:70].replace('\n', ' '))
+
+    # ── 3.4.0 내성 본관 왕도 대문 → act2_throne_room.html 포탈 ──
+    kp = pg.evaluate("() => window.__ARDEN_INFO__().poiPrompt")
+    check('3.4.0 왕도 대문 포탈 — 1차 [E] 확인 대사 뒤 프롬프트 전환(「왕성 알현실로 들어가기 · 이동」)',
+          kp.get('show') is True and '알현' in (kp.get('name') or '') and kp.get('hint') == '이동',
+          f"prompt show {kp.get('show')} name {kp.get('name')} hint {kp.get('hint')}")
+    pg.keyboard.press('KeyE')   # 2차 [E] → usePortal (HEAD 확인 후 이동 또는 안내)
+    pg.wait_for_timeout(1700)
+    if 'act2_throne_room' in pg.url:
+        # 알현실 장면이 이미 머지된 경우 — 포탈이 실제로 이동했다
+        check('3.4.0 왕도 대문 포탈 — 2차 [E] → act2_throne_room.html 실제 이동', True, f"navigated → {pg.url.split('/')[-1][:60]}")
+        goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
+    else:
+        ps = pg.evaluate("() => window.__ARDEN_PORTAL_STATE__()")
+        dlg2 = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, text: document.getElementById('dlgText').textContent })")
+        check('3.4.0 왕도 대문 포탈 — 2차 [E] → act2_throne_room.html 연결 확인 (장면 미배포 시 HEAD 404 → 안내만·이동 0 · 머지되면 자동 이동)',
+              ps.get('target') == 'act2_throne_room.html' and ps.get('blocked') == 'act2_throne_room.html' and ps.get('used') == 0
+              and dlg2['open'] and '아직' in dlg2['text'] and ps.get('url') == PAGE,
+              f"target {ps.get('target')} blocked {ps.get('blocked')} used {ps.get('used')} dlg {dlg2['text'][:48]}")
+
+    # ── 3.4.0 성벽 순찰로(allure) 석재 계단 4곳 (외성 2 · 내성 2) ──
+    s34 = st.get('stage34') or {}
+    wsw = s34.get('wallStairs') or {}
+    stairs = wsw.get('stairs') or []
+    byid = {s['id']: s for s in stairs}
+    check('3.4.0 성벽 순찰로 석재 계단 4곳 배치 — 외성벽 2(outer_east 28.6↗45.4° · outer_west 331.4↗314.6° · 36단 · 27.0°) · 내성벽 2(inner_west 279.4↗261.0° · inner_se 20.6↗39.3° · 40단 · 43.2°↑) · 성벽 안쪽 면 밀착(폭 2.2m)',
+          wsw.get('count') == 4 and sum(1 for s in stairs if s['wall'] == 'outer') == 2 and sum(1 for s in stairs if s['wall'] == 'inner') == 2
+          and all(s['steps'] == (36 if s['wall'] == 'outer' else 40) for s in stairs)
+          and all(s['width'] == 2.2 for s in stairs)
+          and all(abs(s['rOuterEdge'] - (68 - 1.4 if s['wall'] == 'outer' else 50 - 1.6)) < 0.01 for s in stairs)
+          and all(abs(s['innerEdgeR'] - (s['rIn'] - 2.2)) < 0.01 for s in stairs)
+          and abs(byid['outer_east']['topY'] - 10.25) < 0.01 and abs(byid['outer_west']['topY'] - 10.25) < 0.01
+          and abs(byid['inner_west']['topY'] - 14.95) < 0.01 and abs(byid['inner_se']['topY'] - 14.95) < 0.01
+          and 26.0 <= byid['outer_east']['slopeDeg'] <= 28.0 and 26.0 <= byid['outer_west']['slopeDeg'] <= 28.0
+          and 42.0 <= byid['inner_west']['slopeDeg'] <= 44.5 and 42.0 <= byid['inner_se']['slopeDeg'] <= 44.5,
+          ' '.join(f"{s['id']}:{s['thBottomDeg']}→{s['thTopDeg']}° {s['steps']}단 {s['runM']}m {s['slopeDeg']}° r[{s['innerEdgeR']},{s['rOuterEdge']}] top {s['topY']}" for s in stairs))
+    check('3.4.0 성벽 계단 겹침 0 — 발판 둘레 363샘플×4곳 전수 실측(충돌원·박스·OBB·부르가주 처마·대성당·탑·텐트·화로) 최소 여유 ≥ 0.70m',
+          wsw.get('overlapCount') == 0 and (wsw.get('minClearanceM') or -1) >= 0.70 and all((s.get('minClearanceM') or -1) >= 0.70 for s in stairs),
+          f"overlap {wsw.get('overlapCount')} min {wsw.get('minClearanceM')}m " + ' '.join(f"{s['id']}:{s['minClearanceM']}m(최근접 {s['worst']['kind']})" for s in stairs))
+    ww = s34.get('wallWalk') or {}
+    ow, iw = ww.get('outer') or {}, ww.get('inner') or {}
+    check('3.4.0 성벽 상단 순찰로 폭·높이 — 외성 r 66.6~68.805(흉벽 안쪽 · 폭 2.205m · topY 10.25) · 내성 r 48.4~51.005(폭 2.605m · topY 14.95) · 걸을 수 있는 순찰로 호 길이(외성 42.5m · 내성 16.7m↑)',
+          abs(ow.get('rIn', 0) - 66.6) < 0.01 and abs(ow.get('crenelIn', 0) - 68.805) < 0.001 and abs(ow.get('topY', 0) - 10.25) < 0.01
+          and abs(iw.get('rIn', 0) - 48.4) < 0.01 and abs(iw.get('crenelIn', 0) - 51.005) < 0.001 and abs(iw.get('topY', 0) - 14.95) < 0.01
+          and (byid['outer_east']['walkway']['lengthM'] >= 42.0 and byid['outer_west']['walkway']['lengthM'] >= 42.0)
+          and (byid['inner_west']['walkway']['lengthM'] >= 16.5 and byid['inner_se']['walkway']['lengthM'] >= 16.5),
+          ' '.join(f"{s['id']}:{s['walkway']['fromDeg']}~{s['walkway']['toDeg']}° {s['walkway']['lengthM']}m" for s in stairs))
+    # 높이장(getGroundY) — 계단 램프 4곳 + 순찰로 topY + 지상 벽체 차단 + 순찰로 밖 낙하/흉벽 차단
+    gh = pg.evaluate("""() => {
+      const w = window.__ARDEN_WORLD__; const R = Math.PI / 180;
+      const P = (r, deg) => w.groundHeight(Math.sin(deg * R) * r, Math.cos(deg * R) * r);
+      const B = (r, deg, y) => w.blocked(Math.sin(deg * R) * r, Math.cos(deg * R) * r, y);
+      const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+      const stairs = window.__ARDEN_INFO__().stats.stage34.wallStairs.stairs;
+      const rows = stairs.map((s) => { const sg = s.thTopDeg > s.thBottomDeg ? 1 : -1;
+        const b = s.walkway; const midDeg = (b.fromDeg + b.toDeg) / 2;
+        const nearFrom = Math.abs(wrap((s.thBottomDeg - b.fromDeg) * R)) < Math.abs(wrap((b.toDeg - s.thBottomDeg) * R));
+        const dropDeg = nearFrom ? b.fromDeg + 0.15 : b.toDeg - 0.15;   // 계단 발판(입구 쪽) 밖 순찰로 끝 — 낙하/흉벽 차단 시험점
+        return { id: s.id, bottom: +P(s.rCenter, s.thBottomDeg + sg * 0.02).toFixed(2), mid: +P(s.rCenter, (s.thBottomDeg + s.thTopDeg) / 2).toFixed(2),
+          topEdge: +P(s.rCenter, s.thTopDeg - sg * 0.02).toFixed(2), topY: s.topY,
+          walk: +P(b.walkR, midDeg).toFixed(2), dropDeg: +dropDeg.toFixed(2), walkR: b.walkR,
+          bWalk: B(b.walkR, midDeg, s.topY), bWalk2: B(b.walkR, dropDeg, s.topY),
+          bParapet: B(b.walkR + 1.0, dropDeg, s.topY), bInnerDrop: B(b.walkR - 1.6, dropDeg, s.topY),
+          bGroundWall: B(b.walkR, midDeg, 0.45), bGroundWall2: B(b.walkR, dropDeg, 0.45) }; });
+      return rows;
+    }""")
+    gh_ok = len(gh) == 4
+    for row in gh:
+        exp_mid = 0.45 + 0.5 * (row['topY'] - 0.45)
+        gh_ok = gh_ok and abs(row['bottom'] - 0.45) < 0.12 and abs(row['mid'] - exp_mid) < 0.15 and abs(row['topEdge'] - row['topY']) < 0.25 \
+            and abs(row['walk'] - row['topY']) < 0.01 and row['bWalk'] is False and row['bWalk2'] is False \
+            and row['bParapet'] is True and row['bInnerDrop'] is True and row['bGroundWall'] is True and row['bGroundWall2'] is True
+    check('3.4.0 높이장(getGroundY) — 계단 4곳 램프(0.45→10.25 / 0.45→14.95 선형) · 순찰로 topY · 흉벽(여장)/안쪽 낙하 차단 · 지상 벽체 고체', gh_ok,
+          ' '.join(f"{r['id']}[{r['bottom']}→{r['mid']}→{r['topEdge']}/{r['topY']} walk {r['walk']} b({int(r['bWalk'])},{int(r['bParapet'])},{int(r['bInnerDrop'])},{int(r['bGroundWall'])})]" for r in gh))
+    # 실제 도보 상승 — 4곳 전부 계단을 걸어 올라 성벽 위 높이에 도달 → 순찰로 보행 → 낙하 차단
+    climb = []
+    gh_by_id = {r['id']: r for r in gh}
+    pg.keyboard.down('KeyW')
+    for sid in ('outer_east', 'outer_west', 'inner_west', 'inner_se'):
+        s = byid[sid]; sg = 1 if s['thTopDeg'] > s['thBottomDeg'] else -1
+        thB = _wrap_pi(math.radians(s['thBottomDeg'])); thT = _wrap_pi(math.radians(s['thTopDeg']))
+        startDeg = s['thBottomDeg'] - sg * 0.6
+        sx = math.sin(math.radians(startDeg)) * s['rCenter']; sz = math.cos(math.radians(startDeg)) * s['rCenter']
+        pg.evaluate("([x, z]) => window.__ARDEN_TELEPORT__(x, z)", [sx, sz])
+        pg.evaluate("() => window.__ARDEN_LOOK__(0, 0.52, 13.5)")
+        pg.evaluate("() => window.__ARDEN_SIM__(1, 1/30)")
+        pg.evaluate(CLIMB_STEER_JS, [thB, thT, sg, s['topY'], s['walkway']['walkR'], 120, 1/30])
+        top = pg.evaluate(CLIMB_STEER_JS, [thB, thT, sg, s['topY'], s['walkway']['walkR'], 170, 1/30])
+        back = pg.evaluate(WALKWAY_WALK_JS, [sg, 150, 1/30])
+        dth = abs(_wrap_pi(math.radians(back['thDeg']) - math.radians(top['thDeg'])))
+        walked = dth * s['walkway']['walkR']
+        # 낙하/흉벽 차단 — 계단 꼭대기 반대쪽 순찰로 끝(계단 발판 밖)에서 안쪽·바깥쪽으로 밀어 본다
+        dd = gh_by_id[sid]['dropDeg']; wr = s['walkway']['walkR']
+        tx = math.sin(math.radians(dd)) * wr; tz = math.cos(math.radians(dd)) * wr
+        pg.evaluate("([x, z]) => window.__ARDEN_TELEPORT__(x, z)", [tx, tz])
+        pg.evaluate("() => window.__ARDEN_SIM__(1, 1/30)")
+        th_now = math.atan2(tx, tz)
+        pin = pg.evaluate(PUSH_JS, [th_now, 20, 1/30])
+        pout = pg.evaluate(PUSH_JS, [th_now + math.pi, 20, 1/30])
+        w = ww.get(s['wall']) or {}
+        r_in_min = w.get('rIn', 0) + 0.20; r_out_max = w.get('crenelIn', 99) - 0.38
+        ok = (abs(top['y'] - s['topY']) < 0.05 and abs(top['r'] - s['walkway']['walkR']) <= 0.40 and walked >= 12.0
+              and abs(pin['y'] - s['topY']) < 0.05 and pin['r'] >= r_in_min and pin['r'] <= s['walkway']['walkR'] + 0.05
+              and abs(pout['y'] - s['topY']) < 0.05 and pout['r'] <= r_out_max and pout['r'] >= s['walkway']['walkR'] - 0.05)
+        climb.append((sid, ok, top, back, walked, pin, pout))
+    pg.keyboard.up('KeyW')
+    pg.evaluate("() => window.__ARDEN_LOOK__(0.0, 0.52, 13.5)")   # 이후 이동 테스트는 cam.yaw 0 기준
+    check('3.4.0 실제 도보 상승 — 계단 4곳 전부 걸어 올라 성벽 위 높이(topY) 도달 · 순찰로 보행 12m↑ · 안쪽 낙하/바깥 흉벽 추락 차단',
+          len(climb) == 4 and all(c[1] for c in climb),
+          ' '.join(f"{c[0]}:y {c[2]['y']}→r {c[2]['r']} 순찰 {c[4]:.1f}m · push r {c[5]['r']}~{c[6]['r']}" for c in climb))
+
     # 이후 이동 테스트는 진입 스폰(0,97.5 · yaw π) 기준 → 되돌려 놓는다
     pg.evaluate("() => window.__ARDEN_TELEPORT__(0, 97.5, Math.PI)")
     pg.wait_for_timeout(200)
@@ -368,9 +580,9 @@ def build_before_after():
             except Exception: pass
         return ImageFont.load_default()
     f_head, f_lab, f_col = font(28), font(20), font(18, False)
-    d.text((pad, 12), '아덴성 내성 둔턱·주변 집 겹침 수정  |  v3.3.0 (before)  →  v3.3.1 (after)', font=f_head, fill=(255, 236, 200))
+    d.text((pad, 12), '아덴성 내성 둔턱·주변 집 겹침 수정  |  v3.3.0 (before)  →  v3.4.0 (after)', font=f_head, fill=(255, 236, 200))
     rows = [('BEFORE  v3.3.0  ·  둔턱 좌우 집 4채 파묻힘 (최소 -6.13m)', 1, (255, 150, 130)),
-            ('AFTER   v3.3.1  ·  둔턱↔주택 겹침 0 · 최소 여유 +2.19m', 2, (150, 255, 170))]
+            ('AFTER   v3.4.0  ·  둔턱↔주택 겹침 0 · 최소 여유 +2.19m', 2, (150, 255, 170))]
     names = {'citadel': 'citadel · 내성 성채', 'overview': 'overview · 항공 전체', 'market': 'market · 시장 광장'}
     for ri, (label, col, color) in enumerate(rows):
         y0 = head + ri * (lab + ch + pad)
@@ -392,6 +604,57 @@ def build_before_after():
     return outp
 
 
+def build_wall_stairs_sheet(out=None):
+    """3.4.0 성벽 순찰로 계단 4컷 시트(2×2) → downloads/act2-arden-wall-stairs-sheet.png (항공 컷에는 계단 4곳 번호 마커)"""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception as e:
+        print('wall-stairs sheet skipped: PIL missing', e); return None
+    cw, ch, pad, head, lab = 960, 600, 18, 64, 46
+    W = pad + 2 * (cw + pad); H = head + 2 * (lab + ch + pad) + 8
+    sheet = Image.new('RGB', (W, H), (18, 16, 14)); d = ImageDraw.Draw(sheet)
+    def font(sz, bold=True):
+        for fp in ('/workspace/.fonts/NanumGothic-Bold.ttf' if bold else '/workspace/.fonts/NanumGothic-Regular.ttf',
+                   '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'):
+            try: return ImageFont.truetype(fp, sz)
+            except Exception: pass
+        return ImageFont.load_default()
+    f_head, f_lab, f_col, f_mk = font(32), font(21), font(18, False), font(26)
+    d.text((pad, 14), '아덴성 성밸 순찰로(allure) 석재 계단 4곳  |  v3.4.0 (2026-12-29)', font=f_head, fill=(255, 236, 200))
+    mk = {}
+    if out:
+        for s in out.get('shots') or []:
+            if s.get('id') == 'wallstair_overview' and s.get('markers'):
+                for m in s['markers']:
+                    mk[m['id']] = m
+    order = {'outer_east': '1', 'outer_west': '2', 'inner_west': '3', 'inner_se': '4'}
+    for i, (fn, label) in enumerate(WALL_STAIR_SHEET):
+        r, c = divmod(i, 2)
+        x0 = pad + c * (cw + pad); y0 = head + r * (lab + ch + pad)
+        d.text((x0 + 2, y0 + 10), label, font=f_lab, fill=(255, 232, 180))
+        y1 = y0 + lab
+        d.rectangle((x0, y1, x0 + cw, y1 + ch), outline=(76, 68, 58))
+        fp = f'{DOWNLOADS}/{fn}'
+        if os.path.exists(fp):
+            im = Image.open(fp).convert('RGB')
+            sx = cw / im.size[0]; sy = ch / im.size[1]
+            if im.size != (cw, ch): im = im.resize((cw, ch), Image.LANCZOS)
+            sheet.paste(im, (x0, y1))
+            if fn.endswith('overview.png') and mk:
+                for sid, n in order.items():
+                    m = mk.get(sid)
+                    if not m or not m.get('front'): continue
+                    mx = x0 + int(m['x'] * sx); my = y1 + int(m['y'] * sy)
+                    d.ellipse((mx - 22, my - 22, mx + 22, my + 22), outline=(255, 210, 90), width=5)
+                    d.ellipse((mx - 16, my - 16, mx + 16, my + 16), fill=(30, 20, 8))
+                    d.text((mx, my - 1), n, font=f_mk, fill=(255, 226, 150), anchor='mm')
+        else:
+            d.text((x0 + 12, y1 + 12), 'missing: ' + fn, font=f_col, fill=(220, 90, 90))
+    outp = f'{DOWNLOADS}/act2-arden-wall-stairs-sheet.png'
+    sheet.save(outp); print('wall-stairs sheet', outp, sheet.size, flush=True)
+    return outp
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -409,8 +672,10 @@ def main():
     with sync_playwright() as pw:
         if not args.no_shots and not args.qa_only:
             run_shots(pw, base, wanted, out)
-            if not wanted or any(s[0] in wanted for s in SHOTS):
+            if not wanted or any(s[0] in wanted for s in SHOTS if s[0] in ('citadel', 'overview', 'market')):
                 build_before_after()
+            if not wanted or any(s[0].startswith('wallstair_') for s in SHOTS if s[0] in wanted):
+                build_wall_stairs_sheet(out)
         if not args.no_qa:
             run_qa(pw, base, out)
         if not args.no_qa:
