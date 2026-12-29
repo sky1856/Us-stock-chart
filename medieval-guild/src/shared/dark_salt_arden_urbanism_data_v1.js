@@ -222,18 +222,22 @@ const marketSquare = {
 };
 
 // ---------------------------------------------------------------------------
-// 2. 부르가주 필지 28개 (도로에 직각으로 길게 뻗은 필지, 상호 OBB 중첩 0 보장)
+// 2. 부르가주 필지 24개 (도로에 직각으로 길게 뻗은 필지, 상호 OBB 중첩 0 보장)
+//    v3.3.1: 내성 둔턱(성채 중심 0,-34 · 기슭 반경 22.6~27.1m) 좌우에 파묻혀 있던
+//    NW·NE 북쪽 두 구역의 끝자리 2채씩(구 burgage_21/22 · 23/24)을 걷어내고,
+//    남은 집들을 둔턱 기슭 밖 안전 호(arc 194°~219.5° · 320.5°~346°, 8.5° 간격)로 재배치했다.
+//    → 모든 집 지붕 처마까지 둔턱 기슭 밖 여유 ≥ 2.19m (v3.3.0 기준선: 4채 파묻힘 · 최소 -6.13m)
 // ---------------------------------------------------------------------------
 
 function buildBurgageLots() {
   const rng = createSeededRng(13001);
   const lots = [];
-  // 4개 구역 (SE, SW 각 8개 / NW, NE는 북쪽 citadel(0,-34,r=15) 회피 각 6개 → 총 28개)
+  // 4개 구역 (SE, SW 각 8개 · NW, NE는 북쪽 citadel 둔턱 회피 각 4개 → 총 24개)
   const sectors = [
     { ward: 'ward_se', courtyardId: 'courtyard_se', radiusM: 36.5, startDeg: 14, endDeg: 76, count: 8, widthM: 3.8, depthM: 9.6 },
     { ward: 'ward_sw', courtyardId: 'courtyard_sw', radiusM: 36.5, startDeg: 104, endDeg: 166, count: 8, widthM: 3.8, depthM: 9.6 },
-    { ward: 'ward_nw', courtyardId: 'courtyard_nw', radiusM: 38.0, startDeg: 194, endDeg: 234, count: 6, widthM: 3.8, depthM: 9.2 },
-    { ward: 'ward_ne', courtyardId: 'courtyard_ne', radiusM: 38.0, startDeg: 306, endDeg: 346, count: 6, widthM: 3.8, depthM: 9.2 },
+    { ward: 'ward_nw', courtyardId: 'courtyard_nw', radiusM: 38.0, startDeg: 194, endDeg: 219.5, count: 4, widthM: 3.8, depthM: 9.2 },
+    { ward: 'ward_ne', courtyardId: 'courtyard_ne', radiusM: 38.0, startDeg: 320.5, endDeg: 346, count: 4, widthM: 3.8, depthM: 9.2 },
   ];
 
   let idx = 1;

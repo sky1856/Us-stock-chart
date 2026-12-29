@@ -1,23 +1,24 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.3.0(내성 둔턱 잔디 + 완전 백색성) 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.3.1 캡처 + QA (2026-12-29).
+  3.3.1 = 내성 둔턱·주변 집 파묻힘 수정(부르가주 24 + 인필 6, 둔턱 기슭 밖 여유 ≥2.19m) + 내성 본관 왕도 대문(아치 문틀·다크 오크 양여닫이·징·문고리·문장·계단 2단·등롱 2기·POI keepDoor).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
-산출(기본 → /workspace/downloads):
-  act2-arden-mound-grass-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)
-  act2-arden-mound-grass-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점
-  act2-arden-mound-grass-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
-  act2-arden-mound-grass-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
-  act2-arden-mound-grass-market.png     중앙 시장 광장
-  act2-arden-mound-grass-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·잔디 둔턱)
-  act2-arden-mound-grass-dock.png       포부르 강변 부두
-  act2-arden-mound-grass-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
-  act2-arden-mound-grass-windmill.png   풍차 언덕 + 입체 밀밭 3곳
+산출(기본 → /workspace/downloads, 3.3.0 기준선 act2-arden-mound-grass-*.png 는 덮지 않고 보존):
+  act2-arden-mound-house-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)
+  act2-arden-mound-house-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점
+  act2-arden-mound-house-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
+  act2-arden-mound-house-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
+  act2-arden-mound-house-market.png     중앙 시장 광장
+  act2-arden-mound-house-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·잔디 둔턱 · 둔턱 좌우 집 파묻힘 0)
+  act2-arden-mound-house-keep-door.png  내성 본관 왕도 대문 앞 영웅 (IMG_3646 구도 · 백회암 아치 + 다크 오크 문짝 + 계단 + 등롱)
+  act2-arden-mound-house-dock.png       포부르 강변 부두
+  act2-arden-mound-house-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-mound-house-windmill.png   풍차 언덕 + 입체 밀밭 3곳
+  act2-arden-mound-house-before-after.png  3.3.0(위) ↔ 3.3.1(아래) citadel·overview·market 3쌍 비교 시트
   /workspace/work/arden_outer_city_probe.json
-
-  전 단계(3.2.0 아이보리 백석) 기준선은 act2-arden-white-*.png 로 보존 → before-after 비교 시트의 BEFORE 행.
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
 
@@ -36,17 +37,23 @@ DOWNLOADS = '/workspace/downloads'
 PAGE = 'act2_arden.html'
 
 SHOTS = [
-    # id, cam preset, w, h, mobile, filename  (3.3.0 산출물은 act2-arden-mound-grass-* — 3.2.0 act2-arden-white-* 는 before 로 보존)
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-mound-grass-overview'),
-    ('street', 'street', 1440, 900, False, 'act2-arden-mound-grass-street'),
-    ('mobile', 'street', 844, 390, True, 'act2-arden-mound-grass-mobile'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-mound-grass-gate'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-mound-grass-market'),
-    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-mound-grass-citadel'),
-    ('dock', 'dock', 1440, 900, False, 'act2-arden-mound-grass-dock'),
-    ('front', 'front', 1440, 900, False, 'act2-arden-mound-grass-front'),
-    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-mound-grass-windmill'),
+    # id, cam preset, w, h, mobile, filename  (3.3.0 기준선 act2-arden-mound-grass-* 는 before 로 보존, 3.3.1 산출은 act2-arden-mound-house-*)
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-mound-house-overview'),
+    ('street', 'street', 1440, 900, False, 'act2-arden-mound-house-street'),
+    ('mobile', 'street', 844, 390, True, 'act2-arden-mound-house-mobile'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-mound-house-gate'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-mound-house-market'),
+    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-mound-house-citadel'),
+    ('keepdoor', 'keepdoor', 1440, 900, False, 'act2-arden-mound-house-keep-door'),
+    ('dock', 'dock', 1440, 900, False, 'act2-arden-mound-house-dock'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-mound-house-front'),
+    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-mound-house-windmill'),
 ]
+# IMG_3646 구도: 영웅이 본관 정문 계단 바로 앞(계단 충돌 앞면 -30.10 + 0.42)에 서서 북쪽(문)을 바라본다
+KEEP_DOOR_SHOT = {'pos': (0.0, -29.72), 'yaw': 3.14159}
+BEFORE_AFTER = [('citadel', 'act2-arden-mound-grass-citadel.png', 'act2-arden-mound-house-citadel.png'),
+                ('overview', 'act2-arden-mound-grass-overview.png', 'act2-arden-mound-house-overview.png'),
+                ('market', 'act2-arden-mound-grass-market.png', 'act2-arden-mound-house-market.png')]
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -111,6 +118,10 @@ def run_shots(pw, base, wanted, out):
             bucket['ready_timeout'] = str(e)[:200]
         ready_s = round(time.time() - t0, 1)
         t1 = time.time()
+        if sid == 'keepdoor':
+            # IMG_3646 구도: 영웅이 본관 정문 앞에 서고, 남쪽 상공(내성 문루 지봉 너머)에서 문짝·계단·등롱·배너를 한 방에 본다
+            pg.evaluate(f"() => window.__ARDEN_TELEPORT__({KEEP_DOOR_SHOT['pos'][0]}, {KEEP_DOOR_SHOT['pos'][1]}, {KEEP_DOOR_SHOT['yaw']})")
+            pg.wait_for_timeout(2900)   # 구역 배너(2.6s)가 사라진 뒤 깨끗한 정문 샷
         pg.evaluate("() => { window.__ARDEN_STEP__(2, 0.05); }")
         shot_s = round(time.time() - t1, 1)
         pg.wait_for_timeout(180)
@@ -146,10 +157,10 @@ def run_qa(pw, base, out):
     st = info['stats']
     check('ready · 콘솔 0 · pageerror 0 · HTTP 4xx/5xx 0', len(info['errors']) == 0 and len(bucket['console']) == 0 and len(bucket['pageerrors']) == 0 and len(bucket['http_errors']) == 0,
           f"err {len(info['errors'])} console {len(bucket['console'])} page {len(bucket['pageerrors'])} http {len(bucket['http_errors'])} fail {len(bucket['requestfailed'])}")
-    check('중세도시학 데이터 모듈 배선 (Batch 13)', st.get('urbanismModule') == 'dark_salt_arden_urbanism_data_v1' and st.get('burgageLots') == 28,
+    check('중세도시학 데이터 모듈 배선 (Batch 13) — 부르가주 필지 24 (3.3.1 둔턱 회피 재배치)', st.get('urbanismModule') == 'dark_salt_arden_urbanism_data_v1' and st.get('burgageLots') == 24,
           f"{st.get('urbanismModule')} v{st.get('urbanismVersion')} lots {st.get('burgageLots')}")
     check('이중 성벽 탑 24기 (외성 8 · 내성 12 · 내성 망루 4)', st.get('towers') == 24, f"towers {st.get('towers')}")
-    check('가옥 40채+ (부르가주 28 + 포부르 민가·창고·마구간)', st.get('houses', 0) >= 40, f"houses {st.get('houses')}")
+    check('가옥 40채+ (부르가주 24 + 인필 6 + 포부르 민가·창고·마구간)', st.get('houses', 0) >= 40, f"houses {st.get('houses')}")
     check('포부르 풍차 2기 · 밀밭 3곳 · POI 9+', st.get('windmills') == 2 and st.get('wheatFields') == 3 and st.get('pois', 0) >= 9,
           f"windmills {st.get('windmills')} fields {st.get('wheatFields')} pois {st.get('pois')}")
     check('성능 예산: 드로우콜 150↓ · 삼각형 40만↓ · 텍스처 60MB↓', (st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60),
@@ -185,12 +196,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.3.0',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.3.1',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.3.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.3.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -199,6 +210,38 @@ def run_qa(pw, base, out):
           (pw.get('ashlarLuma') or 0) >= 0.78 and am[2] >= am[0] and pw.get('jointHalfWidthM', 9) <= 0.045 and pw.get('roughnessMap') is True and pw.get('bumpScaleStone', 0) >= 2.4
           and len(pw.get('stoneColor') or []) == 3 and min(pw.get('stoneColor') or [0]) >= 0.99,
           f"ashlar mean {am} luma {pw.get('ashlarLuma')} joint {pw.get('jointColorRGB')} w {pw.get('jointHalfWidthM')} rough {pw.get('roughnessMap')} bump {pw.get('bumpScaleStone')}")
+    # ── 3.3.1 회귀 단언: 둔턱 ↔ 주변 주택 겹침 0 (전 둘레 처마 바깥 박스 전수 검사) ──
+    mh = st.get('moundHouse') or {}
+    check('3.3.1 둔턱 ↕ 주변 주택 겹침 0 — 부르가주+인필 30채 처마 바깥 박스 전수 · 최소 여유 1.5m 이상 (v3.3.0 4채 파묻힘 · 최소 -6.13m → 3.3.1 겹침 0 · +2.19m)',
+          mh.get('checked') == 30 and mh.get('overlapCount') == 0 and (mh.get('minClearance') or -1) >= 1.5,
+          f"checked {mh.get('checked')} overlap {mh.get('overlapCount')} minClearance {mh.get('minClearance')}m worst {mh.get('worst')}")
+    # ── 3.3.1 내성 본관 왕도 대문 ──
+    kd = st.get('keepDoor') or {}
+    check('3.3.1 내성 본관 왕도 대문 — 백회암 아치 문틀(4.9×6.3 · 열폭 3.3 · 스프링 3.7) · 다크 오크 양여닫이 문짝(징 40발 · 문고리 2) · 계단 2단 · 벽부 등롱 2기 · 통행 충돌',
+          kd.get('installed') is True and kd.get('leafCount') == 2 and (kd.get('studs') or 0) >= 30 and kd.get('steps') == 2 and kd.get('lanterns') == 2
+          and kd.get('archW') == 3.3 and kd.get('portalW') == 4.9 and kd.get('portalH') == 6.3 and kd.get('springY') == 3.7
+          and abs((kd.get('crownY') or 0) - 13.85) < 0.01 and kd.get('collider') is True
+          and abs((kd.get('zWall') or 0) + 32.0) < 0.01 and abs((kd.get('zFace') or 0) + 30.93) < 0.01
+          and abs((kd.get('stepTopY') or [0, 0])[0] - 8.84) < 0.01 and abs((kd.get('stepTopY') or [0, 0])[1] - 9.18) < 0.01,
+          f"installed {kd.get('installed')} archW {kd.get('archW')} portal {kd.get('portalW')}x{kd.get('portalH')} crownY {kd.get('crownY')} leaves {kd.get('leafCount')} studs {kd.get('studs')} steps {kd.get('stepTopY')} lanterns {kd.get('lanterns')} zFace {kd.get('zFace')}")
+    kpoi = kd.get('poi') or {}
+    check('3.3.1 내성 본관 정문 POI(keepDoor · 왕성 알현실) 등재 — 본관 정면 앞 · POI 11곳',
+          kpoi.get('id') == 'keepDoor' and kpoi.get('x') == 0.0 and abs((kpoi.get('z') or 0) + 29.4) < 0.01 and kpoi.get('r') == 3.0 and st.get('pois', 0) >= 11,
+          f"poi {kpoi} total {st.get('pois')}")
+    # 문 앞 접근 → 계단 충돌로 막힘 + POI 안내 + 상호작용 대사
+    pg.evaluate("() => window.__ARDEN_TELEPORT__(0, -28.4)")
+    pg.keyboard.down('KeyW'); pd = pg.evaluate("() => window.__ARDEN_SIM__(45, 1/30)"); pg.keyboard.up('KeyW')
+    poi_k = pg.evaluate("() => window.__ARDEN_INFO__().activePoi")
+    check('3.3.1 본관 정문 앞 — 계단·문틀 충돌로 통과 불가(계단 앞 -30.11 + 영웅 반지름 0.42 = z ≈ -29.69) · keepDoor POI 활성',
+          poi_k == 'keepDoor' and -30.0 < pd['z'] <= -29.5 and pd['y'] > 8.4,
+          f"z -28.4 → {pd['z']} y {pd['y']} activePoi {poi_k}")
+    pg.keyboard.press('KeyE')
+    kdlg = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, name: document.getElementById('dlgName').textContent, text: document.getElementById('dlgText').textContent })")
+    check('3.3.1 본관 정문 상호작용 대사 「왕성 알현실 · 준비 중」',
+          kdlg['open'] and '알현' in kdlg['text'] and '준비 중' in kdlg['text'], kdlg['name'] + ' / ' + kdlg['text'][:70].replace('\n', ' '))
+    # 이후 이동 테스트는 진입 스폰(0,97.5 · yaw π) 기준 → 되돌려 놓는다
+    pg.evaluate("() => window.__ARDEN_TELEPORT__(0, 97.5, Math.PI)")
+    pg.wait_for_timeout(200)
 
     # ── WASD 이동 : 진입 스폰(바비칸 앞 전초 0, 97.5) 에서 W(북쪽) → 바비칸 아치 통과 ──
     p0 = pg.evaluate("() => window.__ARDEN_SIM__(1, 0.033)")
@@ -308,6 +351,47 @@ def run_mobile_qa(pw, base, out):
     ctx.close(); br.close()
 
 
+def build_before_after():
+    """3.3.0(before, act2-arden-mound-grass-*) ↔ 3.3.1(after, act2-arden-mound-house-*) 비교 시트 → downloads/act2-arden-mound-house-before-after.png"""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception as e:
+        print('before-after sheet skipped: PIL missing', e); return None
+    cw, ch, pad, head, lab = 720, 450, 16, 56, 46
+    cols = len(BEFORE_AFTER)
+    W = pad + cols * (cw + pad); H = head + 2 * (lab + ch + pad) + 8
+    sheet = Image.new('RGB', (W, H), (20, 18, 16)); d = ImageDraw.Draw(sheet)
+    def font(sz, bold=True):
+        for fp in ('/workspace/.fonts/NanumGothic-Bold.ttf' if bold else '/workspace/.fonts/NanumGothic-Regular.ttf',
+                   '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'):
+            try: return ImageFont.truetype(fp, sz)
+            except Exception: pass
+        return ImageFont.load_default()
+    f_head, f_lab, f_col = font(28), font(20), font(18, False)
+    d.text((pad, 12), '아덴성 내성 둔턱·주변 집 겹침 수정  |  v3.3.0 (before)  →  v3.3.1 (after)', font=f_head, fill=(255, 236, 200))
+    rows = [('BEFORE  v3.3.0  ·  둔턱 좌우 집 4채 파묻힘 (최소 -6.13m)', 1, (255, 150, 130)),
+            ('AFTER   v3.3.1  ·  둔턱↔주택 겹침 0 · 최소 여유 +2.19m', 2, (150, 255, 170))]
+    names = {'citadel': 'citadel · 내성 성채', 'overview': 'overview · 항공 전체', 'market': 'market · 시장 광장'}
+    for ri, (label, col, color) in enumerate(rows):
+        y0 = head + ri * (lab + ch + pad)
+        d.text((pad, y0 + 10), label, font=f_lab, fill=color)
+        for ci, (cid, bfn, afn) in enumerate(BEFORE_AFTER):
+            fp = f'{DOWNLOADS}/{bfn if col == 1 else afn}'
+            x0 = pad + ci * (cw + pad); y1 = y0 + lab
+            d.rectangle((x0, y1, x0 + cw, y1 + ch), outline=(70, 64, 56))
+            if os.path.exists(fp):
+                im = Image.open(fp).convert('RGB')
+                if im.size != (cw, ch): im = im.resize((cw, ch), Image.LANCZOS)
+                sheet.paste(im, (x0, y1))
+            else:
+                d.text((x0 + 12, y1 + 12), 'missing: ' + os.path.basename(fp), font=f_col, fill=(220, 90, 90))
+            d.rectangle((x0 + 6, y1 + 6, x0 + 6 + 200, y1 + 30), fill=(0, 0, 0))
+            d.text((x0 + 12, y1 + 8), names.get(cid, cid), font=f_col, fill=(240, 230, 210))
+    outp = f'{DOWNLOADS}/act2-arden-mound-house-before-after.png'
+    sheet.save(outp); print('before-after sheet', outp, sheet.size, flush=True)
+    return outp
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -325,6 +409,8 @@ def main():
     with sync_playwright() as pw:
         if not args.no_shots and not args.qa_only:
             run_shots(pw, base, wanted, out)
+            if not wanted or any(s[0] in wanted for s in SHOTS):
+                build_before_after()
         if not args.no_qa:
             run_qa(pw, base, out)
         if not args.no_qa:

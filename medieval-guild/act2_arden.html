@@ -215,8 +215,8 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=6';
-import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=7';
+import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
 const params = new URLSearchParams(location.search);
@@ -409,6 +409,7 @@ const PRESETS = {
   gate:      { target: [0.0, 6.2, 86.0], yaw: 0.0, pitch: 0.0, dist: 21, fov: 50 },
   market:    { target: [0.0, 5.0, 8.0], yaw: 0.52, pitch: 0.36, dist: 34, fov: 46 },
   citadel:   { target: [0.0, 17.0, -33.0], yaw: 0.34, pitch: 0.22, dist: 56, fov: 46 },
+  keepdoor:  { target: [0.0, 12.6, -31.5], yaw: 0.0, pitch: 0.33, dist: 10.56, fov: 56 },   // IMG_3646 구도: 영웅이 정문 앞에 선 근접 샷(내성 문루 안쪽 상공)
   dock:      { target: [104.0, 2.5, 1.0], yaw: 1.15, pitch: 0.30, dist: 40, fov: 48 },
   windmill:  { target: [-96.0, 4.0, 54.0], yaw: -0.55, pitch: 0.26, dist: 40, fov: 48 }
 };
