@@ -45,13 +45,21 @@
         · stone/base/trim/soot 석재 색 승수만 쿨 화이트로 조정 · bump/roughnessMap·은은한 빗물·이끼 풍화 유지 · 지오메트리/충돌/성능 0
         · 기준 시안: downloads/arden-pure-white-concept.png
 
+   3.3.1단계 내성 둔턱·주변 집 겹침 수정 + 내성 본관 정문 (사용자 지시 "집이 둔턱에 묻혔어" · "내성에 문이없다" · 3.3.0 → 3.3.1)
+     ① 내성 둔턱 파묻힘 0 — v3.3.0 에서 NW·NE 북쪽 두 구역 끝자리 부르가주 4채(구 b21·b22 · b23·b24)가 둔턱 기슭 안(최소 -6.13m · 4채)에 파묻혀 있었다
+        · 데이터 모듈의 부르가주 구역을 NW 194°~219.5° · NE 320.5°~346°(각 4채 · 8.5° 간격)로 재배치 → 모든 집 처마까지 둔턱 기슭 밖 여유 ≥ 2.19m (겹침 0)
+        · 성문 가도 모서리 인필 6채·SE/SW 구역·둔턱 지오메트리·잔디 포기 168기·계단·성벽은 0줄 변경(퇴행 0)
+        · 빨랫줄·차양·화분 각도표를 새 필지 각도로 동기화(북쪽 구역 차양은 반경 42.75m 로 바로잡아 정면 벽에 붙임) · 집 처마 외곽 박스를 stats 에 기록해 QA 회귀 단언
+     ② 내성 본관(천수각) 정문 — 정면 벽(z=-32) 중앙 바닥에 백회암 아치 문틀(4.9×6.3m · 열폭 3.3m · 스프링 3.7m) + 다크 오크 양여닫이 아치 문짝(tympanum 포함) + 금빛 문장·징·문고리
+        + 석재 계단 2단 + 양옆 벽부 등롱 2기(호박빛 글로우·바닥 빛풀) · 본관 기단(z=-31.55)에 밀착 정렬 · 통행 충돌 박스 + POI 'keepDoor'(왕성 알현실 · 준비 중)
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
               원형 탑 8+12기 (원뿔 슬레이트 지붕) · 바비칸 쌍탑 성문 · 도개교 2기 · 문루 아치 4기
      내성   : 절벽 바위 기단 위 성채 성벽(r=15) + 망루 4기 + 4모서리 소탑 사각 천수각 · 석조 계단
      광장   : 2단 석조 분수 · 고딕 대성당(종탑 첨탑 최고점) · 길드홀 · 시장 노점 4 · 우물
-     시가   : 부르가주 필지 28+인필 6채(1층 석조 + 2·3층 목조 제티 돌출 + 슬레이트/점토 기와 + 격자 창)
+     시가   : 부르가주 필지 24+인필 6채(1층 석조 + 2·3층 목조 제티 돌출 + 슬레이트/점토 기와 + 격자 창)
               + 내부 중정 4곳 + 골목 담장 + 거리 소품
      포부르 : 강변 부두 · 하역 크레인 · 창고 · 마구간 · 회전 풍차 2기 · 입체 밀밭 3곳 · 민가 클러스터
      대기   : 황혼 역광 DirectionalLight · FogExp2 · ACES tone mapping · 절차 PBR 텍스처 12종
@@ -62,10 +70,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   ARDEN_URBANISM_DATA, getLotCorners, createSeededRng,
   MODULE_ID as URBANISM_MODULE_ID, MODULE_VERSION as URBANISM_MODULE_VERSION
-} from '../shared/dark_salt_arden_urbanism_data_v1.js';
+} from '../shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.3.0';
+export const MODULE_VERSION = '3.3.1';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -1418,7 +1426,83 @@ function buildCitadelSkirt(B) {
   }
 }
 
-function buildCitadel(B, circles, boxColliders, out) {
+/* 3.3.1단계: 내성 본관(천수각) 왕도 대문 — 백회암 아치 문틀 + 다크 오크 양여닫이 아치 문짝 + 금빛 왕관 문장·징·문고리 + 석재 계단 2단 + 벽부 등롱 2기
+   IMG_3646(영웅이 마주한 본관 정면 벽) 중앙 바닥에 설치. 문틀 앞면은 기단 앞면(z=-31.55)에 밀착하고 0.62m 돌출, 문짝은 문틀 안 0.16m 들어간다.
+   문틀·계단 모두 바닥(yG) 아래로 0.1~1m 묻어 고정(공중 부양 0) · 본관 기존 벽/창문(±3.3 · y 14.05 이상)/배너와 x 범위가 겹치지 않는다 */
+function addKeepRoyalDoor(B, o, glowSpots, poolSpots, out) {
+  const { kx, kz, kd } = o;
+  const yG = CIT_TOP;                         // 8.5 내성 상단 포석 마당
+  const zWall = kz + kd / 2;                  // -32.0 본관 정면 벽
+  const zPl = zWall + 0.45;                   // -31.55 기단 앞면
+  const PW = 4.9, PH = 6.3, OW = 3.3, SY = 3.7, DP = 0.62;   // 문틀 폭·높이 · 아치 열폭 · 스프링 높이 · 돌출 깊이
+  const zFace = zPl + DP;                     // -30.93 문틀 앞면
+  // ① 백회암 아치 문틀 (기단 앞면 밀착 · 아래 1m 는 땅에 묻힘)
+  B.push('trim', archPanelG(PW, PH, OW, SY, DP), trsM(kx, yG, zPl + DP / 2));
+  // ② 아치 볼트 링 · 좌우 문설주 · 주두 · 기초돌
+  B.add('trim', new THREE.TorusGeometry(OW / 2 + 0.14, 0.13, 6, 22, Math.PI), kx, yG + SY, zFace - 0.05);
+  for (const sx of [-1, 1]) {
+    B.add('trim', boxG(0.28, SY, 0.24), kx + sx * (OW / 2 + 0.14), yG + SY / 2, zFace - 0.06);
+    B.add('trim', boxG(0.46, 0.42, 0.36), kx + sx * (OW / 2 + 0.14), yG + 0.21, zFace - 0.02);
+    B.add('trim', boxG(0.44, 0.26, 0.34), kx + sx * (OW / 2 + 0.14), yG + SY - 0.13, zFace - 0.03);
+  }
+  // ③ 주두석(아치 꼭대기 쐐기돌) + 금빛 왕관 문장
+  const crownY = yG + SY + OW / 2;            // 13.85 아치 크라운
+  B.add('trim', boxG(0.58, 0.8, 0.56), kx, crownY + 0.28, zFace - 0.06);
+  B.add('gold', new THREE.TorusGeometry(0.19, 0.028, 5, 14), kx, crownY + 0.3, zFace + 0.22);
+  B.add('gold', boxG(0.26, 0.06, 0.05), kx, crownY + 0.19, zFace + 0.22);
+  for (const [ox, h, rz] of [[-0.09, 0.13, -0.32], [0, 0.17, 0], [0.09, 0.13, 0.32]]) B.add('gold', boxG(0.05, h, 0.05), kx + ox, crownY + 0.3, zFace + 0.22, 0, 0, rz);
+  // ④ 다크 오크 양여닫이 아치 문짝 (문틀 안 0.16m 들어가 · 아치 상단까지 꽉 참)
+  const thr = yG + 0.68;                      // 9.18 문지방 상단 (계단 2단 위)
+  const cy = (yG + SY) - thr;                 // 3.02 아치 중심 (문짝 로컬 y)
+  const rr = OW / 2 - 0.01;                   // 1.64
+  const gap = 0.025;                          // 가운데 맞물림 틈
+  const zLeaf = zFace - 0.16 - 0.07;          // -31.16 문짝 중심 z (앞면 -31.09)
+  const zF = zLeaf + 0.07;                    // 문짝 앞면
+  const studs = [];
+  for (const side of [-1, 1]) {
+    const sh = new THREE.Shape(); const xIn = side * gap, xOut = side * rr;
+    const hIn = Math.sqrt(rr * rr - gap * gap);
+    const aIn = side > 0 ? Math.atan2(hIn, gap) : Math.PI - Math.atan2(hIn, gap);
+    const aOut = side > 0 ? 0 : Math.PI;
+    sh.moveTo(xOut, 0); sh.lineTo(xIn, 0); sh.lineTo(xIn, cy + hIn);
+    sh.absarc(0, cy, rr, aIn, aOut, side > 0);
+    sh.lineTo(xOut, 0); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false, curveSegments: 6 });
+    g.translate(0, 0, -0.07);
+    B.push('oakDark', g, trsM(kx, thr, zLeaf));
+    // 청철 가로 띠(경첩줄) 3줄
+    for (const [ly, w, cx] of [[0.72, 1.36, 0.92], [1.95, 1.42, 0.90], [3.0, 1.32, 0.88]]) B.add('iron', boxG(w, 0.16, 0.05), kx + side * cx, thr + ly, zF + 0.025);
+    // 금빛 장식 징 — 다이아몬드 4열×5행
+    for (const lx of [0.2, 0.52, 0.86, 1.2]) for (const ly of [0.4, 1.0, 1.52, 2.34, 2.7]) {
+      B.add('gold', boxG(0.085, 0.085, 0.05), kx + side * lx, thr + ly, zF + 0.025, 0, 0, Math.PI / 4);
+      studs.push([side * lx, ly]);
+    }
+    // 금빛 소형 문고리
+    B.add('gold', new THREE.TorusGeometry(0.17, 0.03, 5, 12), kx + side * 0.3, thr + 1.83, zF + 0.03);
+    B.add('gold', boxG(0.12, 0.12, 0.07), kx + side * 0.3, thr + 1.98, zF + 0.035);
+  }
+  // ⑤ 문지방 · 석재 계단 2단 (바닥에 0.02~0.1m 묻어 고정)
+  B.add('base', boxG(OW + 0.1, 0.3, 0.36), kx, thr - 0.15, zLeaf);
+  B.add('base', boxG(5.9, 0.36, 0.82), kx, yG + 0.16, zFace + 0.39);           // 1단: 상면 8.84
+  B.add('base', boxG(5.1, 0.34, 0.5), kx, yG + 0.51, zFace + 0.24);            // 2단: 상면 9.18
+  B.add('trim', boxG(5.92, 0.07, 0.1), kx, yG + 0.31, zFace + 0.75);           // 1단 월귀돌
+  B.add('trim', boxG(5.12, 0.07, 0.1), kx, yG + 0.66, zFace + 0.45);           // 2단 월귀돌
+  // ⑥ 양옆 벽부 등롱 2기 (호박빛 글로우 + 바닥 빛풀)
+  const lanterns = [];
+  for (const sx of [-1, 1]) {
+    const [ex, ez] = addWallLantern(B, kx + sx * 2.95, yG + 3.05, zWall, 0, 1, glowSpots);
+    poolSpots.push([ex, yG + 0.09, ez, 2.4]); lanterns.push([+ex.toFixed(2), +ez.toFixed(2)]);
+  }
+  // ⑦ 통행 충돌 (계단·문틀 앞까지) — 영웅이 계단을 뚫고 못 들어가게
+  o.boxColliders.push({ x1: kx - 3.0, x2: kx + 3.0, z1: zPl - 0.05, z2: zFace + 0.82 });
+  out.keepDoor = {
+    installed: true, archW: OW, portalW: PW, portalH: PH, springY: SY, crownY: +crownY.toFixed(2),
+    leafCount: 2, studs: studs.length, knockers: 2, steps: 2, stepTopY: [yG + 0.34, thr].map((v) => +v.toFixed(2)),
+    lanterns: 2, lanternPos: lanterns, collider: true, poiId: 'keepDoor', zFace: +zFace.toFixed(2), zWall: +zWall.toFixed(2)
+  };
+}
+
+function buildCitadel(B, circles, boxColliders, out, glowSpots, poolSpots) {
   buildCitadelSkirt(B);
   B.push('paving', circleG(14.3, 36), trsM(CIT_X, CIT_TOP + 0.03, CIT_Z)); // 내성 상단 포석 마당
   // 2단계: 성채 남문 아치 통로 바닥 석판 (포석 원판 바깥~문루 안쪽 틈새 막음)
@@ -1482,6 +1566,8 @@ function buildCitadel(B, circles, boxColliders, out) {
   B.push('wood', cylG(0.09, 0.11, 5.6, 5), trsM(kx + 2.0, kb + 15.6, kz + kd / 2 + 0.1));
   // 성채 문 위 배너
   boxColliders.push({ x1: kx - kw / 2 - 0.5, x2: kx + kw / 2 + 0.5, z1: kz - kd / 2 - 0.5, z2: kz + kd / 2 + 0.5 });
+  // 3.3.1단계: 본관(천수각) 정면 중앙 바닥의 왕도 대문
+  addKeepRoyalDoor(B, { kx, kz, kd, boxColliders }, glowSpots, poolSpots, out);
   out.keepTop = kTop + 7.8;
 
   // 석조 계단 — 문루(8.5) → 시가지(0.45), z −19.6 … −10.4
@@ -1842,6 +1928,15 @@ function addWell(B, x, z) {
 /* ═════════════════════════════════════════════════════════════════════════════
    10. 부르가주 필지 가옥 (1층 석조 + 2·3층 목조 제티 돌출 + 박공 지붕 + 호박빛 창)
    ═════════════════════════════════════════════════════════════════════════════ */
+/* 3.3.1단계: 집 지붕 처마 바깥 박스(로컬 X -hw..hw · 로컬 Z zi..zo) — addTownhouse 의 제티·3층 돌출·지붕 오버행 폭 그대로.
+   둔턱 ↕ 주변 주택 겹침 회귀 검사(computeMoundHouseClearance)와 stats 가 같이 읽는다 */
+function eaveExt(w, d, jetty, stories) {
+  const j2 = jetty;
+  const xs = stories >= 3 ? (w / 2 + j2 + 0.3 + 0.42) : (w / 2 + j2 + 0.42);
+  const zmax = stories >= 3 ? (d / 2 + j2 + 0.3 + 0.42) : (d / 2 + j2 + 0.42);
+  return { hw: +xs.toFixed(3), zi: +(-d / 2 - 0.42).toFixed(3), zo: +zmax.toFixed(3) };
+}
+
 function addTownhouse(B, o) {
   const { x, z, ry = 0, w, d, h1 = 3.0, h2 = 2.45, h3 = 2.2, stories = 2, jetty = 0.4, roofH = 3.2,
     roofKey = 'slate', seed = 1, face = 1, baseY = G } = o;
@@ -2191,7 +2286,7 @@ function buildCityHouses(B, circles, obbs, boxColliders, smokeList, out) {
     });
     if (r && r.smoke && (i % 3 === 0)) smokeList.push(r.smoke);
     obbs.push({ x: lot.pos[0], z: lot.pos[1], ca: Math.cos(a), sa: Math.sin(a), hw: w / 2 + 0.14, hd: d / 2 + 0.32, front: 0.62 });
-    out.houses.push({ x: lot.pos[0], z: lot.pos[1], w, d, ry, kind: 'burgage', ward: lot.ward });
+    out.houses.push({ x: lot.pos[0], z: lot.pos[1], w, d, ry, kind: 'burgage', ward: lot.ward, eave: eaveExt(w, d, over ? 0.42 : 0.04, lot.stories) });
     if (!byWard.has(lot.ward)) byWard.set(lot.ward, []);
     byWard.get(lot.ward).push({ a: lot.angleDeg, id: lot.id });
   });
@@ -2214,7 +2309,7 @@ function buildCityHouses(B, circles, obbs, boxColliders, smokeList, out) {
     });
     if (r && r.smoke) smokeList.push(r.smoke);
     obbs.push({ x, z, ca: Math.cos(a), sa: Math.sin(a), hw: w / 2 + 0.14, hd: d / 2 + 0.32, front: 0.62 });
-    out.houses.push({ x, z, w, d, ry, kind: 'burgage', ward: L2.ward });
+    out.houses.push({ x, z, w, d, ry, kind: 'burgage', ward: L2.ward, eave: eaveExt(w, d, 0.42, L2.stories) });
     out.infillHouses = (out.infillHouses || 0) + 1;
     if (!byWard.has(L2.ward)) byWard.set(L2.ward, []);
     byWard.get(L2.ward).push({ a: L2.a, id: 'infill_' + (k + 1) });
@@ -2255,9 +2350,11 @@ function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
   const P = (key, geo, x, y, z, rx = 0, ry = 0, rz = 0) => B.add(key, geo, x, y, z, rx, ry, rz);
   const polarXZ = (rr, deg) => { const a = deg * Math.PI / 180; return [Math.cos(a) * rr, Math.sin(a) * rr, a]; };
   // ① 빨랫줄 — 이웃 집 2층 벽 사이 (알레 틈 ~1.9m) 에 밧줄 + 널린 빨래
-  const laundry = [[22.86, 31.71], [139.43, 148.29], [202, 210], [322, 330], [58.29, 67.14], [112.86, 121.71], [314, 322]];
-  laundry.forEach(([a1, a2], k) => {
-    const am = (a1 + a2) / 2 * Math.PI / 180, rr = 41.35;
+  // 3.3.1단계: 북쪽 NW·NE 구역(반경 38m) 필지 각도를 새 배치(194·202.5·211·219.5 / 320.5·329·337.5·346)에 동기화 · [a1, a2, 밪줄 반경]
+  //   SE·SW·인필(반경 36.5)은 41.35, 북쪽 NW·NE(반경 38)는 42.85(전에는 41.35 라 집 벽 안에 들어가 있었다)
+  const laundry = [[22.86, 31.71, 41.35], [139.43, 148.29, 41.35], [202.5, 211, 42.85], [329, 337.5, 42.85], [58.29, 67.14, 41.35], [112.86, 121.71, 41.35], [337.5, 346, 42.85]];
+  laundry.forEach(([a1, a2, rr], k) => {
+    const am = (a1 + a2) / 2 * Math.PI / 180;
     const mx = Math.cos(am) * rr, mz = Math.sin(am) * rr;
     const span = ((a2 - a1) * Math.PI / 180) * rr + 0.5;
     const ty = (Math.PI / 2) - am;   // 빨랫줄이 알레를 가로지르는 접선 방향
@@ -2273,9 +2370,10 @@ function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
     }
   });
   // ② 1층 문·창 위 천막 차양 — 성문 가도·환상 도로 쪽 정면에 스트리프 천막 + 버침 기동
-  const awnings = [14, 40.57, 58.29, 104, 130.57, 148.29, 202, 226, 314, 338, 173.0, 7.24];
-  awnings.forEach((deg, k) => {
-    const [x, z, a] = polarXZ(41.25, deg);
+  // 3.3.1단계: [각도, 부착 반경] — SE·SW·인필(반경 36.5)은 41.25, 북쪽 NW·NE(반경 38)는 정면 벽 앞 42.75(전에는 41.25 라 집 벽 안에 들어가 있었다)
+  const awnings = [[14, 41.25], [40.57, 41.25], [58.29, 41.25], [104, 41.25], [130.57, 41.25], [148.29, 41.25], [202.5, 42.75], [219.5, 42.75], [320.5, 42.75], [337.5, 42.75], [173.0, 41.25], [7.24, 41.25]];
+  awnings.forEach(([deg, rr], k) => {
+    const [x, z, a] = polarXZ(rr, deg);
     const ry = Math.PI / 2 - a, cloth = k % 2 === 0 ? 'clothStripeRed' : 'clothStripeBlue';
     const M = trsM(x, G + 3.05, z, 0, ry, 0);
     const PP = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
@@ -2340,11 +2438,11 @@ function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
     const cw = new THREE.Vector3(sd * (L.w / 2 + 0.5), 0, -3.3).applyMatrix4(M);
     circles.push({ x: cw.x, z: cw.z, r: 0.62 });
   });
-  // ⑦ 나무 화분 6개 — 정면 입구 옆 (부르가주 거리)
-  for (const [deg, side] of [[31.71, 1], [49.43, -1], [121.71, 1], [157.14, -1], [210, 1], [330, -1]]) {
+  // ⑦ 나무 화분 6개 — 정면 입구 옆 (부르가주 거리) · [각도, 좌우, 반경]
+  for (const [deg, side, rr] of [[31.71, 1, 42.15], [49.43, -1, 42.15], [121.71, 1, 42.15], [157.14, -1, 42.15], [211, 1, 43.65], [329, -1, 43.65]]) {
     const a = deg * Math.PI / 180;
     // 화분은 집 정면(바깥쪽) 살짝 앞·앞으로
-    const px = Math.cos(a) * 42.15 - Math.sin(a) * 1.15 * side, pz = Math.sin(a) * 42.15 + Math.cos(a) * 1.15 * side;
+    const px = Math.cos(a) * rr - Math.sin(a) * 1.15 * side, pz = Math.sin(a) * rr + Math.cos(a) * 1.15 * side;
     addCrate(B, px, G + 0.04, pz, 0.62, 0.42, 0.62, Math.PI / 2 - a);
     out.bushes.push([px, G + 0.4, pz, 0.42]);
   }
@@ -2877,6 +2975,8 @@ function buildMaterials(tex, extras = {}) {
     thatch: mk('arden_thatch', { map: tex.thatch.map, bumpMap: tex.thatch.bumpMap, bumpScale: 1.6, roughness: 0.98, color: 0xf0e0b8 }),
     plaster: mk('arden_plaster', { map: tex.plaster.map, bumpMap: tex.plaster.bumpMap, bumpScale: 1.1, roughness: 0.92, color: 0xfbf2de }),
     wood: mk('arden_wood', { map: tex.wood.map, bumpMap: tex.wood.bumpMap, bumpScale: 1.3, roughness: 0.88, color: 0xe6d1b4 }),
+    // 3.3.1단계: 내성 본관 왕도 대문 전용 다크 오크 — 같은 목재 텍스처에 색 승수만 짙게(새 텍스처 0 · 새 머티리얼 1콜)
+    oakDark: mk('arden_oak_dark', { map: tex.wood.map, bumpMap: tex.wood.bumpMap, bumpScale: 1.6, roughness: 0.66, color: 0xecc89c }),
     dark: mk('arden_dark', { color: 0x2c1f14, roughness: 0.9 }),
     glass: mk('arden_glass_lit', { color: 0xf3b269, emissive: 0xff9438, emissiveIntensity: 1.15, roughness: 0.5 }),
     glassDim: mk('arden_glass_dim', { color: 0x36485c, roughness: 0.35, metalness: 0.2 }),
@@ -2990,7 +3090,7 @@ export function createArdenOuterCity(opts = {}) {
   out.lanterns = lanterns.length;
 
   buildFortifications(B, circles, boxColliders, glowSpots, out);
-  buildCitadel(B, circles, boxColliders, out);
+  buildCitadel(B, circles, boxColliders, out, glowSpots, poolSpots);
   buildCathedral(B, boxColliders);
   buildGuildhall(B, boxColliders);
   buildCityHouses(B, circles, obbs, boxColliders, smokeList, out);
@@ -3208,6 +3308,8 @@ export function createArdenOuterCity(opts = {}) {
       text: '「왕이 사라진 뒤로 내성 문은 굳게 닫혔소. 공주님조차 명령서 없이는 성에 들지 못하지…」' },
     { id: 'citadel', name: '내성 성채 문', x: 0.0, z: -16.6, r: 3.2,
       text: '절벽 위 내성 성채의 문. 석조 계단을 오르면 왕실 천수각이 눈앞에 선다.' },
+    { id: 'keepDoor', name: '왕성 알현실 문', x: 0.0, z: -29.4, r: 3.0,
+      text: '「왕성 알현실 · 준비 중」\n금빛 왕관 문장이 새겨진 겹호두나무 대문은 굳게 닫혀 있다. 공주님을 알현하는 의식은 아직 준비 중이다.' },
     { id: 'windmill', name: '풍차 언덕', x: -88.4, z: 59.2, r: 4.2,
       text: '바람을 받은 풍차 두 기가 밀가루를 빻는다. 밀밭 너머로 성벽이 병풍처럼 둘러 있다.' },
     { id: 'dock', name: '강변 부두', x: 98.4, z: -1.2, r: 3.8,
@@ -3309,6 +3411,30 @@ export function createArdenOuterCity(opts = {}) {
     for (const def of instances) r[def.name] = colliderClearance(def.x, def.z, def.collide ? def : null);
     return r;
   }
+  /* 3.3.1단계: 둔턱 ↔ 주변 주택 겹침 전수 검사 — 집 처마 바깥 박스(테두리 샘플)가 둔턱 기슭(rBot(θ)) 밖으로 얼마나 나와 있는지
+     여유 = (성채 중심(0,-34)에서 점까지 거리) - rBot(θ) · 0 미만 = 둔턱 경사에 파묻힘 */
+  function moundBaseR(th) { return MOUND_BAND.rBot * citadelSkirtWarp(th, 0); }
+  function computeMoundHouseClearance() {
+    let minC = Infinity, overlap = 0, checked = 0, worst = null;
+    for (const h of out.houses) {
+      if (!h.eave) continue;
+      checked += 1;
+      const cr = Math.cos(h.ry), sr = Math.sin(h.ry), { hw, zi, zo } = h.eave;
+      let hc = Infinity;
+      for (let i = 0; i <= 8; i++) {
+        const t = i / 8;
+        const pts = [[-hw + 2 * hw * t, zi], [-hw + 2 * hw * t, zo], [-hw, zi + (zo - zi) * t], [hw, zi + (zo - zi) * t]];
+        for (const [lx, lz] of pts) {
+          const wx = h.x + lx * cr + lz * sr, wz = h.z - lx * sr + lz * cr;
+          const c = Math.hypot(wx - CIT_X, wz - CIT_Z) - moundBaseR(Math.atan2(wx - CIT_X, wz - CIT_Z));
+          if (c < hc) hc = c;
+        }
+      }
+      if (hc < 0) overlap += 1;
+      if (hc < minC) { minC = hc; worst = { x: +h.x.toFixed(2), z: +h.z.toFixed(2), ward: h.ward || h.kind }; }
+    }
+    return { checked, overlapCount: overlap, minClearance: +minC.toFixed(2), worst };
+  }
   function getStats() {
     const npcClr = npcClearances();
     const P = FOUNTAIN_PLINTH;
@@ -3358,6 +3484,8 @@ export function createArdenOuterCity(opts = {}) {
         }
       },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
+      moundHouse: computeMoundHouseClearance(),
+      keepDoor: out.keepDoor ? Object.assign({}, out.keepDoor, { poi: (() => { const p = pois.find((q) => q.id === 'keepDoor'); return p ? { id: p.id, name: p.name, x: p.x, z: p.z, r: p.r } : null; })() }) : null,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
       detail: {
