@@ -10615,7 +10615,7 @@
     if (EXT.east.ctl) return Promise.resolve(true);
     if (EXT.east.loading) return EXT.east.pendingPromise;
     EXT.east.loading = true;
-    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=7').then(function (EF) {
+    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=8').then(function (EF) {
       EXT.eastMod = EF;
       var container = el('a1East3D');
       if (!container) throw new Error('no-a1East3D');
