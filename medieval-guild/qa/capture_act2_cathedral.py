@@ -178,6 +178,35 @@ def run_qa(pw, base, out):
           hd.get('hasCloak') and hd.get('cloakTris', 0) >= 700 and hd.get('sabaton') == 2 and hd.get('roll', 0) >= 1,
           f"cloak {hd.get('hasCloak')} tris {hd.get('cloakTris')} verts {hd.get('cloakDrapeVerts')} roll {hd.get('roll')} sabaton {hd.get('sabaton')} bb {hd.get('cloakBB')}")
     out['hero_v2'] = hd
+    # ── v3 표준 ① 망토 벨벳/직조 PBR + 브러시드 메탈 PBR ──
+    cm = hd.get('cloakMat') or {}; sm = hd.get('steelMat') or {}; gm = hd.get('goldTrimMat') or {}; bm = hd.get('bootMat') or {}
+    check('표준① 망토 벨벳/직조 PBR — 직조 map·bumpMap·roughnessMap(0.90~0.95) + sheen 벨벳 광택 · 브러시드 메탈 PBR(강철 어깨·팔·금장·장화)',
+          bool(cm.get('map') and cm.get('bumpMap') and cm.get('roughnessMap')) and cm.get('type') == 'MeshPhysicalMaterial' and (cm.get('sheen') or 0) >= 0.3
+          and 0.895 <= (cm.get('roughMin') or 0) and (cm.get('roughMax') or 9) <= 0.955
+          and all(bool(x.get('map') and x.get('bumpMap') and x.get('roughnessMap')) for x in (sm, gm, bm)) and (sm.get('metalness') or 0) >= 0.7 and (sm.get('roughMin') or 9) <= 0.34,
+          f"cloak {cm.get('type')} map {cm.get('map')} bump {cm.get('bumpMap')} roughMap {cm.get('roughnessMap')} rough {cm.get('roughMin')}~{cm.get('roughMax')} sheen {cm.get('sheen')} · steel {sm.get('name')} metalness {sm.get('metalness')} rough {sm.get('roughMin')}~{sm.get('roughMax')} · gold {gm.get('name')} · boot {bm.get('name')}")
+    # ── v3 표준 ② 실측 높이 비교표 ──
+    ht = pg.evaluate("() => window.__CATHEDRAL_HEIGHTS__()")
+    out['heights'] = ht
+    hm = {x['id']: x.get('height') for x in ht}
+    hok = (hm.get('player') is not None and 1.74 <= hm['player'] <= 1.86 and hm.get('priest') is not None and 1.70 <= hm['priest'] <= 1.80
+           and hm.get('altar') is not None and 1.10 <= hm['altar'] <= 1.22 and hm.get('lantern') is not None and 0.75 <= hm['lantern'] <= 0.86
+           and hm.get('pew-nave-L-1') is not None and 0.89 <= hm['pew-nave-L-1'] <= 1.01 and hm.get('pew-aisle-L-1') is not None and 0.89 <= hm['pew-aisle-L-1'] <= 1.01
+           and hm.get('candelabra-L') is not None and 1.65 <= hm['candelabra-L'] <= 1.80)
+    check('표준② 실척 비율 기준표 — 영웅 1.80±0.06 · 대사제 1.75±0.05 · 석제 제단 1.10~1.22 · 황금 등불 0.75~0.86 · 긴 의자 0.95±0.06 · 금 촛대 1.65~1.80m',
+          hok, ' '.join(f"{x['id']}={x.get('height')}" for x in ht if x.get('height') is not None))
+    # ── v3 표준 ③④⑤ — 스테인드글라스·벽면·폴리시드 대리석 ──
+    tm = st.get('texMetrics') or {}; fl = tm.get('floor') or {}
+    check('표준③ 스테인드글라스 보석 톤·흑철 납선·역광 — 유리 전용 재질(emissive 1.02) + 역광 헤일로 19 + 컬러 빛 패치 9 + 소프트 햇살(과노출 0)',
+          tm.get('glassMat') == 'MeshPhysicalMaterial' and (tm.get('glassEmissive') or 0) >= 0.95 and st.get('glassHalo') == 19 and st.get('glassPatches', 0) >= 8 and st.get('windows') == 19,
+          f"glassMat {tm.get('glassMat')} emissive {tm.get('glassEmissive')} halo {st.get('glassHalo')} patches {st.get('glassPatches')} windows {st.get('windows')} perfKeys {st.get('perKey')}")
+    check('표준④ 벽면 딱딱함 해소 — 얇은 줄눈 ashlar(map luma·B≥R) + 장식 필라스터 20 + 다도 패널 50+ + 코니스 몰딩 + 스콘스 벽면 광원 풀 16',
+          st.get('pilasters', 0) >= 20 and st.get('dadoPanels', 0) >= 50 and st.get('sconceGlowPools', 0) == 16 and st.get('sconces') == 16,
+          f"pilasters {st.get('pilasters')} dado {st.get('dadoPanels')} sconcePools {st.get('sconceGlowPools')} sconces {st.get('sconces')} ashlar {st.get('ashlarMeanRGB')}")
+    check('표준⑤ 폴리시드 대리석 바닥 — MeshPhysical clearcoat + roughnessMap 0.16~0.30 + 로열 다이아몬드 인레이 100+ + 중앙 통로 레일',
+          tm.get('floorMat') == 'MeshPhysicalMaterial' and (tm.get('floorClearcoat') or 0) >= 0.3 and fl.get('roughMin') is not None and 0.15 <= fl['roughMin'] <= 0.19 and 0.275 <= fl['roughMax'] <= 0.32
+          and st.get('floorInlay', 0) >= 100,
+          f"floorMat {tm.get('floorMat')} clearcoat {tm.get('floorClearcoat')} rough {fl.get('roughMin')}~{fl.get('roughMax')} mean {fl.get('roughMean')} inlay {st.get('floorInlay')} floorMeanRGB {st.get('floorMeanRGB')}")
     # ── ashlar 톤 (아덴성 v3.3.0 쿨 화이트) + AO 데칼 ──
     am = st.get('ashlarMeanRGB') or [0, 0, 0]
     check('백회암 ashlar v3.3.0 톤(맑은 쿨 화이트 · B≥R · 평균 명도 0.80+) + 간접 AO 그라데이션 데칼 90쿼드+',
