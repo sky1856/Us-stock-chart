@@ -1,19 +1,20 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 1단계(중세도시학) 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 2단계(디테일 폴리시) 캡처 + QA (2026-12-29).
 
   python3 qa/capture_act2_arden.py                (medieval-guild 폴더에서)
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
 산출(기본 → /workspace/downloads):
-  act2-arden-webgl-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
-  act2-arden-webgl-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (1층 석조·2층 돌출·종탑·내성 성채)
-  act2-arden-webgl-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
-  act2-arden-webgl-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
-  act2-arden-webgl-market.png     중앙 시장 광장 (분수·대성당·길드홀·노점)
-  act2-arden-webgl-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단)
-  act2-arden-webgl-dock.png       포부르 강변 부두 (크레인·창고·정박선)
-  act2-arden-webgl-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-v2-overview.png   데스크톱 1440×900 항공 전체샷 (성안 + 해자 + 성밖 포부르)  ← 기준선 비교용
+  act2-arden-v2-street.png     데스크톱 1440×900 바비칸 → 시장 거리 시점 (인필 가로벽·격자 창·벽등롱·종탑·내성 성채)
+  act2-arden-v2-mobile.png     모바일 844×390 실화면 (HUD·미니맵·조이스틱)
+  act2-arden-v2-gate.png       바비칸 쌍탑 성문 + 도개교 + 성밖 가도
+  act2-arden-v2-market.png     중앙 시장 광장 (분수 잔물결·대성당 장미 창·길드홀·스트라이프 노점)
+  act2-arden-v2-citadel.png    절벽 위 내성 성채 (천수각·망루·석조 계단·흙빛 기슭)
+  act2-arden-v2-dock.png       포부르 강변 부두 (크레인·창고·정박선·등롱·적재품·울타리)
+  act2-arden-v2-front.png      정면 3/4 전경 (바비칸·이중 성벽·내성)
+  act2-arden-v2-windmill.png   풍차 언덕 + 입체 밀밭 3곳
   /workspace/work/arden_outer_city_probe.json
 """
 import argparse, functools, http.server, json, os, socketserver, threading, time
@@ -33,15 +34,16 @@ DOWNLOADS = '/workspace/downloads'
 PAGE = 'act2_arden.html'
 
 SHOTS = [
-    # id, cam preset, w, h, mobile, filename
-    ('overview', 'overview', 1440, 900, False, 'act2-arden-webgl-overview'),
-    ('street', 'street', 1440, 900, False, 'act2-arden-webgl-street'),
-    ('mobile', 'street', 844, 390, True, 'act2-arden-webgl-mobile'),
-    ('gate', 'gate', 1440, 900, False, 'act2-arden-webgl-gate'),
-    ('market', 'market', 1440, 900, False, 'act2-arden-webgl-market'),
-    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-webgl-citadel'),
-    ('dock', 'dock', 1440, 900, False, 'act2-arden-webgl-dock'),
-    ('front', 'front', 1440, 900, False, 'act2-arden-webgl-front'),
+    # id, cam preset, w, h, mobile, filename  (2단계 산출물은 act2-arden-v2-*)
+    ('overview', 'overview', 1440, 900, False, 'act2-arden-v2-overview'),
+    ('street', 'street', 1440, 900, False, 'act2-arden-v2-street'),
+    ('mobile', 'street', 844, 390, True, 'act2-arden-v2-mobile'),
+    ('gate', 'gate', 1440, 900, False, 'act2-arden-v2-gate'),
+    ('market', 'market', 1440, 900, False, 'act2-arden-v2-market'),
+    ('citadel', 'citadel', 1440, 900, False, 'act2-arden-v2-citadel'),
+    ('dock', 'dock', 1440, 900, False, 'act2-arden-v2-dock'),
+    ('front', 'front', 1440, 900, False, 'act2-arden-v2-front'),
+    ('windmill', 'windmill', 1440, 900, False, 'act2-arden-v2-windmill'),
 ]
 
 
@@ -152,6 +154,13 @@ def run_qa(pw, base, out):
           f"calls {st['render']['calls']} tris {st['render']['triangles']} (stat {st['tris']}) tex {st['perf']['textureVram']['mb']}MB geo {st['render']['geometries']}")
     check('GLB NPC 4종 512 다운스케일', st.get('glbs') == 4 and st.get('glbTris', 0) > 50000 and st['perf']['glbTexDownscaled'] >= 4,
           f"glbs {st.get('glbs')} glbTris {st.get('glbTris')} downscaled {st['perf']['glbTexDownscaled']} capMB {st['perf']['glbTexCapMB']}")
+    dt = st.get('detail') or {}
+    check('2단계 디테일 — 밀 이삭 1000+ · 창문 쿼드 400+ · 인필 6동 · 츠빙거 천막 8 · 화로 8 · 분수 FX',
+          dt.get('detailStage') == 2 and dt.get('wheatTufts', 0) >= 1000 and dt.get('windowQuads', 0) >= 400 and dt.get('infillHouses') == 6
+          and dt.get('zwingerTents') == 8 and dt.get('zwingerBraziers') == 8 and dt.get('fountainSpray', 0) >= 80 and dt.get('fountainWaterMats') == 2,
+          f"stage {dt.get('detailStage')} tufts {dt.get('wheatTufts')} win {dt.get('windowQuads')} infill {dt.get('infillHouses')} tents {dt.get('zwingerTents')} braziers {dt.get('zwingerBraziers')} spray {dt.get('fountainSpray')} mats {dt.get('fountainWaterMats')}")
+    check('2단계 조명·소품 — 가로등 16+ · 글로우 포인트 34+ · 빛풀 30+ · 부두 소품', dt.get('lanterns', 0) >= 16 and dt.get('glowPoints', 0) >= 34 and dt.get('lightPools', 0) >= 30 and (dt.get('dockProps') or 0) >= 10,
+          f"lanterns {dt.get('lanterns')} glow {dt.get('glowPoints')} pools {dt.get('lightPools')} dock {dt.get('dockProps')}")
     check('안전 구역: 우하단 전투 버튼 0 · 미니맵 표시 · 오버플로 0', info['ui']['combatButtons'] == 0 and info['ui']['minimapVisible'] and info['ui']['minimapSize'][0] >= 90 and info['ui']['scrollW'] <= info['ui']['innerW'],
           f"combat {info['ui']['combatButtons']} minimap {info['ui']['minimapSize']} scrollW {info['ui']['scrollW']}/{info['ui']['innerW']}")
     check('hero 리그 · 클립 로드', info['player']['heroOk'], f"clip {info['player']['heroClip']} head {info['player']['head']}")

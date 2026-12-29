@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════════════
-   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 외곽 대도시 1단계 (중세도시학)
+   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 외곽 대도시 2단계 (디테일 폴리시)
    arden_outer_city_v1.js  (2026-12-29 · 격리 모듈 · 기존 act1.html 0줄 충돌)
 
    설계 기준
@@ -7,16 +7,22 @@
      · src/shared/dark_salt_arden_urbanism_data_v1.js (제미나이 Batch 13 배치·경로 데이터)
      · downloads/arden-outer-city-honest-webgl-full.png (확정 WebGL 목표 기준선 구도)
 
+   2단계 보완 4종 (PR #960 1단계 위에)
+     ① 밀밭 3곳 입체화 — 고랑(furrow) PBR 지면 + 황금 이삭 다발 InstancedMesh 1320 + 통나무 울타리 + 짚단/건초더미
+     ② 성채 언덕 — 언덕 콘 14.6~19.4m 로 좁힘 + 선형보정 흙갈색 기슭 완충띠 + 옹벽 워프 ≥1.0 + 계단 통로 절토 → 연둣빛 지형 조각 제거
+     ③ 부르가주 연속 가로벽 — 성문 가도 모서리 인필 6동 + 빨랫줄·차양·벽등롱·간판·통·상자·손수레·화분·덤불 / 츠빙거 순찰 포석로 링·천막 8동·화로 8기·깃발·과녁·수레바퀴 자국 / 부두 적재품·등롱·말뚝·울타리
+     ④ 창문 아틀라스(십자 멀리온·격자 납유리·온기 그라데이션) + 장미 창 + 분수 잔물결 GLSL·물줄기 파티클 + 스트라이프 천막·진열 소품 + 단철 브래킷 등롱·바닥 빛풀(가산 Points 1콜)
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
               원형 탑 8+12기 (원뿔 슬레이트 지붕) · 바비칸 쌍탑 성문 · 도개교 2기 · 문루 아치 4기
      내성   : 절벽 바위 기단 위 성채 성벽(r=15) + 망루 4기 + 4모서리 소탑 사각 천수각 · 석조 계단
      광장   : 2단 석조 분수 · 고딕 대성당(종탑 첨탑 최고점) · 길드홀 · 시장 노점 4 · 우물
-     시가   : 부르가주 필지 28채(1층 석조 + 2·3층 목조 제티 돌출 + 슬레이트/점토 기와 + 호박빛 창문)
-              + 내부 중정 4곳 + 골목 담장
-     포부르 : 강변 부두 · 하역 크레인 · 창고 · 마구간 · 회전 풍차 2기 · 노란 밀밭 3곳 · 민가 클러스터
-     대기   : 황혼 역광 DirectionalLight · FogExp2 · ACES tone mapping · 절차 PBR 텍스처 512/256
+     시가   : 부르가주 필지 28+인필 6채(1층 석조 + 2·3층 목조 제티 돌출 + 슬레이트/점토 기와 + 격자 창)
+              + 내부 중정 4곳 + 골목 담장 + 거리 소품
+     포부르 : 강변 부두 · 하역 크레인 · 창고 · 마구간 · 회전 풍차 2기 · 입체 밀밭 3곳 · 민가 클러스터
+     대기   : 황혼 역광 DirectionalLight · FogExp2 · ACES tone mapping · 절차 PBR 텍스처 12종
    ═════════════════════════════════════════════════════════════════════════════ */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -27,7 +33,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '2.0.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -119,13 +125,21 @@ function landHeight(x, z) {
   return 0.62 + 1.25 * (n - 0.42) + slope * (0.35 + 0.95 * n);
 }
 function citadelFactor(x, z) {
+  // 2단계: 언덕 콘을 14.6~19.4m 로 좁혀 잡아 거친 지형 격자(3.79m)가 기슭 밖으로 부풀어 오르지 않게 한다.
+  // (석조 옹벽 skirt 는 16.25~22.4m+ 를 덮으므로 언덕 전면이 옹벽 뒤에 숨는다.)
   const dc = Math.hypot(x - CIT_X, z - CIT_Z);
-  return 1 - smoothT(14.4, 21.5, dc);
+  return 1 - smoothT(14.6, 19.4, dc);
 }
 function terrainHeight(x, z) {
   let h = (Math.hypot(x, z) < MOAT_IN) ? G : landHeight(x, z);
   const cf = citadelFactor(x, z);
   if (cf > 0) h += (CIT_TOP - h) * cf;
+  // 2단계: 석조 계단 통로 아래 흙은 계단면보다 항상 0.55m 낮게 깔아 흙이 계단 디딤판을 뚫고 나오지 않게 한다.
+  if (Math.abs(x) < 4.4 && z > -19.75 && z < -10.0) {
+    const t = clamp01((z + 10.4) / (-19.8 + 10.4));
+    const sy = G + (CIT_TOP - G) * t - 0.55;
+    if (h > sy) h = sy;
+  }
   const wd = waterDepth(x, z);
   if (wd > 0) h += (BED_Y - h) * wd;
   return h;
@@ -322,6 +336,23 @@ function paintWheat(u, v, seed = 1051) {
   return [clamp01(0.80 * s), clamp01(0.655 * s), clamp01(0.30 * s), clamp01(0.35 + 0.4 * row + 0.2 * n2)];
 }
 
+/* ⑧-b 밀밭 고랑(furrow) PBR — 4m 타일 · v(폭) 방향으로 이랑 8줄(0.5m 간격) · 흙 골 + 황금 그루터기 이랑 */
+function paintFurrow(u, v, seed = 1451) {
+  const rows = 8, p = v * rows, fy = p - Math.floor(p);
+  const ridge = 0.5 + 0.5 * Math.sin(fy * Math.PI * 2);
+  const n1 = tileFbm(u, v, 5, seed, 3), n2 = tileFbm(u, v, 26, seed + 13, 2), n3 = tileFbm(u, v, 68, seed + 29, 2);
+  const ridgeW = clamp01(ridge + 0.10 * (n1 - 0.5));
+  const k = smoothT(0.30, 0.82, ridgeW);
+  // 흙 골: 진한 갈색 / 이랑: 잘린 밀 그루터기 황금빛
+  const sr = 0.285 + 0.07 * n2, sg = 0.195 + 0.05 * n2, sb = 0.115 + 0.03 * n2;
+  const yr = 0.70 + 0.14 * n2, yg = 0.565 + 0.10 * n2, yb = 0.255 + 0.06 * n2;
+  let r = sr + (yr - sr) * k, g = sg + (yg - sg) * k, b = sb + (yb - sb) * k;
+  const s = 0.86 + 0.24 * n1 + 0.10 * (n3 - 0.5);
+  const ripe = smoothT(0.42, 0.68, tileFbm(u * 1.5, v * 0.5, 3, seed + 41, 2));
+  r *= s; g *= s * (0.92 + 0.10 * ripe); b *= s;
+  return [clamp01(r), clamp01(g), clamp01(b), clamp01(0.14 + 0.74 * k + 0.10 * (n2 - 0.5) + 0.08 * (n3 - 0.5))];
+}
+
 /* ⑨ 절벽 바위 — 6m 타일 */
 function paintRock(u, v, seed = 1153) {
   const strata = tileFbm(u * 0.6, v * 2.4, 6, seed, 3), n1 = tileFbm(u, v, 5, seed + 19, 3), n2 = tileFbm(u, v, 20, seed + 41, 2);
@@ -388,6 +419,122 @@ function makeGlowTexture() {
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
   return t;
 }
+/* ⑬ 창문 아틀라스 (1024×256 · 4변형) — 십자 멀리온 + 격자 납유리 + 내부 온기 그라데이션
+   변형 0: 밝은 호박빛 / 1: 커튼+어두운 유리 일부 / 2: 가장 밝은 촛불 / 3: 불 꺼진 푸른 유리(winDim) */
+function makeWindowAtlas() {
+  const W = 1024, H = 256;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  const vars = [
+    { seed: 11, bright: 1.00, drapes: false, dark: 0.06, dim: false },
+    { seed: 29, bright: 0.86, drapes: true, dark: 0.16, dim: false },
+    { seed: 47, bright: 1.10, drapes: false, dark: 0.03, dim: false },
+    { seed: 71, bright: 0.0, drapes: false, dark: 0.0, dim: true }
+  ];
+  const cols = 3, rows = 4;
+  vars.forEach((v, vi) => {
+    const ox = vi * 256;
+    x.save(); x.beginPath(); x.rect(ox, 0, 256, 256); x.clip(); x.translate(ox, 0);
+    if (v.dim) {
+      const g = x.createLinearGradient(0, 0, 0, 256);
+      g.addColorStop(0, '#a7bbcc'); g.addColorStop(0.42, '#65788f'); g.addColorStop(1, '#2c3846');
+      x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+    } else {
+      const b = v.bright;
+      const g = x.createRadialGradient(128, 182, 8, 128, 148, 214);
+      g.addColorStop(0, `rgb(${Math.round(Math.min(255, 255 * b))},${Math.round(Math.min(255, 228 * (0.9 + 0.1 * b)))},${Math.round(Math.min(255, 168 * b))})`);
+      g.addColorStop(0.34, `rgb(${Math.round(Math.min(255, 246 * b))},${Math.round(Math.min(255, 184 * b))},${Math.round(Math.min(255, 98 * b))})`);
+      g.addColorStop(0.70, `rgb(${Math.round(206 * b)},${Math.round(124 * b)},${Math.round(52 * b)})`);
+      g.addColorStop(1, `rgb(${Math.round(104 * b)},${Math.round(56 * b)},${Math.round(26 * b)})`);
+      x.fillStyle = g; x.fillRect(0, 0, 256, 256);
+      // 위쪽 벽 그림자로 내부가 아래(촛불)에서 밝게 올라오는 온기 그라데이션
+      const top = x.createLinearGradient(0, 0, 0, 150);
+      top.addColorStop(0, 'rgba(34,16,6,0.58)'); top.addColorStop(1, 'rgba(34,16,6,0.0)');
+      x.fillStyle = top; x.fillRect(0, 0, 256, 150);
+    }
+    // 격자 유리판 — 판마다 밝기 차이 + 어두운 판 + 유리 비침
+    const pw = 256 / cols, ph = 256 / rows;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+      const r1 = rnd(v.seed + r * 13 + c * 7), r2 = rnd(v.seed * 3 + r * 5 + c * 11);
+      const px = c * pw + 4, py = r * ph + 4, ww = pw - 8, wh = ph - 8;
+      if (v.dim) {
+        x.fillStyle = `rgba(${r1 > 0.5 ? '190,210,228' : '40,52,66'},${0.07 + 0.16 * r2})`;
+        x.fillRect(px, py, ww, wh);
+      } else {
+        if (r1 < v.dark) { x.fillStyle = 'rgba(26,14,8,0.46)'; x.fillRect(px, py, ww, wh); }
+        else if (r1 > 0.80) { x.fillStyle = 'rgba(255,240,200,0.20)'; x.fillRect(px, py, ww, wh); }
+        // 유리 비침 대각선
+        x.beginPath(); x.moveTo(px, py + wh * 0.9); x.lineTo(px + ww * 0.55, py); x.lineTo(px + ww * 0.8, py); x.lineTo(px + ww * 0.22, py + wh); x.lineTo(px, py + wh); x.closePath();
+        x.fillStyle = v.dim ? 'rgba(220,235,250,0.10)' : 'rgba(255,248,228,0.09)'; x.fill();
+      }
+    }
+    if (v.drapes) {
+      x.fillStyle = 'rgba(98,34,24,0.55)';
+      x.beginPath(); x.moveTo(6, 6); x.lineTo(92, 6); x.quadraticCurveTo(52, 120, 22, 250); x.lineTo(6, 250); x.closePath(); x.fill();
+      x.beginPath(); x.moveTo(250, 6); x.lineTo(166, 6); x.quadraticCurveTo(206, 120, 236, 250); x.lineTo(250, 250); x.closePath(); x.fill();
+      x.strokeStyle = 'rgba(40,12,8,0.45)'; x.lineWidth = 3;
+      for (const fx of [30, 52, 76, 226, 204, 180]) { x.beginPath(); x.moveTo(fx, 8); x.quadraticCurveTo(fx + (fx < 128 ? -12 : 12), 120, fx + (fx < 128 ? -16 : 16), 248); x.stroke(); }
+    }
+    // 납봉(리드 케임) 격자
+    x.strokeStyle = v.dim ? 'rgba(16,22,30,0.9)' : 'rgba(22,13,8,0.92)'; x.lineWidth = 5;
+    for (let c = 1; c < cols; c++) { x.beginPath(); x.moveTo(c * pw, 0); x.lineTo(c * pw, 256); x.stroke(); }
+    for (let r = 1; r < rows; r++) { x.beginPath(); x.moveTo(0, r * ph); x.lineTo(256, r * ph); x.stroke(); }
+    // 십자 멀리온 (세로 18px + 가로 14px)
+    x.fillStyle = '#170f09'; x.fillRect(119, 0, 18, 256); x.fillRect(0, 119, 256, 14);
+    x.fillStyle = 'rgba(255,222,170,0.20)'; x.fillRect(119, 0, 3, 256); x.fillRect(0, 119, 256, 2);
+    x.fillStyle = '#2c1c11'; x.beginPath(); x.arc(128, 126, 11, 0, Math.PI * 2); x.fill();
+    // 바깥 창틀
+    x.strokeStyle = '#120b06'; x.lineWidth = 12; x.strokeRect(3, 3, 250, 250);
+    x.restore();
+  });
+  const t = new THREE.CanvasTexture(cv);
+  t.name = 'arden_window_atlas'; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
+  t.generateMipmaps = true; t.needsUpdate = true;
+  return t;
+}
+/* ⑭ 대성당 장미 창 (128×128) — 고딕 트레이서리 + 스테인드글라스 */
+function makeRoseTexture() {
+  const S = 128; const cv = document.createElement('canvas'); cv.width = cv.height = S; const x = cv.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
+  g.addColorStop(0, '#ffe7b0'); g.addColorStop(0.4, '#f2ac52'); g.addColorStop(0.78, '#b05a2a'); g.addColorStop(1, '#4a2412');
+  x.fillStyle = g; x.fillRect(0, 0, S, S);
+  const cols = ['#c2463a', '#3e63ad', '#e8b24a', '#7a3a8f', '#3f8a6a'];
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, px = 64 + Math.cos(a) * 40, py = 64 + Math.sin(a) * 40;
+    x.beginPath(); x.arc(px, py, 11, 0, Math.PI * 2); x.fillStyle = cols[i % cols.length]; x.globalAlpha = 0.85; x.fill(); x.globalAlpha = 1;
+  }
+  x.strokeStyle = '#1b110a'; x.lineWidth = 5;
+  x.beginPath(); x.arc(64, 64, 60, 0, Math.PI * 2); x.stroke();
+  x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 30, 0, Math.PI * 2); x.stroke();
+  x.beginPath(); x.arc(64, 64, 8, 0, Math.PI * 2); x.stroke();
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; x.beginPath(); x.moveTo(64 + Math.cos(a) * 8, 64 + Math.sin(a) * 8); x.lineTo(64 + Math.cos(a) * 60, 64 + Math.sin(a) * 60); x.stroke(); }
+  for (let i = 0; i < 12; i++) { const a = ((i + 0.5) / 12) * Math.PI * 2; x.beginPath(); x.arc(64 + Math.cos(a) * 40, 64 + Math.sin(a) * 40, 12, 0, Math.PI * 2); x.lineWidth = 3; x.stroke(); }
+  const t = new THREE.CanvasTexture(cv); t.name = 'arden_rose_window'; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+/* ⑮ 천막 스트라이프 (64×64 타일) */
+function makeStripeTexture(c1, c2, name) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d');
+  x.fillStyle = c2; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = c1; x.save(); x.translate(32, 32); x.rotate(-Math.PI / 4); x.translate(-46, -46);
+  for (let i = 0; i < 6; i++) x.fillRect(i * 18, 0, 9, 92);
+  x.restore();
+  // 천 결 노이즈
+  for (let i = 0; i < 160; i++) { x.fillStyle = `rgba(${i % 2 ? '255,255,255' : '0,0,0'},0.045)`; x.fillRect((i * 37) % 64, (i * 53) % 64, 2, 6); }
+  const t = new THREE.CanvasTexture(cv); t.name = name; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(1 / 0.9, 1 / 0.9);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true;
+  return t;
+}
+/* ⑯ 물방울 스프라이트 (48×48) — 분수 파티클 */
+function makeDropletTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 48; const x = cv.getContext('2d');
+  const g = x.createRadialGradient(24, 24, 1, 24, 24, 22);
+  g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.4, 'rgba(235,247,252,0.62)'); g.addColorStop(1, 'rgba(200,230,242,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 48, 48);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
+  return t;
+}
 
 /* ═════════════════════════════════════════════════════════════════════════════
    3. 지오메트리 헬퍼 (미터 UV · 병합 배처)
@@ -412,6 +559,8 @@ function circleG(r, seg = 48) {
   return g;
 }
 function discWaterG(r, seg = 32) { return circleG(r, seg); }
+/** 수직 원반 (XY 평면 · +Z 향함 · UV 0..1) — 장미 창 등 */
+function discFaceG(r, seg = 24) { return new THREE.CircleGeometry(r, seg); }
 
 /** 환형 성벽 링(속 찬 기둥 없음 — 외벽면·내벽면·상단면·양 끝 캡) — uv 미터 */
 function ringWallG(rIn, rOut, y0, y1, th0, th1, seg = 96) {
@@ -509,6 +658,33 @@ function trsM(x, y, z, rx = 0, ry = 0, rz = 0) {
 }
 function mulM(a, b) { return new THREE.Matrix4().multiplyMatrices(a, b); }
 /** 두 점 사이 목재/쇠 빔 지오메트리 매트릭스 */
+/** 창문 쿼드 — UV 0..1 을 아틀라스 변형(0..3) 타일로 매핑 */
+function winQuadG(w, h, variant = 0) {
+  const g = new THREE.PlaneGeometry(w, h);
+  const uv = g.attributes.uv, u0 = (variant & 3) * 0.25;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + 0.002 + uv.getX(i) * 0.246, 0.002 + uv.getY(i) * 0.992);
+  return g;
+}
+/** 수평 환형 띠 (평면 · 미터 UV) — 츠빙거 순찰 포석로 등 */
+function ringFlatG(rIn, rOut, y, th0, th1, seg = 48) {
+  const P = [], N = [], U = [];
+  const push = (x, z) => { P.push(x, y, z); N.push(0, 1, 0); U.push(x, z); };
+  for (let i = 0; i < seg; i++) {
+    const a0 = th0 + (th1 - th0) * i / seg, a1 = th0 + (th1 - th0) * (i + 1) / seg;
+    const s0 = Math.sin(a0), c0 = Math.cos(a0), s1 = Math.sin(a1), c1 = Math.cos(a1);
+    push(rIn * s0, rIn * c0); push(rOut * s0, rOut * c0); push(rOut * s1, rOut * c1);
+    push(rIn * s0, rIn * c0); push(rOut * s1, rOut * c1); push(rIn * s1, rIn * c1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  return g;
+}
+/** 구체 (반지름 축별 스케일) — 자루·빵·갑옷 어깨 등 */
+function sphG(rx, ry, rz, seg = 8) {
+  const g = new THREE.SphereGeometry(1, seg, Math.max(4, seg - 2)); g.scale(rx, ry, rz); return g;
+}
 function beamM(a, b, w, h) {
   const dir = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
   const len = dir.length(); dir.normalize();
@@ -520,15 +696,98 @@ function addBeam(B, key, a, b, w, h) {
   const bm = beamM(a, b, w, h);
   B.push(key, boxG(w, h, bm.len), bm.m);
 }
+/* 통나무 울타리 — 꼭지점 목록을 따라 기둥 + 가로 통나무 2단 (지형 고저 추종) */
+function addLogFence(B, pts, o = {}) {
+  const gy = o.groundY || (() => G), h = o.h ?? 1.0, key = o.key || 'wood', r = o.r ?? 0.10, closed = !!o.closed;
+  const list = closed ? pts.concat([pts[0]]) : pts;
+  for (let s = 0; s < list.length - 1; s++) {
+    const [ax, az] = list[s], [bx, bz] = list[s + 1];
+    const len = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.round(len / (o.span ?? 1.9)));
+    let prev = null;
+    for (let i = 0; i <= n; i++) {
+      const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t, y = gy(x, z);
+      B.add(key, cylG(r, r + 0.02, h + 0.3, 6), x, y + (h + 0.3) / 2 - 0.12, z);
+      if (prev) {
+        for (const ry of [h * 0.42, h * 0.84]) addBeam(B, key, [prev[0], prev[1] + ry, prev[2]], [x, y + ry, z], r * 1.15, r * 1.15);
+      }
+      prev = [x, y, z];
+    }
+  }
+}
+/* 오크통 — 배가 부른 통 + 쇠 테 2줄 */
+function addBarrel(B, x, y, z, s = 1, ry = 0) {
+  B.add('wood', cylG(0.30 * s, 0.25 * s, 0.80 * s, 10), x, y + 0.40 * s, z, 0, ry, 0);
+  B.add('wood', cylG(0.335 * s, 0.335 * s, 0.28 * s, 10), x, y + 0.40 * s, z, 0, ry, 0);
+  B.add('iron', openCylG(0.335 * s, 0.318 * s, 0.07 * s, 10), x, y + 0.64 * s, z);
+  B.add('iron', openCylG(0.318 * s, 0.30 * s, 0.07 * s, 10), x, y + 0.16 * s, z);
+}
+/* 목상자 — 판자 상자 + 모서리 쇠띠 */
+function addCrate(B, x, y, z, w = 0.8, h = 0.7, d = 0.8, ry = 0) {
+  B.add('wood', boxG(w, h, d), x, y + h / 2, z, 0, ry, 0);
+  B.add('trim', boxG(w + 0.05, 0.08, d + 0.05), x, y + h - 0.05, z, 0, ry, 0);
+  B.add('iron', boxG(0.07, h + 0.02, 0.07), x + Math.cos(ry) * w * 0.38, y + h / 2, z - Math.sin(ry) * w * 0.38, 0, ry, 0);
+  B.add('iron', boxG(0.07, h + 0.02, 0.07), x - Math.cos(ry) * w * 0.38, y + h / 2, z + Math.sin(ry) * w * 0.38, 0, ry, 0);
+}
+/* 곡물 자루 (부풀린 포대) */
+function addSack(B, x, y, z, s = 1, ry = 0, key = 'clothCream', lying = false) {
+  const g = lying ? sphG(0.36 * s, 0.22 * s, 0.26 * s, 8) : sphG(0.26 * s, 0.34 * s, 0.24 * s, 8);
+  B.add(key, g, x, y + (lying ? 0.22 : 0.30) * s, z, 0, ry, 0);
+  if (!lying) B.add(key, cylG(0.09 * s, 0.13 * s, 0.14 * s, 6), x, y + 0.66 * s, z);
+}
+/* 쇠 화로 (불 피운 대야) + 글로우 */
+function addBrazier(B, x, y, z, glowList, s = 1) {
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3 + 0.4;
+    addBeam(B, 'iron', [x + Math.sin(a) * 0.42 * s, y, z + Math.cos(a) * 0.42 * s], [x + Math.sin(a) * 0.16 * s, y + 0.86 * s, z + Math.cos(a) * 0.16 * s], 0.06 * s, 0.06 * s);
+  }
+  B.add('iron', cylG(0.46 * s, 0.30 * s, 0.34 * s, 10), x, y + 0.96 * s, z);
+  B.add('iron', openCylG(0.5 * s, 0.47 * s, 0.1 * s, 10), x, y + 1.14 * s, z);
+  B.add('gold', sphG(0.30 * s, 0.12 * s, 0.30 * s, 7), x, y + 1.13 * s, z);
+  B.add('glass', sphG(0.15 * s, 0.22 * s, 0.15 * s, 6), x, y + 1.24 * s, z);
+  if (glowList) glowList.push([x, y + 1.34 * s, z, 2.3 * s, 1.0, 0.62, 0.28]);
+}
+/* 천막 (막사) — 용마루형 캔버스 + 골조 기둥 + 당김줄 + 안쪽 어둠 */
+function addTent(B, o) {
+  const { x, z, ry = 0, w = 3.2, d = 3.8, h = 2.25, cloth = 'clothCream', seed = 1, baseY = G + 0.05 } = o;
+  const M = trsM(x, baseY, z, 0, ry, 0);
+  const P = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
+  const roofH = 1.15, slope = Math.atan2(roofH, w / 2), len = Math.hypot(w / 2 + 0.18, roofH + 0.18 * Math.tan(slope));
+  for (const sx of [-1, 1]) {
+    P(cloth, boxG(len, 0.07, d + 0.36), sx * (w / 4 + 0.09), roofH / 2 + 0.02, 0, 0, 0, -sx * slope);
+  }
+  // 용마루 덮개 + 박공 삼각벽
+  P(cloth, boxG(0.26, 0.1, d + 0.4), 0, roofH + 0.04, 0);
+  const tri = new THREE.Shape(); tri.moveTo(-w / 2, 0); tri.lineTo(w / 2, 0); tri.lineTo(0, roofH); tri.closePath();
+  for (const sz of [-1, 1]) {
+    const g = new THREE.ExtrudeGeometry(tri, { depth: 0.05, bevelEnabled: false, curveSegments: 1 });
+    g.translate(0, 0, -0.025);
+    P(cloth, g, 0, 0, sz * (d / 2 - 0.02));
+  }
+  // 기둥 4 + 용마루 지지대 2
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) P('wood', cylG(0.055, 0.07, h, 6), sx * (w / 2 - 0.05), h / 2, sz * (d / 2 - 0.05));
+  for (const sz of [-1, 1]) P('wood', cylG(0.055, 0.07, roofH + 0.1, 6), 0, roofH / 2, sz * (d / 2 - 0.02));
+  // 뒤쪽 천막 벽(반쯤 닫힘) + 안쪽 어둠
+  P(cloth, boxG(w - 0.12, h - 0.5, 0.05), 0, (h - 0.5) / 2 + 0.02, -d / 2 + 0.04);
+  P('dark', boxG(w - 0.3, h - 0.45, 0.03), 0, (h - 0.45) / 2, d / 2 - 0.2);
+  // 당김줄 4
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    addBeam(B, 'clothCream', [x + Math.cos(ry) * sx * (w / 2) - Math.sin(ry) * sz * (d / 2), baseY + h - 0.08, z - Math.sin(ry) * sx * (w / 2) - Math.cos(ry) * sz * (d / 2)],
+      [x + Math.cos(ry) * sx * (w / 2 + 0.5) - Math.sin(ry) * sz * (d / 2 + 0.6), baseY + 0.05, z - Math.sin(ry) * sx * (w / 2 + 0.5) - Math.cos(ry) * sz * (d / 2 + 0.6)], 0.03, 0.03);
+  }
+  // 화살통·방패 같은 막사 소품
+  if (rnd(seed) > 0.4) P('wood', boxG(0.5, 0.42, 0.36), 0.9, 0.21, d / 2 + 0.12, 0, 0.3, 0);
+  return null;
+}
 
 class Batch {
-  constructor(mats, name) { this.mats = mats; this.name = name; this.geos = {}; this.count = 0; }
+  constructor(mats, name) { this.mats = mats; this.name = name; this.geos = {}; this.count = 0; this.keyCounts = {}; }
   push(key, geo, M) {
     if (!this.mats[key]) key = 'stone';
     let g = geo.index ? geo.toNonIndexed() : geo;
     if (M) g.applyMatrix4(M);
     for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     (this.geos[key] || (this.geos[key] = [])).push(g);
+    this.keyCounts[key] = (this.keyCounts[key] || 0) + 1;
     this.count += 1;
     return g;
   }
@@ -550,6 +809,7 @@ class Batch {
     this.geos = {};
     group.userData.tris = Math.round(tris);
     group.userData.parts = group.children.length;
+    group.userData.keyCounts = this.keyCounts;
     return group;
   }
 }
@@ -743,12 +1003,16 @@ function buildTerrain(tex) {
     const x = pos.getX(i), z = pos.getZ(i);
     pos.setY(i, terrainHeight(x, z));
     uv.setXY(i, x, z);
-    const r = Math.hypot(x, z), wd = waterDepth(x, z), cf = citadelFactor(x, z);
+    const r = Math.hypot(x, z), wd = waterDepth(x, z);
+    const dcx = x - CIT_X, dcz = z - CIT_Z, dci = Math.hypot(dcx, dcz);
     const n = tileFbm((x + 400) / 300, (z + 400) / 300, 7, 4409, 2);
     let cr = 0.80 + 0.30 * n, cg = 0.86 + 0.26 * n, cb = 0.70 + 0.20 * n;
     if (r < MOAT_IN) { cr = 1.42; cg = 1.12; cb = 0.72; }                             // 도시 바닥 밑 흙(판석 디스크 아래)
-    if (wd > 0.01) { const k = smoothT(0.0, 0.35, wd); cr += (1.42 - cr) * k; cg += (1.10 - cg) * k; cb += (0.72 - cb) * k; } // 물가 진흙 둔덕
-    if (cf > 0.04) { const k = smoothT(0.05, 0.45, cf); cr += (1.34 - cr) * k; cg += (1.04 - cg) * k; cb += (0.70 - cb) * k; } // 내성 흙·바위 기슭
+    // 2단계: 잔디 텍스처(선형 공간에서 곱해짐)를 홈뱅이 아닌 흙 갈색으로 비트는 배율 (R≫G)
+    if (wd > 0.005) { const k = smoothT(0.0, 0.06, wd); cr += (2.25 - cr) * k; cg += (0.86 - cg) * k; cb += (1.55 - cb) * k; } // 물가 진흙 둔덕(물가 가장자리까지 빨리 흙빛으로)
+    // 2단계: 성채 언덕 기슭 흙·자갈 완충띠 (dci 21.2~25.5m) — 연둣빛 지형 조각 대신 흙빛 기단
+    const apron = 1 - smoothT(21.2, 25.5, dci);
+    if (apron > 0.01) { cr += (2.35 - cr) * apron; cg += (0.86 - cg) * apron; cb += (1.62 - cb) * apron; }
     col[i * 3] = cr; col[i * 3 + 1] = cg; col[i * 3 + 2] = cb;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -796,10 +1060,12 @@ function addRoundTower(B, o) {
   }
   B.add('slate', coneG(r + 0.4, roofH, 14), x, baseY + h + 0.9 + roofH / 2, z);
   B.add('gold', coneG(0.15, 0.7, 6), x, baseY + h + 0.9 + roofH + 0.32, z);
-  // 석궁 구멍 + 따뜻한 창
+  // 석궁 구멍 + 따뜻한 창 (2단계: 십자 멀리온 격자 유리 쿼드)
   const a1 = o.winAngle ?? 0.9;
   B.add('dark', boxG(0.3, 1.1, 0.16), x + Math.sin(a1) * (r * 0.93), baseY + h * 0.6, z + Math.cos(a1) * (r * 0.93), 0, a1, 0);
-  B.add('glass', boxG(0.36, 0.8, 0.16), x + Math.sin(a1 + 2.4) * (r * 0.92), baseY + h * 0.78, z + Math.cos(a1 + 2.4) * (r * 0.92), 0, a1 + 2.4, 0);
+  const a2 = a1 + 2.4;
+  B.add('dark', boxG(0.5, 0.94, 0.14), x + Math.sin(a2) * (r * 0.92), baseY + h * 0.78, z + Math.cos(a2) * (r * 0.92), 0, a2, 0);
+  B.push('winLit', winQuadG(0.36, 0.8, 2), trsM(x + Math.sin(a2) * (r * 0.92 + 0.075), baseY + h * 0.78, z + Math.cos(a2) * (r * 0.92 + 0.075), 0, a2, 0));
   if (flag) {
     B.add('wood', cylG(0.07, 0.09, 3.6, 5), x, baseY + h + 0.9 + roofH + 1.6, z);
     B.add('banner', new THREE.PlaneGeometry(1.35, 2.3), x + 0.72, baseY + h + 0.9 + roofH + 2.3, z, 0, 0, 0);
@@ -863,7 +1129,7 @@ function addDrawbridge(B, o) {
   }
 }
 
-function buildFortifications(B, circles, boxColliders) {
+function buildFortifications(B, circles, boxColliders, glowSpots, out) {
   const halfS_out = Math.asin(3.0 / R_OUT), halfE_out = Math.asin(2.5 / R_OUT);
   const halfS_in = Math.asin(3.0 / R_IN), halfE_in = Math.asin(2.5 / R_IN);
   const arcsOut = [[halfS_out, Math.PI / 2 - halfE_out], [Math.PI / 2 + halfE_out, Math.PI * 2 - halfS_out]];
@@ -919,8 +1185,81 @@ function buildFortifications(B, circles, boxColliders) {
   addDrawbridge(B, { cx: 0, cz: 79.0, ry: 0, width: 6.0, length: 12.6, posts: [-3.5, 3.5] });
   addDrawbridge(B, { cx: 79.0, cz: 0, ry: Math.PI / 2, width: 5.0, length: 12.6, posts: [-2.9, 2.9] });
 
-  // ⑦ 츠빙거 회랑 — 잔디 완충 회랑 (내성벽~외성벽 사이 · 가운데 순찰 포석로는 도로 리본이 담당)
+  // ⑦ 츠빙거 회랑 — 잔디 완충 회랑 (내성벽~외성벽 사이 · 가운데 순찰 포석로는 buildZwingerDetail 이 담당)
   B.push('grassPatch', ringWallG(iOut + 0.1, oIn - 0.1, G + 0.005, G + 0.05, 0.02, Math.PI * 2 - 0.02, 60));
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   7-b. 2단계 — 츠빙거(Zwinger) 수비 회랑 디테일
+   순찰 포석로 링 · 수비대 막사 천막 8동 · 모서리 화로 8기 · 깃발 · 과녁 · 바비칸~내성문 통행 흔적
+   ═════════════════════════════════════════════════════════════════════════════ */
+function buildZwingerDetail(B, circles, glowSpots, poolSpots, out) {
+  const RZ = D.zwinger.centerRadiusM; // 59.1
+  const GZ = G + 0.065;                 // 잔디 회랑 상단 높이(0.50) + 여유
+  // ① 순찰 포석로 링(r 57.2~61.0) — 남/동 성문 통로만 비우고 4개 호(弧)
+  const gapS = 0.072, gapE = 0.056, eps = 0.014;
+  const arcs = [
+    [gapS + eps, Math.PI / 2 - gapE - eps], [Math.PI / 2 + gapE + eps, Math.PI - gapS - eps],
+    [Math.PI + gapS + eps, Math.PI * 1.5 - gapE - eps], [Math.PI * 1.5 + gapE + eps, Math.PI * 2 - gapS - eps]
+  ];
+  for (const [a0, a1] of arcs) {
+    B.push('paving', ringFlatG(RZ - 1.9, RZ + 1.9, GZ, a0, a1, 30));
+    // 호 양끝 마무리 연석
+    for (const th of [a0, a1]) for (const rr of [RZ - 1.9, RZ + 1.9]) {
+      B.add('trim', boxG(0.5, 0.26, 0.34), Math.sin(th) * rr, GZ + 0.05, Math.cos(th) * rr, 0, th, 0);
+    }
+  }
+  // ② 수비대 막사 천막 8동 (안쪽 띠 4 + 바깥쪽 띠 4) + 막사 앞 보급품
+  const tents = [
+    [55, 54.2, 'clothCream'], [125, 54.2, 'clothStripeRed'], [205, 54.2, 'clothCream'], [295, 54.2, 'clothStripeBlue'],
+    [48, 63.9, 'clothStripeBlue'], [122, 63.9, 'clothCream'], [222, 63.9, 'clothStripeRed'], [335, 63.9, 'clothCream']
+  ];
+  tents.forEach(([deg, rr, cloth], i) => {
+    const th = deg * Math.PI / 180, x = Math.sin(th) * rr, z = Math.cos(th) * rr, outer = rr > RZ;
+    addTent(B, { x, z, ry: th + (outer ? Math.PI : 0), w: 3.0, d: 3.5, h: 2.15, cloth, seed: 700 + i * 3.7, baseY: GZ - 0.02 });
+    circles.push({ x, z, r: 1.85 });
+    out.tents += 1;
+    const side = (outer ? -1 : 1) * 2.6, tx = x + Math.sin(th) * side, tz = z + Math.cos(th) * side;
+    if (i % 2 === 0) { addBarrel(B, tx + 0.55, GZ - 0.02, tz, 1); addBarrel(B, tx + 0.95, GZ - 0.02, tz + 0.45, 0.85); }
+    else { addCrate(B, tx, GZ - 0.02, tz, 0.78, 0.62, 0.78, th); addCrate(B, tx + 0.2, GZ + 0.6, tz, 0.56, 0.46, 0.56, th + 0.4); }
+  });
+  // ③ 모서리 화로 8기 (순찰로 바깥 테두리 r 62.0)
+  for (const deg of [20, 70, 110, 160, 200, 250, 290, 340]) {
+    const th = deg * Math.PI / 180, rr = 62.0, x = Math.sin(th) * rr, z = Math.cos(th) * rr;
+    addBrazier(B, x, GZ - 0.02, z, glowSpots, 1.0);
+    circles.push({ x, z, r: 0.6 });
+    poolSpots.push([x, GZ + 0.045, z, 3.0]);
+    out.braziers += 1;
+  }
+  // ④ 깃발 기둥 6기 (성문 통로 양쪽 + 서·북 회랑)
+  for (const deg of [9, 81, 99, 171, 189, 351]) {
+    const th = deg * Math.PI / 180, rr = 63.7, x = Math.sin(th) * rr, z = Math.cos(th) * rr;
+    B.add('wood', cylG(0.07, 0.1, 5.4, 6), x, GZ + 2.68, z);
+    B.add('gold', coneG(0.09, 0.3, 6), x, GZ + 5.54, z);
+    B.push('banner', new THREE.PlaneGeometry(1.3, 2.15), trsM(x + Math.sin(th) * 0.68, GZ + 4.3, z + Math.cos(th) * 0.68, 0, th - Math.PI / 2, 0));
+    circles.push({ x, z, r: 0.32 });
+  }
+  // ⑤ 짚 과녁 2개 (활터)
+  for (const deg of [96, 264]) {
+    const th = deg * Math.PI / 180, rr = 53.4, x = Math.sin(th) * rr, z = Math.cos(th) * rr;
+    const ry = th + Math.PI; // 통행로 쪽을 바라보게
+    const M = trsM(x, GZ - 0.02, z, 0, ry, 0);
+    const P = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
+    for (const sx of [-1, 1]) P('wood', boxG(0.09, 1.55, 0.09), sx * 0.42, 0.78, -0.18, 0.16, 0, -sx * 0.1);
+    P('wood', boxG(1.0, 0.08, 0.08), 0, 1.38, 0);
+    P('thatch', cylG(0.56, 0.56, 0.24, 16), 0, 1.35, 0.02, Math.PI / 2, 0, 0);
+    P('clothCream', cylG(0.34, 0.34, 0.03, 14), 0, 1.35, 0.145, Math.PI / 2, 0, 0);
+    P('clothRed', cylG(0.18, 0.18, 0.03, 12), 0, 1.35, 0.16, Math.PI / 2, 0, 0);
+    P('gold', cylG(0.06, 0.06, 0.03, 8), 0, 1.35, 0.175, Math.PI / 2, 0, 0);
+    circles.push({ x, z, r: 0.7 });
+  }
+  // ⑥ 바비칸~내성문 통행 흔적 — 남·동 통로에 수레바퀴 자국(흙길 두 줄)
+  for (const sx of [-0.9, 0.9]) addRibbon(B, 'dirt', sx, 66.2, sx, 52.0, 0.85, 0.052, 6, false);
+  for (const sz2 of [-0.78, 0.78]) addRibbon(B, 'dirt', 52.0, sz2, 66.2, sz2, 0.75, 0.052, 6, false);
+  // 통로 입구 말목 차단봉 (통행을 막지 않게 도로 가장자리만)
+  for (const [ax, az, bx, bz] of [[-3.55, 63.0, -3.55, 65.6], [3.55, 63.0, 3.55, 65.6], [63.0, -3.0, 65.6, -3.0], [63.0, 3.0, 65.6, 3.0]]) {
+    addLogFence(B, [[ax, az], [bx, bz]], { groundY: () => GZ, h: 0.9, r: 0.09, span: 1.3 });
+  }
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -928,12 +1267,13 @@ function buildFortifications(B, circles, boxColliders) {
    ═════════════════════════════════════════════════════════════════════════════ */
 function buildCitadelSkirt(B) {
   // 절벽 기슭 석조 옹벽(경사면) — 내성 흙·바위 언덕(dc 14.4~21.5)을 감싸는 큰 석축 기단. 남쪽(θ=0 ±0.26rad)은 석조 계단 통로.
-  const gap = 0.19;
+  // 2단계: 계단 통로(±0.10rad ≈ 계단 폭 3.5m)만 남기고 옹벽을 닫는다. 워프는 바깥으로만(≥1.02) → 기슭은 항상 지면에 묻힘.
+  const gap = 0.10;
   const arcs = [[gap, Math.PI * 2 - gap]];
   const MC = trsM(CIT_X, 0, CIT_Z);
-  const warp = (th, t) => 1 + (0.10 + 0.09 * Math.sin(th * 3 + 0.7) + 0.06 * Math.sin(th * 7 + 2.1) + 0.03 * Math.sin(th * 11 + 4.0)) * (1 - t) * (1 - t);
+  const warp = (th, t) => 1 + (0.10 + 0.05 * Math.sin(th * 3 + 0.7) + 0.03 * Math.sin(th * 7 + 2.1) + 0.02 * Math.sin(th * 11 + 4.0)) * (1 - t) * (1 - t);
   for (const [a0, a1] of arcs) {
-    B.push('rock', slopeBandG(22.4, 16.25, G - 0.4, CIT_TOP - 0.02, a0, a1, 88, warp), MC);
+    B.push('rock', slopeBandG(22.6, 16.25, G - 0.35, CIT_TOP - 0.02, a0, a1, 96, warp), MC);
     B.push('trim', ringWallG(16.0, 16.7, CIT_TOP - 0.55, CIT_TOP - 0.05, a0, a1, 72), MC);
   }
   // 기슭 바위 덩어리 (절차 이코사헤드론) — 옹벽 밖 둘레에 자연 암반
@@ -959,6 +1299,10 @@ function buildCitadelSkirt(B) {
 function buildCitadel(B, circles, boxColliders, out) {
   buildCitadelSkirt(B);
   B.push('paving', circleG(14.3, 36), trsM(CIT_X, CIT_TOP + 0.03, CIT_Z)); // 내성 상단 포석 마당
+  // 2단계: 성채 남문 아치 통로 바닥 석판 (포석 원판 바깥~문루 안쪽 틈새 막음)
+  B.add('paving', boxG(4.6, 0.14, 1.7), 0, CIT_TOP - 0.04, -20.05);
+  B.add('trim', boxG(0.24, 0.2, 1.7), -2.35, CIT_TOP - 0.02, -20.05);
+  B.add('trim', boxG(0.24, 0.2, 1.7), 2.35, CIT_TOP - 0.02, -20.05);
   const baseY = CIT_TOP - 0.15; // 8.35
   const wallR = CIT.wallRadiusM;  // 15
   const halfGate = Math.asin(2.4 / wallR);
@@ -996,14 +1340,15 @@ function buildCitadel(B, circles, boxColliders, out) {
     B.add('slate', coneG(1.85, 4.4, 10), tx, kb + kh + 3.2 + 2.2, tz);
     B.add('gold', coneG(0.12, 0.6, 6), tx, kb + kh + 3.2 + 4.4 + 0.2, tz);
   }
-  // 창 (앞·옆면 호박빛) + 배너
+  // 창 (앞·옆면 호박빛) + 배너 — 2단계: 십자 멀리온 격자 유리 쿼드
   for (const [fy, n] of [[6.5, 2], [13.5, 3], [19.5, 2]]) {
     for (let i = 0; i < n; i++) {
       const lx = (i - (n - 1) / 2) * (kw * 0.55);
       B.push('dark', boxG(0.86, 1.6, 0.12), trsM(kx + lx, kb + fy, kz + kd / 2 + 0.03));
-      B.push('glass', boxG(0.66, 1.4, 0.12), trsM(kx + lx, kb + fy, kz + kd / 2 + 0.05));
+      B.push('winLit', winQuadG(0.66, 1.4, (Math.round(fy) + i) % 3), trsM(kx + lx, kb + fy, kz + kd / 2 + 0.10));
+      B.push('trim', boxG(0.8, 0.12, 0.22), trsM(kx + lx, kb + fy - 0.76, kz + kd / 2 + 0.09));
       B.push('dark', boxG(0.12, 1.6, 0.86), trsM(kx + kw / 2 + 0.03, kb + fy, kz + (i - (n - 1) / 2) * (kd * 0.5)));
-      B.push('glass', boxG(0.12, 1.4, 0.66), trsM(kx + kw / 2 + 0.05, kb + fy, kz + (i - (n - 1) / 2) * (kd * 0.5)));
+      B.push('winLit', winQuadG(0.66, 1.4, (Math.round(fy) + i + 1) % 3), trsM(kx + kw / 2 + 0.10, kb + fy, kz + (i - (n - 1) / 2) * (kd * 0.5), 0, Math.PI / 2, 0));
     }
   }
   B.push('banner', new THREE.PlaneGeometry(3.0, 5.4), trsM(kx, kb + 15.2, kz + kd / 2 + 0.16));
@@ -1066,6 +1411,7 @@ function buildRoads(B) {
   };
   const nodeById = new Map(D.streetGraph.nodes.map((n) => [n.id, n]));
   for (const e of D.streetGraph.edges) {
+    if (e.roadClass === 'zwinger_ring') continue; // 2단계: 직선 현(弦) 대신 실제 호 링 포석로를 buildZwingerDetail 이 그린다
     const w = widthByClass[e.roadClass]; if (!w) continue;
     const a = nodeById.get(e.from).pos, b = nodeById.get(e.to).pos;
     const rMid = Math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
@@ -1080,24 +1426,67 @@ function buildRoads(B) {
 }
 
 function addLantern(B, x, z, baseY, glowList) {
-  B.add('stone', boxG(0.44, 0.5, 0.44), x, baseY + 0.25, z);
-  B.add('wood', cylG(0.08, 0.11, 3.4, 6), x, baseY + 2.2, z);
-  B.add('iron', boxG(0.06, 0.06, 0.62), x, baseY + 3.82, z + 0.26);
-  B.add('iron', boxG(0.3, 0.06, 0.3), x, baseY + 3.72, z + 0.56);
-  B.add('glass', boxG(0.24, 0.34, 0.24), x, baseY + 3.5, z + 0.56);
-  B.add('iron', coneG(0.24, 0.22, 4), x, baseY + 3.78, z + 0.56);
-  if (glowList) glowList.push([x, baseY + 3.5, z + 0.56, 1.9]);
+  // 2단계: 단철 브래킷 암 · 경사 보강대 · 스크롤 말림 · 모서리 쇠기둥 등롱 + 호박빛 글로우
+  const hz = 0.72; const y = baseY;
+  B.add('stone', boxG(0.46, 0.52, 0.46), x, y + 0.26, z);
+  B.add('trim', boxG(0.62, 0.14, 0.62), x, y + 0.57, z);
+  B.add('iron', openCylG(0.13, 0.16, 0.2, 8), x, y + 0.72, z);
+  B.add('wood', cylG(0.075, 0.115, 3.4, 7), x, y + 2.3, z);
+  B.add('iron', openCylG(0.1, 0.115, 0.13, 8), x, y + 3.84, z);
+  // 브래킷 암(지게) + 경사 버팀대 + 아래로 말린 스크롤
+  B.add('iron', boxG(0.075, 0.075, hz + 0.12), x, y + 3.9, z + (hz + 0.12) / 2);
+  addBeam(B, 'iron', [x, y + 3.48, z + 0.07], [x, y + 3.88, z + 0.44], 0.05, 0.05);
+  B.add('iron', boxG(0.05, 0.3, 0.05), x, y + 3.74, z + hz + 0.02);
+  B.add('iron', boxG(0.05, 0.05, 0.22), x, y + 3.6, z + hz - 0.08);
+  B.add('iron', boxG(0.05, 0.17, 0.05), x, y + 3.68, z + hz - 0.18);
+  // ☆ 단철 등롱 — 지붕 캡 + 꼭지 + 바닥판 + 모서리 기둥 4 + 속 호박빛 유리
+  B.add('iron', coneG(0.3, 0.24, 4), x, y + 3.88, z + hz, 0, Math.PI / 4, 0);
+  B.add('iron', sphG(0.055, 0.065, 0.055, 6), x, y + 4.04, z + hz);
+  B.add('iron', boxG(0.32, 0.05, 0.32), x, y + 3.31, z + hz);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.add('iron', boxG(0.035, 0.36, 0.035), x + sx * 0.13, y + 3.52, z + hz + sz * 0.13);
+  B.add('glass', boxG(0.22, 0.34, 0.22), x, y + 3.52, z + hz);
+  // 기둥 꼭대기 창끝 장식
+  B.add('iron', coneG(0.085, 0.26, 6), x, y + 4.16, z);
+  if (glowList) glowList.push([x, y + 3.54, z + hz, 2.9, 1.0, 0.70, 0.34]);
+}
+/** 벽부착 단철 브래킷 등롱 — (x,y,z) 벽면 살짝 앞, (dx,dz) 방향으로 팔 0.62m */
+function addWallLantern(B, x, y, z, dx, dz, glowList) {
+  const ex = x + dx * 0.62, ez = z + dz * 0.62;
+  addBeam(B, 'iron', [x, y + 0.2, z], [ex, y + 0.2, ez], 0.065, 0.065);
+  addBeam(B, 'iron', [x, y - 0.36, z], [x + dx * 0.44, y + 0.18, z + dz * 0.44], 0.045, 0.045);
+  B.add('iron', boxG(0.04, 0.16, 0.04), ex, y + 0.06, ez);
+  B.add('iron', coneG(0.27, 0.22, 4), ex, y - 0.04, ez, 0, Math.PI / 4, 0);
+  B.add('iron', boxG(0.3, 0.05, 0.3), ex, y - 0.42, ez);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) B.add('iron', boxG(0.032, 0.34, 0.032), ex + sx * 0.12, y - 0.22, ez + sz * 0.12);
+  B.add('glass', boxG(0.2, 0.32, 0.2), ex, y - 0.22, ez);
+  if (glowList) glowList.push([ex, y - 0.20, ez, 2.3, 1.0, 0.70, 0.34]);
+  return [ex, ez];
 }
 
-function addFountain(B, x, z) {
-  B.add('trim', cylG(2.6, 2.78, 0.9, 20), x, G + 0.45, z);
-  B.add('trim', cylG(2.86, 2.86, 0.18, 20), x, G + 0.95, z);
-  B.add('waterBlue', discWaterG(2.3, 20), x, G + 0.9, z);
-  B.add('trim', cylG(0.42, 0.6, 2.2, 10), x, G + 1.55, z);
-  B.add('trim', cylG(1.2, 0.55, 0.5, 16), x, G + 2.72, z);
-  B.add('waterBlue', discWaterG(1.06, 16), x, G + 2.98, z);
-  B.add('trim', cylG(0.12, 0.24, 1.3, 8), x, G + 3.55, z);
-  B.add('gold', coneG(0.22, 0.6, 8), x, G + 4.5, z);
+function addFountain(B, x, z, fount) {
+  // 2단계: 물판은 GLSL 잔물결 분수 셰이더(?buildFountainFX)가 담당 — 대야를 속 빈 환형(openCyl + ringFlat)으로 만들어 물이 실제로 보이게.
+  B.add('base', cylG(3.05, 3.25, 0.34, 22), x, G + 0.17, z);
+  B.add('trim', openCylG(2.86, 2.94, 0.8, 24), x, G + 0.66, z);                      // 하단 대야 외벽
+  B.push('trim', ringFlatG(2.3, 3.0, G + 1.06, 0, Math.PI * 2, 24), trsM(x, 0, z));   // 하단 테두리 림
+  B.add('trim', openCylG(2.3, 2.3, 0.2, 24), x, G + 0.96, z);                          // 안쪽 턱
+  for (let i = 0; i < 14; i++) {   // 대야 테두리 조각 장식
+    const a = (i / 14) * Math.PI * 2;
+    B.add('trim', boxG(0.5, 0.2, 0.34), x + Math.sin(a) * 2.93, G + 1.08, z + Math.cos(a) * 2.93, 0, a, 0);
+  }
+  B.add('trim', cylG(0.42, 0.62, 1.72, 8), x, G + 1.76, z);                           // 기둥
+  B.add('trim', openCylG(1.26, 0.5, 0.5, 20), x, G + 2.82, z);                        // 상단 대야(사발)
+  B.push('trim', ringFlatG(0.98, 1.32, G + 3.08, 0, Math.PI * 2, 20), trsM(x, 0, z)); // 상단 테두리 림
+  B.add('trim', openCylG(0.98, 0.98, 0.2, 20), x, G + 2.99, z);
+  for (let i = 0; i < 4; i++) {   // 4방향 물뿜는 석세 조각
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    B.add('trim', sphG(0.22, 0.18, 0.28, 7), x + Math.sin(a) * 1.26, G + 3.02, z + Math.cos(a) * 1.26, 0, a, 0);
+  }
+  B.add('trim', cylG(0.1, 0.2, 1.25, 8), x, G + 3.66, z);                             // 물기둥
+  B.add('gold', coneG(0.22, 0.55, 8), x, G + 4.55, z);
+  if (fount) {
+    fount.discs.push({ x, y: G + 0.95, z, r: 2.3 }, { x, y: G + 3.04, z, r: 0.99 });
+    fount.jet = { x, y: G + 4.28, z, yUpper: G + 3.05, yLower: G + 0.96, rUpper: 1.0 };
+  }
 }
 
 function buildCathedral(B, boxColliders) {
@@ -1123,11 +1512,15 @@ function buildCathedral(B, boxColliders) {
     B.push('stone', boxG(1.1, 10.6, 1.5), trsM(bx, G + 5.3, zc + sx * (W / 2 + 0.72)));
     B.push('trim', boxG(1.1, 1.3, 1.1), trsM(bx, G + 11.1, zc + sx * (W / 2 + 0.72)));
   }
-  // 신랑 첨두 창 (남·북)
+  // 신랑 첨두 창 (남·북) — 2단계: 십자 멀리온 격자 유리 + 내부 온기 그라데이션 쿼드
   for (const sx of [-1, 1]) for (let i = 0; i < 3; i++) {
     const bx = x0 + 3.0 + i * 3.1;
     B.push('dark', boxG(0.95, 3.9, 0.12), trsM(bx, G + 7.8, zc + sx * (W / 2 + 0.03)));
-    B.push('glass', boxG(0.68, 3.4, 0.12), trsM(bx, G + 7.8, zc + sx * (W / 2 + 0.05)));
+    B.push('winLit', winQuadG(0.68, 3.4, i % 2 === 0 ? 0 : 2), trsM(bx, G + 7.8, zc + sx * (W / 2 + 0.10), 0, sx > 0 ? 0 : Math.PI, 0));
+    // 창 살대(석조 창틀 수직 띠 + 창대)
+    B.push('trim', boxG(0.12, 3.6, 0.12), trsM(bx - 0.42, G + 7.8, zc + sx * (W / 2 + 0.10)));
+    B.push('trim', boxG(0.12, 3.6, 0.12), trsM(bx + 0.42, G + 7.8, zc + sx * (W / 2 + 0.10)));
+    B.push('trim', boxG(1.06, 0.16, 0.2), trsM(bx, G + 6.0, zc + sx * (W / 2 + 0.08)));
   }
   // 고딕 종탑 (동샘 — 광장 쪽 정면 · 최고점)
   const tx = x1 - 1.7, TW = 4.8;
@@ -1147,14 +1540,18 @@ function buildCathedral(B, boxColliders) {
   }
   B.add('gold', coneG(0.12, 1.6, 4), tx, G + 24.8 + 17.0 + 0.8, zc);
   B.add('gold', boxG(0.9, 0.12, 0.12), tx, G + 24.8 + 17.0 + 1.1, zc);
-  // 장미 창 + 포탈 아치 (동쪽 광장 정면)
-  B.push('dark', circleG(1.2, 20), trsM(tx + TW / 2 + 0.04, G + 15.2, zc, 0, Math.PI / 2, 0));
-  B.push('glass', circleG(0.98, 20), trsM(tx + TW / 2 + 0.07, G + 15.2, zc, 0, Math.PI / 2, 0));
+  // 장미 창 + 포탈 아치 (동쪽 광장 정면) — 2단계: 수직으로 바로 세워진 스테인드글라스 장미 창(트레이서리)
+  B.push('dark', discFaceG(1.32, 24), trsM(tx + TW / 2 + 0.045, G + 15.2, zc, 0, Math.PI / 2, 0));
+  B.push('rose', discFaceG(1.02, 24), trsM(tx + TW / 2 + 0.075, G + 15.2, zc, 0, Math.PI / 2, 0));
+  B.add('trim', new THREE.TorusGeometry(1.14, 0.13, 5, 22), tx + TW / 2 + 0.07, G + 15.2, zc, 0, Math.PI / 2, 0);
   B.push('trim', archPanelG(TW + 0.2, 6.6, 2.3, 3.4, 0.8), trsM(tx + TW / 2 + 0.1, G, zc, 0, Math.PI / 2, 0));
   B.push('dark', boxG(0.2, 3.5, 2.1), trsM(tx + TW / 2 + 0.24, G + 1.75, zc));
-  // 종탑 동·서 첨두 창
+  // 종탑 동·서 첨두 창 — 2단계 격자 쿼드 + 석조 창틀
   for (const s of [-1, 1]) for (const sz of [-1, 1]) {
-    B.push('glass', boxG(0.12, 3.2, 0.72), trsM(tx + s * (TW / 2 + 0.04), G + 12.2, zc + sz * 1.1));
+    B.push('dark', boxG(0.1, 3.5, 0.92), trsM(tx + s * (TW / 2 + 0.03), G + 12.2, zc + sz * 1.1));
+    B.push('winLit', winQuadG(0.72, 3.2, sz > 0 ? 0 : 1), trsM(tx + s * (TW / 2 + 0.09), G + 12.2, zc + sz * 1.1, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2, 0));
+    B.push('trim', boxG(0.14, 3.44, 0.14), trsM(tx + s * (TW / 2 + 0.08), G + 12.2, zc + sz * 1.1 - 0.42));
+    B.push('trim', boxG(0.14, 3.44, 0.14), trsM(tx + s * (TW / 2 + 0.08), G + 12.2, zc + sz * 1.1 + 0.42));
   }
   boxColliders.push({ x1: x0 - 0.9, x2: tx + TW / 2 + 0.5, z1: zc - W / 2 - 1.5, z2: zc + W / 2 + 1.5 });
 }
@@ -1206,30 +1603,83 @@ function buildGuildhall(B, boxColliders) {
   B.push('dark', boxG(0.2, 3.0, 2.5), trsM(x0 - 0.02, G + 1.5, cz));
   B.push('trim', boxG(0.3, 3.5, 3.1), trsM(x0 - 0.04, G + 1.75, cz));
   B.push('dark', boxG(0.24, 3.0, 2.3), trsM(x0 - 0.12, G + 1.5, cz));
-  const gwinX = (ly, lz, key, ww = 0.72, wh = 1.05) => {
+  const gwinX = (ly, lz, key, ww = 0.72, wh = 1.05, sd = 1) => {
     B.push('dark', boxG(0.12, wh + 0.2, ww + 0.2), trsM(fx - 0.08, ly, lz));
-    B.push(key, boxG(0.14, wh, ww), trsM(fx - 0.1, ly, lz));
-    B.push('wood', boxG(0.16, wh, 0.07), trsM(fx - 0.12, ly, lz));
-    B.push('wood', boxG(0.16, 0.07, ww), trsM(fx - 0.12, ly, lz));
+    const lit = key === 'glass';
+    const variant = lit ? Math.floor(rnd(sd * 3.1 + ly * 1.7 + lz * 2.3) * 3) % 3 : 3;
+    B.push(lit ? 'winLit' : 'winDim', winQuadG(ww, wh, variant), trsM(fx - 0.175, ly, lz, 0, -Math.PI / 2, 0));
+    B.push('wood', boxG(0.2, 0.08, ww + 0.26), trsM(fx - 0.13, ly - wh / 2 - 0.12, lz));
   };
-  for (const lz of [cz - 3.8, cz, cz + 3.8]) { gwinX(G + 1.95, lz, 'glass'); gwinX(y2 + 0.3 + h2 * 0.52, lz, 'glass'); gwinX(y3 + 0.28 + h3 * 0.52, lz, 'glass'); }
+  for (const lz of [cz - 3.8, cz, cz + 3.8]) { gwinX(G + 1.95, lz, 'glass', 0.72, 1.05, 1); gwinX(y2 + 0.3 + h2 * 0.52, lz, 'glass', 0.72, 1.05, 2); gwinX(y3 + 0.28 + h3 * 0.52, lz, 'glass', 0.72, 1.05, 3); }
   for (const sx of [-4.3, 4.3]) B.push('banner', new THREE.PlaneGeometry(1.2, 2.4), trsM(fx - 0.16, y2 + 1.6, cz + sx, 0, -Math.PI / 2, 0));
   boxColliders.push({ x1: x0 - 1.9, x2: x1 + 0.5, z1: z0 - 0.7, z2: z1 + 0.7 });
 }
 
 function addStall(B, o) {
-  const { x, z, rot = 0, cloth = 'clothRed' } = o;
+  // 2단계: 스트라이프 천막 + 처마 스캘럽 휘장 + 매달린 등롱 + 종류별 진열(곡물 포대·뺨 바구니 / 갑옷 거치대·방패·창)
+  const { x, z, rot = 0, cloth = 'clothStripeRed', kind = 'produce', glowList = null, seed = 1 } = o;
   const M = trsM(x, G, z, 0, rot, 0);
   const P = (key, geo, lx, ly, lz, rx = 0, ry = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry, rz)));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) P('wood', cylG(0.07, 0.09, 2.5, 6), sx * 1.5, 1.25, sz * 1.0);
-  const slope = 0.52, rl = Math.hypot(1.05, 0.7);
-  for (const sz of [-1, 1]) P(cloth, boxG(3.5, 0.08, rl), 0, 2.55, sz * 0.52, sz * slope, 0, 0);
-  P('wood', boxG(3.5, 0.1, 0.12), 0, 3.12, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) P('wood', cylG(0.07, 0.095, 2.5, 6), sx * 1.5, 1.25, sz * 1.0);
+  P('wood', boxG(3.3, 0.1, 0.1), 0, 2.44, -1.0); P('wood', boxG(3.3, 0.1, 0.1), 0, 2.44, 1.0);
+  const slope = 0.56, rl = Math.hypot(1.0, 0.72);
+  for (const sz of [-1, 1]) P(cloth, boxG(3.7, 0.07, rl), 0, 2.58, sz * 0.52, sz * slope, 0, 0);
+  P('wood', boxG(3.82, 0.11, 0.12), 0, 3.1, 0);
+  for (let i = 0; i < 6; i++) P(cloth, boxG(0.58, 0.26, 0.05), -1.5 + i * 0.6, 2.14, 1.07, 0, 0, i % 2 ? 0.1 : -0.1);
+  for (let i = 0; i < 6; i++) P(cloth, boxG(0.58, 0.22, 0.05), -1.5 + i * 0.6, 2.2, -1.07, 0, 0, i % 2 ? -0.1 : 0.1);
   P('wood', boxG(3.0, 0.85, 0.8), 0, 0.42, 0.55);
   P('wood', boxG(3.2, 0.1, 1.0), 0, 0.9, 0.55);
-  for (let i = 0; i < 3; i++) P(i % 2 ? 'clothCream' : 'wheat', boxG(0.62, 0.28, 0.52), -0.9 + i * 0.9, 1.08, 0.55);
-  P('wood', cylG(0.3, 0.34, 0.62, 8), -1.55, 0.31, -0.85); P('wood', cylG(0.3, 0.34, 0.62, 8), 1.55, 0.31, -0.7);
-  P('wood', boxG(0.72, 0.62, 0.72), 1.05, 0.31, -1.15);
+  P(cloth, boxG(3.05, 0.44, 0.04), 0, 0.55, 0.96);
+  // 매달린 등롱 (가로대 끝)
+  P('iron', boxG(0.035, 0.22, 0.035), 1.42, 2.3, 1.04);
+  P('iron', coneG(0.17, 0.14, 4), 1.42, 2.16, 1.04, 0, Math.PI / 4, 0);
+  P('glass', boxG(0.17, 0.24, 0.17), 1.42, 1.98, 1.04);
+  P('iron', boxG(0.2, 0.04, 0.2), 1.42, 1.85, 1.04);
+  if (glowList) { const wp = new THREE.Vector3(1.42, 1.98, 1.04).applyMatrix4(M); glowList.push([wp.x, wp.y, wp.z, 1.7, 1.0, 0.7, 0.34]); }
+  if (kind === 'armorer') {
+    // ① 갑옷 거치대 — 나무 십자 틀 + 흠갑(胴甲)·견갑·투구
+    P('wood', boxG(0.12, 1.55, 0.12), -0.85, 1.72, 0.18);
+    P('wood', boxG(0.9, 0.09, 0.09), -0.85, 2.42, 0.18);
+    P('wood', boxG(0.5, 0.08, 0.5), -0.85, 0.98, 0.18);
+    P('iron', sphG(0.25, 0.34, 0.17, 8), -0.85, 1.95, 0.18);
+    P('gold', boxG(0.07, 0.56, 0.04), -0.85, 1.95, 0.36);
+    P('iron', sphG(0.14, 0.11, 0.15, 7), -0.85 + 0.36, 2.28, 0.18); P('iron', sphG(0.14, 0.11, 0.15, 7), -0.85 - 0.36, 2.28, 0.18);
+    P('iron', cylG(0.3, 0.38, 0.34, 10), -0.85, 1.58, 0.18);
+    P('iron', sphG(0.16, 0.18, 0.17, 8), -0.85, 2.62, 0.18); P('gold', coneG(0.05, 0.16, 5), -0.85, 2.82, 0.18);
+    P('dark', boxG(0.2, 0.035, 0.04), -0.85, 2.62, 0.34);
+    // ② 기대어 놓은 카이트 방패 + 쇠고리
+    P('wood', cylG(0.42, 0.42, 0.07, 12), 0.75, 1.18, 0.45, Math.PI / 2 - 0.5, 0, 0);
+    P('iron', openCylG(0.44, 0.44, 0.05, 12), 0.75, 1.2, 0.47, Math.PI / 2 - 0.5, 0, 0);
+    P('gold', sphG(0.1, 0.1, 0.06, 7), 0.75, 1.2, 0.53);
+    // ③ 창 거치대 — 창 3자루 기대 세우기 + 칼·투구
+    for (const [sx, rz, hh] of [[1.05, 0.14, 2.2], [1.22, 0.05, 2.0], [1.38, -0.08, 2.1]]) {
+      P('wood', boxG(0.05, hh, 0.05), sx, 0.9 + hh / 2 - 0.35, -0.3, 0, 0, rz);
+      P('iron', coneG(0.07, 0.3, 4), sx + Math.sin(rz) * hh * 0.5, 0.9 + hh - 0.35 + 0.1, -0.3, 0, 0, rz);
+    }
+    P('wood', boxG(1.0, 0.14, 0.14), 1.2, 1.02, -0.1); P('wood', boxG(0.1, 0.95, 0.1), 0.75, 1.42, -0.1); P('wood', boxG(0.1, 0.95, 0.1), 1.65, 1.42, -0.1);
+    P('iron', boxG(0.06, 0.05, 0.9), -0.2, 0.98, 0.5); P('gold', boxG(0.2, 0.06, 0.07), -0.2, 0.98, 0.95); P('wood', boxG(0.07, 0.06, 0.24), -0.2, 0.98, 0.24);
+    P('iron', sphG(0.14, 0.15, 0.15, 8), 0.28, 1.1, 0.52);
+  } else {
+    // ① 곡물 포대 3부치기 + 벌어진 자루(누런 밀 무더기)
+    P('clothCream', sphG(0.34, 0.2, 0.24, 8), -1.0, 1.1, 0.52, 0, 0.15, 0);
+    P('clothCream', sphG(0.32, 0.18, 0.23, 8), 1.02, 1.08, 0.45, 0, -0.2, 0);
+    P('clothCream', sphG(0.3, 0.18, 0.22, 8), -0.45, 1.1, 0.38, 0, 0.04, 0);
+    P('clothCream', cylG(0.24, 0.29, 0.42, 9), 0.35, 1.18, 0.55);
+    P('wheat', coneG(0.23, 0.24, 9), 0.35, 1.48, 0.55);
+    P('clothCream', cylG(0.23, 0.28, 0.4, 9), -0.72, 1.17, 0.7); P('wheat', coneG(0.22, 0.22, 9), -0.72, 1.46, 0.7);
+    // ② 뺨 바구니 + 뺨 덩어리
+    P('wheat', cylG(0.27, 0.22, 0.2, 10), -0.05, 1.05, 0.72);
+    for (const [bx, bz] of [[-0.15, 0.68], [0.06, 0.74], [-0.02, 0.62]]) P('clothCream', sphG(0.13, 0.075, 0.1, 7), bx + 0.12, 1.2, bz - 0.05);
+    // ③ 과일(뺨미·차색 과일) 고리 바구니 + 호박
+    P('wheat', cylG(0.24, 0.18, 0.18, 10), 1.28, 1.04, 0.72);
+    for (const [fx, fz, key] of [[1.22, 0.66, 'clothRed'], [1.36, 0.7, 'clothRed'], [1.28, 0.62, 'gold']]) P(key, sphG(0.085, 0.08, 0.085, 6), fx, 1.19, fz);
+    P('clothRed', sphG(0.16, 0.13, 0.16, 7), -1.36, 1.05, 0.32); P('clothRed', sphG(0.14, 0.12, 0.14, 7), -1.08, 1.04, 0.2);
+    P('foliage', sphG(0.16, 0.14, 0.16, 7), -0.3, 1.05, 0.2);
+  }
+  // 바닥 주변 — 상자·통
+  P('wood', cylG(0.28, 0.3, 0.66, 8), 1.58, 0.33, -0.78, 0, 0, 0);
+  P('wood', boxG(0.68, 0.56, 0.68), -1.25, 0.28, -1.2, 0, 0.25, 0);
+  if (rnd(seed) > 0.5) P('clothCream', sphG(0.3, 0.22, 0.26, 8), 1.5, 0.22, -0.2, 0, 0.4, 0);
 }
 
 function addWell(B, x, z) {
@@ -1249,18 +1699,25 @@ function addTownhouse(B, o) {
     roofKey = 'slate', seed = 1, face = 1, baseY = G } = o;
   const Mh = trsM(x, baseY, z, 0, ry + (face < 0 ? Math.PI : 0), 0);
   const P = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(Mh, trsM(lx, ly, lz, rx, ry2, rz)));
-  const winZ = (ly, lx, lz, key, ww = 0.6, wh = 0.84) => {
+  const winZ = (ly, lx, lz, key, ww = 0.6, wh = 0.84, flowers = false) => {
+    const lit = key === 'glass';
+    const variant = lit ? Math.floor(rnd(seed * 1.37 + lx * 11.3 + lz * 5.7 + ly * 2.9) * 3) % 3 : 3;
     P('dark', boxG(ww + 0.18, wh + 0.18, 0.1), lx, ly, lz);
-    P(key, boxG(ww, wh, 0.12), lx, ly, lz);
-    P('wood', boxG(0.06, wh, 0.15), lx, ly, lz);
-    P('wood', boxG(ww, 0.06, 0.15), lx, ly, lz);
+    P(lit ? 'winLit' : 'winDim', winQuadG(ww, wh, variant), lx, ly, lz + 0.058);
     P('wood', boxG(ww + 0.3, 0.1, 0.2), lx, ly - wh / 2 - 0.12, lz + 0.03);
+    // 2단계: 창 꽃상자 (로텐부르크 거리 정취)
+    if (flowers) {
+      P('wood', boxG(ww + 0.2, 0.16, 0.22), lx, ly - wh / 2 - 0.26, lz + 0.14);
+      for (let k = 0; k < 3; k++) P(k % 2 ? 'clothRed' : 'clothCream', sphG(0.09, 0.075, 0.09, 6), lx - ww * 0.3 + k * ww * 0.3, ly - wh / 2 - 0.13, lz + 0.14);
+      P('foliage', sphG(ww * 0.5, 0.08, 0.12, 6), lx, ly - wh / 2 - 0.18, lz + 0.13);
+    }
   };
   const winX = (ly, lx, lz, key, ww = 0.56, wh = 0.78) => {
+    const lit = key === 'glass', sd = lx >= 0 ? 1 : -1;
+    const variant = lit ? Math.floor(rnd(seed * 2.11 + lx * 9.7 + lz * 7.3 + ly * 3.1) * 3) % 3 : 3;
     P('dark', boxG(0.1, wh + 0.18, ww + 0.18), lx, ly, lz);
-    P(key, boxG(0.12, wh, ww), lx, ly, lz);
-    P('wood', boxG(0.15, wh, 0.06), lx, ly, lz);
-    P('wood', boxG(0.15, 0.06, ww), lx, ly, lz);
+    P(lit ? 'winLit' : 'winDim', winQuadG(ww, wh, variant), lx + sd * 0.058, ly, lz, 0, sd * Math.PI / 2, 0);
+    P('wood', boxG(0.2, 0.1, ww + 0.28), lx + sd * 0.03, ly - wh / 2 - 0.12, lz);
   };
   // 기단 + 석조 1층
   P('trim', boxG(w + 0.16, 0.55, d + 0.16), 0, 0.27, 0);
@@ -1271,11 +1728,14 @@ function addTownhouse(B, o) {
   P('wood', boxG(1.05, 2.05, 0.16), doorX, 1.05, d / 2 + 0.03);
   P('trim', boxG(1.45, 0.22, 0.3), doorX, 2.2, d / 2 + 0.06);
   P('trim', boxG(1.5, 0.18, 0.6), doorX, 0.09, d / 2 + 0.3);
+  P('iron', boxG(0.05, 0.05, 0.1), doorX + 0.32, 1.05, d / 2 + 0.12);
   for (const lx of [-w * 0.31, w * 0.31]) if (Math.abs(lx - doorX) > 0.95) winZ(1.62, lx, d / 2 + 0.03, rnd(seed + lx * 3) > 0.25 ? 'glass' : 'glassDim');
   // 뒤·옆 1층 창
   winZ(1.62, (rnd(seed + 5) - 0.5) * w * 0.4, -d / 2 - 0.03, 'glassDim');
-  winX(1.6, -(w / 2 + 0.03), (rnd(seed + 6) - 0.5) * d * 0.5, 'glassDim');
-  winX(1.6, (w / 2 + 0.03), (rnd(seed + 7) - 0.5) * d * 0.5, 'glass');
+  for (const dzs of [-0.22, 0.22]) {
+    winX(1.6, -(w / 2 + 0.03), dzs * d + (rnd(seed + 6 + dzs * 9) - 0.5) * 0.6, rnd(seed + 16 + dzs * 5) > 0.5 ? 'glassDim' : 'glass');
+    winX(1.6, (w / 2 + 0.03), dzs * d + (rnd(seed + 7 + dzs * 11) - 0.5) * 0.6, 'glass');
+  }
 
   let yCur = h1, wCur = w, dCur = d, zOff = 0;
   if (stories >= 2) {
@@ -1293,10 +1753,12 @@ function addTownhouse(B, o) {
       P('wood', boxG(0.14, 0.2, d2), fx2, yb + h2 - 0.12, z2);
       for (const t of [-0.5, 0.5]) P('wood', boxG(0.14, h2, 0.18), fx2, yb + h2 / 2, z2 + t * d2);
     }
-    winZ(yb + h2 * 0.53, -w2 * 0.24, fz + 0.02, 'glass');
-    winZ(yb + h2 * 0.53, w2 * 0.24, fz + 0.02, rnd(seed + 9) > 0.3 ? 'glass' : 'glassDim');
-    winX(yb + h2 * 0.5, -(w2 / 2 + 0.06), z2, rnd(seed + 11) > 0.45 ? 'glass' : 'glassDim');
-    winX(yb + h2 * 0.5, (w2 / 2 + 0.06), z2, rnd(seed + 12) > 0.45 ? 'glass' : 'glassDim');
+    winZ(yb + h2 * 0.53, -w2 * 0.24, fz + 0.02, 'glass', 0.6, 0.84, !!o.flowers);
+    winZ(yb + h2 * 0.53, w2 * 0.24, fz + 0.02, rnd(seed + 9) > 0.3 ? 'glass' : 'glassDim', 0.6, 0.84, !!o.flowers);
+    for (const dzs of [-0.24, 0.24]) {
+      winX(yb + h2 * 0.52, -(w2 / 2 + 0.06), z2 + dzs * d2, rnd(seed + 11 + dzs * 17) > 0.45 ? 'glass' : 'glassDim');
+      winX(yb + h2 * 0.52, (w2 / 2 + 0.06), z2 + dzs * d2, rnd(seed + 12 + dzs * 19) > 0.45 ? 'glass' : 'glassDim');
+    }
     yCur = yb + h2; wCur = w2; dCur = d2; zOff = z2;
   }
   if (stories >= 3) {
@@ -1318,8 +1780,8 @@ function addTownhouse(B, o) {
   const fzg = zOff + dCur / 2 + 0.02, slp = Math.atan2(roofH, wCur / 2), lsl = Math.hypot(wCur / 2, roofH) - 0.25;
   P('wood', boxG(0.16, roofH - 0.2, 0.13), 0, yCur + (roofH - 0.2) / 2, fzg);
   for (const sx of [-1, 1]) P('wood', boxG(0.14, lsl, 0.13), sx * wCur / 4, yCur + roofH / 2 - 0.3, fzg, 0, 0, -sx * slp);
-  P('glass', boxG(0.44, 0.56, 0.12), 0, yCur + roofH * 0.36, fzg + 0.02);
   P('dark', boxG(0.6, 0.72, 0.1), 0, yCur + roofH * 0.36, fzg - 0.02);
+  P('winLit', winQuadG(0.44, 0.56, Math.floor(rnd(seed * 3.7) * 3) % 3), 0, yCur + roofH * 0.36, fzg + 0.062);
   // 굴뚝
   const cxL = (rnd(seed + 1) - 0.5) * wCur * 0.5, czL = zOff - dCur * 0.18;
   P('stone', boxG(0.56, roofH + 1.5, 0.56), cxL, yCur + roofH * 0.5 + 0.55, czL);
@@ -1360,12 +1822,27 @@ function addWindmillTower(B, o) {
   B.add('gold', coneG(0.12, 0.6, 6), x, baseY + 10.8 + 2.8 + 0.25, z);
   // 문 + 창
   B.add('wood', boxG(0.9, 1.9, 0.2), x + Math.sin(ry) * 2.7, baseY + 0.95, z + Math.cos(ry) * 2.7, 0, ry, 0);
-  B.add('glass', boxG(0.44, 0.7, 0.2), x + Math.sin(ry + 1.5) * 2.7, baseY + 3.6, z + Math.cos(ry + 1.5) * 2.7, 0, ry + 1.5, 0);
+  const wa = ry + 1.5;
+  B.add('dark', boxG(0.62, 0.88, 0.14), x + Math.sin(wa) * 2.68, baseY + 3.6, z + Math.cos(wa) * 2.68, 0, wa, 0);
+  B.push('winLit', winQuadG(0.44, 0.7, 0), trsM(x + Math.sin(wa) * 2.755, baseY + 3.6, z + Math.cos(wa) * 2.755, 0, wa, 0));
   const hub = new THREE.Vector3(x + Math.sin(ry) * 2.2, baseY + 10.0, z + Math.cos(ry) * 2.2);
   return { hub, baseY };
 }
 
-function buildFaubourg(B, boxColliders, circles, smokeList, out) {
+/* 짚단(보릿짚 뭉치) — 원추형 이삭 다발 + 띠 */
+function addHayStook(B, x, y, z, s = 1) {
+  B.add('thatch', cylG(0.32 * s, 0.46 * s, 0.8 * s, 8), x, y + 0.4 * s, z);
+  B.add('wheat', coneG(0.5 * s, 0.9 * s, 8), x, y + 1.2 * s, z);
+  B.add('clothCream', openCylG(0.43 * s, 0.43 * s, 0.08 * s, 8), x, y + 0.62 * s, z);
+}
+/* 건초 더미 */
+function addHayStack(B, x, y, z, s = 1, ry = 0) {
+  B.add('thatch', sphG(1.5 * s, 0.95 * s, 1.3 * s, 10), x, y + 0.62 * s, z, 0, ry, 0);
+  B.add('thatch', sphG(0.95 * s, 0.62 * s, 0.9 * s, 9), x + 0.15 * s, y + 1.38 * s, z - 0.1 * s, 0, ry, 0);
+  B.add('wood', cylG(0.05, 0.06, 2.0 * s, 5), x + 1.35 * s, y + 0.95 * s, z + 0.7 * s, 0.25, 0, -0.35);
+}
+
+function buildFaubourg(B, boxColliders, circles, smokeList, out, glowSpots, poolSpots) {
   const F = D.faubourg;
   // ① 강변 부두 (102, 0) · 하역 크레인 (106, 7.5)
   {
@@ -1394,6 +1871,28 @@ function buildFaubourg(B, boxColliders, circles, smokeList, out) {
     B.add('iron', cylG(0.06, 0.06, 8.0, 5), jx + 4.55, cy + 4.2, jz);
     B.add('wood', boxG(0.9, 0.8, 0.9), jx + 4.55, cy + 0.9, jz);
     boxColliders.push({ x1: jx - 4.8, x2: jx + 3.6, z1: jz - 3.3, z2: jz + 3.3 });
+    // 2단계: 말뚥(계선주) + 계선줄 고리 + 부두 등롱 + 적재 화물·상자·자루·밧줄 — 강변 부두 고도화
+    for (const [mx, mz] of [[px + 10.55, pz - 3.3], [px + 10.55, pz - 1.1], [px + 10.55, pz + 1.1], [px + 10.55, pz + 3.3], [jx + 2.9, jz + 3.15], [jx + 2.9, jz - 3.15]]) {
+      B.add('wood', cylG(0.17, 0.21, 2.1, 7), mx, 1.0, mz);
+      B.add('wood', cylG(0.22, 0.22, 0.14, 7), mx, 1.86, mz);
+      B.add('iron', openCylG(0.2, 0.2, 0.08, 7), mx, 1.55, mz);
+    }
+    // 부두 등롱 4기 (호박빛 글로우 + 바닥 반사)  ← addLantern 재활용
+    for (const [lx, lz, ly] of [[px - 0.7, pz - 3.1, 0.95], [px + 9.9, pz + 3.1, 0.95], [jx + 2.6, jz - 2.8, 0.95], [jx + 2.6, jz + 2.8, 0.95]]) {
+      addLantern(B, lx, lz, ly, glowSpots); circles.push({ x: lx, z: lz, r: 0.3 });
+      poolSpots.push([lx, ly + 0.075, lz + 0.72, 2.4]); out.lanterns = (out.lanterns || 0) + 1;
+    }
+    // 배 위·부두 화물 더미 — 오크통 4·상자 3·자루 4·밧줄 코일 2
+    for (const [cx, cz, y0, s] of [[px + 3.3, pz - 2.5, 0.97, 1.0], [px + 4.05, pz - 2.45, 0.97, 0.92], [px + 3.65, pz - 1.75, 0.97, 0.86], [px + 5.2, pz + 2.55, 0.97, 1.0]]) addBarrel(B, cx, y0, cz, s);
+    for (const [cx, cz, w, h, ry] of [[px + 0.1, pz + 2.45, 0.8, 0.7, 0.2], [px + 0.3, pz + 2.35, 0.6, 0.5, 0.55]]) addCrate(B, cx, 0.97 + (h > 0.6 ? 0 : 0.7), cz, w, h, w, ry);
+    for (const [cx, cz, s, ry, ly] of [[px + 2.2, pz + 2.5, 0.95, 0.3, 0.97], [px + 1.35, pz + 2.75, 0.85, 1.1, 0.97], [px + 8.4, pz - 2.35, 0.95, 0.5, 0.97], [px + 7.6, pz - 2.6, 0.8, 0.2, 0.97]]) addSack(B, cx, ly, cz, s, ry, 'clothCream');
+    for (const [cx, cz] of [[px + 4.7, pz + 1.6], [px + 8.9, pz + 2.3]]) {
+      B.add('clothCream', new THREE.TorusGeometry(0.3, 0.075, 5, 10), cx, 1.05, cz, Math.PI / 2, 0, 0);
+      B.add('clothCream', new THREE.TorusGeometry(0.22, 0.06, 5, 10), cx + 0.06, 1.17, cz - 0.04, Math.PI / 2, 0, 0.2);
+    }
+    // 상륙 계단 (부두 동쪽 끝 → 물가) + 목제 난간
+    for (let i = 0; i < 4; i++) B.add('wood', boxG(2.6, 0.22, 0.7), px + 8.6, 0.86 - i * 0.36, pz + 4.1 + i * 0.68);
+    for (const sx of [-1, 1]) addBeam(B, 'wood', [px + 8.6 + sx * 1.25, 1.75, pz + 3.75], [px + 8.6 + sx * 1.25, 0.05, pz + 6.05], 0.1, 0.1);
     out.cranePos = [jx, jz];
     // 정박 범선 2척 (절차)
     for (const [bx, bz, brot] of [[jx + 6.6, jz - 4.0, 0.12], [px + 7.0, pz + 6.6, -0.18]]) {
@@ -1429,18 +1928,48 @@ function buildFaubourg(B, boxColliders, circles, smokeList, out) {
     out.windmills.push({ x: wm.pos[0], z: wm.pos[1], ry, hub: info.hub });
     circles.push({ x: wm.pos[0], z: wm.pos[1], r: 3.6 });
   }
-  // ④ 노란 밀밭 3곳 (지형에 붙는 그리드)
+  // ④ 밀밭 3곳 — 2단계 입체화: 고랑(furrow) 절차 PBR 지면 + 황금 이삭 다발 InstancedMesh + 통나무 울타리 + 모서리 짚단/건초더미
   for (const f of F.wheatFields) {
-    const gx = 10, gz = 8, gw = f.widthM, gd = f.depthM;
+    const gx = 12, gz = 10, gw = f.widthM, gd = f.depthM, cx = f.pos[0], cz = f.pos[1];
     const geo = new THREE.PlaneGeometry(gw, gd, gx, gz); geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position, uv = geo.attributes.uv;
     for (let i = 0; i < pos.count; i++) {
-      const wx = f.pos[0] + pos.getX(i), wz = f.pos[1] + pos.getZ(i);
-      pos.setY(i, terrainHeight(wx, wz) + 0.16);
+      const wx = cx + pos.getX(i), wz = cz + pos.getZ(i);
+      pos.setY(i, terrainHeight(wx, wz) + 0.14);
       uv.setXY(i, wx, wz);
     }
     geo.computeVertexNormals();
-    B.push('wheat', geo, trsM(f.pos[0], 0, f.pos[1]));
+    B.push('furrow', geo, trsM(cx, 0, cz));
+    // 이삭 다발 인스턴스 — 이랑 꼭대기(0.5m 간격)를 따라 0.62m 간격
+    const rows = Math.floor(gd / 0.5), cols = Math.floor(gw / 0.62);
+    for (let r = 0; r < rows; r++) {
+      const lz = -gd / 2 + 0.25 + r * 0.5;
+      for (let c = 0; c < cols; c++) {
+        const jx = (rnd(r * 7.13 + c * 3.71 + cx) - 0.5) * 0.34, jz = (rnd(r * 2.37 + c * 9.19 + cz) - 0.5) * 0.16;
+        const wx = cx - gw / 2 + 0.31 + c * 0.62 + jx, wz = cz + lz + jz;
+        const sc = 0.82 + 0.34 * rnd(r * 1.91 + c * 5.53 + cx * 0.7);
+        out.wheatTufts.push([wx, terrainHeight(wx, wz) + 0.14, wz, rnd(c * 3.3 + r * 8.7 + cx) * 6.28, sc]);
+      }
+    }
+    // 통나무 울타리 둘레 — 동쪽 가도 입구(3.2m)만 남김
+    const gy = (x, z) => terrainHeight(x, z) + 0.04;
+    const hw2 = gw / 2 + 0.4, hd2 = gd / 2 + 0.4;
+    addLogFence(B, [[cx - hw2, cz + hd2], [cx + hw2, cz + hd2]], { groundY: gy, h: 0.95 });
+    addLogFence(B, [[cx - hw2, cz - hd2], [cx + hw2, cz - hd2]], { groundY: gy, h: 0.95 });
+    addLogFence(B, [[cx - hw2, cz - hd2], [cx - hw2, cz + hd2]], { groundY: gy, h: 0.95 });
+    addLogFence(B, [[cx + hw2, cz - hd2], [cx + hw2, cz - 1.6]], { groundY: gy, h: 0.95 });
+    addLogFence(B, [[cx + hw2, cz + 1.6], [cx + hw2, cz + hd2]], { groundY: gy, h: 0.95 });
+    // 울타리 충돌 (동쪽 입구는 비움)
+    boxColliders.push(
+      { x1: cx - hw2 - 0.15, x2: cx + hw2 + 0.15, z1: cz + hd2 - 0.15, z2: cz + hd2 + 0.15 },
+      { x1: cx - hw2 - 0.15, x2: cx + hw2 + 0.15, z1: cz - hd2 - 0.15, z2: cz - hd2 + 0.15 },
+      { x1: cx - hw2 - 0.15, x2: cx - hw2 + 0.15, z1: cz - hd2, z2: cz + hd2 },
+      { x1: cx + hw2 - 0.15, x2: cx + hw2 + 0.15, z1: cz - hd2, z2: cz - 1.6 },
+      { x1: cx + hw2 - 0.15, x2: cx + hw2 + 0.15, z1: cz + 1.6, z2: cz + hd2 }
+    );
+    // 모서리 짚단 4 + 건초더미 1 (밭 안 가장자리)
+    for (const [ox, oz] of [[-hw2 + 1.2, hd2 - 1.1], [hw2 - 1.2, hd2 - 1.2], [-hw2 + 1.3, -hd2 + 1.1], [hw2 - 1.3, -hd2 + 1.1]]) addHayStook(B, cx + ox, terrainHeight(cx + ox, cz + oz) + 0.1, cz + oz, 0.9 + 0.14 * rnd(ox * 3.3 + oz));
+    addHayStack(B, cx - hw2 + 2.9, terrainHeight(cx - hw2 + 2.9, cz - hd2 + 2.0) + 0.08, cz - hd2 + 2.0, 0.72, 0.4);
   }
   // ⑤ 포부르 민가 (데이터 5 + 확장 14) — 도로를 향해 약간씩 다른 방향
   const cottageDefs = [
@@ -1470,6 +1999,30 @@ function buildFaubourg(B, boxColliders, circles, smokeList, out) {
   for (const s of cottageSmoke) smokeList.push(s);
   out.houses.push({ x: F.warehouse.pos[0], z: F.warehouse.pos[1], w: 10, d: 7, ry: Math.PI / 2, kind: 'barn' });
   out.houses.push({ x: F.stable.pos[0], z: F.stable.pos[1], w: 10, d: 6.5, ry: 0, kind: 'stable' });
+  // ⑥ 2단계: 포부르 도로·부두 주변 통나무 울타리 · 창고·마구간 앞 화물과 건초
+  {
+    const gyF = (x, z) => terrainHeight(x, z) + 0.03;
+    addLogFence(B, [[87.5, 4.5], [93.4, 5.0], [95.4, 11.6]], { groundY: gyF, h: 0.95 });
+    addLogFence(B, [[87.5, -4.5], [93.4, -5.0], [95.4, -10.4]], { groundY: gyF, h: 0.95 });
+    addLogFence(B, [[88.2, 8.8], [88.2, 15.8], [90.4, 15.8]], { groundY: gyF, h: 0.95 });
+    // 창고 앞 적재장 — 통·상자·자루 + 등롱 1
+    const wx = F.warehouse.pos[0], wz = F.warehouse.pos[1];
+    for (const [dx, dz, s] of [[-6.0, 1.8, 1.0], [-6.3, 0.9, 0.9], [-5.6, 2.4, 0.86]]) addBarrel(B, wx + dx, terrainHeight(wx + dx, wz + dz), wz + dz, s);
+    addCrate(B, wx - 5.4, terrainHeight(wx - 5.4, wz - 1.4), wz - 1.4, 0.85, 0.72, 0.85, 0.2);
+    addCrate(B, wx - 5.2, terrainHeight(wx - 5.2, wz - 1.3) + 0.74, wz - 1.3, 0.62, 0.5, 0.62, 0.5);
+    addSack(B, wx - 4.6, terrainHeight(wx - 4.6, wz - 2.2), wz - 2.2, 0.95, 0.3, 'clothCream');
+    addSack(B, wx - 5.2, terrainHeight(wx - 5.2, wz - 2.5), wz - 2.5, 0.85, 1.2, 'clothCream', true);
+    addLantern(B, wx - 6.1, wz + 3.4, terrainHeight(wx - 6.1, wz + 3.4), glowSpots);
+    circles.push({ x: wx - 6.1, z: wz + 3.4, r: 0.3, }); poolSpots.push([wx - 6.1, terrainHeight(wx - 6.1, wz + 3.4) + 0.08, wz + 3.4 + 0.72, 2.5]); out.lanterns = (out.lanterns || 0) + 1;
+    circles.push({ x: wx - 6.0, z: wz + 1.8, r: 0.9 });
+    // 마구간 옆 건초 더미 2 + 여물통 + 말뚝울타리
+    const sx0 = F.stable.pos[0], sz0 = F.stable.pos[1];
+    addHayStack(B, sx0 - 6.8, terrainHeight(sx0 - 6.8, sz0 - 2.2), sz0 - 2.2, 0.78, 1.1);
+    addHayStack(B, sx0 - 7.1, terrainHeight(sx0 - 7.1, sz0 + 1.6), sz0 + 1.6, 0.62, 2.0);
+    addLogFence(B, [[sx0 - 8.6, sz0 - 4.2], [sx0 - 8.6, sz0 + 4.2]], { groundY: gyF, h: 0.9 });
+    circles.push({ x: sx0 - 6.8, z: sz0 - 2.2, r: 1.15 }, { x: sx0 - 7.1, z: sz0 + 1.6, r: 0.95 });
+    out.dockProps = 14;
+  }
 }
 function mb(Mh, x, y, z) { return mulM(Mh, trsM(x, y, z)); }
 
@@ -1489,7 +2042,7 @@ function buildCityHouses(B, circles, obbs, boxColliders, smokeList, out) {
     const r = addTownhouse(B, {
       x: lot.pos[0], z: lot.pos[1], ry, w, d, stories: lot.stories,
       jetty: over ? 0.42 : 0.04, h1: 3.05, h2: 2.45, h3: 2.2,
-      roofH: 3.0 + rnd(seed) * 0.9, roofKey, seed
+      roofH: 3.0 + rnd(seed) * 0.9, roofKey, seed, flowers: i % 3 === 0 || i % 7 === 4
     });
     if (r && r.smoke && (i % 3 === 0)) smokeList.push(r.smoke);
     obbs.push({ x: lot.pos[0], z: lot.pos[1], ca: Math.cos(a), sa: Math.sin(a), hw: w / 2 + 0.14, hd: d / 2 + 0.32, front: 0.62 });
@@ -1497,6 +2050,32 @@ function buildCityHouses(B, circles, obbs, boxColliders, smokeList, out) {
     if (!byWard.has(lot.ward)) byWard.set(lot.ward, []);
     byWard.get(lot.ward).push({ a: lot.angleDeg, id: lot.id });
   });
+  // ── 2단계: 로텐부르크식 연속 가로벽 — 성문 가도 모서리 빈 필지 6채 채워 넣기 ──
+  //    남(81.97°/98.03°) · 서(173°/187°) · 동(7.24°/352.76°), 반경 36.5m — 이웃 필지와 맞닿아 가로벽을 이어 준다.
+  const infill = [
+    { a: 81.97, ward: 'ward_se', w: 3.8, d: 9.4, stories: 3, roof: 'tile' },
+    { a: 98.03, ward: 'ward_sw', w: 3.8, d: 9.4, stories: 2, roof: 'slate' },
+    { a: 173.0, ward: 'ward_sw', w: 3.9, d: 9.2, stories: 2, roof: 'slate' },
+    { a: 187.0, ward: 'ward_nw', w: 3.9, d: 9.2, stories: 3, roof: 'tile' },
+    { a: 7.24, ward: 'ward_se', w: 3.8, d: 9.4, stories: 2, roof: 'tile' },
+    { a: 352.76, ward: 'ward_ne', w: 3.8, d: 9.4, stories: 3, roof: 'slate' }
+  ];
+  infill.forEach((L2, k) => {
+    const a = L2.a * Math.PI / 180, x = Math.cos(a) * 36.5, z = Math.sin(a) * 36.5;
+    const ry = Math.PI / 2 - a, w = L2.w - 0.08, d = L2.d - 0.12, seed = 1900 + k * 23.7;
+    const r = addTownhouse(B, {
+      x, z, ry, w, d, stories: L2.stories, jetty: 0.42, h1: 3.05, h2: 2.45, h3: 2.2,
+      roofH: 3.1 + rnd(seed) * 0.8, roofKey: L2.roof, seed, flowers: k % 2 === 0
+    });
+    if (r && r.smoke) smokeList.push(r.smoke);
+    obbs.push({ x, z, ca: Math.cos(a), sa: Math.sin(a), hw: w / 2 + 0.14, hd: d / 2 + 0.32, front: 0.62 });
+    out.houses.push({ x, z, w, d, ry, kind: 'burgage', ward: L2.ward });
+    out.infillHouses = (out.infillHouses || 0) + 1;
+    if (!byWard.has(L2.ward)) byWard.set(L2.ward, []);
+    byWard.get(L2.ward).push({ a: L2.a, id: 'infill_' + (k + 1) });
+  });
+  // 꽃상자 — 2층 창 아래 꽃상자 달린 기존 부르가주 필지 일부(시드 결정론)
+  // (addTownhouse flowers 옵션은 인필·특정 필지에만 적용; 여기선 시드 기반 자동 선택)
   // 연속 가로벽 — 같은 구역 이웃 필지 사이 돌담 + 나무 대문
   for (const [, arr] of byWard) {
     arr.sort((p, q) => p.a - q.a);
@@ -1522,6 +2101,105 @@ function buildCityHouses(B, circles, obbs, boxColliders, smokeList, out) {
   }
   addWell(B, D.innerCourtyards[0].pos[0] + 0.7, D.innerCourtyards[0].pos[1] - 0.5);
   out.courtyardTrees = D.innerCourtyards.map((c) => [c.pos[0] - 0.8, c.pos[1] + 0.9]);
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   12-a. 2단계 — 부르가주 거리 디테일 (빨랫줄 · 천막 차양 · 나무 화분 · 통·상자 · 손수레)
+   ═════════════════════════════════════════════════════════════════════════════ */
+function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
+  const P = (key, geo, x, y, z, rx = 0, ry = 0, rz = 0) => B.add(key, geo, x, y, z, rx, ry, rz);
+  const polarXZ = (rr, deg) => { const a = deg * Math.PI / 180; return [Math.cos(a) * rr, Math.sin(a) * rr, a]; };
+  // ① 빨랫줄 — 이웃 집 2층 벽 사이 (알레 틈 ~1.9m) 에 밧줄 + 널린 빨래
+  const laundry = [[22.86, 31.71], [139.43, 148.29], [202, 210], [322, 330], [58.29, 67.14], [112.86, 121.71], [314, 322]];
+  laundry.forEach(([a1, a2], k) => {
+    const am = (a1 + a2) / 2 * Math.PI / 180, rr = 41.35;
+    const mx = Math.cos(am) * rr, mz = Math.sin(am) * rr;
+    const span = ((a2 - a1) * Math.PI / 180) * rr + 0.5;
+    const ty = (Math.PI / 2) - am;   // 빨랫줄이 알레를 가로지르는 접선 방향
+    P('clothCream', boxG(0.035, 0.035, span), mx, G + 4.35, mz, 0, ty, 0);
+    const n = Math.max(2, Math.floor(span / 0.55));
+    for (let i = 0; i < n; i++) {
+      if (i % 3 === 1) continue;
+      const t = (i - (n - 1) / 2) * 0.52;
+      const ox = Math.sin(ty) * t, oz = Math.cos(ty) * t;
+      const key = ['clothCream', 'clothRed', 'clothBlue', 'clothCream'][(i + k) % 4];
+      const hh = 0.42 + 0.18 * rnd(k * 7.3 + i * 3.1), ww = 0.34 + 0.14 * rnd(k * 2.9 + i * 5.7);
+      P(key, boxG(0.035, hh, ww), mx + ox, G + 4.35 - hh / 2 - 0.03, mz + oz, 0, ty, 0);
+    }
+  });
+  // ② 1층 문·창 위 천막 차양 — 성문 가도·환상 도로 쪽 정면에 스트리프 천막 + 버침 기동
+  const awnings = [14, 40.57, 58.29, 104, 130.57, 148.29, 202, 226, 314, 338, 173.0, 7.24];
+  awnings.forEach((deg, k) => {
+    const [x, z, a] = polarXZ(41.25, deg);
+    const ry = Math.PI / 2 - a, cloth = k % 2 === 0 ? 'clothStripeRed' : 'clothStripeBlue';
+    const M = trsM(x, G + 3.05, z, 0, ry, 0);
+    const PP = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
+    PP(cloth, boxG(2.5, 0.06, 1.25), 0, 0.06, 0.6, 0.32, 0, 0);
+    // 차양 앞 휘장 물결
+    for (let i = 0; i < 4; i++) PP(cloth, boxG(0.6, 0.2, 0.04), -0.94 + i * 0.62, -0.2, 1.17, 0, 0, i % 2 ? 0.1 : -0.1);
+    for (const sx of [-1, 1]) PP('wood', cylG(0.045, 0.055, 2.9, 6), sx * 1.18, -1.42, 1.12);
+  });
+  // ③ 통·상자·자루 무리 — 거리 모서리 8곳
+  const stacks = [[80, 44.6, 1], [100, 45.2, 2], [170, 44.8, 1], [190, 45.0, 3], [10, 44.8, 2], [350, 44.4, 1], [124, 45.2, 2], [232, 45.0, 1]];
+  stacks.forEach(([deg, rr, kind], k) => {
+    const [x, z, a] = polarXZ(rr, deg); const ry = Math.PI / 2 - a;
+    if (kind === 1) { addBarrel(B, x, G + 0.04, z, 1); addBarrel(B, x + Math.cos(a) * 0.62, G + 0.04, z + Math.sin(a) * 0.62, 0.9); addCrate(B, x + Math.sin(a) * 0.7, G + 0.04, z - Math.cos(a) * 0.7, 0.7, 0.55, 0.7, ry); }
+    else if (kind === 2) { addCrate(B, x, G + 0.04, z, 0.8, 0.68, 0.8, ry); addCrate(B, x + 0.24, G + 0.72, z + 0.1, 0.6, 0.5, 0.6, ry + 0.3); addSack(B, x - 0.75, G + 0.04, z + 0.2, 0.95, ry, 'clothCream'); }
+    else { addBarrel(B, x, G + 0.04, z, 1.05); addBarrel(B, x + 0.66, G + 0.04, z - 0.18, 0.95); addBarrel(B, x + 0.26, G + 0.04, z + 0.66, 0.9); addSack(B, x - 0.62, G + 0.04, z + 0.34, 1.0, ry, 'clothCream', true); }
+    circles.push({ x, z, r: 0.72 });
+  });
+  // ④ 손수레 1대 (남문 대가로 모서리) — 통 2 + 자루
+  {
+    const [x, z, a] = polarXZ(45.2, 96.5); const ry = Math.PI / 2 - a;
+    const M = trsM(x, G + 0.05, z, 0, ry, 0);
+    const PP = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
+    PP('wood', boxG(1.5, 0.14, 0.95), 0, 0.72, 0);
+    for (const sx of [-1, 1]) PP('wood', boxG(0.08, 0.42, 0.95), sx * 0.72, 0.94, 0);
+    for (const sz of [-1, 1]) PP('wood', boxG(1.5, 0.42, 0.07), 0, 0.94, sz * 0.46);
+    for (const sx of [-1, 1]) PP('wood', cylG(0.42, 0.42, 0.1, 12), sx * 0.28, 0.44, 0.56, Math.PI / 2, 0, 0);
+    PP('wood', boxG(0.09, 0.09, 1.6), 0.72, 0.62, -0.8); PP('wood', boxG(0.09, 0.09, 1.6), -0.72, 0.62, -0.8);
+    PP('wood', cylG(0.3, 0.32, 0.5, 8), -0.3, 1.1, 0); PP('clothCream', sphG(0.34, 0.24, 0.28, 8), 0.32, 1.1, 0.05);
+    circles.push({ x, z, r: 1.0 });
+  }
+  // ⑥ 인필 필지(성문 가도 모서리 6채)의 가도 측 긴 벽면 — 벽부착 등롱·나무 간판·통·벤치로 가로벽을 살린다
+  const INFL = [{ a: 81.97, w: 3.8, d: 9.4 }, { a: 98.03, w: 3.8, d: 9.4 }, { a: 173.0, w: 3.9, d: 9.2 }, { a: 187.0, w: 3.9, d: 9.2 }, { a: 7.24, w: 3.8, d: 9.4 }, { a: 352.76, w: 3.8, d: 9.4 }];
+  INFL.forEach((L, i) => {
+    const a = L.a * Math.PI / 180, cx = Math.cos(a) * 36.5, cz = Math.sin(a) * 36.5, ry = Math.PI / 2 - a;
+    const lx = [Math.sin(a), -Math.cos(a)];                        // 로컬 +X 방향
+    const tx = Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? cx : 0, tz = Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? 0 : cz;
+    const sd = ((tx - cx) * lx[0] + (tz - cz) * lx[1]) >= 0 ? 1 : -1;
+    const M = trsM(cx, G, cz, 0, ry, 0);
+    const PP = (key, geo, px2, py2, pz2, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(px2, py2, pz2, rx, ry2, rz)));
+    // 가도 갈 발코니형 벽등롱 2기
+    for (const z0 of [-2.6, 2.4]) {
+      const wx = new THREE.Vector3(sd * (L.w / 2 + 0.08), 3.25, z0).applyMatrix4(M);
+      const wd = new THREE.Vector3(sd * lx[0], 0, sd * lx[1]);
+      const [ex, ez] = addWallLantern(B, wx.x, wx.y, wx.z, wd.x, wd.z, glowSpots);
+      poolSpots.push([ex, G + 0.105, ez, 2.2]);
+    }
+    // 사각 나무 간판 (짝수 인필) — 깃대 + 걸린 판
+    if (i % 2 === 0) {
+      PP('iron', boxG(0.05, 0.05, 0.85), sd * (L.w / 2 + 0.36), 4.2, 0.2);
+      PP('wood', boxG(0.07, 0.62, 0.9), sd * (L.w / 2 + 0.5), 3.72, 0.2);
+      PP('gold', boxG(0.09, 0.26, 0.26), sd * (L.w / 2 + 0.5), 3.72, 0.2);
+      PP('iron', boxG(0.04, 0.24, 0.04), sd * (L.w / 2 + 0.4), 4.02, -0.14);
+      PP('iron', boxG(0.04, 0.24, 0.04), sd * (L.w / 2 + 0.4), 4.02, 0.54);
+    }
+    // 벽 한쪽 발치 통 2 + 상자
+    PP('wood', cylG(0.28, 0.31, 0.7, 8), sd * (L.w / 2 + 0.36), 0.35, -3.6);
+    PP('wood', cylG(0.26, 0.29, 0.64, 8), sd * (L.w / 2 + 0.38), 0.32, -3.0);
+    PP('wood', boxG(0.55, 0.5, 0.55), sd * (L.w / 2 + 0.32), 0.25, 3.5, 0, 0.2, 0);
+    const cw = new THREE.Vector3(sd * (L.w / 2 + 0.5), 0, -3.3).applyMatrix4(M);
+    circles.push({ x: cw.x, z: cw.z, r: 0.62 });
+  });
+  // ⑦ 나무 화분 6개 — 정면 입구 옆 (부르가주 거리)
+  for (const [deg, side] of [[31.71, 1], [49.43, -1], [121.71, 1], [157.14, -1], [210, 1], [330, -1]]) {
+    const a = deg * Math.PI / 180;
+    // 화분은 집 정면(바깥쪽) 살짝 앞·앞으로
+    const px = Math.cos(a) * 42.15 - Math.sin(a) * 1.15 * side, pz = Math.sin(a) * 42.15 + Math.cos(a) * 1.15 * side;
+    addCrate(B, px, G + 0.04, pz, 0.62, 0.42, 0.62, Math.PI / 2 - a);
+    out.bushes.push([px, G + 0.4, pz, 0.42]);
+  }
 }
 
 function buildTrees(group, out, boxColliders, circles) {
@@ -1579,6 +2257,14 @@ function buildTrees(group, out, boxColliders, circles) {
   for (const sp of out.courtyardTrees) broad.push([sp[0], sp[1], 0.74 + (k++ % 2) * 0.08]);
   broad.push([-12.6, -1.4, 0.7]); broad.push([12.6, -1.4, 0.7]);
 
+  // 2단계: 관목 덤불(환상 도로 물길가 · 중정 · 화분) — 같은 잎 재질 InstancedMesh 1콜
+  const bushList = [];
+  for (const b of (out.bushes || [])) bushList.push(b);
+  for (const [deg, rr, sc] of [[26, 47.1, 0.6], [37, 46.9, 0.5], [52, 47.2, 0.64], [63, 47.0, 0.52], [118, 47.1, 0.58], [133, 46.9, 0.5], [145, 47.2, 0.62], [160, 47.0, 0.54], [197, 47.1, 0.58], [207, 47.0, 0.5], [222, 47.2, 0.64], [232, 46.9, 0.52], [309, 47.1, 0.58], [320, 47.0, 0.52], [333, 47.2, 0.62], [342, 46.9, 0.54]]) {
+    const a = deg * Math.PI / 180; bushList.push([Math.cos(a) * rr, G + 0.05, Math.sin(a) * rr, sc]);
+  }
+  for (const c of D.innerCourtyards) bushList.push([c.pos[0] + 1.9, G + 0.05, c.pos[1] - 1.6, 0.5], [c.pos[0] - 1.8, G + 0.05, c.pos[1] - 1.7, 0.44]);
+
   const trunkGeo = new THREE.CylinderGeometry(0.17, 0.26, 2.0, 5, 1); trunkGeo.translate(0, 1.0, 0);
   const icoGeo = new THREE.IcosahedronGeometry(1.55, 0);
   const coneGeo = new THREE.ConeGeometry(1.4, 4.2, 6, 1); coneGeo.translate(0, 2.1, 0);
@@ -1602,7 +2288,15 @@ function buildTrees(group, out, boxColliders, circles) {
   broad.forEach((t, i) => place(t[0], t[1], t[2], false, i));
   conif.forEach((t, i) => place(t[0], t[1], t[2], true, i));
   for (const m of [trunks, leavesB, leavesC]) { m.castShadow = true; m.receiveShadow = false; m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; group.add(m); }
-  out.trees = { broad: broad.length, conif: conif.length, total };
+  const bushesMesh = new THREE.InstancedMesh(icoGeo, broadMat, bushList.length);
+  bushesMesh.name = 'ArdenBushes';
+  bushList.forEach((b, i) => {
+    Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 1.7);
+    M.compose(Pv.set(b[0], b[1] + 0.7 * b[3], b[2]), Q, Sv.set(b[3] * 1.15, b[3] * 0.82, b[3] * 1.15));
+    bushesMesh.setMatrixAt(i, M);
+  });
+  bushesMesh.castShadow = true; bushesMesh.receiveShadow = false; bushesMesh.instanceMatrix.needsUpdate = true; bushesMesh.frustumCulled = false; group.add(bushesMesh);
+  out.trees = { broad: broad.length, conif: conif.length, total, bushes: bushList.length };
 }
 
 function buildWindmills(group, out, mats) {
@@ -1644,23 +2338,236 @@ function buildSmoke(group, smokeList) {
 }
 
 function buildGlows(group, glowSpots) {
+  // 2단계: 스프라이트 수십 개(드로우콜 N) → 단일 가산 Points 셰이더 1콜 (점등 흔들림도 버텍스에서)
+  const n = glowSpots.length;
+  const pos = new Float32Array(n * 3), size = new Float32Array(n), phase = new Float32Array(n), col = new Float32Array(n * 3);
+  glowSpots.forEach((g, i) => {
+    pos[i * 3] = g[0]; pos[i * 3 + 1] = g[1]; pos[i * 3 + 2] = g[2];
+    size[i] = g[3]; phase[i] = (g[0] * 1.7 + g[2] * 0.9) % 6.28;
+    col[i * 3] = g[4] ?? 1.0; col[i * 3 + 1] = g[5] ?? 0.70; col[i * 3 + 2] = g[6] ?? 0.35;
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.ShaderMaterial({
+    name: 'ArdenGlowPoints',
+    uniforms: { uTime: { value: 0 }, uScale: { value: 1000 } },
+    vertexShader: `attribute float aSize; attribute float aPhase; attribute vec3 aColor;
+      uniform float uTime; uniform float uScale; varying vec3 vCol; varying float vFl;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        float fl = 1.0 + 0.07 * sin(uTime * 9.2 + aPhase) + 0.04 * sin(uTime * 21.3 + aPhase * 1.7);
+        vFl = fl; vCol = aColor;
+        gl_PointSize = clamp(aSize * uScale * fl / max(0.6, -mv.z), 1.5, 420.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `varying vec3 vCol; varying float vFl;
+      void main() {
+        vec2 p = gl_PointCoord - 0.5; float r = length(p) * 2.0;
+        if (r > 1.0) discard;
+        float core = exp(-r * r * 9.0);
+        float halo = pow(max(0.0, 1.0 - r), 2.4) * 0.5;
+        vec3 c = vCol * (core * 1.15 + halo) * vFl;
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, fog: false
+  });
+  const mesh = new THREE.Points(geo, mat); mesh.name = 'ArdenGlowPoints'; mesh.frustumCulled = false; mesh.renderOrder = 6;
+  group.add(mesh);
+  return { mesh, mat };
+}
+
+function buildLightPools(group, spots) {
+  // 가로등·화로 발밑의 호박빛 바닥 반사 풀 — 한 장의 가산 메시로 병합 (드로우콜 1)
   const tex = makeGlowTexture();
-  const mat = new THREE.SpriteMaterial({ map: tex, color: 0xffffff, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.85 });
-  const list = [];
-  for (const [x, y, z, sc] of glowSpots) {
-    const sp = new THREE.Sprite(mat); sp.position.set(x, y, z); sp.scale.set(sc, sc, 1);
-    sp.userData = { base: sc, phase: (x * 1.7 + z * 0.9) % 6.28 };
-    group.add(sp); list.push(sp);
+  const P = [], N = [], U = [];
+  for (const g of spots) {
+    const [x, y, z] = g; const R = g[3] ?? 2.2, seg = 14;
+    for (let i = 0; i < seg; i++) {
+      const a0 = i / seg * Math.PI * 2, a1 = (i + 1) / seg * Math.PI * 2;
+      const v1 = [x + Math.cos(a0) * R, z + Math.sin(a0) * R], v2 = [x + Math.cos(a1) * R, z + Math.sin(a1) * R];
+      for (const v of [[x, z], v2, v1]) { P.push(v[0], y, v[1]); N.push(0, 1, 0); U.push(0.5 + (v[0] - x) / (2 * R), 0.5 + (v[1] - z) / (2 * R)); }
+    }
   }
-  return list;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  const mat = new THREE.MeshBasicMaterial({ name: 'ArdenLightPools', map: tex, color: 0xffb05a, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, fog: true });
+  const mesh = new THREE.Mesh(geo, mat); mesh.name = 'ArdenLightPools'; mesh.renderOrder = 3;
+  group.add(mesh);
+  return { mesh, mat, tex };
+}
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   12-b. 2단계 — 분수 잔물결 GLSL + 물줄기 파티클 · 밀 이삭 InstancedMesh
+   ═════════════════════════════════════════════════════════════════════════════ */
+const FOUNT_VERT = /* glsl */`
+varying vec2 vLocal; varying vec3 vWorld;
+void main() {
+  vLocal = position.xz;
+  vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const FOUNT_FRAG = /* glsl */`
+uniform float uTime; uniform float uR;
+uniform vec3 uDeep; uniform vec3 uShallow; uniform vec3 uFoam; uniform vec3 uSun;
+varying vec2 vLocal; varying vec3 vWorld;
+void main() {
+  float r = length(vLocal); float a = atan(vLocal.y, vLocal.x);
+  float rip = sin(r * 21.0 - uTime * 5.0) * 0.5 + 0.5;
+  float rip2 = sin(r * 37.0 - uTime * 7.3 + a * 3.0) * 0.5 + 0.5;
+  float wob = sin(a * 5.0 + uTime * 1.3 + r * 6.0) * 0.5 + 0.5;
+  vec3 base = mix(uDeep, uShallow, 0.32 + 0.34 * rip * wob + 0.16 * rip2);
+  float foamC = smoothstep(0.55, 0.06, r) * (0.55 + 0.45 * sin(uTime * 16.0 + r * 40.0));
+  float foamE = smoothstep(uR - 0.34, uR - 0.05, r) * (0.55 + 0.45 * sin(a * 26.0 + uTime * 3.2));
+  float foam = clamp(foamC + foamE, 0.0, 1.0);
+  vec2 dir = vLocal / max(r, 0.001);
+  float wv = sin(r * 21.0 - uTime * 5.0 + a * 2.0);
+  vec3 N = normalize(vec3(dir.x * 0.16 + wv * 0.2, 1.0, dir.y * 0.16 + wv * 0.16));
+  vec3 V = normalize(cameraPosition - vWorld);
+  vec3 H = normalize(normalize(vec3(-0.45, 0.72, 0.52)) + V);
+  float spec = pow(max(dot(N, H), 0.0), 110.0) * 0.95 + pow(max(dot(N, H), 0.0), 20.0) * 0.10;
+  vec3 col = base + uSun * spec;
+  col = mix(col, uFoam, foam * 0.58);
+  gl_FragColor = vec4(col, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+const FOUNT_P_VERT = /* glsl */`
+uniform float uTime; uniform float uScale;
+attribute vec3 aVel; attribute float aPhase; attribute float aLife; attribute float aSize;
+varying float vA;
+void main() {
+  float t = fract(uTime / aLife + aPhase) * aLife;
+  vec3 p = position + aVel * t + vec3(0.0, -4.9, 0.0) * t * t;
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vA = smoothstep(0.0, 0.07, t) * (1.0 - smoothstep(aLife * 0.86, aLife, t));
+  gl_PointSize = clamp(aSize * uScale / max(0.8, -mv.z), 1.0, 30.0);
+  gl_Position = projectionMatrix * mv;
+}`;
+const FOUNT_P_FRAG = /* glsl */`
+uniform sampler2D uDrop; uniform vec3 uColor;
+varying float vA;
+void main() {
+  vec4 t = texture2D(uDrop, gl_PointCoord);
+  gl_FragColor = vec4(uColor * mix(vec3(1.0), t.rgb, 0.7), t.a * vA);
+}`;
+function buildFountainFX(group, fount) {
+  const out = { mats: [], pmat: null, dropTex: null, points: null };
+  for (const d of fount.discs) {
+    const mat = new THREE.ShaderMaterial({
+      name: 'ArdenFountainWater',
+      uniforms: {
+        uTime: { value: 0 }, uR: { value: d.r },
+        uDeep: { value: new THREE.Color(0x1c6478) }, uShallow: { value: new THREE.Color(0x59c2c6) },
+        uFoam: { value: new THREE.Color(0xdbf3f1) }, uSun: { value: new THREE.Color(0xffd8a2) }
+      },
+      vertexShader: FOUNT_VERT, fragmentShader: FOUNT_FRAG
+    });
+    const m = new THREE.Mesh(discWaterG(d.r, 28), mat);
+    m.name = 'ArdenFountainWater'; m.position.set(d.x, d.y, d.z); m.renderOrder = 4;
+    group.add(m); out.mats.push(mat);
+  }
+  const origins = [], vels = [], phases = [], lifes = [], sizes = [];
+  const J = fount.jet;
+  if (J) {
+    // ① 중심 물기둥 — 꼭대기에서 솟았다가 상단 대야로 낙하
+    const N1 = 30, gUp = 2.7;
+    const life1 = (gUp + Math.sqrt(gUp * gUp + 2 * 9.8 * (J.y - J.yUpper))) / 9.8;
+    for (let i = 0; i < N1; i++) {
+      const a = (i / N1) * Math.PI * 2 + (i % 3) * 0.4, sp = 0.26 + 0.26 * rnd(i * 3.1 + 7);
+      origins.push(J.x + Math.cos(a) * 0.05, J.y, J.z + Math.sin(a) * 0.05);
+      vels.push(Math.cos(a) * sp, gUp, Math.sin(a) * sp);
+      phases.push(rnd(i * 5.3)); lifes.push(life1); sizes.push(0.105 + 0.06 * rnd(i * 1.7));
+    }
+    // ② 상단 대야 테두리를 넘쳐 흐르는 낙수 96줄기
+    const N2 = 96, gUp2 = 0.22;
+    const life2 = (gUp2 + Math.sqrt(gUp2 * gUp2 + 2 * 9.8 * (J.yUpper - J.yLower))) / 9.8;
+    for (let i = 0; i < N2; i++) {
+      const a = (i / N2) * Math.PI * 2 + rnd(i * 2.3) * 0.08, rr = J.rUpper + 0.34;
+      origins.push(J.x + Math.cos(a) * rr, J.yUpper + 0.03, J.z + Math.sin(a) * rr);
+      vels.push(Math.cos(a) * 0.10, gUp2, Math.sin(a) * 0.10);
+      phases.push(rnd(i * 7.9 + 3)); lifes.push(life2); sizes.push(0.08 + 0.05 * rnd(i * 4.1));
+    }
+  }
+  if (origins.length) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(origins, 3));
+    geo.setAttribute('aVel', new THREE.Float32BufferAttribute(vels, 3));
+    geo.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
+    geo.setAttribute('aLife', new THREE.Float32BufferAttribute(lifes, 1));
+    geo.setAttribute('aSize', new THREE.Float32BufferAttribute(sizes, 1));
+    out.dropTex = makeDropletTexture();
+    out.pmat = new THREE.ShaderMaterial({
+      name: 'ArdenFountainSpray',
+      uniforms: { uTime: { value: 0 }, uScale: { value: 1000 }, uDrop: { value: out.dropTex }, uColor: { value: new THREE.Color(0xf4fcff) } },
+      vertexShader: FOUNT_P_VERT, fragmentShader: FOUNT_P_FRAG,
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending
+    });
+    out.points = new THREE.Points(geo, out.pmat); out.points.name = 'ArdenFountainSpray'; out.points.frustumCulled = false; out.points.renderOrder = 5;
+    group.add(out.points);
+  }
+  return out;
+}
+
+/* 밀 이삭 다발 지오메트리 — 가는 줄기 4 + 이삭 3 + 잎 2 = 9쿼드(18 tri) · 정점 색 */
+function makeWheatTuftGeo() {
+  const P = [], N = [], U = [], C = [];
+  const quad = (bx, bz, y0, w, h, lx, lz, yaw, cBot, cTop) => {
+    const dx = Math.cos(yaw) * w / 2, dz = Math.sin(yaw) * w / 2;
+    const tx = bx + lx, tz = bz + lz;
+    const v = [[bx - dx, y0, bz - dz, cBot], [bx + dx, y0, bz + dz, cBot], [tx + dx * 0.7, y0 + h, tz + dz * 0.7, cTop], [tx - dx * 0.7, y0 + h, tz - dz * 0.7, cTop]];
+    for (const k of [0, 1, 2, 0, 2, 3]) { const t = v[k]; P.push(t[0], t[1], t[2]); N.push(0, 1, 0); U.push(k % 3 === 0 ? 0 : 1, 0); C.push(t[3][0], t[3][1], t[3][2]); }
+  };
+  const stemB = [0.30, 0.21, 0.09], stemT = [0.78, 0.58, 0.22], earB = [0.90, 0.70, 0.26], earT = [1.0, 0.86, 0.42], leafB = [0.36, 0.34, 0.13], leafT = [0.72, 0.62, 0.24];
+  quad(-0.05, 0.03, 0, 0.065, 0.66, -0.03, 0.01, 0.3, stemB, stemT);
+  quad(0.06, -0.02, 0, 0.065, 0.70, 0.04, -0.03, 1.2, stemB, stemT);
+  quad(0.01, 0.07, 0, 0.06, 0.60, 0.01, 0.05, 2.1, stemB, stemT);
+  quad(-0.03, -0.06, 0, 0.06, 0.64, -0.02, -0.06, 2.9, stemB, stemT);
+  quad(-0.05, 0.03, 0.62, 0.125, 0.30, -0.01, 0.0, 0.3, earB, earT);
+  quad(0.06, -0.02, 0.66, 0.125, 0.30, 0.02, -0.01, 1.2, earB, earT);
+  quad(-0.01, 0.0, 0.52, 0.115, 0.28, 0.0, 0.0, 1.75, earB, earT);
+  quad(0.03, 0.0, 0.0, 0.085, 0.52, 0.22, 0.06, 0.85, leafB, leafT);
+  quad(-0.03, 0.0, 0.0, 0.085, 0.48, -0.2, -0.08, 2.4, leafB, leafT);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return g;
+}
+function buildWheatTufts(group, tufts) {
+  const geo = makeWheatTuftGeo();
+  const mat = new THREE.MeshStandardMaterial({ name: 'arden_wheat_tuft', vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  const mesh = new THREE.InstancedMesh(geo, mat, tufts.length);
+  mesh.name = 'ArdenWheatTufts';
+  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
+  tufts.forEach((t, i) => {
+    Q.setFromAxisAngle(up, t[3]);
+    Sv.set(t[4], t[4] * (0.88 + 0.26 * ((i * 37) % 7) / 7), t[4]);
+    M.compose(Pv.set(t[0], t[1], t[2]), Q, Sv);
+    mesh.setMatrixAt(i, M);
+    C.setRGB(0.92 + 0.14 * ((i * 13) % 5) / 5, 0.9 + 0.12 * ((i * 7) % 5) / 5, 0.86 + 0.10 * ((i * 3) % 4) / 4);
+    mesh.setColorAt(i, C);
+  });
+  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = false; mesh.receiveShadow = false; mesh.frustumCulled = false;
+  group.add(mesh);
+  return mesh;
 }
 
 /* ═════════════════════════════════════════════════════════════════════════════
    13. 재질 세트
    ═════════════════════════════════════════════════════════════════════════════ */
-function buildMaterials(tex) {
+function buildMaterials(tex, extras = {}) {
   const mk = (name, o) => { const m = new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0, ...o }); m.name = name; return m; };
   const bannerTex = makeBannerTexture();
+  const winAtlas = extras.windowAtlas;
   const mats = {
     stone: mk('arden_stone', { map: tex.ashlar.map, bumpMap: tex.ashlar.bumpMap, bumpScale: 1.7, roughness: 0.94, color: 0xf4eee2 }),
     base: mk('arden_base', { map: tex.ashlar.map, bumpMap: tex.ashlar.bumpMap, bumpScale: 2.2, roughness: 0.97, color: 0xd6cbb4 }),
@@ -1676,6 +2583,14 @@ function buildMaterials(tex) {
     dark: mk('arden_dark', { color: 0x2c1f14, roughness: 0.9 }),
     glass: mk('arden_glass_lit', { color: 0xf3b269, emissive: 0xff9438, emissiveIntensity: 1.15, roughness: 0.5 }),
     glassDim: mk('arden_glass_dim', { color: 0x36485c, roughness: 0.35, metalness: 0.2 }),
+    // 2단계: 십자 멀리온·격자 납유리·온기 그라데이션 창문 아틀라스 (winLit · winDim · 장미 창)
+    winLit: mk('arden_window_lit', { map: winAtlas, emissiveMap: winAtlas, emissive: 0xffffff, emissiveIntensity: 0.82, color: 0xbdb4a6, roughness: 0.42, metalness: 0.0 }),
+    winDim: mk('arden_window_dim', { map: winAtlas, color: 0x9aa8ba, roughness: 0.26, metalness: 0.28 }),
+    rose: mk('arden_rose_window', { map: extras.roseTex, emissiveMap: extras.roseTex, emissive: 0xffffff, emissiveIntensity: 0.95, color: 0xb8b0a4, roughness: 0.4 }),
+    furrow: mk('arden_furrow', { map: tex.furrow.map, bumpMap: tex.furrow.bumpMap, bumpScale: 2.2, roughness: 0.97, color: 0xffffff }),
+    clothStripeRed: mk('arden_cloth_stripe_red', { map: extras.stripeRed, roughness: 0.95, side: THREE.DoubleSide }),
+    clothStripeBlue: mk('arden_cloth_stripe_blue', { map: extras.stripeBlue, roughness: 0.95, side: THREE.DoubleSide }),
+    foliage: mk('arden_foliage', { color: 0x557d3a, roughness: 0.95, flatShading: true }),
     iron: mk('arden_iron', { color: 0x2e3138, roughness: 0.5, metalness: 0.65 }),
     gold: mk('arden_gold', { color: 0xd9a94e, roughness: 0.38, metalness: 0.7 }),
     rock: mk('arden_rock', { map: tex.rock.map, bumpMap: tex.rock.bumpMap, bumpScale: 2.1, roughness: 0.98, color: 0xdcd3c4 }),
@@ -1709,9 +2624,14 @@ export function createArdenOuterCity(opts = {}) {
     wheat: makeTex(256, paintWheat, 4, 'arden_wheat'),
     rock: makeTex(512, paintRock, 6, 'arden_rock'),
     thatch: makeTex(256, paintThatch, 3, 'arden_thatch'),
-    dirt: makeTex(256, paintDirt, 5, 'arden_dirt')
+    dirt: makeTex(256, paintDirt, 5, 'arden_dirt'),
+    furrow: makeTex(512, paintFurrow, 4, 'arden_furrow')
   };
-  const { mats, bannerTex } = buildMaterials(tex);
+  const windowAtlas = makeWindowAtlas();
+  const roseTex = makeRoseTexture();
+  const stripeRed = makeStripeTexture('#93312a', '#d9c7a0', 'arden_stripe_red');
+  const stripeBlue = makeStripeTexture('#2e4c82', '#d9c7a0', 'arden_stripe_blue');
+  const { mats, bannerTex } = buildMaterials(tex, { windowAtlas, roseTex, stripeRed, stripeBlue });
 
   /* ② 지형 · 물 · 절벽 기단 */
   const terrain = buildTerrain(tex); group.add(terrain.mesh);
@@ -1720,8 +2640,9 @@ export function createArdenOuterCity(opts = {}) {
 
   /* ③ 도시 · 포부르 병합 배치 */
   const B = new Batch(mats, 'ArdenOuterCityMesh');
-  const circles = [], obbs = [], boxColliders = [], smokeList = [], glowSpots = [];
-  const out = { houses: [], windmills: [], wheatFields: [], cranePos: null, keepTop: 0, courtyardTrees: [] };
+  const circles = [], obbs = [], boxColliders = [], smokeList = [], glowSpots = [], poolSpots = [];
+  const out = { houses: [], windmills: [], wheatFields: [], cranePos: null, keepTop: 0, courtyardTrees: [], wheatTufts: [], bushes: [], infillHouses: 0, tents: 0, braziers: 0, lanterns: 0 };
+  const fount = { discs: [], jet: null };
   for (const f of D.faubourg.wheatFields) out.wheatFields.push({ x: f.pos[0], z: f.pos[1], w: f.widthM, d: f.depthM });
 
   // 도시 바닥 판석 디스크 (r 72.7) + 광장 포석 + 연석
@@ -1734,11 +2655,12 @@ export function createArdenOuterCity(opts = {}) {
     [PLAZA.center[0] + PLAZA.widthM / 2, PLAZA.center[1], 0.42, PLAZA.depthM + 0.5]
   ]) B.add('base', boxG(pw, 0.16, pd), px, G + 0.08, pz);
 
-  // 광장 — 분수 · 노점 4 · 우물
-  addFountain(B, PLAZA.fountain.pos[0], PLAZA.fountain.pos[1]);
+  // 광장 — 분수(2단계: GLSL 잔물결 + 물줄기 파티클) · 노점 4 · 우물
+  addFountain(B, PLAZA.fountain.pos[0], PLAZA.fountain.pos[1], fount);
   circles.push({ x: PLAZA.fountain.pos[0], z: PLAZA.fountain.pos[1], r: 2.95 });
   for (const s of PLAZA.stallSlots) {
-    addStall(B, { x: s.pos[0], z: s.pos[1], rot: s.rotationRad, cloth: /cloth/.test(s.propRef) ? 'clothRed' : 'clothBlue' });
+    const armorer = /armorer/.test(s.propRef);
+    addStall(B, { x: s.pos[0], z: s.pos[1], rot: s.rotationRad, cloth: armorer ? 'clothStripeBlue' : 'clothStripeRed', kind: armorer ? 'armorer' : 'produce', glowList: glowSpots, seed: s.pos[0] * 3.1 + s.pos[1] });
     boxColliders.push({ x1: s.pos[0] - 1.95, x2: s.pos[0] + 1.95, z1: s.pos[1] - 1.35, z2: s.pos[1] + 1.35 });
   }
   addWell(B, PLAZA.wellPos[0], PLAZA.wellPos[1]);
@@ -1746,28 +2668,37 @@ export function createArdenOuterCity(opts = {}) {
 
   // 가로등 — 대가로 · 광장 · 츠빙거 · 바비칸 앞
   const lanterns = [
-    [-3.9, 22, G], [3.9, 22, G], [-3.9, 33, G], [3.9, 33, G], [-3.9, 44, G], [3.9, 44, G],
+    [-3.9, 22, G], [3.9, 22, G], [-4.6, 46.2, G], [4.6, 46.2, G], [-3.9, 44, G], [3.9, 44, G],
     [-11.0, 0.4, G], [11.0, 0.4, G], [-11.0, 16.0, G], [11.0, 16.0, G],
     [-4.4, 59.1, G], [4.4, 59.1, G], [-4.6, 94.2, G], [4.6, 94.2, G]
   ];
-  for (const [lx, lz, ly] of lanterns) { addLantern(B, lx, lz, ly, glowSpots); circles.push({ x: lx, z: lz, r: 0.3 }); }
+  for (const [lx, lz, ly] of lanterns) {
+    addLantern(B, lx, lz, ly, glowSpots); circles.push({ x: lx, z: lz, r: 0.3 });
+    poolSpots.push([lx, ly + 0.105, lz + 0.72, 2.5]);
+  }
+  out.lanterns = lanterns.length;
 
-  buildFortifications(B, circles, boxColliders);
+  buildFortifications(B, circles, boxColliders, glowSpots, out);
   buildCitadel(B, circles, boxColliders, out);
   buildCathedral(B, boxColliders);
   buildGuildhall(B, boxColliders);
   buildCityHouses(B, circles, obbs, boxColliders, smokeList, out);
-  buildFaubourg(B, boxColliders, circles, smokeList, out);
+  dressBurgageStreets(B, circles, glowSpots, out, poolSpots);
+  buildFaubourg(B, boxColliders, circles, smokeList, out, glowSpots, poolSpots);
+  buildZwingerDetail(B, circles, glowSpots, poolSpots, out);
   buildRoads(B);
 
   // 성문 통행구 주변 충돌 (문루 좌우 벽체 + 바비칸) — 성벽 고리는 blocked() 가 담당
   const cityGroup = B.finalize(); group.add(cityGroup);
 
-  /* ④ 나무(InstancedMesh) · 풍차 날개 · 연기 · 글로우 */
+  /* ④ 나무(InstancedMesh) · 풍차 날개 · 연기 · 글로우 · 빛풀 · 분수 FX · 밀 이삭 */
   buildTrees(group, out, boxColliders, circles);
   const windmillSpinners = buildWindmills(group, out, mats);
   const smoke = buildSmoke(group, smokeList);
   const glows = buildGlows(group, glowSpots);
+  const pools = buildLightPools(group, poolSpots);
+  const fountFX = buildFountainFX(group, fount);
+  const wheatTufts = buildWheatTufts(group, out.wheatTufts);
 
   /* ⑤ GLB NPC 4종 (Batch 24 · 512 다운스케일) — 바비칸 경비대장·석궁병 2·학자 */
   const B24 = './assets/models/batch24/';
@@ -1929,6 +2860,10 @@ export function createArdenOuterCity(opts = {}) {
     const d = Math.min(0.1, Math.max(0, dt));
     state.time += d; const t = state.time;
     water.mat.uniforms.uTime.value = t;
+    const uScale = (typeof window !== 'undefined' ? (window.innerHeight || 900) : 900) * 1.2;
+    glows.mat.uniforms.uTime.value = t; glows.mat.uniforms.uScale.value = uScale;
+    for (const m of fountFX.mats) m.uniforms.uTime.value = t;
+    if (fountFX.pmat) { fountFX.pmat.uniforms.uTime.value = t; fountFX.pmat.uniforms.uScale.value = uScale; }
     for (let i = 0; i < windmillSpinners.length; i++) windmillSpinners[i].rotation.z = t * (0.55 + i * 0.08);
     for (const sp of smoke) {
       const u = sp.userData, k = ((t * u.speed + u.phase) % 1 + 1) % 1;
@@ -1936,10 +2871,6 @@ export function createArdenOuterCity(opts = {}) {
       const sc = 0.7 + k * 2.6;
       sp.scale.set(sc, sc, 1);
       sp.material.opacity = 0.30 * (1 - k) * Math.min(1, k * 6 + 0.2);
-    }
-    for (const sp of glows) {
-      const k = 1 + 0.09 * Math.sin(t * 9.2 + sp.userData.phase) + 0.05 * Math.sin(t * 21.3 + sp.userData.phase * 1.7);
-      sp.scale.set(sp.userData.base * k, sp.userData.base * k, 1);
     }
   }
 
@@ -1972,6 +2903,12 @@ export function createArdenOuterCity(opts = {}) {
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
+      detail: {
+        detailStage: 2, wheatTufts: out.wheatTufts.length, windowQuads: (cityGroup.userData.keyCounts.winLit || 0) + (cityGroup.userData.keyCounts.winDim || 0),
+        infillHouses: out.infillHouses || 0, zwingerTents: out.tents || 0, zwingerBraziers: out.braziers || 0, lanterns: out.lanterns || 0, dockProps: out.dockProps || 0,
+        glowPoints: glowSpots.length, lightPools: poolSpots.length, fountainSpray: fountFX.points ? fountFX.points.geometry.attributes.position.count : 0,
+        fountainWaterMats: fountFX.mats.length, cityParts: cityGroup.userData.parts, cityTris: cityGroup.userData.tris
+      },
       terrain: { tris: terrain.tris, segments: [124, 124] },
       water: { shader: 'ArdenOuterWaterGLSL', riverSegments: RIVER.length, moat: [MOAT_IN, MOAT_OUT] },
       perf: {
@@ -1985,13 +2922,18 @@ export function createArdenOuterCity(opts = {}) {
     group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
     for (const k of Object.keys(tex)) { tex[k].map.dispose(); tex[k].bumpMap.dispose(); }
     bannerTex.dispose(); water.mat.dispose(); waterNoise.dispose();
+    windowAtlas.dispose(); roseTex.dispose(); stripeRed.dispose(); stripeBlue.dispose();
+    pools.tex.dispose(); pools.mat.dispose(); glows.mat.dispose();
+    if (fountFX.dropTex) fountFX.dropTex.dispose();
+    for (const m of fountFX.mats) m.dispose(); if (fountFX.pmat) fountFX.pmat.dispose();
+    if (wheatTufts) { wheatTufts.geometry.dispose(); wheatTufts.material.dispose(); }
   }
 
   const world = {
     moduleId: MODULE_ID, version: MODULE_VERSION,
     group, terrain: terrain.mesh, water: water.mesh, waterMat: water.mat, waterUniforms: water.mat.uniforms,
     mats, textures: tex, houses: out.houses, pois, ready, update, getStats, dispose, blocked, zoneAt, groundHeight,
-    windmills: out.windmills, windmillSpinners, smoke, glows, state,
+    windmills: out.windmills, windmillSpinners, smoke, glows, pools, fountain: fountFX, wheatTufts, state,
     colliders: { circles, obbs, boxes: boxColliders }, circles, obbs, boxColliders,
     anchors: { spawn: { x: 0, z: 97.5, yaw: Math.PI }, barbican: [0, 89.5], moat: [MOAT_IN, MOAT_OUT], plaza: PLAZA.center, citadel: [CIT_X, CIT_Z] }
   };
