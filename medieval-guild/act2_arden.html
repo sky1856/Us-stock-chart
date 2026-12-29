@@ -215,7 +215,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=10';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=11';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
@@ -418,7 +418,11 @@ const PRESETS = {
   wallstair_inner: { target: [-46.8, 8.0, 0.0], yaw: 1.571, pitch: 0.57, dist: 22.1, fov: 50 },    // 내성 서측 계단(279.4°→261.0°) — 서쪽 빈 통로 상공에서 내성벽 안쪽 면 구도
   stairs_aerial: { target: [0.0, 4.0, 28.0], yaw: 0.0, pitch: 0.70, dist: 120, fov: 42 },      // 4곳 위치 항공 샷(남반부)
   /* 3.4.1: 아덴 대성당 정문 앞 — 영웅이 문 앞에 선 근접 샷(동쪽 광장에서 서쪽 정문을 본다) */
-  cathedraldoor: { target: [-9.00, 3.75, 6.0], yaw: 1.70, pitch: 0.22, dist: 9.0, fov: 48 }
+  cathedraldoor: { target: [-9.00, 3.75, 6.0], yaw: 1.70, pitch: 0.22, dist: 9.0, fov: 48 },
+  /* 3.5.1: 왕실 고급 문장 깃발 샷 — 바비칸 문루 깃발(정면) · 문장 클로즈업 · 천수각 대형 배너 */
+  banner_gate:  { target: [0.8, 13.05, 89.5], yaw: 0.0, pitch: 0.02, dist: 8.6, fov: 40 },
+  banner_close: { target: [0.8, 12.95, 89.5], yaw: 0.0, pitch: 0.0, dist: 4.1, fov: 36 },
+  banner_keep:  { target: [0.0, 23.4, -31.84], yaw: 0.10, pitch: 0.34, dist: 15.5, fov: 44 }
 };
 const presetState = { name: null, target: new THREE.Vector3(), yaw: 0, pitch: 0.4, dist: 50, fov: 42 };
 

@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.4.1 캡처 + QA (2026-12-30).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.5.1 캡처 + QA (2026-12-30).
+  3.5.1 = 왕실 고급 문장 깃발 교체 — 512×768 알파 컷아웃 절차 캔버스(딥 로열 블루 벨벳 다마스크 · 이중 앤티크 골드 브로케이드 보더 · 제비꼬리 + 금술 프린지·태슬 ·
+          4분할 고딕 방패[아주르 백합 3 / 궬 람판트 사자] + 음영 골드 고딕 왕관·보석 4 + 등불 불꽃 피니얼 + 황금 월계수 화환 + 아칸서스 만틀링 + 모토 리본 LUX IN TENEBRIS)
+          · 8×9 세그먼트 천 19기 + 버텍스 셰이더 바람 물결(arden-banner-cloth-v1 · uBannerTime) · 다크 오크 깃대 + 황금 크로스바 + 금빛 창끝/보석 피니얼.
+  산출(3.5.1 신규): act2-arden-banner-heraldry-gate.png · act2-arden-banner-heraldry-front.png · act2-arden-banner-heraldry-crest.png(문장 텍스처 단독) · act2-arden-banner-heraldry-keep.png · act2-arden-banner-heraldry-before-after.png
   3.4.1 = 아덴 대성당 정문 포탈 — 첨두(고딕) 아치 문틀·아치볼트·기둥·다크 오크 양여닫이 문짝(징 40발·문고리 2)·장미 메달리온·계단 2단·벽부 등롱 2기·POI cathedralDoor → act2_cathedral.html 실제 이동.
   3.4.0 = 성벽 순찰로(allure) 석재 계단 4곳(외성 2 · 내성 2) + 성벽 위 도보 높이장/충돌 + 내성 본관 왕도 대문(keepDoor) → act2_throne_room.html 포탈.
   3.3.1 = 내성 둔턱·주변 집 파묻힘 수정(부르가주 24 + 인필 6, 둔턱 기슭 밖 여유 ≥2.19m) + 내성 본관 왕도 대문(아치 문틀·다크 오크 양여닫이·징·문고리·문장·계단 2단·등롱 2기·POI keepDoor).
@@ -63,7 +67,14 @@ SHOTS = [
     ('wallstair_overview', 'stairs_aerial', 1440, 900, False, 'act2-arden-wall-stairs-overview'),
     # 3.4.1 대성당 정문 포탈 — 영웅이 문 앞에 선 근접 샷
     ('cathedraldoor', 'cathedraldoor', 1440, 900, False, 'act2-arden-cathedral-door'),
+    # 3.5.1 왕실 고급 문장 깃발 — 바비칸 성문(IMG_3648 구도) · 문장 클로즈업(+텍스처 단독 저장) · 정면 전경 · 천수각 대형 배너
+    ('bannergate', 'banner_gate', 1440, 900, False, 'act2-arden-banner-heraldry-gate'),
+    ('bannercrest', 'banner_close', 1440, 900, False, 'act2-arden-banner-heraldry-crest'),
+    ('bannerfront', 'front', 1440, 900, False, 'act2-arden-banner-heraldry-front'),
+    ('bannerkeep', 'banner_keep', 1440, 900, False, 'act2-arden-banner-heraldry-keep'),
 ]
+BANNER_BEFORE_DIR = '/workspace/work/_flag_before'
+BANNER_BEFORE_PHOTO = '/workspace/attachments/2026-12-30/IMG_3648-9a786225ec9b4637a46788ddb223f69a.jpg'
 # 3.4.0 성벽 위 순찰로 전경 컷: 영웅이 외성 동측 계단 꼭대기에서 이어진 순찰로(θ 40.5° · r 67.7 · y 10.25)에 서서 성안을 내려다본다
 WALL_WALKWAY_SHOT = {'x': 43.95, 'z': 51.49, 'yaw': 3.85, 'camYaw': 0.707, 'camPitch': 0.55, 'camDist': 18.0}
 WALL_STAIR_SHEET = [
@@ -222,6 +233,16 @@ def run_shots(pw, base, wanted, out):
         pg.wait_for_timeout(180)
         path = f'{DOWNLOADS}/{fname}.png'
         pg.screenshot(path=path, timeout=240000)
+        if sid == 'bannercrest':
+            # 3.5.1: 왕실 문장 텍스처(512×768) 단독 클로즈업 PNG 추출
+            try:
+                du = pg.evaluate("() => { const w = window.__ARDEN_WORLD__; const t = w && w.mats && w.mats.banner && w.mats.banner.map; return t && t.image && t.image.toDataURL ? t.image.toDataURL('image/png') : null; }")
+                if du:
+                    import base64 as _b64
+                    open(f'{DOWNLOADS}/act2-arden-banner-heraldry-crest-texture.png', 'wb').write(_b64.b64decode(du.split(',', 1)[1]))
+                    print('banner crest texture saved', flush=True)
+            except Exception as e:
+                print('crest texture extract failed', e, flush=True)
         info = pg.evaluate("() => window.__ARDEN_INFO__()")
         st = info['stats']
         markers = None
@@ -307,12 +328,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.5.0',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.5.1',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.5.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.5.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -437,10 +458,36 @@ def run_qa(pw, base, out):
     check('3.5.0 충돌 · NPC · 문 겹침 0 — 정원 소품 최소 여유 0.65m · 수목 최소 여유 0.51m (충돌원·박스·OBB·가옥 처마 전수)',
           (b30.get('decor') or {}).get('minGapM', -1) >= 0.50 and (b30.get('tree') or {}).get('minGapM', -1) >= 0.45,
           f"decor min {((b30.get('decor') or {}).get('minGapM'))}m {((b30.get('decor') or {}).get('worst'))} · tree min {((b30.get('tree') or {}).get('minGapM'))}m {((b30.get('tree') or {}).get('worst'))}")
-    check('3.5.0 성능 예산 유지 — 드로우콜 150↓ · 삼각형 400k↓ · 텍스처 VRAM 60MB↓ (Batch 30 이전 53MB → 58.2MB · 3.4.1 삼각형 384,680 → 3.5.0 395,870)',
-          st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60
-          and st['perf']['textureVram']['mb'] <= 58.5 and st.get('version') == '3.5.0',
-          f"calls {st['render']['calls']} tris {st['render']['triangles']} tex {st['perf']['textureVram']['mb']}MB v{st.get('version')}")
+    # ── 3.5.1 왕실 고급 문장 깃발 (512×768 알파 컷아웃 텍스처 · 8×9 세그먼트 천 19기 · 버텍스 셰이더 바람 물결 · 크로스바/피니얼/깃대) ──
+    bh = (st.get('stage451') or {}).get('bannerHeraldry') or {}
+    bt = bh.get('texture') or {}
+    bw = bh.get('wave') or {}
+    check('3.5.1 왕실 고급 문장 배너 텍스처 — 512×768 RGBA 알파 컷아웃(alphaTest 0.45) · 딥 로열 블루 벨벳 다마스크(주름·직조 Weave) · 이중 앤티크 골드 브로케이드 보더 · 제비꼬리 + 금술 프린지/태슬',
+          bt.get('name') == 'arden_banner_map' and bt.get('w') == 512 and bt.get('h') == 768 and bt.get('alphaCutout') is True
+          and abs((bt.get('alphaTest') or 0) - 0.45) < 1e-6 and bt.get('tail') == 'swallowtail' and 'gold' in str(bt.get('fringe'))
+          and 'brocade' in str(bt.get('border')) and 'damask' in str(bt.get('folds')),
+          f"tex {bt.get('name')} {bt.get('w')}x{bt.get('h')} alphaCutout {bt.get('alphaCutout')} alphaTest {bt.get('alphaTest')} tail {bt.get('tail')} fringe {bt.get('fringe')} border {bt.get('border')}")
+    check('3.5.1 중앙 왕실 문장 — 4분할 고딕 방패(람판트 사자 · 백합 3) + 금장 테두리·보석 + 3D 음영 골드 고딕 왕관(보석 4) + 등불 불꽃 피니얼 + 황금 월계수 화환 + 아칸서스 만틀링 + 모토 리본 LUX IN TENEBRIS (막대기 Y·세모 왕관 0)',
+          bt.get('shield') == 'quartered gothic escutcheon' and 'rampant lion' in (bt.get('charges') or []) and 'fleur-de-lis x3' in (bt.get('charges') or [])
+          and 'gothic gold' in str(bt.get('crown')) and bt.get('crownGems') == 4 and 'lantern flame' in str(bt.get('finial'))
+          and bt.get('wreath') == 'gold laurel' and bt.get('mantling') == 'acanthus fronds' and bt.get('ribbon') == 'LUX IN TENEBRIS'
+          and bh.get('legacyStickCrest') == 0,
+          f"shield {bt.get('shield')} charges {bt.get('charges')} crown {bt.get('crown')} gems {bt.get('crownGems')} finial {bt.get('finial')} wreath {bt.get('wreath')} mantling {bt.get('mantling')} ribbon {bt.get('ribbon')} legacy {bh.get('legacyStickCrest')}")
+    check('3.5.1 깃발 19기 일괄 교체(성문 4 · 탑 6 · 츠빙거 6 · 천수각 1 · 대성당 2) — 8×9 세그먼트 천(144 tris ×19 = 2,736) · 황금 크로스바 19 · 금빛 창끝/보석 피니얼 19 · 다크 오크 깃대 19',
+          bh.get('instances') == 19 and bh.get('segments') == [8, 9] and bh.get('trisPerBanner') == 144 and bh.get('panelTris') == 2736
+          and bh.get('crossbars') == 19 and bh.get('finials') == 19 and bh.get('poles') == 19
+          and bh.get('poleMaterial') == 'oakDark' and bh.get('crossbarMaterial') == 'gold' and bh.get('finialMaterial') == 'gold',
+          f"inst {bh.get('instances')} seg {bh.get('segments')} tris/banner {bh.get('trisPerBanner')} panelTris {bh.get('panelTris')} bars {bh.get('crossbars')} finials {bh.get('finials')} poles {bh.get('poles')}")
+    wv = pg.evaluate("() => { const w = window.__ARDEN_WORLD__; const u0 = w.bannerUniforms ? w.bannerUniforms.value : -1; window.__ARDEN_STEP__(5, 1/30); const u1 = w.bannerUniforms ? w.bannerUniforms.value : -1; return { u0: u0, u1: u1, t: w.state.time }; }")
+    check('3.5.1 바람 물결 버텍스 셰이더 — arden-banner-cloth-v1 · uBannerTime 실시간 구동(상단 크로스바 고정 → 하단 사인파) · 공유 배너 머티리얼 1장(드로우콜 +0)',
+          bw.get('applied') is True and bw.get('shader') == 'arden-banner-cloth-v1' and bw.get('uniform') == 'uBannerTime'
+          and wv['u0'] >= 0 and wv['u1'] > wv['u0'] and bw.get('anchor') == 'top-crossbar' and 'top' in str(bw.get('anchor')),
+          f"shader {bw.get('shader')} applied {bw.get('applied')} anchor {bw.get('anchor')} uBannerTime {wv['u0']} → {wv['u1']} (state.time {wv['t']})")
+    check('3.5.1 성능 예산 유지 — 드로우콜 150↓ · 삼각형 400k↓ · 텍스처 VRAM 60MB↓ (v3.5.0 → v3.5.1: VRAM 58.2 → 60.0MB[+512×768 배너 2.0 − 기존 0.17] · overview 삼각형 395,870 → 399,144[+3,274] · 드로우콜 +0)',
+          st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60.0
+          and (st['perf']['textureVram']['mb'] - bt.get('vramMB', 0)) <= 58.5 and st.get('version') == '3.5.1'
+          and bt.get('w') == 512 and bt.get('h') == 768,
+          f"calls {st['render']['calls']} tris {st['render']['triangles']} tex {st['perf']['textureVram']['mb']}MB (banner {bt.get('vramMB')}MB) v{st.get('version')}")
 
     # ── 3.4.0 성벽 순찰로(allure) 석재 계단 4곳 (외성 2 · 내성 2) ──
     s34 = st.get('stage34') or {}
@@ -737,6 +784,77 @@ def build_wall_stairs_sheet(out=None):
     return outp
 
 
+def build_banner_sheet():
+    """3.5.1 왕실 고급 문장 깃발 before/after 시트 → downloads/act2-arden-banner-heraldry-before-after.png
+       위: v3.5.0 기존 막대기 Y·세모 왕관 깃발(IMG_3648 실캡처 · 기준선 front · 기존 배너 컷) /
+       아래: v3.5.1 신규 왕실 문장(gate · front · 512×768 문장 텍스처 단독)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except Exception as e:
+        print('banner sheet skipped: PIL missing', e); return None
+    cw, ch, pad, head, lab = 620, 388, 16, 64, 40
+    cols = 3
+    W = pad + cols * (cw + pad); H = head + 2 * (lab + ch + pad) + 10
+    sheet = Image.new('RGB', (W, H), (16, 14, 12)); d = ImageDraw.Draw(sheet)
+    def font(sz, bold=True):
+        for fp in ('/workspace/.fonts/NanumGothic-Bold.ttf' if bold else '/workspace/.fonts/NanumGothic-Regular.ttf',
+                   '/usr/share/fonts/truetype/nanum/NanumGothicBold.ttf'):
+            try: return ImageFont.truetype(fp, sz)
+            except Exception: pass
+        return ImageFont.load_default()
+    f_head, f_lab, f_col = font(30), font(21), font(17, False)
+    d.text((pad, 14), '아덴성 왕실 깃발 — 막대기 문장 → 중세 고급 왕실 문장  |  v3.5.0 (before) → v3.5.1 (after)', font=f_head, fill=(255, 236, 200))
+    cols_lab = ['① 바비칸 성문 (IMG_3648 구도)', '② 정면 전경 (바비칸 · 이중 성벽 · 내성)', '③ 문장 클로즈업']
+    rows = [('BEFORE  v3.5.0 · 막대기 Y + 세모 왕관 아이콘 · 단색 판자 천', (255, 150, 130)),
+            ('AFTER   v3.5.1 · 로열 블루 다마스크 + 골드 브로케이드 · 4분할 방패(사자·백합) · 고딕 왕관·등불 + 월계수 + 금술', (150, 255, 170))]
+    before_png = f'{BANNER_BEFORE_DIR}/gate.png'; before_front = f'{BANNER_BEFORE_DIR}/front.png'
+    def paste_cover(fp, x0, y1, box=None):
+        if not os.path.exists(fp):
+            d.text((x0 + 12, y1 + 12), 'missing: ' + os.path.basename(fp), font=f_col, fill=(220, 90, 90)); return
+        im = Image.open(fp).convert('RGB')
+        if box: im = im.crop(box)
+        sw, sh = im.size
+        k = max(cw / sw, ch / sh)
+        nw, nh = max(cw, int(round(sw * k))), max(ch, int(round(sh * k)))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        lx, ly = (nw - cw) // 2, (nh - ch) // 2
+        sheet.paste(im.crop((lx, ly, lx + cw, ly + ch)), (x0, y1))
+    def paste_contain(fp, x0, y1, box=None, bg=(24, 30, 48)):
+        d.rectangle((x0, y1, x0 + cw, y1 + ch), fill=bg)
+        if not os.path.exists(fp):
+            d.text((x0 + 12, y1 + 12), 'missing: ' + os.path.basename(fp), font=f_col, fill=(220, 90, 90)); return
+        im = Image.open(fp).convert('RGBA')
+        if box: im = im.crop(box)
+        sw, sh = im.size
+        k = min((cw - 24) / sw, (ch - 16) / sh)
+        nw, nh = int(round(sw * k)), int(round(sh * k))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        sheet.paste(im, (x0 + (cw - nw) // 2, y1 + (ch - nh) // 2), im)
+    for ri, (label, color) in enumerate(rows):
+        y0 = head + ri * (lab + ch + pad)
+        d.text((pad, y0 + 8), label, font=f_lab, fill=color)
+        for ci in range(cols):
+            x0 = pad + ci * (cw + pad); y1 = y0 + lab
+            d.rectangle((x0, y1, x0 + cw, y1 + ch), outline=(76, 68, 58))
+            if ri == 0 and ci == 0:
+                paste_cover(BANNER_BEFORE_PHOTO, x0, y1)
+            elif ri == 1 and ci == 0:
+                paste_cover(f'{DOWNLOADS}/act2-arden-mound-house-gate.png', x0, y1)
+            elif ri == 0 and ci == 1:
+                paste_cover(before_front, x0, y1)
+            elif ri == 1 and ci == 1:
+                paste_cover(f'{DOWNLOADS}/act2-arden-banner-heraldry-front.png', x0, y1)
+            elif ri == 0 and ci == 2:
+                paste_contain(before_png, x0, y1, box=(690, 0, 830, 170))
+            else:
+                paste_contain(f'{DOWNLOADS}/act2-arden-banner-heraldry-crest-texture.png', x0, y1)
+            d.rectangle((x0 + 6, y1 + 6, x0 + 6 + 268, y1 + 30), fill=(0, 0, 0))
+            d.text((x0 + 12, y1 + 9), cols_lab[ci], font=f_col, fill=(240, 230, 210))
+    outp = f'{DOWNLOADS}/act2-arden-banner-heraldry-before-after.png'
+    sheet.save(outp); print('banner sheet', outp, sheet.size, flush=True)
+    return outp
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--root', default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -758,6 +876,8 @@ def main():
                 build_before_after()
             if not wanted or any(s[0].startswith('wallstair_') for s in SHOTS if s[0] in wanted):
                 build_wall_stairs_sheet(out)
+            if not wanted or any(s[0] in wanted for s in SHOTS if s[0] in ('bannergate', 'bannercrest', 'bannerfront')):
+                build_banner_sheet()
         if not args.no_qa:
             run_qa(pw, base, out)
         if not args.no_qa:
