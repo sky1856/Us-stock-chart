@@ -1052,6 +1052,22 @@
   #a1Bag .gbag-aura .gbag-disc, #a1Bag .gbag-frame{animation:none;}
 }
 
+/* ═══ #91 (2026-12-29) — 상단 1줄 토스트(버프 줄 《등불의 가호》 등) ↔ 가방 v3 폴더 탭 겹침 0 ═══
+ *  · 가방(#a1Bag) 모달이 열려 있는 동안(body:has(#a1Bag:not(.a1-hidden)))의 토스트 배치.
+ *  · 데스크톱(가방 프레임 1240×700 이 화면 가운데 · 위쪽 여백 있음): 토스트를 프레임 바로 위 여백으로 올려
+ *    위아래로 나란히 — 버프 줄과 폴더 탭 겹침 0px. (폭·높이는 그대로, 위치만 프레임 위로 고정)
+ *  · 모바일 가로 844×390 · 낮은 화면: 가방이 화면을 거의 채워(상단 2px) 토스트가 헤더·폴더 탭을 덮을 자리밖에 없다
+ *    → 가방 모달이 열려 있는 동안 상단 토스트를 띄우지 않는다(폴더 탭 4종을 100% 가리지 않음 · 겹침 0px).
+ *    버프 상태 자체는 HUD 《등불의 가호》 링(활성)과 A1Hud.buffState() 로 유지·표시되고, 가방을 닫으면 토스트는 정상 표시된다.
+ *  · :has() 미지원 구형 브라우저에서는 규칙이 적용되지 않아 기존 동작 그대로(안전 폴백). */
+body:has(#a1Bag:not(.a1-hidden)) #a1Toast{z-index:59 !important;}
+@media (min-width:961px) and (min-height:761px){
+  body:has(#a1Bag:not(.a1-hidden)) #a1Toast{top:calc((100vh - 700px) / 2 - 30px) !important;}
+}
+@media (max-width:960px), (max-height:760px){
+  body:has(#a1Bag:not(.a1-hidden)) #a1Toast{display:none !important;}
+}
+
 /* ═══ #69 AUTO 버튼 — 앤틱 브론즈 메달리온 (회피/스킬보다 15~20% 아담) ═══
  *  · 기존 평면 회색 원·점 제거 → 다크 에스프레소 코어 + 앤틱 브론즈 베젤 링 + 4방향 다이아몬드 징 + 세리프 "AUTO".
  *  · OFF: 차분한 브론즈(은은한 금속광만) · ON: 안쪽 금빛 회전 화살표 링 발광 · 사냥 중(is-active): 링 더 밝게·빠르게. */
