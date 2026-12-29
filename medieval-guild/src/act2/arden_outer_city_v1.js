@@ -29,6 +29,14 @@
         지의류·이끼, 깊은 줄눈·높은 bump 대비 + roughnessMap) + 하단 습기·이끼 그라데이션(월드 y 기반 셰이더) + 파라펫 아래 그을음 AO 밴드(soot)
         + paintSlate 더 짙고 차가운 청회색 세로 겹침 음영
 
+   3.2단계 흰성 1안 컬러 적용 (사용자 선택: "아덴성은 밝은느낌이 좋은데" · "흰색" → 3.1.0 → 3.2.0)
+     · 절차 텍스처 팔레트·조명 밸런스만 교체 (지오메트리·충돌·NPC·GLB·HUD·수치 0줄, 드로우콜/삼각형/VRAM 증가 0)
+     · paintAshlar — 따뜻한 아이보리·오프화이트·연한 크림 석회암 + 베이지/웜그레이/연슬레이트 블록 편차 + 선명한 어두운 줄눈
+       (비정형 블록 패턴·베벨·세로 빗물 얼룩·지의류·bumpScale·roughnessMap 대비 유지)
+     · paintSlate — 짙은 로열 블루 슬레이트 지붕 (기와 겹침 음영·노린 끝 하이라이트 유지)
+     · soot AO 밴드·하단 습기/이끼 셰이더는 백석 위에서 과하게 시커멓지 않은 자연스러운 농도로 미세 조정
+     · 기준 시안: downloads/arden-white-1-royal-blue.png (1안 · 아이보리 백석 + 로열 블루 지붕)
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -49,7 +57,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.1.0';
+export const MODULE_VERSION = '3.2.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -235,37 +243,37 @@ function paintAshlar(u, v, seed = 311) {
   const jt = 1 - smoothT(0.012, 0.060, edge);
   const r1 = hash2i(cc, rc, seed + 5), r2 = hash2i(cc, rc, seed + 17), r3 = hash2i(cc, rc, seed + 23), r4 = hash2i(cc, rc, seed + 41);
   const nMac = tileFbm(u, v, 3, seed + 31, 3), nMid = tileFbm(u, v, 11, seed + 43, 2), nFin = tileFbm(u, v, 46, seed + 57, 2);
-  // 팔레트 — 따뜻한 풍화 석회암·밝은 베이지·오커(철분)·회갈색·짙은 슬레이트·이끼낀 회녹색
+  // 3.2단계(흰성 1안): 밝은 아이보리·오프화이트·연한 크림 석회암 + 약간의 베이지/웜그레이/연슬레이트 편차
   const pal = [
-    [0.635, 0.590, 0.510], [0.680, 0.635, 0.555], [0.585, 0.520, 0.410], [0.520, 0.490, 0.430],
-    [0.455, 0.450, 0.440], [0.485, 0.500, 0.445], [0.600, 0.570, 0.500]
+    [0.905, 0.880, 0.825], [0.935, 0.915, 0.865], [0.870, 0.845, 0.790], [0.835, 0.800, 0.735],
+    [0.755, 0.740, 0.715], [0.615, 0.630, 0.670], [0.895, 0.850, 0.755]
   ];
   const pa = pal[Math.floor(r1 * pal.length) % pal.length], pb = pal[Math.floor(r2 * pal.length) % pal.length];
   const mx = 0.25 + 0.5 * r3;
   let r = pa[0] + (pb[0] - pa[0]) * mx, g = pa[1] + (pb[1] - pa[1]) * mx, b = pa[2] + (pb[2] - pa[2]) * mx;
-  // 블록별 명도 편차(±14%) + 따뜻/차가운 미세 색온도 편차
-  const bv = 0.90 + 0.20 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.05;
+  // 블록별 명도 편차(±14%) + 따뜻/차가운 미세 색온도 편차 (흰 석재에서도 블록마다 다른 결을 남긴다)
+  const bv = 0.86 + 0.28 * r4, warm = (hash2i(cc, rc, seed + 59) - 0.5) * 0.035;
   r = (r + warm) * bv; g = g * bv; b = (b - warm * 0.8) * bv;
-  // 베벨 · 상단 하이라이트 · 블록 아래쪽 먼지 그늘(AO)
+  // 베벨 · 상단 하이라이트 · 블록 아래쪽 먼지 그늘(AO) — 밝은 백석은 중간 톤을 낮춰 하이라이트가 날아가지 않게 한다
   const bevel = smoothT(0.0, 0.10, edge);
   const topHi = 1 - smoothT(0.0, 0.18, fy), botAO = smoothT(0.60, 1.0, fy);
-  const shade = (0.80 + 0.20 * bevel) * (0.86 + 0.28 * nMac) * (0.90 + 0.20 * nMid) * (0.94 + 0.12 * nFin) * (1 + 0.06 * topHi - 0.10 * botAO);
+  const shade = (0.66 + 0.34 * bevel) * (0.82 + 0.28 * nMac) * (0.87 + 0.21 * nMid) * (0.91 + 0.15 * nFin) * (1 + 0.08 * topHi - 0.16 * botAO);
   r *= shade; g *= shade; b *= shade;
-  // 세로 빗물 얼룩 — 길게 흐른 누런 물때 + 좁은 빗물 자국
+  // 세로 빗물 얼룩 — 길게 흐른 웜그레이 물때 + 좁은 빗물 자국 (백석 위에서 은은하게)
   const streak = tileFbm(u * 2.4, v * 0.34, 7, seed + 71, 3);
-  const st = clamp01((streak - 0.50) * 2.4) * 0.22;
+  const st = clamp01((streak - 0.50) * 2.4) * 0.19;
   const drip = tileFbm(u * 13.0, v * 0.22, 13, seed + 89, 2);
-  const dr = clamp01((drip - 0.58) * 3.2) * 0.13;
+  const dr = clamp01((drip - 0.58) * 3.2) * 0.12;
   const stain = clamp01(st + dr);
-  r *= 1 - stain * 0.92; g *= 1 - stain * 0.88; b *= 1 - stain * 0.80;
-  // 지의류/이끼 얼룩 — 블록 표면 반점 (줄눈 제외)
+  r *= 1 - stain * 0.90; g *= 1 - stain * 0.88; b *= 1 - stain * 0.82;
+  // 지의류/이끼 얼룩 — 연한 회녹/회갈 반점 (줄눈 제외)
   const lich = tileFbm(u, v, 5, seed + 103, 3);
   const lichM = clamp01((lich - 0.60) * 3.4) * (0.55 + 0.45 * nFin) * (1 - jt);
   const lichWarm = hash2i(cc, rc, seed + 113) > 0.5;
-  r += ((lichWarm ? 0.56 : 0.50) - r) * lichM * 0.55; g += ((lichWarm ? 0.56 : 0.56) - g) * lichM * 0.55; b += ((lichWarm ? 0.37 : 0.44) - b) * lichM * 0.55;
-  // 줄눈 — 깊고 어두운 모르타르 + 이끼 낀 자리
+  r += ((lichWarm ? 0.78 : 0.72) - r) * lichM * 0.42; g += ((lichWarm ? 0.76 : 0.76) - g) * lichM * 0.42; b += ((lichWarm ? 0.64 : 0.68) - b) * lichM * 0.42;
+  // 줄눈 — 깊고 어두운 모르타르 + 이끼 낀 자리 (백석 대비를 살리는 웜그레이)
   const jn = 0.55 + 0.5 * nMid;
-  let jr = 0.235 * jn, jg = 0.220 * jn, jb = 0.195 * jn;
+  let jr = 0.265 * jn, jg = 0.250 * jn, jb = 0.225 * jn;
   const moss = clamp01((tileFbm(u, v, 4, seed + 83, 2) - 0.52) * 2.6) * (0.45 + 0.55 * nFin);
   jr += (0.17 - jr) * moss * 0.8; jg += (0.25 - jg) * moss * 0.8; jb += (0.11 - jb) * moss * 0.8;
   const outR = r + (jr - r) * jt, outG = g + (jg - g) * jt, outB = b + (jb - b) * jt;
@@ -324,12 +332,13 @@ function paintSlate(u, v, seed = 515) {
   // 기와 겹침 음영: 행 위의 기와 노린 끝(fy→1)이 아래 행 머리(fy→0)를 덮으므로 머리쪽이 그늘
   const occl = 1 - smoothT(0.0, 0.34, fy);
   const tone = (r3 - 0.5) * 0.05;                          // 판마다 따뜻/차가운 미세 편차
-  let r = 0.175 + 0.070 * r1 + 0.030 * (n - 0.5) + tone * 0.5, g = 0.205 + 0.075 * r1 + 0.030 * (n - 0.5), b = 0.285 + 0.095 * r1 + 0.040 * (n - 0.5) - tone * 0.4;
-  // 물때 낀 판은 살짝 청록·회색으로 탈색
-  const dampT = clamp01((nW - 0.56) * 2.6) * 0.35;
-  r += (0.25 - r) * dampT; g += (0.285 - g) * dampT; b += (0.315 - b) * dampT;
+  // 3.2단계(흰성 1안): 짙은 로열 블루 슬레이트 — 흰 백석 성벽과 대비되는 선명한 왕도 지붕
+  let r = 0.112 + 0.050 * r1 + 0.028 * (n - 0.5) + tone * 0.5, g = 0.165 + 0.065 * r1 + 0.028 * (n - 0.5), b = 0.385 + 0.120 * r1 + 0.042 * (n - 0.5) - tone * 0.4;
+  // 물때 낀 판은 살짝 밝은 청록빛으로 탈색
+  const dampT = clamp01((nW - 0.56) * 2.6) * 0.30;
+  r += (0.19 - r) * dampT; g += (0.25 - g) * dampT; b += (0.38 - b) * dampT;
   // 노린 끝 하이라이트 (아래로 갈수록 밝은 판 끝)
-  const hi = smoothT(0.74, 0.97, fy) * 0.12;
+  const hi = smoothT(0.74, 0.97, fy) * 0.11;
   r += hi; g += hi; b += hi * 1.08;
   const sh = 1 - gapX * 0.55 - occl * 0.42;
   r *= sh; g *= sh; b *= sh;
@@ -2680,11 +2689,11 @@ function applyStoneWeathering(m, strength = 0.62) {
     float aDamp = (1.0 - smoothstep(1.1, 4.4, aH)) * ${k};
     float aMossN = sin(vArdenWPos.x * 1.9 + vArdenWPos.z * 1.3 + aH * 2.3) * sin(vArdenWPos.x * 0.7 - vArdenWPos.z * 0.9 + 1.3);
     float aMoss = smoothstep(0.15, 0.85, 0.5 + 0.5 * aMossN) * smoothstep(0.10, 0.70, aDamp);
-    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.72, 0.77, 0.67), aDamp);
-    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.74, 0.88, 0.58) * 1.18, aMoss * 0.55);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.77, 0.81, 0.72), aDamp);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.89, 0.64) * 1.12, aMoss * 0.44);
   }`);
   };
-  m.customProgramCacheKey = () => 'arden-stone-weather-v1-' + k;
+  m.customProgramCacheKey = () => 'arden-stone-weather-v2-' + k;
   m.needsUpdate = true;
   return m;
 }
@@ -2695,15 +2704,15 @@ function buildMaterials(tex, extras = {}) {
   const winAtlas = extras.windowAtlas;
   const A = tex.ashlar;   // 3.5단계: 풍화 석회암 애쉴러 — map · bumpMap · roughnessMap
   const mats = {
-    stone: applyStoneWeathering(mk('arden_stone', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.6, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xf4eee2 }), 0.62),
-    base: applyStoneWeathering(mk('arden_base', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xd6cbb4 }), 0.62),
-    trim: applyStoneWeathering(mk('arden_trim', { map: A.map, bumpMap: A.bumpMap, bumpScale: 1.7, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xfff7e6 }), 0.50),
-    // 3.5단계: 파라펫·처마 밑 그을음·음영 AO 밴드 — 같은 석재 텍스처에 어둡고 누런 오염 색을 곱해 그림자 띠를 잡는다
-    soot: mk('arden_stone_soot', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0x9c8f78 }),
+    stone: applyStoneWeathering(mk('arden_stone', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.6, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xfaf5ea }), 0.62),
+    base: applyStoneWeathering(mk('arden_base', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xe2d9c6 }), 0.62),
+    trim: applyStoneWeathering(mk('arden_trim', { map: A.map, bumpMap: A.bumpMap, bumpScale: 1.7, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xfffbf1 }), 0.50),
+    // 3.2단계: 파라펫·처마 밑 그을음·음영 AO 밴드 — 밝은 백석 위에서 과하게 시커멓지 않은 자연스러운 웜그레이로 미세 조정
+    soot: mk('arden_stone_soot', { map: A.map, bumpMap: A.bumpMap, bumpScale: 2.4, roughnessMap: A.roughnessMap, roughness: 1.0, color: 0xb5ac9b }),
     cobble: mk('arden_cobble', { map: tex.flag.map, bumpMap: tex.flag.bumpMap, bumpScale: 1.8, roughness: 0.95, color: 0xece2d0 }),
     paving: mk('arden_paving', { map: tex.flag.map, bumpMap: tex.flag.bumpMap, bumpScale: 1.5, roughness: 0.92, color: 0xfff0d8 }),
     dirt: mk('arden_dirt', { map: tex.dirt.map, bumpMap: tex.dirt.bumpMap, bumpScale: 1.4, roughness: 1.0, color: 0xd8c4a4 }),
-    slate: mk('arden_slate', { map: tex.slate.map, bumpMap: tex.slate.bumpMap, bumpScale: 2.1, roughness: 0.68, color: 0xc4d0e2 }),
+    slate: mk('arden_slate', { map: tex.slate.map, bumpMap: tex.slate.bumpMap, bumpScale: 2.1, roughness: 0.68, color: 0xe6ebfc }),
     tile: mk('arden_tile', { map: tex.tile.map, bumpMap: tex.tile.bumpMap, bumpScale: 1.6, roughness: 0.84, color: 0xf2dccb }),
     thatch: mk('arden_thatch', { map: tex.thatch.map, bumpMap: tex.thatch.bumpMap, bumpScale: 1.6, roughness: 0.98, color: 0xf0e0b8 }),
     plaster: mk('arden_plaster', { map: tex.plaster.map, bumpMap: tex.plaster.bumpMap, bumpScale: 1.1, roughness: 0.92, color: 0xfbf2de }),
@@ -3164,7 +3173,7 @@ export function createArdenOuterCity(opts = {}) {
         weathering: {
           ashlarRoughnessMap: !!tex.ashlar.roughnessMap, ashlarRows: ASHLAR_ROWS.length, ashlarIrregular: true,
           sootBands: cityGroup.userData.keyCounts.soot || 0, dampShader: ['stone', 'base', 'trim'],
-          slate: 'cool-deep-blue-gray'
+          slate: 'royal-blue'
         }
       },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
