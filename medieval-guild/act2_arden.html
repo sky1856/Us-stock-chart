@@ -215,7 +215,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=2';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
@@ -405,7 +405,7 @@ const VIEWS = {
 const PRESETS = {
   front:     { target: [0.0, 9.0, 52.0], yaw: 0.05, pitch: 0.20, dist: 72, fov: 44 },
   overview:  { target: [0.0, 0.0, 18.0], yaw: 0.15, pitch: 0.85, dist: 306, fov: 34 },
-  street:    { target: [0.0, 9.0, -2.0], yaw: 0.0, pitch: -0.125, dist: 48, fov: 52 },
+  street:    { target: [0.0, 7.6, 0.0], yaw: 0.0, pitch: -0.10, dist: 39, fov: 52 },
   gate:      { target: [0.0, 6.2, 86.0], yaw: 0.0, pitch: 0.0, dist: 21, fov: 50 },
   market:    { target: [0.0, 5.0, 8.0], yaw: 0.52, pitch: 0.36, dist: 34, fov: 46 },
   citadel:   { target: [0.0, 17.0, -33.0], yaw: 0.34, pitch: 0.22, dist: 56, fov: 46 },
