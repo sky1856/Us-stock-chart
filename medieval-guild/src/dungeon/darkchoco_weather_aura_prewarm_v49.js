@@ -1048,6 +1048,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   let framesWithWork = 0;
   let jobsAdded = 0;
   let jobsDone = 0;
+  let failureCount = 0; // Keep cumulative failures separate from the bounded diagnostic log.
   let rejects = 0;
   let compileCalls = 0;
   let overflowRuns = 0;
@@ -1128,13 +1129,13 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     }
     if (jobs.size >= cur.maxJobs) return reject('full');
     const rec = {
-      guarded: !!spec.beforeCompile, beforeCompile: spec.beforeCompile || null, outcome: 'pending',
+      beforeCompile: spec.beforeCompile || null, outcome: 'pending',
       id, kind, material: spec.material || null, root: spec.root || null, camera: spec.camera || null, run: spec.run || null,
       estMs: costMs, priority, seq: seq++, done: false, attempts: 0, actualMs: null,
     };
     jobs.set(id, rec); queue.push(rec); sortQueue(); jobsAdded += 1;
     // Keep the individual result even when bounded error history is full.
-    if (rec.beforeCompile) return Object.freeze({ ok: true, id, kind, estMs: costMs, priority, verify: () => rec.outcome });
+    if (kind === 'material') return Object.freeze({ ok: true, id, kind, estMs: costMs, priority, verify: () => rec.outcome });
     return Object.freeze({ ok: true, id, kind, estMs: costMs, priority });
   }
   function enqueueMaterial(id, material, extra) {
@@ -1192,8 +1193,11 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     if (!ownsJob(job)) return null;
     job.outcome = outcome;
     const failed = outcome !== 'done';
-    if (outcome === 'failed' && errors.length < 64) {
-      errors.push(Object.freeze({ id: job.id, kind: job.kind, message }));
+    if (outcome === 'failed') {
+      failureCount += 1;
+      if (errors.length < 64) {
+        errors.push(Object.freeze({ id: job.id, kind: job.kind, message }));
+      }
     }
     const measured = (t0 !== null && t1 !== null) ? Math.max(0, t1 - t0) : null;
     job.actualMs = measured;
@@ -1298,7 +1302,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   function reset() {
     resetCount += 1;
     retirePending(); jobs.clear(); completedOrder = [];
-    seq = 0; frames = 0; framesWithWork = 0; jobsAdded = 0; jobsDone = 0; rejects = 0; compileCalls = 0; overflowRuns = 0;
+    seq = 0; frames = 0; framesWithWork = 0; jobsAdded = 0; jobsDone = 0; failureCount = 0; rejects = 0; compileCalls = 0; overflowRuns = 0;
     lastFrameUsedMs = 0; lastFrameJobs = 0; lastFrameJobsIds = Object.freeze([]); maxFrameUsedMs = 0; totalMeasuredMs = 0;
     errors.length = 0; history.length = 0;
     costEma.material = null; costEma.object = null; costEma.callback = null;
@@ -1318,7 +1322,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   function getStats() {
     return Object.freeze({
       frames, framesWithWork, jobs: jobs.size, jobsAdded, done: jobsDone, remaining: queue.length, rejects,
-      compileCalls, errors: errors.length, overflowRuns, maxFrameUsedMs, lastFrameUsedMs, lastFrameJobs, totalMeasuredMs: round4(totalMeasuredMs),
+      compileCalls, errors: failureCount, overflowRuns, maxFrameUsedMs, lastFrameUsedMs, lastFrameJobs, totalMeasuredMs: round4(totalMeasuredMs),
       completed: completedOrder.length,
       costEma: Object.freeze({
         material: costEma.material === null ? null : round4(costEma.material),
@@ -1337,7 +1341,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
   function dispose() {
     if (state.disposed) return report;
     state.disposed = true; state.paused = true;
-    let errs = errors.length;
+    let errs = failureCount;
     try { warmGeometry.dispose(); } catch (e) { errs += 1; }
     try { warmBaseMat.dispose(); } catch (e) { errs += 1; }
     retirePending();
@@ -1352,7 +1356,7 @@ export function createShaderPrewarm(THREE, renderer, opts) {
     enqueue, enqueueMaterial, enqueueObject, enqueueCallback,
     tickFrame, update() { return tickFrame(); }, drainAll, reset, pruneCompleted, cancel, getState, getStats, dispose,
     ...setters,
-    isWarm(id) { const j = jobs.get(id); return !!(j && j.done && (!j.guarded || j.outcome === 'done')); },
+    isWarm(id) { const j = jobs.get(id); return !!(j && j.done && j.outcome === 'done'); },
     pending() { return queue.length; },
     remaining() { return queue.length; },
     progress() { return jobsAdded === 0 ? 0 : jobsDone / jobsAdded; },
