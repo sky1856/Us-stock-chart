@@ -1554,12 +1554,42 @@ export function createV49Bridge(THREE, renderer, hooks) {
       return budget.forget(id) === true;
     } catch (e) { mark('prewarm.retire', e); return false; }
   }
+  // A pump can run a different material. Keep enough runnable pumps for
+  // every remaining queue entry, including entries outside this bridge.
+  function retireFinishedPrewarmJobs(remaining) {
+    if (!astra.scheduler || prewarmV93Jobs.length <= remaining) return;
+    const queued = new Set();
+    for (const job of astra.scheduler.inspect().jobs) {
+      if (job.state === 'queued') queued.add(job.id);
+    }
+    let spare = -remaining;
+    for (const entry of prewarmV93Jobs) if (queued.has(entry.schedulerId)) spare++;
+    for (let i = prewarmV93Jobs.length - 1; i >= 0; i--) {
+      const entry = prewarmV93Jobs[i];
+      if (!entry.outcome || !entry.schedulerId) continue;
+      const result = entry.outcome();
+      if (result === 'pending') continue;
+      const running = queued.has(entry.schedulerId);
+      if (running && spare <= 0) continue;
+      if (retirePrewarmPump(entry.jid)) {
+        if (running) spare--;
+        prewarmV93Jobs.splice(i, 1);
+      }
+    }
+  }
   function prewarmEnqueue(id, material, opts) {
     if (disposed) return Object.freeze({ ok: false, reason: 'disposed' });
     if (!m.prewarm || !material || material.isMaterial !== true) return Object.freeze({ ok: false, reason: m.prewarm ? 'no-material' : 'prewarm-unavailable' });
     try {
       const qid = String(id || ('v93pre_' + (++prewarmSeq)));
       const costMs = (opts && Number.isFinite(opts.costMs)) ? clamp(opts.costMs, 0.01, 50) : 0.5;
+      // The bridge reserves 0.5 ms of its 2 ms slice. Even at equality
+      // scheduler bookkeeping consumes part of the remaining budget.
+      if (costMs >= 1.5) {
+        prewarmV93Rejected += 1;
+        prewarmLastEnqueue = Object.freeze({ ok: false, reason: 'over-frame-budget', id: qid });
+        return prewarmLastEnqueue;
+      }
       const beforeCompile = opts && opts.beforeCompile;
       const enq = m.prewarm.enqueueMaterial(qid, material, beforeCompile ? { costMs, beforeCompile } : { costMs });
       if (!enq || enq.ok !== true) {
@@ -1577,7 +1607,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
           const sub = Reflect.apply(submit, budget, [m.prewarm, { id: jid, estimateMs: costMs, priority: 0 }]);
           const accepted = sub && sub.ok;
           definitelyNotSubmitted = accepted === false;
-          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, qid, outcome: enq.verify }); }
+          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, schedulerId: sub.id, qid, outcome: enq.verify }); }
         } catch (e) { mark('prewarm.v93.submit', e); }
       }
       if (!scheduled) {
@@ -1657,7 +1687,9 @@ export function createV49Bridge(THREE, renderer, hooks) {
         // ?v=93 — 어댑터가 넣은 대표 재질 프리워밍 잡도 큐가 비면 스케줄러 기록에서 제거하고 결과(done/failed)를 남긴다.
         if (prewarmV93Jobs.length && m.prewarm) {
           const pst93 = m.prewarm.getState ? m.prewarm.getState() : null;
-          if (pst93 && pst93.remaining === 0) {
+          if (pst93 && pst93.remaining > 0) {
+            retireFinishedPrewarmJobs(pst93.remaining);
+          } else if (pst93 && pst93.remaining === 0) {
             const errs93 = typeof m.prewarm.getErrors === 'function' ? m.prewarm.getErrors() : [];
             const failedIds = new Set();
             for (let i = 0; i < errs93.length; i += 1) if (errs93[i] && errs93[i].id) failedIds.add(errs93[i].id);
