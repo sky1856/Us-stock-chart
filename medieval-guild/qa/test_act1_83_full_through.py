@@ -12,7 +12,7 @@
                                         ③ 여신 초코 강림(《여신의 등불》) → 저장
   STAGE b (같은 프로필 재부팅 = 같은 ?mode=new URL 재로드): ③ 오두막 귀환 0 · 성소 앞 자리 복원 확인 → 기도 《등불의 가호》 15분 링
                                         ④ 가방 v3 · 캐릭터 창 v3 · 스킬책 상점 v2 · 오르반 상점 · 공유 창고 48칸 · 용병 고용소
-                                        ⑤ 동쪽 사냥터(마을 원경 · 강아지 CC0 22관절 Run · 도끼 3D · 스킬 모션/VFX · 일반/정예 타수 · 화면 흔들림 0) + 늑대 굴 정예
+                                        ⑤ 동쪽 사냥터(마을 원경 · 강아지 Mint CC0 24관절·11클립 Run · 도끼 3D · 스킬 모션/VFX · 일반/정예 타수 · 화면 흔들림 0) + 늑대 굴 정예
                                         ⑥ 정찰대장 보상 → 동료 합류 → 성문 언덕길 → act2_arden.html 연결
 
 한계: 헤드리스 Chromium(SwiftShader) — 실기기 iPhone FPS·발열은 미측정.
@@ -532,16 +532,17 @@ def stage_b2(pw, base, side):
       return { weaponKey: cg && cg.weaponKey, shown: cg && cg.shownRoot && cg.shownRoot.name, useClassGear: cg && cg.useClassGear, sheathOn: ss ? ss.on : null, weaponRoot: rig.weaponRootInfo ? rig.weaponRootInfo() : null }; }""")
     add(P('05-east-axe-3d-weapon-matched'), bool(w3d['weaponKey']) and ('battleaxe' in str(w3d['weaponKey']).lower() or 'axe' in str(w3d['weaponKey']).lower()), json.dumps(w3d, ensure_ascii=False)[:300])
 
-    # 강아지 CC0 22관절 · Run
+    # 강아지 Mint CC0 24관절 · 11클립 · Run
     pg.evaluate("() => { try { window.A1.dogAdopt('bau', '바우'); } catch (e) {} }")
     try:
-        pg.wait_for_function("() => { const i = window.A1.dogRigInfo && window.A1.dogRigInfo(); return !!(i && i.bones === 22 && i.clipNames && i.clipNames.length === 10); }", timeout=40000, polling=300)
+        pg.wait_for_function("() => { const i = window.A1.dogRigInfo && window.A1.dogRigInfo(); return !!(i && i.bones === 24 && i.clipNames && i.clipNames.length === 11); }", timeout=40000, polling=300)
     except Exception as e:
         print('dog rig wait', str(e)[:120], flush=True)
     dg = pg.evaluate("""() => { const i = window.A1.dogRigInfo ? window.A1.dogRigInfo() : null; const s = window.A1.dogState ? window.A1.dogState() : null;
       return { info: i ? { type: i.type, model: i.model, bones: i.bones, clips: i.clipNames.length, missing: i.missingClips, skinned: i.skinned, smooth: i.smooth, fur: i.fur ? { textures: i.fur.textures, flatShading: i.fur.flatShading } : null } : null,
         state: s ? { anim: s.anim, rest: s.rest, rigType: s.rigType, model: s.model, nameplate: s.nameplate, dist: s.distToPlayer } : null }; }""")
-    add(P('05-east-dog-cc0-22joints-10clips'), bool(dg['info']) and dg['info']['bones'] == 22 and dg['info']['clips'] == 10 and not dg['info']['missing'] and dg['info']['skinned'] is True and bool(dg['info']['smooth']),
+    # (#86 2차) #87 구형 22관절·10클립 → #90/#951/#959 Mint 저먼 셰퍼드 24관절·11클립·PBR 3맵(flatShading False) 기준으로 갱신
+    add(P('05-east-dog-mint-24joints-11clips'), bool(dg['info']) and dg['info']['bones'] == 24 and dg['info']['clips'] == 11 and str(dg['info'].get('model') or '').startswith('mint-german-shepherd') and not dg['info']['missing'] and dg['info']['skinned'] is True and bool(dg['info']['fur']) and dg['info']['fur'].get('textures') == 3 and dg['info']['fur'].get('flatShading') is False,
         json.dumps(dg, ensure_ascii=False)[:340])
     run_seen = {'anim': None, 'ts': None}
     try:
