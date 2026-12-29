@@ -1,0 +1,180 @@
+import { createSaveEnvelope, DEFAULT_PREFIX, SAVE_FORMAT, verifyEnvelope } from './save_and_respawn.js';
+
+const character = DEFAULT_PREFIX + '.auto.' + SAVE_FORMAT;
+export const ECONOMY_KEYS = Object.freeze({
+  character,
+  backup: character + '.bak',
+  stash: 'darksalt_shared_stash_v1',
+  job: 'darksalt_act1.job_change_v1',
+  shop: 'darksalt_act1.inn_rumors_v1',
+});
+export const ECONOMY_JOURNAL_KEY = 'darksalt_act1.economy_undo_v1';
+const managedKeys = new Set(Object.values(ECONOMY_KEYS));
+
+// Leave the existing save keys in place. The presence of the undo record means
+// the whole transaction is still uncommitted, including after a page reload.
+export function createAct1EconomyStorage(getStorage = () => globalThis.window?.localStorage ?? globalThis.localStorage) {
+  let staged = null;
+  let reloadRequired = false;
+
+  function readJournal(storage) {
+    const raw = storage.getItem(ECONOMY_JOURNAL_KEY);
+    if (raw === null) return null;
+    const record = JSON.parse(raw);
+    if (record?.version !== 1 || !Array.isArray(record.entries) || record.entries.length < 1 ||
+        record.entries.length > managedKeys.size) throw Error('invalid economy journal');
+    const seen = new Set();
+    for (const entry of record.entries) {
+      if (!entry || !managedKeys.has(entry.key) || seen.has(entry.key) ||
+          (entry.before !== null && typeof entry.before !== 'string') ||
+          (entry.after !== null && typeof entry.after !== 'string')) throw Error('invalid economy journal entry');
+      seen.add(entry.key);
+    }
+    return { raw, entries: record.entries };
+  }
+
+  function writeVerified(storage, key, value) {
+    try {
+      if (value === null) storage.removeItem(key);
+      else storage.setItem(key, value);
+    } catch (error) {
+      // A write can take effect before its caller receives an acknowledgement.
+      if (storage.getItem(key) === value) return;
+      throw error;
+    }
+    if (storage.getItem(key) !== value) throw Error('storage readback mismatch');
+  }
+
+  function recoverJournal(storage, journal = readJournal(storage)) {
+    if (!journal) return;
+    // Refuse to overwrite a value written independently since preparation.
+    for (const { key, before, after } of journal.entries) {
+      const current = storage.getItem(key);
+      if (current !== before && current !== after) throw Error('economy recovery conflict');
+    }
+    for (const { key, before } of journal.entries) {
+      if (storage.getItem(key) !== before) writeVerified(storage, key, before);
+    }
+    writeVerified(storage, ECONOMY_JOURNAL_KEY, null);
+  }
+
+  function recover() {
+    if (staged || reloadRequired) return false;
+    try { recoverJournal(getStorage()); return true; } catch { return false; }
+  }
+
+  function getItem(key) {
+    const storage = getStorage();
+    if (!managedKeys.has(key)) return storage.getItem(key);
+    if (staged?.has(key)) return staged.get(key).after;
+    const entry = readJournal(storage)?.entries.find(candidate => candidate.key === key);
+    return entry ? entry.before : storage.getItem(key);
+  }
+
+  function setValue(key, value) {
+    const storage = getStorage();
+    if (staged) {
+      if (!managedKeys.has(key)) throw Error('key outside economy transaction');
+      const entry = staged.get(key);
+      if (entry) entry.after = value;
+      else staged.set(key, { key, before: storage.getItem(key), after: value });
+      return;
+    }
+    if (managedKeys.has(key)) {
+      if (reloadRequired) throw Error('economy reload required');
+      recoverJournal(storage);
+    }
+    if (value === null) storage.removeItem(key);
+    else storage.setItem(key, value);
+  }
+
+  function transact(requiredKeys, stageWrites) {
+    if (staged || reloadRequired) return { ok: false, reason: 'recovery_required' };
+    let storage;
+    try { storage = getStorage(); recoverJournal(storage); }
+    catch { return { ok: false, reason: 'recovery_required' }; }
+
+    staged = new Map();
+    let journalRaw = null;
+    let key = ECONOMY_JOURNAL_KEY;
+    let finalizing = false;
+    let writesStarted = false;
+    try {
+      const result = stageWrites();
+      if (result?.ok !== true) return result || { ok: false, reason: 'stage_failed' };
+      if (requiredKeys.some(required => !staged.has(required))) return { ok: false, reason: 'missing_write' };
+      const entries = [...staged.values()].filter(entry => entry.before !== entry.after);
+      if (!entries.length) return { ok: true };
+      if (readJournal(storage) || entries.some(entry => storage.getItem(entry.key) !== entry.before)) {
+        return { ok: false, reason: 'storage_changed' };
+      }
+      journalRaw = JSON.stringify({ version: 1, entries });
+      writeVerified(storage, key, journalRaw);
+      writesStarted = true;
+      for (const entry of entries) {
+        key = entry.key;
+        if (storage.getItem(key) !== entry.before) throw Error('storage changed before write');
+        writeVerified(storage, key, entry.after);
+      }
+      key = ECONOMY_JOURNAL_KEY;
+      if (storage.getItem(key) !== journalRaw || entries.some(entry => storage.getItem(entry.key) !== entry.after)) {
+        throw Error('storage changed before commit');
+      }
+      finalizing = true;
+      writeVerified(storage, key, null);
+      return { ok: true };
+    } catch {
+      if (journalRaw !== null) {
+        try {
+          const journal = readJournal(storage);
+          if (!journal && finalizing) return { ok: true }; // commit marker removal took effect
+          if (journal?.raw === journalRaw) {
+            try { recoverJournal(storage, journal); }
+            catch { return { ok: false, reason: 'recovery_required', key }; }
+          } else if (writesStarted) {
+            reloadRequired = true;
+            return { ok: false, reason: 'recovery_required', key };
+          }
+        } catch {
+          // Without a readback, this page cannot know which snapshot to keep.
+          reloadRequired = true;
+          return { ok: false, reason: 'recovery_required', key };
+        }
+      }
+      return { ok: false, reason: 'write_failed', key };
+    } finally {
+      staged = null;
+    }
+  }
+
+  return Object.freeze({
+    getItem, setItem(key, value) { setValue(key, String(value)); },
+    removeItem(key) { setValue(key, null); }, recover, transact,
+  });
+}
+
+export const act1Storage = createAct1EconomyStorage();
+
+export function saveAct1Economy(snapshot, auxiliaryKeys, saveAuxiliary) {
+  if (typeof snapshot !== 'function') return { ok: false, reason: 'no_character_save' };
+  return act1Storage.transact([ECONOMY_KEYS.character, ECONOMY_KEYS.backup, ...auxiliaryKeys], () => {
+    try {
+      const body = JSON.stringify(createSaveEnvelope(snapshot(), { slot: 'auto', savedAt: Date.now(), reason: 'economy' }));
+      if (!verifyEnvelope(JSON.parse(body)).ok) return { ok: false, reason: 'invalid_character_save' };
+      // A backup from before the trade would restore only one side of it.
+      act1Storage.setItem(ECONOMY_KEYS.character, body);
+      act1Storage.setItem(ECONOMY_KEYS.backup, body);
+    } catch {
+      return { ok: false, reason: 'character_save_failed', key: ECONOMY_KEYS.character };
+    }
+    return saveAuxiliary();
+  });
+}
+
+export function resetAct1Journey() {
+  const keys = [ECONOMY_KEYS.character, ECONOMY_KEYS.backup, ECONOMY_KEYS.job, ECONOMY_KEYS.shop];
+  return act1Storage.transact(keys, () => {
+    for (const key of keys) act1Storage.removeItem(key);
+    return { ok: true };
+  });
+}

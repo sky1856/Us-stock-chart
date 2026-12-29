@@ -24,6 +24,7 @@
  *       promote · changeBranch · requirement
  *       buySkillBook · buyChangeScroll · learnBook · books · scrolls · rollDrop · syncDrops
  * ========================================================================== */
+import { act1Storage, ECONOMY_KEYS } from './act1_economy_storage.js';
 import {
   PROMOTION_BRANCHES,
   PROMOTION_NPC_IDS,
@@ -61,7 +62,7 @@ import {
 
 export const MODULE_ID = 'act1_job_change';
 export const MODULE_VERSION = '2.0.0';
-export const STORAGE_KEY = 'darksalt_act1.job_change_v1';
+export const STORAGE_KEY = ECONOMY_KEYS.job;
 export const MIN_PROMOTION_LEVEL = 5;
 export const ACCOUNT_ID = 'acct_local_main';
 export const CHARACTER_IDS = Object.freeze(['char_warrior', 'char_ranger', 'char_mage', 'char_rogue']);
@@ -267,15 +268,6 @@ function freshState(hostClass) {
     updatedAt: 0,
   };
 }
-function bootModeNew() {
-  try {
-    const A = a1();
-    const bm = (A && A.saveState) ? A.saveState().bootMode : null;
-    if (bm === 'new') return true;
-    const q = new URLSearchParams(win.location.search).get('mode');
-    return q === 'new';
-  } catch (e) { return false; }
-}
 function sanitize(raw, hostClass) {
   const st = freshState(hostClass);
   if (!raw || typeof raw !== 'object' || raw.v !== 1) return st;
@@ -321,18 +313,14 @@ function sanitize(raw, hostClass) {
 
 let STATE = null;
 let STATE_CLASS = null;
+win.addEventListener?.('act1-journey-reset', function () { STATE = null; STATE_CLASS = null; });
 
 function loadState() {
   const hostClass = classIdNow();
   if (STATE && STATE_CLASS === hostClass) return STATE;
   STATE_CLASS = hostClass;
-  if (bootModeNew()) {
-    STATE = freshState(hostClass);
-    try { if (win.localStorage) win.localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-    return STATE;
-  }
   try {
-    const raw = win.localStorage ? win.localStorage.getItem(STORAGE_KEY) : null;
+    const raw = act1Storage.getItem(STORAGE_KEY);
     STATE = sanitize(raw ? JSON.parse(raw) : null, hostClass);
   } catch (e2) { STATE = freshState(hostClass); }
   return STATE;
@@ -342,8 +330,9 @@ export function persistState() {
   try {
     if (!STATE) return false;
     STATE.updatedAt = Date.now();
-    if (win.localStorage) win.localStorage.setItem(STORAGE_KEY, JSON.stringify(STATE));
-    return true;
+    const raw = JSON.stringify(STATE);
+    act1Storage.setItem(STORAGE_KEY, raw);
+    return act1Storage.getItem(STORAGE_KEY) === raw;
   } catch (e) { return false; }
 }
 function nextId(prefix) {
@@ -1434,7 +1423,7 @@ export const API = {
       branchName: STATE.job && STATE.job.branchId ? branchNameKo(STATE.job.branchId) : null,
       revision: STATE.revision, jobRevision: STATE.job ? STATE.job.revision : null,
       books: STATE.books.length, scrolls: countScrolls(), learned: Object.keys(STATE.skills).length,
-      saved: !!(win.localStorage && win.localStorage.getItem(STORAGE_KEY)),
+      saved: (() => { try { return act1Storage.getItem(STORAGE_KEY) !== null; } catch { return false; } })(),
       skillCatalogCount: ALL_SKILL_IDS.length, catalogTotal: TOTAL_SKILL_COUNT,
       atNpc: AT_NPC, hooks: { skillWindow: !!(A && A.__jobChangeSkillHook), hud: !!(A && A.__jobChangeHudHook) },
       stats: clone(STATE.stats),

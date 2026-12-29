@@ -3,8 +3,7 @@
  *
  *   계정 공용 창고 — 계정(`acct_local_main`)의 4캐릭터(전사·궁수·마법사·도적)가 함께 쓰는 48칸 보관함(6×4 × 2페이지).
  *   저장 키: `darksalt_shared_stash_v1` (localStorage · 계정 공용 — 새 캐릭터 시작/?mode=new 로도 초기화하지 않는다)
- *   · 2026-12-29 v2.1 (DOT 04:30 P0) — 입출고는 캐릭터 저장(saveNow)→창고 저장(persistStash) 결과를 모두 확인한 뒤에만 확정하고,
- *     어느 하나라도 실패하면 메모리·캐릭터를 원상 복구하고 ok:false 를 돌려준다(복제/유실/거짓 성공 0).
+ *   · 입출고는 캐릭터, 창고, 전직 기록을 거래 단위로 저장한다. 쓰기 또는 복구가 실패하면 성공으로 표시하지 않는다.
  *     일괄 이동은 인덱스가 아니라 장비 객체 UID(`uid`/`itemUid`) 기반 + 중복 요청 차단.
  *   · 2026-12-28 v2 — 24칸 → 48칸 확장(창고 1 · 창고 2) · 기존 24칸 세이브는 자동 확장(보관 물건 보존).
  *   · 정본 원장 maxSlots 도 48로 생성하고, 기존 24칸 스냅샷은 같은 계정 원장(48칸)으로 재입고해 승계한다.
@@ -25,6 +24,7 @@
  *       depositGear · withdrawGear · depositMaterial · withdrawMaterial
  *       depositBatch · withdrawBatch · setFilter · setPage · setSelectMode
  * ========================================================================== */
+import { act1Storage, ECONOMY_KEYS, saveAct1Economy } from './act1_economy_storage.js';
 import {
   createSharedStashState,
   depositToSharedStash,
@@ -41,7 +41,7 @@ import { SKILL_ITEM_BY_ITEM_ID, SKILL_CATALOG, SKILL_BOOK_CHOICE_CATALOG } from 
 
 export const MODULE_ID = 'act1_shared_stash';
 export const MODULE_VERSION = '2.1.0';
-export const STORAGE_KEY = 'darksalt_shared_stash_v1';
+export const STORAGE_KEY = ECONOMY_KEYS.stash;
 export const MAX_SLOTS = 48;                 /* 6×4 × 2페이지 = 48칸 (정본 HARD_MAX_SLOTS 60 이내) */
 export const SLOTS_PER_PAGE = 24;            /* 창고 1 · 창고 2 — 페이지당 6×4 */
 export const PAGE_COUNT = 2;
@@ -152,7 +152,7 @@ function loadStash() {
   /* 계정 공용 창고 — 새 캐릭터 시작(?mode=new)이나 다른 직업으로 갈아타도 지우지 않는다.
    * 초기화는 오직 명시적 QA 리셋(qaResetAll/qaResetStashOnly) 또는 저장본이 없을 때의 새 생성뿐이다. */
   let raw = null;
-  try { const s = win.localStorage ? win.localStorage.getItem(STORAGE_KEY) : null; raw = s ? JSON.parse(s) : null; } catch (e2) { raw = null; }
+  try { const s = act1Storage.getItem(STORAGE_KEY); raw = s ? JSON.parse(s) : null; } catch (e2) { raw = null; }
   if (raw && raw.v === 1 && raw.accountId === ACCOUNT_ID && raw.canon && typeof raw.canon.json === 'string') {
     const restored = restoreSharedStash(raw.canon.json, {
       expectedAccountId: ACCOUNT_ID,
@@ -182,33 +182,37 @@ function loadStash() {
 function persistStash() {
   try {
     if (!SNAP || !CANON) return false;
-    const ls = win.localStorage;
-    if (!ls || typeof ls.setItem !== 'function') return false;   /* 저장소가 없으면 성공이라고 하지 않는다 */
     const prevUpdatedAt = SNAP.updatedAt;
     SNAP.updatedAt = Date.now();
     SNAP.canon = { revision: CANON.revision, digest: CANON.stateDigest, json: serializeSharedStash(CANON).json };
     const body = JSON.stringify(SNAP);
-    ls.setItem(STORAGE_KEY, body);
-    if (typeof ls.getItem === 'function') {
-      const back = ls.getItem(STORAGE_KEY);
-      if (back !== body) { SNAP.updatedAt = prevUpdatedAt; return false; }   /* 쓰기 확인 실패 = 저장 안 됨 */
-    }
+    act1Storage.setItem(STORAGE_KEY, body);
+    if (act1Storage.getItem(STORAGE_KEY) !== body) { SNAP.updatedAt = prevUpdatedAt; return false; }
     return true;
   } catch (e) { return false; }
 }
 function applyCanon(nextState) { CANON = nextState; }
 
-/* ═══════════════════════════════════════════════════════════════════════════
-   P0 거래 커밋 도우미 — 캐릭터 저장 → 창고 저장 순서로 확인, 실패 시 원상 복구
-   ═══════════════════════════════════════════════════════════════════════════ */
-function charSaveNow() {
-  try {
-    const A = a1();
-    if (!A || typeof A.saveNow !== 'function') return { ok: true, skipped: true };
-    const r = A.saveNow();
-    if (!r || r.ok !== true) return { ok: false, reason: (r && (r.reason || r.error)) || 'save_failed' };
+function saveTransfer(before, restoreCharacter, action, saveJob = false) {
+  const keys = saveJob ? [ECONOMY_KEYS.job, STORAGE_KEY] : [STORAGE_KEY];
+  const result = saveAct1Economy(a1()?.economySnapshot, keys, () => {
+    if (saveJob && J().persistState() !== true) return { ok: false, reason: 'job_save_failed', key: ECONOMY_KEYS.job };
+    if (!persistStash()) return { ok: false, reason: 'stash_save_failed', key: STORAGE_KEY };
     return { ok: true };
-  } catch (e) { return { ok: false, reason: String(e && e.message || e) }; }
+  });
+  if (result.ok) return result;
+  SNAP = before.snap;
+  CANON = before.canon;
+  restoreCharacter();
+  if (result.reason === 'recovery_required') {
+    return { ok: false, error: 'RECOVERY_REQUIRED', reason: result.reason, message: '저장 복구가 필요합니다. 재접속한 뒤 다시 확인하십시오.' };
+  }
+  const stashFailed = result.key === STORAGE_KEY;
+  return {
+    ok: false, error: stashFailed ? 'STASH_SAVE_FAILED' : 'SAVE_FAILED',
+    reason: result.key === ECONOMY_KEYS.job ? 'job_save_failed' : result.reason,
+    message: (stashFailed ? '공유 창고' : '캐릭터') + ' 저장에 실패해 ' + action + ' 못했다',
+  };
 }
 function restorePlainInPlace(target, source) {
   if (!target || !source) return;
@@ -224,16 +228,6 @@ function restoreJob(job, snap) {
   if (!job || !snap) return;
   Object.keys(job).forEach(function (k) { delete job[k]; });
   Object.keys(snap).forEach(function (k) { job[k] = snap[k]; });
-}
-/* 실패 복구 — 메모리 원복 + 이미 써 버린 저장소가 있으면 원래 스냅샷으로 다시 되돌린다 */
-function rollbackAfterStashFail(before, revertChar) {
-  SNAP = before.snap; CANON = before.canon;
-  if (revertChar) { try { revertChar(); } catch (e) {} }
-  try { if (SNAP && CANON) persistStash(); } catch (e) {}
-}
-function rollbackAfterCharFail(before, revertChar) {
-  SNAP = before.snap; CANON = before.canon;
-  if (revertChar) { try { revertChar(); } catch (e) {} }
 }
 
 /* 장비 객체 UID — 가방의 같은 도감 id 라도 다른 객체면 다른 UID(외부 uid/itemUid 우선, 없으면 객체별 일련번호) */
@@ -318,25 +312,8 @@ export function depositBook(uid) {
   }
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit', uid: uid, itemId: itemId, at: Date.now(), txId: txId };
-  /* ① 캐릭터 저장 확인 → ② 창고 저장 확인. 어느 하나라도 실패하면 메모리·저장본 모두 원상 복구 */
-  const cs = charSaveNow();
-  let jp = false;
-  if (cs.ok) { try { jp = J().persistState() === true; } catch (e) { jp = false; } }
-  const revert = function (rewrite) {
-    restoreJob(job, before.job);
-    if (rewrite) {
-      if (cs.ok) charSaveNow();
-      if (jp) { try { J().persistState(); } catch (e) {} }
-    }
-  };
-  if (!cs.ok || !jp) {
-    rollbackAfterCharFail(before, function () { revert(true); });
-    return { ok: false, error: 'SAVE_FAILED', reason: !cs.ok ? (cs.reason || 'save_failed') : 'job_save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, function () { revert(true); });
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restoreJob(job, before.job), '맡기지', true);
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에 맡김 — ' + itemLabel(itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: uid, itemId: itemId, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
@@ -372,22 +349,8 @@ export function withdrawCanonical(itemUid) {
   }
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw', uid: gotUid, itemId: res.itemId, at: Date.now(), txId: txId };
-  const cs = charSaveNow();
-  let jp = false;
-  if (cs.ok) { try { jp = J().persistState() === true; } catch (e) { jp = false; } }
-  const revert = function () {
-    restoreJob(job, before.job);
-    if (cs.ok) charSaveNow();
-    if (jp) { try { J().persistState(); } catch (e) {} }
-  };
-  if (!cs.ok || !jp) {
-    rollbackAfterCharFail(before, revert);
-    return { ok: false, error: 'SAVE_FAILED', reason: !cs.ok ? (cs.reason || 'save_failed') : 'job_save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, revert);
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restoreJob(job, before.job), '꺼내지', true);
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   return { ok: true, uid: gotUid, itemId: res.itemId, skillId: res.skillId || null, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
@@ -439,17 +402,8 @@ export function depositGear(indexOrUid) {
   S.backpack.splice(idx, 1);
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_gear', uid: uid, itemId: it.id || null, at: Date.now() };
-  /* ① 캐릭터 저장 확인 → ② 창고 저장 확인. 실패 시 메모리·캐릭터·저장본 원상 복구 */
-  const cs = charSaveNow();
-  const revert = function () { restoreBackpack(S, before.bp); if (cs.ok) charSaveNow(); };
-  if (!cs.ok) {
-    rollbackAfterCharFail(before, function () { restoreBackpack(S, before.bp); });
-    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, revert);
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restoreBackpack(S, before.bp), '맡기지');
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에 맡김 — ' + (it.name || '장비') + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -469,16 +423,8 @@ export function withdrawGear(uid) {
   SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_gear', uid: uid, itemId: h.key, at: Date.now() };
-  const cs = charSaveNow();
-  const revert = function () { restoreBackpack(S, before.bp); if (cs.ok) charSaveNow(); };
-  if (!cs.ok) {
-    rollbackAfterCharFail(before, function () { restoreBackpack(S, before.bp); });
-    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, revert);
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restoreBackpack(S, before.bp), '꺼내지');
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + h.name + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -509,16 +455,8 @@ export function depositMaterial(key, qty) {
   S.mats[key] = have - moved;
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_material', key: key, qty: moved, at: Date.now() };
-  const cs = charSaveNow();
-  const revert = function () { restorePlainInPlace(S.mats, before.mats); if (cs.ok) charSaveNow(); };
-  if (!cs.ok) {
-    rollbackAfterCharFail(before, function () { restorePlainInPlace(S.mats, before.mats); });
-    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 맡기지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, revert);
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 맡기지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restorePlainInPlace(S.mats, before.mats), '맡기지');
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -539,16 +477,8 @@ export function withdrawMaterial(uid, qty) {
   if (h.qty <= 0) SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_material', key: h.key, qty: n, at: Date.now() };
-  const cs = charSaveNow();
-  const revert = function () { restorePlainInPlace(S.mats, before.mats); if (cs.ok) charSaveNow(); };
-  if (!cs.ok) {
-    rollbackAfterCharFail(before, function () { restorePlainInPlace(S.mats, before.mats); });
-    return { ok: false, error: 'SAVE_FAILED', reason: cs.reason || 'save_failed', message: '캐릭터 저장에 실패해 꺼내지 못했다' };
-  }
-  if (!persistStash()) {
-    rollbackAfterStashFail(before, revert);
-    return { ok: false, error: 'STASH_SAVE_FAILED', message: '공유 창고 저장에 실패해 꺼내지 못했다' };
-  }
+  const saved = saveTransfer(before, () => restorePlainInPlace(S.mats, before.mats), '꺼내지');
+  if (!saved.ok) return saved;
   ping('ui');
   say('공유 창고에서 꺼냄 — ' + h.name + ' ×' + n + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
@@ -678,7 +608,7 @@ function dedupeRequests(list) {
   }
   return { list: out, duplicates: dup };
 }
-const BATCH_CRITICAL = { STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, NO_GAME: 1 };
+const BATCH_CRITICAL = { STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, RECOVERY_REQUIRED: 1, NO_GAME: 1 };
 export function depositBatch(keys) {
   loadStash();
   if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };
@@ -911,7 +841,7 @@ function onFootAction() {
   else UI.msg = (r && r.message) || '';
   clearSelection(); clearFocus();
   render();
-  /* 입출고 함수가 내부에서 saveNow·persistStash 결과를 확인하고 커밋(실패 시 롤백)하므로
+  /* 입출고 함수가 거래 저장을 확인한 뒤 결과를 반환하므로
    * UI 는 반환된 r.ok 만 믿는다 — 반환값을 무시한 별도 저장 호출 없음. */
 }
 
@@ -1114,7 +1044,7 @@ export const API = {
       accountId: ACCOUNT_ID, characterIds: CHARACTER_IDS.slice(), characterId: charIdNow(),
       slots: slotsInfo(), ledger: { revision: CANON.revision, digest: CANON.stateDigest, items: CANON.items.length, consumedTxIds: CANON.consumedTxIds.length, moduleId: CANON.moduleId, version: CANON.version },
       hostItems: SNAP.host.items.length, stats: clone(SNAP.stats),
-      saved: !!(win.localStorage && win.localStorage.getItem(STORAGE_KEY)),
+      saved: (() => { try { return act1Storage.getItem(STORAGE_KEY) !== null; } catch { return false; } })(),
       ui: { open: UI.open, opens: UI.opens, filter: UI.filter, page: UI.page, selectMode: UI.selectMode },
     };
   },

@@ -67,7 +67,9 @@ def merge_out(out):
 # A. 공유 창고 — P0 저장·경제
 # ═══════════════════════════════════════════════════════════════════════════
 STASH_SETUP = r"""
-() => {
+async () => {
+  const { createSaveEnvelope } = await import('../src/act1/save_and_respawn.js');
+  const charKey = 'darksalt_act1.auto.save_envelope_v1';
   window.__faults = { saveNowFail:false, stashWriteFail:false, jobWriteFail:false };
   const store = new Map(); window.__store = store;
   window.__ls = {
@@ -90,16 +92,22 @@ STASH_SETUP = r"""
   };
   window.__S = S;
   window.__bootMode = null;
-  window.__charSave = null;
+  Object.defineProperty(window, '__charSave', {
+    configurable: true,
+    get(){ const raw = store.get(charKey); return raw ? JSON.stringify(JSON.parse(raw).payload) : null; },
+    set(value){ store.set(charKey, JSON.stringify(createSaveEnvelope(JSON.parse(value), { slot:'auto', savedAt:Date.now() }))); }
+  });
   window.A1 = {
     S, mode:'outdoor', bagOpen:false, booted:false, player:{x:0,z:0},
     toast(){}, updateHud(){}, openBag(){}, closeBag(){}, recalcStats(){},
     saveState(){ return { bootMode: window.__bootMode || null }; },
-    saveNow(){
-      if (window.__faults.saveNowFail) return { ok:false, reason:'write_failed' };
-      const snap = { backpack: S.backpack.map(function(it){ return it && it.id; }), gold: S.gold,
+    economySnapshot(){
+      if (window.__faults.saveNowFail) throw new Error('snapshot failed');
+      return { v:1, backpack: S.backpack.map(function(it){ return it && it.id; }), gold: S.gold,
         mats: JSON.parse(JSON.stringify(S.mats)), potions: JSON.parse(JSON.stringify(S.potions)) };
-      window.__charSave = JSON.stringify(snap);
+    },
+    saveNow(){
+      window.__charSave = JSON.stringify(this.economySnapshot());
       return { ok:true };
     },
     allOwnedGear(){ return S.backpack.slice(); }
@@ -274,7 +282,9 @@ def run_stash_newchar_preserve(br, base):
         equipped:{ weapon:null, offhand:null, helm:null, armor:null, pants:null, gloves:null, boots:null, cape:null, amulet:null, ring1:null, ring2:null } };
       window.__S = S;
       window.A1 = { S, mode:'outdoor', bagOpen:false, booted:false, toast(){}, updateHud(){},
-        saveState(){ return { bootMode: window.__bootMode }; }, saveNow(){ return { ok:true }; }, allOwnedGear(){ return S.backpack.slice(); } };
+        saveState(){ return { bootMode: window.__bootMode }; },
+        economySnapshot(){ return { v:1, backpack:S.backpack.map(item => item.id), gold:S.gold, mats:{...S.mats} }; },
+        allOwnedGear(){ return S.backpack.slice(); } };
       window.Act1Wired = { stats: { resetStats(){ return { ok:true }; } } };
       return true;
     }
@@ -316,7 +326,9 @@ def run_stash_newchar_preserve(br, base):
 # B. 떠돌이 상인 오르반 — P0 저장·경제 + 자정 재검증
 # ═══════════════════════════════════════════════════════════════════════════
 SHOP_SETUP = r"""
-() => {
+async () => {
+  const { createSaveEnvelope } = await import('../src/act1/save_and_respawn.js');
+  const charKey = 'darksalt_act1.auto.save_envelope_v1';
   window.__faults = { saveNowFail:false, shopWriteFail:false };
   const store = new Map(); window.__store = store;
   window.__ls = {
@@ -352,16 +364,23 @@ SHOP_SETUP = r"""
     potions:{ hp:1, mp:1 }, backpack:[], skillBooks:[], quest:[],
     equipped:{ weapon:null, offhand:null, helm:null, armor:null, pants:null, gloves:null, boots:null, cape:null, amulet:null, ring1:null, ring2:null } };
   window.__S = S;
-  window.__charSave = null;
+  Object.defineProperty(window, '__charSave', {
+    configurable: true,
+    get(){ const raw = store.get(charKey); return raw ? JSON.stringify(JSON.parse(raw).payload) : null; },
+    set(value){ store.set(charKey, JSON.stringify(createSaveEnvelope(JSON.parse(value), { slot:'auto', savedAt:Date.now() }))); }
+  });
   window.A1 = {
     S, mode:'outdoor', booted:false, bagOpen:false, npcTalkOpen:false, charWinOpen:false, questOpen:false,
     player:{ x:-6.6, z:6.0 }, toast(){}, updateHud(){}, recalcStats(){},
     saveState(){ return { bootMode: null }; },
-    saveNow(){
-      if (window.__faults.saveNowFail) return { ok:false, reason:'write_failed' };
-      window.__charSave = JSON.stringify({ gold: S.gold, potions: JSON.parse(JSON.stringify(S.potions)), mats: JSON.parse(JSON.stringify(S.mats)),
+    economySnapshot(){
+      if (window.__faults.saveNowFail) throw new Error('snapshot failed');
+      return { v:1, gold: S.gold, potions: JSON.parse(JSON.stringify(S.potions)), mats: JSON.parse(JSON.stringify(S.mats)),
         backpack: S.backpack.map(function(it){ return it && it.id; }),
-        equipped: Object.keys(S.equipped).reduce(function(m,k){ m[k] = S.equipped[k] ? S.equipped[k].id : null; return m; }, {}) });
+        equipped: Object.keys(S.equipped).reduce(function(m,k){ m[k] = S.equipped[k] ? S.equipped[k].id : null; return m; }, {}) };
+    },
+    saveNow(){
+      window.__charSave = JSON.stringify(this.economySnapshot());
       return { ok:true };
     },
     bagCatalog(){ return catalog; },
@@ -426,6 +445,7 @@ async () => {
 
   /* ── 4. 희귀 한정 — 상점 저장 실패 시 soldRareDay 확정 안 됨 ── */
   S.gold = 2000;
+  window.A1.saveNow();
   IR.setForceRare(true);
   const rr = IR.shopState().offers.filter(o => o.key === 'gear_rare')[0];
   const rareDay = IR.shopState().day;

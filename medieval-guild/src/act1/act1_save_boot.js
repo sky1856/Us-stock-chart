@@ -261,6 +261,7 @@
       A1.updateHud();
     }
     A1.saveNow = function () { return autosave('manual'); };
+    A1.economySnapshot = saveSnapshot;
     A1.saveState = function () {
       var W = wired();
       var st = null; try { st = W && W.save ? W.save.getState() : null; } catch (e) {}
@@ -300,13 +301,12 @@
     /** [새로 시작하기] — 기존 저장(메인 + .bak + 구 라우터 상태) 초기화 */
     function clearSaveForNewStart() {
       var W2 = wired();
-      try { if (W2 && W2.save && typeof W2.save.clear === 'function') W2.save.clear(); } catch (e) {}
-      try {
-        localStorage.removeItem('darksalt_act1.auto.save_envelope_v1');
-        localStorage.removeItem('darksalt_act1.auto.save_envelope_v1.bak');
-        localStorage.removeItem('act1_world_router_state_v1');
-      } catch (e2) {}
+      var cleared = W2 && W2.resetAct1Journey ? W2.resetAct1Journey() : null;
+      if (!cleared || !cleared.ok) return false;
+      try { localStorage.removeItem('act1_world_router_state_v1'); } catch (e) {}
+      window.dispatchEvent(new Event('act1-journey-reset'));
       SAVE_UI.resumed = false; SAVE_UI.resumedAt = null; SAVE_UI.location = null;
+      return true;
     }
     function zoneMetaForRestore(zoneId) {
       var z = null;
