@@ -1081,6 +1081,42 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     ${functions}
     return {enqueue:prewarmEnqueue,frame(){${frameSource}},pending:()=>prewarmV93Jobs.length};
   `);
+  {
+    let fail=true, failedJobs=0;
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:2});
+    const budget=createAstraFrameBudgetAdapter(scheduler,{});
+    const queue=createShaderPrewarm(THREE,{compile(){if(fail)throw Error('compile failure');}});
+    const bridge=bindFrame({prewarm:queue},{frameBudget:{...budget,runFrame(opts){
+      const result=budget.runFrame(opts);
+      if(scheduler.inspect().jobs[0]?.state==='failed')failedJobs++;
+      return result;
+    }}});
+    const mat=new THREE.MeshBasicMaterial(),receipts=[];
+    let warmFailures=0;
+    for(let i=0;i<100;i++){
+      const id='plain'+i;
+      receipts.push(bridge.enqueue(id,mat));
+      bridge.frame();
+      if(queue.isWarm(id))warmFailures++;
+    }
+    const failed=receipts.filter(r=>r.verify?.()==='failed').length;
+    console.log('plain failures: receipts, scheduler, stats, log, false warm',failed,failedJobs,queue.getStats().errors,queue.getErrors().length,warmFailures);
+    check('all plain failures retained',failed===100&&warmFailures===0);
+    check('scheduler sees failures beyond log cap',failedJobs===100&&bridge.pending()===0);
+    check('bounded log with independent failure count',queue.getStats().errors===100&&queue.getErrors().length===64);
+    queue.pruneCompleted(0);
+    fail=false;
+    const retry=bridge.enqueue('plain0',mat);
+    check('retry starts pending despite prior failure',retry.verify?.()==='pending');
+    bridge.frame();
+    check('retry independent of original failure',retry.verify?.()==='done'&&receipts[0].verify?.()==='failed'&&queue.isWarm('plain0'));
+    queue.reset();
+    check('reset clears counters but preserves receipts',queue.getStats().errors===0&&queue.getErrors().length===0&&retry.verify?.()==='done'&&receipts[99].verify?.()==='failed');
+    fail=true;
+    for(let i=0;i<65;i++){queue.enqueueMaterial('again'+i,mat);queue.tickFrame();}
+    check('dispose counts all failures',queue.dispose().errors===65);
+    budget.dispose();scheduler.close();
+  }
   for(const batch of [1,4]){
     let compiled=0,accepted=0,verified=0;
     const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:5});
