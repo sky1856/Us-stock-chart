@@ -122,4 +122,49 @@ const clone=v=>JSON.parse(JSON.stringify(v));
   const fetchRep=inst.update(base(516*301,{command:'fetch',treasure:{id:'t0',x:3,z:0,hidden:false}}));
   t('fetch replay no side effect',fetchRep.replay===true&&fetchRep.sideEffect===false);
 }
+
+// --- 닷 HOLD 8188330728 regressions ---
+// 1 worst-case escaping IDs 512: serialize/restore always possible (incl. near tick max)
+for(const[ch,start]of[['"',0],['\\',999999800000]]){
+  const m=createDogCompanionAI();let ok=0;
+  for(let i=0;i<512;i++){const id=(ch.repeat(60)+i).padEnd(64,ch);const r=m.update(base(start+i*301,{treasure:{id,x:3,z:0,hidden:true}}));if(r.ok&&r.intent.action==='bark_treasure')ok++;}
+  t('worst-id 512 barks '+ch,ok===512);
+  const ser=m.serialize();
+  t('worst-id serialize ok '+ch,ser.ok===true&&JSON.stringify(ser.snapshot).length<=524288);
+  const inst=createDogCompanionAI();
+  t('worst-id restore ok '+ch,inst.restore(clone(ser.snapshot),{revision:ser.snapshot.revision}).ok===true);
+  t('worst-id restored serialize ok '+ch,inst.serialize().ok===true);
+}
+// 2 fake discovery / forged action in full history
+{
+  const m=createDogCompanionAI();m.update(base(0,{treasure:{id:'real',x:3,z:0,hidden:true}}));
+  const good=clone(m.serialize().snapshot);
+  const fake=clone(good);fake.discoveries.push('fake');
+  t('fake discovery exact-set reject',createDogCompanionAI().restore(fake,{revision:fake.revision}).ok===false);
+  const missing=clone(good);missing.discoveries=[];
+  t('missing discovery exact-set reject',createDogCompanionAI().restore(missing,{revision:missing.revision}).ok===false);
+  const idle=createDogCompanionAI();idle.update(base(0));
+  const forged=clone(idle.serialize().snapshot);
+  forged.receipts[0].result.intent={action:'come',targetId:null};forged.receipts[0].result.reason='command';
+  t('forged come chain reject',createDogCompanionAI().restore(forged,{revision:1}).ok===false);
+  const forged2=clone(good);forged2.receipts[0].result.intent.targetId='other';
+  t('forged bark target chain/set reject',createDogCompanionAI().restore(forged2,{revision:1}).ok===false);
+  // legit full-history restore still ok
+  t('legit bark restore ok',createDogCompanionAI().restore(clone(good),{revision:1}).ok===true);
+}
+// 3 restore Proxy trap dispose blocks commit
+{
+  const src=createDogCompanionAI();src.update(base(0));
+  const snap=clone(src.serialize().snapshot);
+  const m=createDogCompanionAI();
+  const prox=new Proxy(snap,{getOwnPropertyDescriptor(t,k){m.dispose();return Object.getOwnPropertyDescriptor(t,k);}});
+  const r=m.restore(prox,{revision:1});
+  t('restore dispose trap blocked',r.ok===false&&r.reason==='DISPOSED');
+  t('restore dispose trap serialize disposed',m.serialize().reason==='DISPOSED');
+  // expected-object trap too
+  const m2=createDogCompanionAI();
+  const expProx=new Proxy({revision:1},{getOwnPropertyDescriptor(t,k){m2.dispose();return Object.getOwnPropertyDescriptor(t,k);}});
+  t('restore expected dispose trap blocked',m2.restore(clone(snap),expProx).reason==='DISPOSED');
+}
+
 console.log(`QA ${p}/${p+f}`);if(f)process.exit(1);

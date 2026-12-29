@@ -7,10 +7,15 @@
 //   replay 결과를 재실행하면 안 된다. receipt 창(512 tick)을 벗어난 옛 tick은 TICK_REGRESSION으로
 //   거부되어 부작용이 재실행되지 않는다.
 // ④receipt key는 입력 canon의 SHA-256 압축 서명(sig)이다. 저장/복구 한계는 동일하다.
+// ⑤SNAPSHOT_MAX=524288은 최악 경우(발견 512×64자 전부 quote/backslash JSON escape +
+//   receipt 512×(sig64+target escape+13자리 tick)) 상한보다 크고, update는 commit 전
+//   projected snapshot 크기를 검사해 초과 시 롤백·거부하므로 성공한 상태는 항상 저장·복구 가능하다.
+// ⑥receipt chain=SHA256(prevChain+sig+canon(result))로 result 변조를 검출한다(권위 host 저장 검증은 별개).
+//   전체 이력(revision<=512)에서는 discoveries 집합과 bark target 집합이 정확히 같아야 한다.
 export const MODULE_ID='dark_salt_dog_companion_ai_v1';
-export const MODULE_VERSION='1.1.0';
+export const MODULE_VERSION='1.2.0';
 export const BLOCK_META=Object.freeze({id:MODULE_ID,version:MODULE_VERSION,kind:'lifecycle',deps:Object.freeze([])});
-const CAP=512,DISCOVERY_CAP=512,MAXD=1000,SNAPSHOT_MAX=262144,TICK_MAX=1e12;
+const CAP=512,DISCOVERY_CAP=512,MAXD=1000,SNAPSHOT_MAX=524288,TICK_MAX=1e12;
 const isPlain=v=>{if(!v||typeof v!=='object'||Array.isArray(v))return false;const p=Object.getPrototypeOf(v);return p===Object.prototype||p===null;};
 function snap(v,depth=0){
   if(depth>6)throw 0;
@@ -82,7 +87,7 @@ const ACTION_RULES={
 const exactKeys=(o,ks)=>isPlain(o)&&Object.keys(o).length===ks.length&&ks.every(k=>Object.prototype.hasOwnProperty.call(o,k));
 function validateSnapshot(s){
   if(!exactKeys(s,['v','affection','lastTick','revision','barkCd','stayUntil','discoveries','receipts']))return false;
-  if(s.v!==2)return false;
+  if(s.v!==3)return false;
   if(JSON.stringify(s).length>SNAPSHOT_MAX)return false;
   if(!num(s.affection,0,1))return false;
   if(!intIn(s.lastTick,-1,TICK_MAX)||!intIn(s.revision,0,TICK_MAX+1))return false;
@@ -99,11 +104,11 @@ function validateSnapshot(s){
   if(s.stayUntil>s.lastTick+600)return false;
   if(s.discoveries.length>0&&s.barkCd===0)return false;
   const disc=new Set(s.discoveries),sigs=new Set(),barkTargets=new Set();
-  let prevTick=-1,prevAffection=null,lastBarkTick=null,stayState=null;
+  let prevTick=-1,prevAffection=null,lastBarkTick=null,stayState=null,prevChain=null;
   const firstRevision=s.revision-s.receipts.length+1;
   for(let i=0;i<s.receipts.length;i++){
     const r=s.receipts[i];
-    if(!exactKeys(r,['tick','sig','result']))return false;
+    if(!exactKeys(r,['tick','sig','result','chain']))return false;
     if(!intIn(r.tick,0,TICK_MAX)||r.tick<=prevTick||r.tick>s.lastTick)return false;
     prevTick=r.tick;
     if(typeof r.sig!=='string'||!/^[0-9a-f]{64}$/.test(r.sig)||sigs.has(r.sig))return false;
@@ -128,10 +133,19 @@ function validateSnapshot(s){
     }
     if(res.intent.action==='stay'&&res.reason==='command')stayState={kind:'stay',tick:r.tick};
     if(res.intent.action==='come')stayState={kind:'come',tick:r.tick};
+    if(typeof r.chain!=='string'||!/^[0-9a-f]{64}$/.test(r.chain))return false;
+    if(prevChain!==null&&r.chain!==sha256(prevChain+r.sig+canon(res)))return false;
+    if(prevChain===null&&firstRevision===1&&r.chain!==sha256('genesis'+r.sig+canon(res)))return false;
+    prevChain=r.chain;
   }
   if(prevTick!==s.lastTick)return false;
   if(+s.affection.toFixed(6)!==prevAffection)return false;
   const firstTick=s.receipts[0].tick;
+  if(firstRevision===1){
+    if(disc.size!==barkTargets.size||[...disc].some(x=>!barkTargets.has(x)))return false;
+    if(lastBarkTick===null&&s.barkCd!==0)return false;
+    if(!stayState&&s.stayUntil!==-1)return false;
+  }
   if(lastBarkTick!==null){if(s.barkCd!==lastBarkTick+300)return false;}
   else if(s.barkCd!==0&&s.barkCd-300>=firstTick)return false;
   if(stayState){if(stayState.kind==='stay'?s.stayUntil!==stayState.tick+600:s.stayUntil!==-1)return false;}
@@ -141,8 +155,8 @@ function validateSnapshot(s){
 export function createDogCompanionAI(){
   let disposed=false,busy=false,gen=0;
   let st={affection:0.3,lastTick:-1,revision:0,barkCd:0,stayUntil:-1,discoveries:new Set(),receipts:new Map()};
-  const snapshotObject=()=>({v:2,affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,discoveries:[...st.discoveries],receipts:[...st.receipts.entries()].map(([t,r])=>({tick:t,sig:r.sig,result:deepCopy(r.result)}))});
-  const reg=(tick,sig,result)=>{st.receipts.set(tick,{sig,result:deepCopy(result)});while(st.receipts.size>CAP)st.receipts.delete(st.receipts.keys().next().value);};
+  const snapshotObject=()=>({v:3,affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,discoveries:[...st.discoveries],receipts:[...st.receipts.entries()].map(([t,r])=>({tick:t,sig:r.sig,result:deepCopy(r.result),chain:r.chain}))});
+  const reg=(tick,sig,result)=>{const prev=[...st.receipts.values()].pop();const chain=sha256((prev?prev.chain:'genesis')+sig+canon(result));st.receipts.set(tick,{sig,result:deepCopy(result),chain});while(st.receipts.size>CAP)st.receipts.delete(st.receipts.keys().next().value);};
   function update(raw){
     if(disposed)return{ok:false,reason:'DISPOSED'};
     if(busy)return{ok:false,reason:'REENTRANT'};
@@ -156,6 +170,7 @@ export function createDogCompanionAI(){
       if(prev)return prev.sig===sig?deepFreeze({...deepCopy(prev.result),sideEffect:false,replay:true}):{ok:false,reason:'TICK_CONFLICT'};
       if(s.tick<=st.lastTick)return{ok:false,reason:'TICK_REGRESSION'};
       if(st.revision>=Number.MAX_SAFE_INTEGER-1)return{ok:false,reason:'REVISION_EXHAUSTED'};
+      const backup={affection:st.affection,lastTick:st.lastTick,revision:st.revision,barkCd:st.barkCd,stayUntil:st.stayUntil,discoveries:new Set(st.discoveries),receipts:new Map(st.receipts)};
       // decide (priority: dead/flee > command > treasure bark > follow/idle)
       const dx=s.player.x-s.dog.x,dz=s.player.z-s.dog.z,distP=Math.hypot(dx,dz);
       let intent,reason;
@@ -177,6 +192,7 @@ export function createDogCompanionAI(){
       st.lastTick=s.tick;st.revision++;
       const result={ok:true,intent,reason,affection:+st.affection.toFixed(6),revision:st.revision,sideEffect:true,verified:false,applied:false};
       reg(s.tick,sig,result);
+      if(JSON.stringify(snapshotObject()).length>SNAPSHOT_MAX){st=backup;return{ok:false,reason:'SNAPSHOT_TOO_LARGE'};}
       return deepFreeze(deepCopy(result));
     }finally{busy=false;}
   }
@@ -190,14 +206,16 @@ export function createDogCompanionAI(){
   function restore(raw,expected){
     if(disposed)return{ok:false,reason:'DISPOSED'};
     if(busy)return{ok:false,reason:'REENTRANT'};
-    busy=true;
+    busy=true;const g=gen;
     try{
       let s,e;try{s=snap(raw);e=snap(expected);}catch{return{ok:false,reason:'INVALID_SNAPSHOT'};}
+      if(g!==gen||disposed)return{ok:false,reason:'DISPOSED'};
       if(!validateSnapshot(s))return{ok:false,reason:'INVALID_SNAPSHOT'};
       if(!exactKeys(e,['revision'])||e.revision!==s.revision)return{ok:false,reason:'REVISION_MISMATCH'};
       if(s.revision<st.revision)return{ok:false,reason:'REVISION_ROLLBACK'};
       if(s.revision===st.revision&&st.revision>0&&canon(s)!==canon(snapshotObject()))return{ok:false,reason:'REVISION_CONFLICT'};
-      const rec=new Map(s.receipts.map(r=>[r.tick,{sig:r.sig,result:deepCopy(r.result)}]));
+      if(g!==gen||disposed)return{ok:false,reason:'DISPOSED'};
+      const rec=new Map(s.receipts.map(r=>[r.tick,{sig:r.sig,result:deepCopy(r.result),chain:r.chain}]));
       st={affection:s.affection,lastTick:s.lastTick,revision:s.revision,barkCd:s.barkCd,stayUntil:s.stayUntil,discoveries:new Set(s.discoveries),receipts:rec};
       return{ok:true,revision:st.revision,verified:false,applied:false};
     }finally{busy=false;}
