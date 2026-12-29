@@ -1545,14 +1545,23 @@ export function createV49Bridge(THREE, renderer, hooks) {
   // A submitPrewarm job pumps the shared queue, not just its own material.
   // Once empty, only the last slice is guaranteed to have reached a terminal
   // scheduler state. Retire the remaining pumps without touching other IDs.
-  function retirePrewarmPump(id) {
+  function retirePrewarmPump(id, isRetired) {
     const budget = astra.frameBudget;
     if (!budget || typeof budget.forget !== 'function') return false;
+    // A lost response may hide a completed removal or a reused scheduler ID.
+    const readback = typeof isRetired === 'function' ? isRetired : null;
     try {
-      if (budget.forget(id) === true) return true;
-      if (typeof budget.cancel !== 'function' || budget.cancel(id) !== true) return false;
-      return budget.forget(id) === true;
-    } catch (e) { mark('prewarm.retire', e); return false; }
+      if (readback?.()) return true;
+      const forgotten = budget.forget(id) === true;
+      if (readback ? readback() : forgotten) return true;
+      if (typeof budget.cancel !== 'function' || budget.cancel(id) !== true) return readback?.() === true;
+      if (readback?.()) return true;
+      const removed = budget.forget(id) === true;
+      return readback ? readback() : removed;
+    } catch (e) {
+      mark('prewarm.retire', e);
+      try { return readback?.() === true; } catch { return false; }
+    }
   }
   // A pump can run a different material. Keep enough runnable pumps for
   // every remaining queue entry, including entries outside this bridge.
@@ -1563,17 +1572,18 @@ export function createV49Bridge(THREE, renderer, hooks) {
     const legacy = typeof scheduler.isReady !== 'function'
       ? new Set(scheduler.inspect().jobs.filter(job => job.state === 'queued').map(job => job.id))
       : null;
-    const runnable = id => legacy ? legacy.has(id) : scheduler.isReady(id);
+    const runnable = entry => entry.isRetired?.() !== true
+      && (legacy ? legacy.has(entry.schedulerId) : scheduler.isReady(entry.schedulerId));
     let spare = -remaining;
-    for (const entry of prewarmV93Jobs) if (runnable(entry.schedulerId)) spare++;
+    for (const entry of prewarmV93Jobs) if (runnable(entry)) spare++;
     for (let i = prewarmV93Jobs.length - 1; i >= 0; i--) {
       const entry = prewarmV93Jobs[i];
       if (!entry.outcome || !entry.schedulerId) continue;
       const result = entry.outcome();
       if (result === 'pending') continue;
-      const running = runnable(entry.schedulerId);
+      const running = runnable(entry);
       if (running && spare <= 0) continue;
-      if (retirePrewarmPump(entry.jid)) {
+      if (retirePrewarmPump(entry.jid, entry.isRetired)) {
         if (running) spare--;
         prewarmV93Jobs.splice(i, 1);
       }
@@ -1609,7 +1619,10 @@ export function createV49Bridge(THREE, renderer, hooks) {
           const sub = Reflect.apply(submit, budget, [m.prewarm, { id: jid, estimateMs: costMs, priority: 0 }]);
           const accepted = sub && sub.ok;
           definitelyNotSubmitted = accepted === false;
-          if (accepted === true) { scheduled = true; prewarmV93Jobs.push({ jid, schedulerId: sub.id, qid, outcome: enq.verify }); }
+          if (accepted === true) {
+            scheduled = true;
+            prewarmV93Jobs.push({ jid, schedulerId: sub.id, qid, outcome: enq.verify, isRetired: sub.isRetired });
+          }
         } catch (e) { mark('prewarm.v93.submit', e); }
       }
       if (!scheduled) {
@@ -1698,7 +1711,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
             for (const ent of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
               if (prewarmV93Status.size >= 64) prewarmV93Status.clear();
               prewarmV93Status.set(ent.qid, ent.outcome ? ent.outcome() : failedIds.has(ent.qid) ? 'failed' : 'done');
-              if (!retirePrewarmPump(ent.jid)) prewarmV93Jobs.push(ent);
+              if (!retirePrewarmPump(ent.jid, ent.isRetired)) prewarmV93Jobs.push(ent);
             }
           }
         }
@@ -2037,7 +2050,7 @@ export function createV49Bridge(THREE, renderer, hooks) {
       prewarmJobId = null; prewarmJobPending = false;
     }
     for (const ent of prewarmV93Jobs.splice(0, prewarmV93Jobs.length)) {
-      retirePrewarmPump(ent.jid);
+      retirePrewarmPump(ent.jid, ent.isRetired);
     }
     prewarmV93Status.clear();
     // v85 실배선 정리 — 씬 소유권·재질·액터·라이트 스왑 원복

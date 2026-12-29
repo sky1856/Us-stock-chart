@@ -128,10 +128,12 @@ export function createFrameWorkScheduler({now,maxJobs=512,maxSlices=32,maxSliceM
  }
  // Readiness excludes dependency waits. Slice cost is checked by runFrame.
  function isReady(id){const r=jobs.get(id);return !!r&&!terminal(r.state)&&r.readySince!==null;}
+ // A reused ID receives a new generation. A terminal job still owns its ID until forgotten.
+ function jobGeneration(id){return jobs.get(id)?.order??null;}
  function inspect(){return Object.freeze({frame,closed,capacity:maxJobs,jobs:Object.freeze([...jobs.values()].map(r=>Object.freeze({id:r.id,state:r.state,deps:Object.freeze(r.deps.slice()),priority:r.priority,estimateMs:r.estimate,slices:r.slices,totalMs:r.totalMs,lastMs:r.lastMs,error:r.error}))) });}
  // Terminal entries remain as dependency evidence. Remove only terminal leaves.
  // ID reuse allowed only after forgetting; host must not reuse stale job IDs.
  function forget(id){guard();const r=jobs.get(id);if(!r||!terminal(r.state)||r.children.size)return false;for(const p of r.deps)jobs.get(p).children.delete(r);edges-=r.deps.length;return jobs.delete(id);}
  function close(){guard();closed=true;for(const r of jobs.values())if(!terminal(r.state)){r.state='cancelled';r.run=null;}return inspect();}
- return Object.freeze({submit,cancel,runFrame,isReady,inspect,forget,close});
+ return Object.freeze({submit,cancel,runFrame,isReady,jobGeneration,inspect,forget,close});
 }
