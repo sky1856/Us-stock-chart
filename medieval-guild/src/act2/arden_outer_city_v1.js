@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════════════
-   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 외곽 대도시 2단계 (디테일 폴리시)
+   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 외곽 대도시 3단계 (@MUSE Batch 27·28 SF3D .glb 소품 실배치)
    arden_outer_city_v1.js  (2026-12-29 · 격리 모듈 · 기존 act1.html 0줄 충돌)
 
    설계 기준
@@ -12,6 +12,12 @@
      ② 성채 언덕 — 언덕 콘 14.6~19.4m 로 좁힘 + 선형보정 흙갈색 기슭 완충띠 + 옹벽 워프 ≥1.0 + 계단 통로 절토 → 연둣빛 지형 조각 제거
      ③ 부르가주 연속 가로벽 — 성문 가도 모서리 인필 6동 + 빨랫줄·차양·벽등롱·간판·통·상자·손수레·화분·덤불 / 츠빙거 순찰 포석로 링·천막 8동·화로 8기·깃발·과녁·수레바퀴 자국 / 부두 적재품·등롱·말뚝·울타리
      ④ 창문 아틀라스(십자 멀리온·격자 납유리·온기 그라데이션) + 장미 창 + 분수 잔물결 GLSL·물줄기 파티클 + 스트라이프 천막·진열 소품 + 단철 브래킷 등롱·바닥 빛풀(가산 Points 1콜)
+
+   3단계 (@MUSE Batch 27·28 원화 20종 중 11종 → SF3D remesh → 톤 복원 → 평탄화 → .glb)
+     · 실배치 15 인스턴스: 분수·노점 4(천막 2·갑옷 2)·우물·하역 크레인·손수레 (절차 폴백 교체, 미로드 시 절차 PBR 유지)
+       + 걸개 간판·주철 가로등 2·오크통/상자 더미 2·나룻배·곡물 포대 더미 (신규)
+     · 텍스처 256~512 캡 · bottom-center 정규화 · 다크 판타지 톤다운(면적 채도·휘도 원화 일치)
+     · models/arden/b27-*.glb · b28-*.glb (assets/models/arden/)
 
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
@@ -33,7 +39,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '2.0.0';
+export const MODULE_VERSION = '3.0.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -1862,14 +1868,17 @@ function buildFaubourg(B, boxColliders, circles, smokeList, out, glowSpots, pool
     for (let i = 0; i < 3; i++) for (const sz of [-1, 1]) B.add('wood', cylG(0.22, 0.26, 4.4, 7), jx - 3.8 + i * 3.5, -1.1, jz + sz * 2.9);
     for (let i = 0; i < 4; i++) B.add('wood', boxG(0.28, 0.32, 6.9), jx - 4.0 + i * 2.8, 0.62, jz);
     // 하역 크레인 — 수직 기둥 + 경사 붐 + 역추 + 밧줄 + 화물
+    // 3단계: 크레인은 @MUSE Batch 27 SF3D .glb 로 교체 — 이 절차 크레인은 미로드 시 폴백 배치
     const cy = 0.94;
-    B.add('wood', boxG(0.5, 6.4, 0.5), jx - 0.4, cy + 3.2, jz);
-    B.add('wood', boxG(0.34, 0.34, 6.6), jx + 1.9, cy + 5.6, jz, 0, 0, 0);
-    addBeam(B, 'wood', [jx - 0.4, cy + 6.3, jz], [jx + 4.6, cy + 8.2, jz], 0.3, 0.3);
-    addBeam(B, 'wood', [jx - 0.4, cy + 5.0, jz], [jx + 4.0, cy + 7.9, jz], 0.18, 0.18);
-    B.add('stone', boxG(1.1, 1.0, 1.1), jx - 1.5, cy + 6.6, jz);
-    B.add('iron', cylG(0.06, 0.06, 8.0, 5), jx + 4.55, cy + 4.2, jz);
-    B.add('wood', boxG(0.9, 0.8, 0.9), jx + 4.55, cy + 0.9, jz);
+    const FBC = new Batch(B.mats, 'ArdenCraneFallback');
+    FBC.add('wood', boxG(0.5, 6.4, 0.5), jx - 0.4, cy + 3.2, jz);
+    FBC.add('wood', boxG(0.34, 0.34, 6.6), jx + 1.9, cy + 5.6, jz, 0, 0, 0);
+    addBeam(FBC, 'wood', [jx - 0.4, cy + 6.3, jz], [jx + 4.6, cy + 8.2, jz], 0.3, 0.3);
+    addBeam(FBC, 'wood', [jx - 0.4, cy + 5.0, jz], [jx + 4.0, cy + 7.9, jz], 0.18, 0.18);
+    FBC.add('stone', boxG(1.1, 1.0, 1.1), jx - 1.5, cy + 6.6, jz);
+    FBC.add('iron', cylG(0.06, 0.06, 8.0, 5), jx + 4.55, cy + 4.2, jz);
+    FBC.add('wood', boxG(0.9, 0.8, 0.9), jx + 4.55, cy + 0.9, jz);
+    (out.fallback || (out.fallback = {})).crane = FBC.finalize();
     boxColliders.push({ x1: jx - 4.8, x2: jx + 3.6, z1: jz - 3.3, z2: jz + 3.3 });
     // 2단계: 말뚥(계선주) + 계선줄 고리 + 부두 등롱 + 적재 화물·상자·자루·밧줄 — 강변 부두 고도화
     for (const [mx, mz] of [[px + 10.55, pz - 3.3], [px + 10.55, pz - 1.1], [px + 10.55, pz + 1.1], [px + 10.55, pz + 3.3], [jx + 2.9, jz + 3.15], [jx + 2.9, jz - 3.15]]) {
@@ -2149,16 +2158,19 @@ function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
     circles.push({ x, z, r: 0.72 });
   });
   // ④ 손수레 1대 (남문 대가로 모서리) — 통 2 + 자루
+  // 3단계: @MUSE Batch 27 SF3D .glb 손수레로 교체 — 이 절차 손수레는 미로드 시 폴백 배치
   {
     const [x, z, a] = polarXZ(45.2, 96.5); const ry = Math.PI / 2 - a;
+    const FBH = new Batch(B.mats, 'ArdenHandcartFallback');
     const M = trsM(x, G + 0.05, z, 0, ry, 0);
-    const PP = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => B.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
+    const PP = (key, geo, lx, ly, lz, rx = 0, ry2 = 0, rz = 0) => FBH.push(key, geo, mulM(M, trsM(lx, ly, lz, rx, ry2, rz)));
     PP('wood', boxG(1.5, 0.14, 0.95), 0, 0.72, 0);
     for (const sx of [-1, 1]) PP('wood', boxG(0.08, 0.42, 0.95), sx * 0.72, 0.94, 0);
     for (const sz of [-1, 1]) PP('wood', boxG(1.5, 0.42, 0.07), 0, 0.94, sz * 0.46);
     for (const sx of [-1, 1]) PP('wood', cylG(0.42, 0.42, 0.1, 12), sx * 0.28, 0.44, 0.56, Math.PI / 2, 0, 0);
     PP('wood', boxG(0.09, 0.09, 1.6), 0.72, 0.62, -0.8); PP('wood', boxG(0.09, 0.09, 1.6), -0.72, 0.62, -0.8);
     PP('wood', cylG(0.3, 0.32, 0.5, 8), -0.3, 1.1, 0); PP('clothCream', sphG(0.34, 0.24, 0.28, 8), 0.32, 1.1, 0.05);
+    (out.fallback || (out.fallback = {})).handcart = FBH.finalize();
     circles.push({ x, z, r: 1.0 });
   }
   // ⑥ 인필 필지(성문 가도 모서리 6채)의 가도 측 긴 벽면 — 벽부착 등롱·나무 간판·통·벤치로 가로벽을 살린다
@@ -2458,7 +2470,7 @@ void main() {
   gl_FragColor = vec4(uColor * mix(vec3(1.0), t.rgb, 0.7), t.a * vA);
 }`;
 function buildFountainFX(group, fount) {
-  const out = { mats: [], pmat: null, dropTex: null, points: null };
+  const out = { mats: [], meshes: [], pmat: null, dropTex: null, points: null };
   for (const d of fount.discs) {
     const mat = new THREE.ShaderMaterial({
       name: 'ArdenFountainWater',
@@ -2471,7 +2483,7 @@ function buildFountainFX(group, fount) {
     });
     const m = new THREE.Mesh(discWaterG(d.r, 28), mat);
     m.name = 'ArdenFountainWater'; m.position.set(d.x, d.y, d.z); m.renderOrder = 4;
-    group.add(m); out.mats.push(mat);
+    group.add(m); out.mats.push(mat); out.meshes.push(m);
   }
   const origins = [], vels = [], phases = [], lifes = [], sizes = [];
   const J = fount.jet;
@@ -2655,16 +2667,25 @@ export function createArdenOuterCity(opts = {}) {
     [PLAZA.center[0] + PLAZA.widthM / 2, PLAZA.center[1], 0.42, PLAZA.depthM + 0.5]
   ]) B.add('base', boxG(pw, 0.16, pd), px, G + 0.08, pz);
 
-  // 광장 — 분수(2단계: GLSL 잔물결 + 물줄기 파티클) · 노점 4 · 우물
-  addFountain(B, PLAZA.fountain.pos[0], PLAZA.fountain.pos[1], fount);
+  // 광장 — 분수 · 노점 4 · 우물 — 3단계: @MUSE Batch 27 SF3D .glb 로 교체(⑤). 아래 절차 PBR 은 미로드 시 폴백 배치
+  const FB_FOUNT = new Batch(mats, 'ArdenFountainFallback');
+  addFountain(FB_FOUNT, PLAZA.fountain.pos[0], PLAZA.fountain.pos[1], null);
   circles.push({ x: PLAZA.fountain.pos[0], z: PLAZA.fountain.pos[1], r: 2.95 });
+  const FB_STALL = { cloth: new Batch(mats, 'ArdenStallClothFallback'), armorer: new Batch(mats, 'ArdenStallArmorerFallback') };
   for (const s of PLAZA.stallSlots) {
     const armorer = /armorer/.test(s.propRef);
-    addStall(B, { x: s.pos[0], z: s.pos[1], rot: s.rotationRad, cloth: armorer ? 'clothStripeBlue' : 'clothStripeRed', kind: armorer ? 'armorer' : 'produce', glowList: glowSpots, seed: s.pos[0] * 3.1 + s.pos[1] });
+    // 3단계: 노점 등롱 글로우 스프라이트 제거 — GLB 노점 앞에 뜨는 밝은 스프라이트가 어색해 글로우는 신규 주철 가로등 4기로 이동
+    addStall(FB_STALL[armorer ? 'armorer' : 'cloth'], { x: s.pos[0], z: s.pos[1], rot: s.rotationRad, cloth: armorer ? 'clothStripeBlue' : 'clothStripeRed', kind: armorer ? 'armorer' : 'produce', glowList: null, seed: s.pos[0] * 3.1 + s.pos[1] });
     boxColliders.push({ x1: s.pos[0] - 1.95, x2: s.pos[0] + 1.95, z1: s.pos[1] - 1.35, z2: s.pos[1] + 1.35 });
   }
-  addWell(B, PLAZA.wellPos[0], PLAZA.wellPos[1]);
+  const FB_WELL = new Batch(mats, 'ArdenWellFallback');
+  addWell(FB_WELL, PLAZA.wellPos[0], PLAZA.wellPos[1]);
   circles.push({ x: PLAZA.wellPos[0], z: PLAZA.wellPos[1], r: 1.55 });
+  // 3단계 신규 주철 가로등 4기 (광장 4모서리) — 글로우·빛풀 추가
+  for (const [gx, gz] of [[-10.3, 4.6], [10.3, 4.6], [-10.3, 11.5], [10.3, 11.5]]) {
+    glowSpots.push([gx, G + 2.4, gz, 2.0, 1.0, 0.70, 0.34]);
+    poolSpots.push([gx, G + 0.105, gz, 2.2]);
+  }
 
   // 가로등 — 대가로 · 광장 · 츠빙거 · 바비칸 앞
   const lanterns = [
@@ -2691,27 +2712,67 @@ export function createArdenOuterCity(opts = {}) {
   // 성문 통행구 주변 충돌 (문루 좌우 벽체 + 바비칸) — 성벽 고리는 blocked() 가 담당
   const cityGroup = B.finalize(); group.add(cityGroup);
 
+  /* 3단계 절차 폴백 그룹 — GLB 로드 성공 시 scene 에서 제거, 실패/미로드 시 그대로 표시 */
+  const fallbackGroups = Object.assign({
+    fountain: FB_FOUNT.finalize(), stallCloth: FB_STALL.cloth.finalize(), stallArmorer: FB_STALL.armorer.finalize(), well: FB_WELL.finalize()
+  }, out.fallback || {});
+  for (const k of Object.keys(fallbackGroups)) group.add(fallbackGroups[k]);
+
   /* ④ 나무(InstancedMesh) · 풍차 날개 · 연기 · 글로우 · 빛풀 · 분수 FX · 밀 이삭 */
   buildTrees(group, out, boxColliders, circles);
   const windmillSpinners = buildWindmills(group, out, mats);
   const smoke = buildSmoke(group, smokeList);
   const glows = buildGlows(group, glowSpots);
   const pools = buildLightPools(group, poolSpots);
-  const fountFX = buildFountainFX(group, fount);
+  // 분수 FX — 절차 분수 폴백 전용 좌표(2단계 값). GLB 분수 로드 시에는 아래 async 블록에서 GLB 대야 비율로 재앵커 후 생성
+  let fountFX = { mats: [], meshes: [], pmat: null, dropTex: null, points: null };
   const wheatTufts = buildWheatTufts(group, out.wheatTufts);
 
-  /* ⑤ GLB NPC 4종 (Batch 24 · 512 다운스케일) — 바비칸 경비대장·석궁병 2·학자 */
+  /* ⑤ GLB — Batch 24 NPC 4종(512 다운스케일) + 3단계 @MUSE Batch 27·28 SF3D 소품 11종 */
   const B24 = './assets/models/batch24/';
+  const B27 = './assets/models/arden/';
+  const B28 = B27;   // Batch 28 .glb 도 같은 models/arden/ 폴더
   const glbDefs = {
     captain: { url: B24 + 'b24-arden-captain-sf3d.glb', tris: 20728, texCap: 512 },
     guard: { url: B24 + 'b24-arden-crossbow-guard-sf3d.glb', tris: 15100, texCap: 512 },
-    scholar: { url: B24 + 'b24-arden-scholar-sf3d.glb', tris: 15744, texCap: 512 }
+    scholar: { url: B24 + 'b24-arden-scholar-sf3d.glb', tris: 15744, texCap: 512 },
+    // ── 3단계 소품 (kind:'prop') — @MUSE 원화 → SF3D remesh(Triangle) → 감마 톤 복원 → 평면 평탄화 → bottom-center 정규화
+    //    norm: ['x'|'y'|'z'(모델 축), 목표 실척 m] · shadow:false 는 그림자 패스 절약(소형)
+    fountain: { url: B27 + 'b27-arden-town-fountain.glb', tris: 7478, texCap: 512, kind: 'prop', norm: ['y', 4.9], shadow: true, lift: 1.4, fill: 0.20 },
+    stallCloth: { url: B27 + 'b27-arden-market-stall-cloth.glb', tris: 6464, texCap: 512, kind: 'prop', norm: ['y', 2.75], shadow: true, lift: 1.9, fill: 0.42 },
+    stallArmorer: { url: B27 + 'b27-arden-market-stall-armorer.glb', tris: 7124, texCap: 512, kind: 'prop', norm: ['y', 2.75], shadow: true, lift: 2.3, fill: 0.42 },
+    well: { url: B27 + 'b27-arden-stone-well-roof.glb', tris: 5380, texCap: 512, kind: 'prop', norm: ['y', 3.55], shadow: true, lift: 1.9, fill: 0.32 },
+    lamp: { url: B27 + 'b27-arden-iron-streetlamp.glb', tris: 1470, texCap: 256, kind: 'prop', norm: ['y', 3.2], shadow: false, lift: 1.4, fill: 0.22 },
+    sign: { url: B27 + 'b27-arden-hanging-guild-sign.glb', tris: 2716, texCap: 256, kind: 'prop', norm: ['y', 1.9], shadow: false, lift: 1.5, fill: 0.26 },
+    barrel: { url: B27 + 'b27-arden-barrel-crate-cluster.glb', tris: 4482, texCap: 256, kind: 'prop', norm: ['x', 1.5], shadow: true, lift: 1.3, fill: 0.10 },
+    handcart: { url: B27 + 'b27-arden-wooden-handcart.glb', tris: 3938, texCap: 512, kind: 'prop', norm: ['x', 2.0], shadow: true, lift: 1.8, fill: 0.34 },
+    crane: { url: B27 + 'b27-arden-wooden-jetty-crane.glb', tris: 3980, texCap: 512, kind: 'prop', norm: ['y', 7.0], shadow: true, lift: 1.8, fill: 0.34 },
+    rowboat: { url: B28 + 'b28-arden-dock-rowboat.glb', tris: 5044, texCap: 512, kind: 'prop', norm: ['x', 3.2], shadow: true, lift: 1.7, fill: 0.28 },
+    grain: { url: B28 + 'b28-arden-grain-sack-pile.glb', tris: 3954, texCap: 256, kind: 'prop', norm: ['x', 1.55], shadow: true, lift: 1.1, fill: 0.10 }
   };
   const instances = [
     { key: 'captain', x: 3.3, z: 86.6, face: 0.1, name: 'BarbicanCaptain', collide: 0.45 },
     { key: 'guard', x: -3.1, z: 86.2, face: -0.1, name: 'BarbicanGuardL', collide: 0.42 },
     { key: 'guard', x: 3.3, z: 51.6, face: 0.15, name: 'InnerGateGuard', collide: 0.42 },
     { key: 'scholar', x: -7.4, z: 13.0, face: 2.1, name: 'ArdenScholar', collide: 0.42 }
+  ];
+  // 3단계 소품 인스턴스 — face = 정면(−Z 모델)이 향할 방위각 atan2(dx, dz) (0=+Z 남, π/2=+X 동)
+  //   y 미지정 → 도시 대지 높이 G. 폴백 교체 대상: fountain·stallCloth·stallArmorer·well·crane·handcart
+  const JX = D.faubourg.jettyCrane.pos[0], JZ = D.faubourg.jettyCrane.pos[1];
+  const propInstances = [
+    { key: 'fountain', x: PLAZA.fountain.pos[0], z: PLAZA.fountain.pos[1], face: 0, name: 'GlbFountain' },
+    ...PLAZA.stallSlots.map((s) => ({ key: /armorer/.test(s.propRef) ? 'stallArmorer' : 'stallCloth', x: s.pos[0], z: s.pos[1], face: s.rotationRad, name: 'GlbStall_' + s.id })),
+    { key: 'well', x: PLAZA.wellPos[0], z: PLAZA.wellPos[1], face: 2.214, name: 'GlbWell' },
+    { key: 'lamp', x: -10.3, z: 4.6, face: 0, name: 'GlbLampSW', collide: 0.42 },
+    { key: 'lamp', x: 10.3, z: 4.6, face: 0, name: 'GlbLampSE', collide: 0.42 },
+    { key: 'lamp', x: -10.3, z: 11.5, face: 0, name: 'GlbLampNW', collide: 0.42 },
+    { key: 'lamp', x: 10.3, z: 11.5, face: 0, name: 'GlbLampNE', collide: 0.42 },
+    { key: 'sign', x: 12.16, y: G + 2.0, z: 3.4, face: Math.PI, name: 'GlbGuildSign' },
+    { key: 'barrel', x: 9.9, z: 8.6, face: -Math.PI / 2 + 0.25, name: 'GlbBarrelE', collide: 0.75 },
+    { key: 'handcart', x: -5.12, z: 44.91, face: 0.55, name: 'GlbHandcart' },
+    { key: 'crane', x: JX - 0.2, y: 0.94, z: JZ, face: 0, name: 'GlbCrane' },
+    { key: 'rowboat', x: 114.3, y: WATER_Y - 0.30, z: -4.6, face: Math.PI - 0.12, name: 'GlbRowboat' },
+    { key: 'grain', x: 110.7, y: 0.97, z: -0.5, face: 1.05, name: 'GlbGrainPile' }
   ];
   const GLB_TEX_SLOTS = ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'];
   const loaded = {}; let glbTris = 0; const glbTexStat = { source: 0, downscaled: 0, srcMB: 0, capMB: 0 };
@@ -2739,6 +2800,13 @@ export function createArdenOuterCity(opts = {}) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
             if (!m) continue; m.side = THREE.FrontSide;
+            if (def.lift) {
+              // 3단계 소품: SF3D 메탈릭/러프니스 추정치(돌·천에 금속 0.2~0.3)를 완화 — 환경맵 없는 씬에서 금속도가 높으면 어둡게 죽는다
+              m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
+              m.metalness = 0.04; m.roughness = Math.max(0.66, m.roughness || 0.8);
+              // 그늘진 광장(대성당 그림자)에서도 형태가 읽히게 알베도 기반 은은한 자기발광(가짜 바운스광)
+              if (def.fill && m.map) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = def.fill; }
+            }
             for (const slot of GLB_TEX_SLOTS) {
               const t = m[slot]; if (!t || seen.has(t.uuid)) continue; seen.add(t.uuid);
               const img = t.image, w = (img && img.width) || 0, h = (img && img.height) || 0;
@@ -2756,17 +2824,24 @@ export function createArdenOuterCity(opts = {}) {
       }, undefined, () => { loaded[key] = null; resolve(key); });
     });
   }
+  const propLoaded = {}; let glbPropCount = 0; let glbPropTris = 0;
   function instantiate(def, idx) {
     const src = loaded[def.key]; if (!src) return null;
+    const gd = glbDefs[def.key];
     const wrap = new THREE.Group(); wrap.name = def.name || ('GLB_' + def.key + '_' + idx);
     const inst = src.scene.clone(true);
-    const s = 1.86 / src.size.y;
+    // NPC = 실척 1.86m(세로) · 3단계 소품 = glbDefs.norm 축/실척 m 로 스케일 정규화
+    let s;
+    if (gd.kind === 'prop') s = gd.norm[1] / Math.max(1e-6, src.size.getComponent({ x: 0, y: 1, z: 2 }[gd.norm[0]]));
+    else s = 1.86 / src.size.y;
     inst.scale.setScalar(s);
     inst.position.set(-(src.min.x + src.max.x) / 2 * s, -src.min.y * s, -(src.min.z + src.max.z) / 2 * s);
+    if (gd.shadow === false) inst.traverse((o) => { if (o.isMesh) o.castShadow = false; });
     wrap.add(inst);
-    wrap.position.set(def.x, G, def.z);
+    wrap.position.set(def.x, def.y !== undefined ? def.y : G, def.z);
     wrap.rotation.y = (def.face ?? 0) + Math.PI;
-    group.add(wrap); glbTris += glbDefs[def.key].tris;
+    group.add(wrap); glbTris += gd.tris;
+    if (gd.kind === 'prop') { glbPropCount += 1; glbPropTris += gd.tris; propLoaded[def.key] = (propLoaded[def.key] || 0) + 1; }
     if (def.collide) circles.push({ x: def.x, z: def.z, r: def.collide });
     return wrap;
   }
@@ -2851,6 +2926,25 @@ export function createArdenOuterCity(opts = {}) {
     const keys = Object.keys(glbDefs); let done = 0;
     await Promise.all(keys.map((k) => loadGLB(k).then(() => { done += 1; if (opts.onProgress) opts.onProgress(done / keys.length); })));
     instances.forEach((def, i) => instantiate(def, i));
+    // 3단계 GLB 소품 실배치 + 로드 성공 키의 절차 폴백 그룹 제거(미로드 키는 그대로 폴백 유지)
+    propInstances.forEach((def, i) => instantiate(def, i));
+    for (const key of Object.keys(fallbackGroups)) {
+      if (loaded[key]) { const g = fallbackGroups[key]; if (g && g.parent) g.parent.remove(g); fallbackGroups[key] = null; }
+    }
+    // 분수 FX 재앵커 — GLB 분수는 실측 대야 비율(모델 H 0.871 대역), 절차 폴백 분수는 2단계 좌표
+    {
+      const fx = PLAZA.fountain.pos[0], fz = PLAZA.fountain.pos[1];
+      if (loaded.fountain) {
+        const Hf = glbDefs.fountain.norm[1], sc = Hf / loaded.fountain.size.y;
+        const rL = 0.37 * sc, rU = 0.20 * sc;
+        fount.discs = [{ x: fx, y: G + 0.375 * Hf, z: fz, r: rL }, { x: fx, y: G + 0.64 * Hf, z: fz, r: rU }];
+        fount.jet = { x: fx, y: G + 0.93 * Hf, z: fz, yUpper: G + 0.64 * Hf, yLower: G + 0.375 * Hf, rUpper: rU + 0.12 };
+      } else {
+        fount.discs = [{ x: fx, y: G + 0.95, z: fz, r: 2.3 }, { x: fx, y: G + 3.04, z: fz, r: 0.99 }];
+        fount.jet = { x: fx, y: G + 4.28, z: fz, yUpper: G + 3.05, yLower: G + 0.96, rUpper: 1.0 };
+      }
+    }
+    fountFX = buildFountainFX(group, fount);
     readyResolve(world);
   })();
 
@@ -2900,6 +2994,12 @@ export function createArdenOuterCity(opts = {}) {
       urbanismModule: URBANISM_MODULE_ID, urbanismVersion: URBANISM_MODULE_VERSION,
       tris: countTris(group), cityTris: cityGroup.userData.tris, cityParts: cityGroup.userData.parts,
       houses: out.houses.length, burgageLots: D.burgageLots.length, glbs: instances.length, glbTris,
+      glbProps: glbPropCount, glbPropTris, glbPropKeys: Object.keys(propLoaded).length,
+      stage3: {
+        glbProps: glbPropCount, glbPropKeys: Object.keys(propLoaded).length, loadedKeys: Object.keys(propLoaded),
+        glbPropTris, fallbackRemaining: Object.keys(fallbackGroups).filter((k) => fallbackGroups[k]),
+        fountainFxAnchor: loaded.fountain ? 'glb' : 'procedural'
+      },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
