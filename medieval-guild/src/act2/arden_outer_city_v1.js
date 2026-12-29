@@ -72,6 +72,13 @@
      ④ [E] 1차 안내 대사 → 프롬프트 「대성당으로 들어가기 · 이동」 → 2차 [E] → fetch('act2_cathedral.html', HEAD) 200 확인 후 act2_cathedral.html 실제 이동
         · 기존 POI 'cathedral'(아덴 대성당)은 정문 앞 광장 안내(-7.0, 6.0 · r 2.6)로 유지해 두 POI 가 겹치지 않게 접근 동선을 나눈다 · 성능: 새 머티리얼 0 · 드로우콜 +0 · 삼각형 +1,894(292,274 → 294,168)
 
+   3.5.0단계 (@MUSE Batch 30) — 수목·정원·조경 교체 (원화 10종 → SF3D → 감량·재베이크·톤 복원 .glb · 3.4.1 → 3.5.0)
+     ① 3.4.1 까지의 절차 저폴리 나무(icosahedron 20t 잎 · cone 12t 침엽 · 원기둥 줄기 · ico 덤불) 인스턴스 462기+30기 전면 철거(0기)
+     ② SF3D .glb 10종(assets/models/batch30/): royal-oak · cypress · pine · courtyard-shrub · flower-planter · garden-bench ·
+        trimmed-hedge · stone-arch-trellis · angel-statue · wooden-fence-gate — 종류당 InstancedMesh 1콜 · bottom-center 정규화(바닥 밀착 0.000m)
+     ③ 실배치: 수목 30기(외곽 숲·바비칸 진입로·츠빙거 회랑·성안 중정·광장 북 모서리) + 정원 소품 12기(중앙 광장·대성당 앞·성채 둔턱 앞 빈 공간) + 목책 문 2기(밀밭 입구)
+     ④ 텍스처 256~512 캡 · 감마 톤 복원(원화 면적 채도·휘도 일치) · 충돌/NPC/문 겹침 0(stats.stage4.batch30.decor/tree.minGapM)
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -92,7 +99,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.4.1';
+export const MODULE_VERSION = '3.5.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -2714,101 +2721,67 @@ function dressBurgageStreets(B, circles, glowSpots, out, poolSpots) {
 }
 
 function buildTrees(group, out, boxColliders, circles) {
-  const rng = createSeededRng(20261229);
-  const broad = [], conif = [];
-  const nodeById = new Map(D.streetGraph.nodes.map((n) => [n.id, n]));
-  const segs = D.streetGraph.edges.map((e) => {
-    const A = nodeById.get(e.from).pos, Bn = nodeById.get(e.to).pos;
-    return [A[0], A[1], Bn[0], Bn[1]];
-  });
-  const nearRoad = (x, z) => { for (const s of segs) if (segDist(x, z, s) < 4.6) return true; return false; };
-  const nearThing = (x, z) => {
-    for (const c of circles) if (Math.hypot(x - c.x, z - c.z) < c.r + 3.2) return true;
-    for (const b of boxColliders) if (x > b.x1 - 3 && x < b.x2 + 3 && z > b.z1 - 3 && z < b.z2 + 3) return true;
-    for (const w of out.wheatFields) if (Math.abs(x - w.x) < w.w / 2 + 2.5 && Math.abs(z - w.z) < w.d / 2 + 2.5) return true;
-    return false;
+  /* 3.5.0 (@MUSE Batch 30) — 절차 저폴리 나무(icosahedron·cone·원기둥)·덤불(ico) 인스턴스 전면 철거(0기).
+     SF3D .glb 10종을 종류당 InstancedMesh 1콜로 실배치한다 (실체 메시는 비동기 GLB 로드 뒤 buildBatch30).
+     배치표 [x, z, sc, rotDeg, yOff] — y = terrainHeight(x,z) + yOff (도시 G · 숲 landHeight), bottom-center 정규화 → 바닥 밀착 0.000m */
+  const forestSpots = {
+    oak: [
+      [42.3, -46.1, 0.80], [-30.8, -54.5, 0.85],            // 츠빙거 회랑(북동·북서)
+      [19.7, 21.4, 0.62], [-21.3, 21.4, 0.60],              // 중정 SE·SW
+      [-20.6, 105.8, 1.05], [24.1, 110.2, 1.00],            // 외곽 숲 · 바비칸 남측 진입로 좌우
+      [-95.2, -67.2, 1.05], [55.4, 114.4, 0.95]            // 외곽 숲 북서 · 남동
+    ],
+    pine: [
+      [-56.9, -26.0, 0.72],                                 // 츠빙거 회랑(서)
+      [-124.5, 79.2, 1.12], [-104.5, 78.8, 0.95],           // 풍차 언덕 서측 숲
+      [11.8, 120.1, 1.00], [24.3, 89.9, 0.92], [-24.7, 105.6, 0.96],   // 바비칸 진입로·남동 숲
+      [85.2, 77.0, 1.15],                                   // 동남 숲
+      [26.5, -116.0, 1.05], [-62.4, -102.7, 0.95], [-134.5, -52.6, 1.05], [51.1, -110.2, 1.00]   // 외곽 숲 북·북서
+    ],
+    cypress: [
+      [30.8, 54.5, 0.80], [56.9, 26.0, 0.78], [-42.3, 46.1, 0.80],     // 츠빙거 회랑 남·동·서 (회랑 가로수)
+      [-12.6, -1.4, 0.55], [12.6, -1.4, 0.55],              // 광장 북 모서리 (성채 가도 입구 쌍)
+      [-25.8, -13.1, 0.50], [24.2, -13.1, 0.50]             // 중정 NW·NE
+    ],
+    shrub: [
+      [37.2, 29.1, 0.62], [21.7, -41.7, 0.58], [-18.0, -43.4, 0.54], [-37.0, -28.9, 0.56], [-36.6, 29.6, 0.60],   // 성안 환상 녹지 (3.4.1 덤불 자리)
+      [22.4, 18.9, 0.50], [-18.6, 18.9, 0.46]               // 중정 SE·SW
+    ]
   };
-  const isFree = (x, z) => {
-    const r = Math.hypot(x, z);
-    if (r < MOAT_OUT + 5 || r > 190) return false;
-    if (waterDepth(x, z) > 0.01) return false;
-    if (nearRoad(x, z) || nearThing(x, z)) return false;
-    if (x < -66 && z > -44 && z < 78) return false;   // 서쪽 밀밭·풍차 들판
-    if (x > 78 && Math.abs(z) < 62) return false;      // 동쪽 부두 평지
-    return true;
-  };
-  // 숲 군락 14곳 — 중심 주변에 몰아 심고, 나머지는 산발적으로
-  for (let c = 0; c < 60 && broad.length + conif.length < 360; c++) {
-    const cx = (rng() * 2 - 1) * 176, cz = (rng() * 2 - 1) * 176;
-    if (!isFree(cx, cz)) continue;
-    const rad = 14 + rng() * 22, n = 5 + Math.floor(rng() * 7);
-    for (let i = 0; i < n && broad.length + conif.length < 380; i++) {
-      const a = rng() * 6.28, d = Math.sqrt(rng()) * rad;
-      const x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d;
-      if (!isFree(x, z)) continue;
-      const sc = 1.15 + rng() * 0.95;
-      if (rng() < 0.72) broad.push([x, z, sc]); else conif.push([x, z, sc]);
-    }
-  }
-  for (let i = 0; i < 2600 && (broad.length < 300 || conif.length < 150); i++) {
-    const x = (rng() * 2 - 1) * 186, z = (rng() * 2 - 1) * 186;
-    if (!isFree(x, z)) continue;
-    const sc = 1.1 + rng() * 0.9;
-    if (rng() < 0.7) { if (broad.length < 300) broad.push([x, z, sc]); }
-    else if (conif.length < 150) conif.push([x, z, sc]);
-  }
-  // 츠빙거 완충 회랑 가로수 (성벽 사이 잔디 회랑 — 8그루)
-  for (let i = 0; i < 10; i++) {
-    const ang = (i + 0.5) * (Math.PI * 2 / 10) + 0.2;
-    if (Math.abs(Math.sin(ang)) > 0.93 || Math.abs(Math.cos(ang)) > 0.93) continue; // 성문 통로 비움
-    broad.push([Math.sin(ang) * 62.6, Math.cos(ang) * 62.6, 0.72 + (i % 3) * 0.07]);
-  }
-  // 도시 내부 나무 — 중정 4 + 광장 북서 1
-  let k = 0;
-  for (const sp of out.courtyardTrees) broad.push([sp[0], sp[1], 0.74 + (k++ % 2) * 0.08]);
-  broad.push([-12.6, -1.4, 0.7]); broad.push([12.6, -1.4, 0.7]);
+  // 부르가주 가로 화분 6개(3.4.1 나무 화분) 중 2곳 — 상자 윗면(G+0.46)에 소형 관목
+  const potShrubs = [];
+  for (const bi of [0, 2]) { const b = (out.bushes || [])[bi]; if (b) potShrubs.push([b[0], b[2], 0.34, null, 0.46]); }
+  forestSpots.shrub = forestSpots.shrub.concat(potShrubs);
 
-  // 2단계: 관목 덤불(환상 도로 물길가 · 중정 · 화분) — 같은 잎 재질 InstancedMesh 1콜
-  const bushList = [];
-  for (const b of (out.bushes || [])) bushList.push(b);
-  // 3.4.0: 안쪽 덤불 2그루(26°·37°)는 inner_se 성벽 계단 자리와 겹쳐 152.5°·202.5° 빈 자리로 이동(나머지 14그루·개수 유지)
-  for (const [deg, rr, sc] of [[152.5, 47.0, 0.6], [202.5, 47.0, 0.5], [52, 47.2, 0.64], [63, 47.0, 0.52], [118, 47.1, 0.58], [133, 46.9, 0.5], [145, 47.2, 0.62], [160, 47.0, 0.54], [197, 47.1, 0.58], [207, 47.0, 0.5], [222, 47.2, 0.64], [232, 46.9, 0.52], [309, 47.1, 0.58], [320, 47.0, 0.52], [333, 47.2, 0.62], [342, 46.9, 0.54]]) {
-    const a = deg * Math.PI / 180; bushList.push([Math.cos(a) * rr, G + 0.05, Math.sin(a) * rr, sc]);
-  }
-  for (const c of D.innerCourtyards) bushList.push([c.pos[0] + 1.9, G + 0.05, c.pos[1] - 1.6, 0.5], [c.pos[0] - 1.8, G + 0.05, c.pos[1] - 1.7, 0.44]);
-
-  const trunkGeo = new THREE.CylinderGeometry(0.17, 0.26, 2.0, 5, 1); trunkGeo.translate(0, 1.0, 0);
-  const icoGeo = new THREE.IcosahedronGeometry(1.55, 0);
-  const coneGeo = new THREE.ConeGeometry(1.4, 4.2, 6, 1); coneGeo.translate(0, 2.1, 0);
-  const trunkMat = new THREE.MeshStandardMaterial({ name: 'arden_trunk', color: 0x5b4331, roughness: 1.0 });
-  const broadMat = new THREE.MeshStandardMaterial({ name: 'arden_leaf', color: 0x4f7c36, roughness: 0.95, flatShading: true });
-  const conifMat = new THREE.MeshStandardMaterial({ name: 'arden_leaf_dark', color: 0x2f5837, roughness: 0.95, flatShading: true });
-  const total = broad.length + conif.length;
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, total);
-  const leavesB = new THREE.InstancedMesh(icoGeo, broadMat, broad.length);
-  const leavesC = new THREE.InstancedMesh(coneGeo, conifMat, conif.length);
-  trunks.name = 'ArdenTreesTrunks'; leavesB.name = 'ArdenTreesBroad'; leavesC.name = 'ArdenTreesConifer';
-  const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3();
-  let ti = 0;
-  const place = (x, z, sc, isConif, idx) => {
-    const y = terrainHeight(x, z);
-    Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (x * 0.7 + z * 1.3) % 6.28);
-    M.compose(Pv.set(x, y, z), Q, Sv.set(sc, sc, sc)); trunks.setMatrixAt(ti++, M);
-    if (isConif) { M.compose(Pv.set(x, y + 1.4 * sc, z), Q, Sv.set(sc, sc, sc)); leavesC.setMatrixAt(idx, M); }
-    else { M.compose(Pv.set(x, y + 1.7 * sc + 1.15 * sc, z), Q, Sv.set(sc * 1.05, sc * 0.95, sc * 1.05)); leavesB.setMatrixAt(idx, M); }
+  // 정원·조경 소품 — 중앙 광장 · 대성당 앞 · 성채 둔턱 앞 빈 공간에 절제 배치 (충돌·NPC·문 겹침 0) · 목책 문은 밀밭 동쪽 입구 2곳
+  const decorSpots = {
+    planter: [
+      [5.2, -9.9, 1.00, 180],                               // 성채 둔턱 앞 우측
+      [-5.8, 16.9, 0.95, 0], [5.8, 16.9, 0.95, 0],          // 중앙 광장 남변 (대가로 진입로 좌우)
+      [8.8, 16.4, 0.90, 46.5]                               // 광장 남동 모서리
+    ],
+    bench: [
+      [4.9, 8.1, 0.95, 88.8],                               // 분수 동측 — 분수 바라봄
+      [-4.9, 8.1, 0.95, 271.2],                             // 분수 서측 — 대성당 앞 · 분수 바라봄
+      [9.9, 13.7, 1.00, 60.1]                               // 광장 동남 (길드홀 남측 모서리)
+    ],
+    hedge: [
+      [-6.4, -1.2, 1.00, 180], [6.4, -1.2, 1.00, 180]       // 광장 북변 — 성채 가도 입구 좌우
+    ],
+    trellis: [
+      [-5.2, -9.9, 1.00, 180]                               // 성채 둔턱 앞 좌측 — 장미 아치
+    ],
+    statue: [
+      [-4.7, 9.7, 1.00, 290]                                // 대성당 앞 광장 — 천사 석상
+    ],
+    fence: [
+      [-90.6, 22.0, 1.00, 90], [-100.6, 0.0, 1.00, 90]      // 밀밭 1·2 동쪽 입구 목책 문
+    ]
   };
-  broad.forEach((t, i) => place(t[0], t[1], t[2], false, i));
-  conif.forEach((t, i) => place(t[0], t[1], t[2], true, i));
-  for (const m of [trunks, leavesB, leavesC]) { m.castShadow = true; m.receiveShadow = false; m.instanceMatrix.needsUpdate = true; m.frustumCulled = false; group.add(m); }
-  const bushesMesh = new THREE.InstancedMesh(icoGeo, broadMat, bushList.length);
-  bushesMesh.name = 'ArdenBushes';
-  bushList.forEach((b, i) => {
-    Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), i * 1.7);
-    M.compose(Pv.set(b[0], b[1] + 0.7 * b[3], b[2]), Q, Sv.set(b[3] * 1.15, b[3] * 0.82, b[3] * 1.15));
-    bushesMesh.setMatrixAt(i, M);
-  });
-  bushesMesh.castShadow = true; bushesMesh.receiveShadow = false; bushesMesh.instanceMatrix.needsUpdate = true; bushesMesh.frustumCulled = false; group.add(bushesMesh);
-  out.trees = { broad: broad.length, conif: conif.length, total, bushes: bushList.length };
+  out.b30Spots = Object.assign({}, forestSpots, decorSpots);
+  out.b30Decor = decorSpots;
+  const nO = forestSpots.oak.length, nP = forestSpots.pine.length, nC = forestSpots.cypress.length, nS = forestSpots.shrub.length;
+  out.trees = { broad: nO, conif: nP, cypress: nC, total: nO + nP + nC, bushes: nS, angularLegacy: 0 };
 }
 
 function buildWindmills(group, out, mats) {
@@ -3507,6 +3480,114 @@ export function createArdenOuterCity(opts = {}) {
     return wrap;
   }
 
+  /* ⑤-b. 3.5.0 @MUSE Batch 30 — 수목·정원·조경 SF3D .glb 10종 (종류당 InstancedMesh 1콜)
+     원화 10종 → SF3D full → quadric 감량 → xatlas 재전개 → 원본 텍스처 재베이크 → 감마 톤 복원 → bottom-center 정규화 */
+  const B30 = './assets/models/batch30/';
+  const b30Defs = {
+    oak:     { url: B30 + 'b30-arden-royal-oak-tree.glb',     tris: 850,  texCap: 512, height: 7.6,  radius: 0.45, lift: 1.22, fill: 0.16, shadow: true },
+    pine:    { url: B30 + 'b30-arden-pine-tree.glb',          tris: 600,  texCap: 384, height: 10.0, radius: 0.45, lift: 1.22, fill: 0.16, shadow: true },
+    cypress: { url: B30 + 'b30-arden-cypress-tree.glb',       tris: 400,  texCap: 256, height: 11.0, radius: 0.35, lift: 1.18, fill: 0.14, shadow: true },
+    shrub:   { url: B30 + 'b30-arden-courtyard-shrub.glb',    tris: 340,  texCap: 256, height: 1.60, radius: 1.10, lift: 1.18, fill: 0.14, shadow: false },
+    planter: { url: B30 + 'b30-arden-flower-planter.glb',     tris: 450,  texCap: 384, height: 0.95, radius: 0.57, lift: 1.14, fill: 0.16, shadow: true },
+    bench:   { url: B30 + 'b30-arden-garden-bench.glb',       tris: 1100, texCap: 256, height: 1.05, radius: 0.62, lift: 1.14, fill: 0.16, shadow: true },
+    hedge:   { url: B30 + 'b30-arden-trimmed-hedge.glb',      tris: 780,  texCap: 256, height: 0.85, radius: 0.69, lift: 0.95, fill: 0.08, shadow: true },
+    trellis: { url: B30 + 'b30-arden-stone-arch-trellis.glb', tris: 1100, texCap: 256, height: 3.20, radius: 1.08, lift: 1.14, fill: 0.16, shadow: true },
+    statue:  { url: B30 + 'b30-arden-angel-statue.glb',       tris: 1250, texCap: 256, height: 3.20, radius: 0.65, lift: 1.14, fill: 0.16, shadow: true },
+    fence:   { url: B30 + 'b30-arden-wooden-fence-gate.glb',  tris: 400,  texCap: 256, height: 1.25, radius: 0.95, lift: 1.18, fill: 0.14, shadow: true }
+  };
+  const b30Loaded = {};
+  const b30 = { loaded: [], failed: [], types: {}, tris: 0, instances: 0, bottomGapMaxM: 0, norm: {}, decorMinGapM: 99, decorWorst: null, treeMinGapM: 99, treeWorst: null, legacyAngular: 0 };
+  function loadB30(key) {
+    return new Promise((resolve) => {
+      const def = b30Defs[key];
+      new GLTFLoader(opts.manager).load(def.url, (gltf) => {
+        const src = gltf.scene; src.updateMatrixWorld(true);
+        let mesh = null; src.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+        if (!mesh) { b30Loaded[key] = null; b30.failed.push(key); resolve(key); return; }
+        const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
+        const m = mesh.material.clone(); m.side = THREE.FrontSide;
+        m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
+        m.metalness = 0.04; m.roughness = Math.max(0.72, m.roughness || 0.85);
+        const cap = def.texCap || 256;
+        for (const slot of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+          const t = m[slot]; if (!t) continue;
+          const img = t.image, w = (img && img.width) || 0, h = (img && img.height) || 0;
+          if (w && h) {
+            glbTexStat.source += 1; glbTexStat.srcMB += w * h * 4 * 1.334 / 1048576;
+            if (Math.max(w, h) > cap) { m[slot] = downscaleTex(t, cap); t.dispose(); glbTexStat.downscaled += 1; glbTexStat.capMB += cap * cap * 4 * 1.334 / 1048576; }
+            else { t.anisotropy = 2; glbTexStat.capMB += w * h * 4 * 1.334 / 1048576; }
+          }
+        }
+        // emissiveMap 은 다운스케일이 끝난 map 을 재사용(같은 텍스처 uuid — VRAM 중복 0)
+        if (def.fill && m.map) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = def.fill; }
+        m.needsUpdate = true;
+        b30Loaded[key] = { geo, mat: m };
+        resolve(key);
+      }, undefined, () => { b30Loaded[key] = null; b30.failed.push(key); resolve(key); });
+    });
+  }
+  /* bottom-center 정규화 — 실척 높이(height m)로 스케일 + 바닥(minY)을 y=0 으로 내림 → 오프셋 반환 (인스턴스 y = 지표면 → 바닥 밀착 0.000m) */
+  function normalizeProp(geo, height) {
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox, sz = bb.getSize(new THREE.Vector3());
+    const s = height / Math.max(1e-6, sz.y);
+    geo.translate(-(bb.min.x + bb.max.x) / 2, -bb.min.y, -(bb.min.z + bb.max.z) / 2);
+    geo.scale(s, s, s);
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    return { scale: s, offset: [0, 0, 0], bottomY: +geo.boundingBox.min.y.toFixed(4), height: +height.toFixed(2), baseSize: [+(sz.x * s).toFixed(2), +height.toFixed(2), +(sz.z * s).toFixed(2)] };
+  }
+  function b30Gap(x, z, r = 0) {
+    let best = 1e9;
+    for (const c of circles) { const g = Math.hypot(x - c.x, z - c.z) - c.r - r; if (g < best) best = g; }
+    for (const b of boxColliders) {
+      const ex = Math.max(b.x1 - x, 0, x - b.x2), ez = Math.max(b.z1 - z, 0, z - b.z2);
+      const g = Math.hypot(ex, ez) - r; if (g < best) best = g;
+    }
+    for (const o of obbs) {
+      const dx = x - o.x, dz = z - o.z, tz = dx * o.ca + dz * o.sa, tx = dx * o.sa - dz * o.ca;
+      const ex = Math.max(Math.abs(tx) - o.hw, 0), ez = Math.max(-o.hd - tz, 0, tz - (o.hd + o.front));
+      const g = Math.hypot(ex, ez) - r; if (g < best) best = g;
+    }
+    for (const h of out.houses) {
+      if (!h.eave) continue;
+      const cr = Math.cos(h.ry), sr = Math.sin(h.ry), dx = x - h.x, dz = z - h.z;
+      const lx = dx * cr - dz * sr, lz = dx * sr + dz * cr, { hw, zi, zo } = h.eave;
+      const ex = Math.max(Math.abs(lx) - hw, 0), ez = Math.max(zi - lz, 0, lz - zo);
+      const g = Math.hypot(ex, ez) - r; if (g < best) best = g;
+    }
+    return best;
+  }
+  function buildBatch30() {
+    const spots = out.b30Spots || {};
+    const decorKeys = ['planter', 'bench', 'hedge', 'trellis', 'statue', 'fence'];
+    for (const key of Object.keys(b30Defs)) {
+      const ld = b30Loaded[key], def = b30Defs[key], list = spots[key] || [];
+      if (!ld || !list.length) continue;
+      const norm = normalizeProp(ld.geo, def.height);
+      b30.norm[key] = norm;
+      if (Math.abs(norm.bottomY) > b30.bottomGapMaxM) b30.bottomGapMaxM = Math.abs(norm.bottomY);
+      const inst = new THREE.InstancedMesh(ld.geo, ld.mat, list.length);
+      inst.name = 'B30_' + key; inst.castShadow = !!def.shadow; inst.receiveShadow = true; inst.frustumCulled = false;
+      const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      list.forEach((sp, i) => {
+        const x = sp[0], z = sp[1], sc = sp[2], rotDeg = sp[3], yOff = sp[4] || 0;
+        const y = terrainHeight(x, z) + yOff;
+        const ry = (rotDeg === null || rotDeg === undefined) ? ((x * 0.7 + z * 1.3 + i * 1.7) % 6.28) : (rotDeg * DEG);
+        Q.setFromAxisAngle(up, ry);
+        M.compose(Pv.set(x, y, z), Q, Sv.set(sc, sc, sc));
+        inst.setMatrixAt(i, M);
+        const gap = b30Gap(x, z, (key === 'shrub' && yOff > 0) ? 0.22 * sc : def.radius * sc);
+        const isDecor = decorKeys.indexOf(key) >= 0;
+        if (isDecor) { if (gap < b30.decorMinGapM) { b30.decorMinGapM = gap; b30.decorWorst = { key, i, x, z, gap: +gap.toFixed(2) }; } }
+        else if (!(key === 'shrub' && yOff > 0) && gap < b30.treeMinGapM) { b30.treeMinGapM = gap; b30.treeWorst = { key, i, x, z, gap: +gap.toFixed(2) }; }   // 상자 화분 관목은 집 벽 발치 — 별도
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      group.add(inst);
+      b30.types[key] = list.length; b30.instances += list.length; b30.tris += def.tris * list.length;
+      b30.loaded.push(key);
+    }
+  }
+
   /* ⑥ 충돌 판정 · 지면 */
   const CIT_RING = CIT.wallRadiusM, CIT_TH = CIT.wallThicknessM;
   const STAIR_STEP_MAX = 1.05;   // 3.4.0: 한 프레임에 넘을 수 있는 높이장 단차 상한(m) — 계단 램프(프레임당 ≤0.2m)는 통과, 벽면·계단 측면·낙하·둔턱 절벽은 차단
@@ -3621,6 +3702,9 @@ export function createArdenOuterCity(opts = {}) {
     instances.forEach((def, i) => instantiate(def, i));
     // 3단계 GLB 소품 실배치 + 로드 성공 키의 절차 폴백 그룹 제거(미로드 키는 그대로 폴백 유지)
     propInstances.forEach((def, i) => instantiate(def, i));
+    // 3.5.0 Batch 30 — 수목·정원·조경 GLB 10종 로드 → InstancedMesh 실배치 (3.4.1 절차 각진 나무·덤불은 이미 0기)
+    await Promise.all(Object.keys(b30Defs).map((k) => loadB30(k)));
+    buildBatch30();
     for (const key of Object.keys(fallbackGroups)) {
       if (loaded[key]) { const g = fallbackGroups[key]; if (g && g.parent) g.parent.remove(g); fallbackGroups[key] = null; }
     }
@@ -3816,6 +3900,18 @@ export function createArdenOuterCity(opts = {}) {
       },
       towers: D.outerWall.towers.length + D.innerWall.towers.length + CIT.watchtowers.length,
       moundHouse: computeMoundHouseClearance(),
+      stage4: {
+        batch30: {
+          versionTag: '3.5.0', glbLoaded: b30.loaded.length, glbKeys: b30.loaded, glbFailed: b30.failed,
+          instances: b30.instances, byType: b30.types, tris: b30.tris,
+          triPerType: Object.fromEntries(Object.keys(b30Defs).map((k) => [k, b30Defs[k].tris])),
+          heights: Object.fromEntries(Object.keys(b30.norm).map((k) => [k, b30.norm[k].baseSize])),
+          bottomGapM: +b30.bottomGapMaxM.toFixed(3), legacyAngularTrees: b30.legacyAngular,
+          decor: { count: ['planter', 'bench', 'hedge', 'trellis', 'statue', 'fence'].reduce((a, k) => a + (b30.types[k] || 0), 0), minGapM: +b30.decorMinGapM.toFixed(2), worst: b30.decorWorst },
+          tree: { count: ['oak', 'pine', 'cypress', 'shrub'].reduce((a, k) => a + (b30.types[k] || 0), 0), minGapM: +b30.treeMinGapM.toFixed(2), worst: b30.treeWorst },
+          treeSpots: out.trees, decorSpots: out.b30Decor ? Object.fromEntries(Object.keys(out.b30Decor).map((k) => [k, out.b30Decor[k].length])) : {}
+        }
+      },
       stage34: (() => {
         const stairs = out.wallStairs.map((st) => Object.assign({}, st, (() => { const c = stairClearance(st), b = stairWalkwayBay(st); return { minClearanceM: c.minClearance, worst: c.worst, samples: c.samples, walkway: b }; })()));
         return {
@@ -3856,6 +3952,7 @@ export function createArdenOuterCity(opts = {}) {
     for (const m of fountFX.mats) m.dispose(); if (fountFX.pmat) fountFX.pmat.dispose();
     if (wheatTufts) { wheatTufts.geometry.dispose(); wheatTufts.material.dispose(); }
     if (moundTufts) { moundTufts.geometry.dispose(); moundTufts.material.dispose(); }
+    for (const k of Object.keys(b30Loaded)) { const ld = b30Loaded[k]; if (ld) { ld.geo.dispose(); ld.mat.dispose(); } }
   }
 
   const world = {
