@@ -1958,7 +1958,30 @@
     var cin = cinemaCutsceneActive(); if (cin) return cin;
     var pop = receivePopupOpenId(); if (pop) return pop;
     if (cookOpen) return 'cook';
+    var ui = uiOverlayOpenReason(); if (ui) return ui;
     try { if (H && H.isBusy && H.isBusy()) return 'busy'; } catch (e) {}
+    return null;
+  }
+  /* #83 — 가방 v3 · 캐릭터 창 v3 · 상점 · 공유 창고 · 용병 고용소 · 스킬책/직업 창 · 성문 대화 같은 전체 화면 UI 위에 첫 만남 모달이 겹쳐 열리지 않게 */
+  function uiOverlayOpenReason() {
+    try {
+      var A = window.A1;
+      if (A) {
+        if (A.bagOpen) return 'bag';
+        if (A.charWinOpen) return 'charwin';
+        if (A.letterOpen) return 'letter';
+        if (A.orderState && A.orderState().open) return 'order';
+        if (A.skillBookState && A.skillBookState().open) return 'skillbook';
+        if (A.ardenGateState && A.ardenGateState().open) return 'gate';
+        if (A.chiefMeetState) { var cm = A.chiefMeetState(); if (cm && cm.phase && cm.phase !== 'idle' && cm.phase !== 'done') return 'chiefdlg'; }
+      }
+    } catch (e) {}
+    try { if (panelOpen) return 'dogpanel'; } catch (e2) {}
+    try { if (window.Act1JobChange && window.Act1JobChange.uiState && window.Act1JobChange.uiState().open) return 'jobchange'; } catch (e3) {}
+    try { if (window.Act1CharWindow && window.Act1CharWindow.state && window.Act1CharWindow.state().open) return 'charwin3d'; } catch (e7) {}
+    try { if (window.Act1InnRumors && window.Act1InnRumors.shopState && window.Act1InnRumors.shopState().open) return 'shop'; } catch (e4) {}
+    try { if (window.Act1SharedStash && window.Act1SharedStash.uiState && window.Act1SharedStash.uiState().open) return 'stash'; } catch (e5) {}
+    try { var cs = (window.Act1Companions && window.Act1Companions.state) ? window.Act1Companions.state() : null; if (cs && cs.hall && cs.hall.open) return 'hall'; } catch (e6) {}
     return null;
   }
 

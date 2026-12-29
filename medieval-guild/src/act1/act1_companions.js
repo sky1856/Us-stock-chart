@@ -1657,10 +1657,12 @@
     if (inited) return;
     var A = A1(); if (!A) return;
     inited = true;
-    /* ?mode=new → 새 여정: 동료 기록 초기화 */
+    /* ?mode=new → 새 여정: 동료 기록 초기화 — 단 기존 저장본을 "이어하기"로 복원한 부팅(restored/keptSave)은 유지 (#83 완주 패스 이음새: 재로드 후 합류 모달 재등장·합류 기록 소실 수정) */
     try {
       var md = (new URLSearchParams(location.search).get('mode') || '').toLowerCase();
-      if (md === 'new') clearSaved();
+      var bootRestored = false;
+      try { var ss = (A.saveState ? A.saveState() : null); bootRestored = !!(ss && (ss.restored === true || ss.keptSave === 'existing-save')); } catch (eS) {}
+      if (md === 'new' && !bootRestored) clearSaved();
     } catch (e) {}
     loadState();
     buildDom();

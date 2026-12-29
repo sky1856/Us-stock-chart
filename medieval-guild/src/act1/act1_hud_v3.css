@@ -1011,7 +1011,7 @@
   #a1Bag .gslot.sel .plate{box-shadow:0 0 0 1.5px #ffe3a0, 0 0 10px rgba(244,196,96,.75), 0 0 0 3px rgba(120,84,26,.42);}
   #a1Bag .gbag-folders{gap:3px;}
   #a1Bag .gfold{height:22px; padding:0 8px; font-size:9.5px; letter-spacing:.02em; border-radius:5px 5px 0 0;}
-  #a1Bag .gbag-gridwrap{padding:5px 5px 5px; border-radius:0 4px 4px 4px;}
+  #a1Bag .gbag-gridwrap{padding:3px 10px 3px; border-radius:0 4px 4px 4px;}   /* #83 — 5줄 끝이 스크롤 경계에 잘리지 않게 살짝 컴팩트(정사각 타일 비율 유지 · 1화면에 5줄 온전히) */
   #a1Bag .gbag-grid{gap:3px;}
   #a1Bag .gcell{border-radius:5px;}
   #a1Bag .gcell .gico{width:82%; height:82%;}
