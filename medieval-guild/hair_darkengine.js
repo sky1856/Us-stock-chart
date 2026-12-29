@@ -29,6 +29,7 @@
     //  v1.3.0: cap·capRough 는 hair·strandRough 와 같은 값으로 통일(두피 캡·속캡·가닥이 한 색·한 광택)
     platinum: { id: 'platinum', label: '달빛 백금', hair: 0xDCD3BF, cap: 0xDCD3BF, strandRough: 0.60, capRough: 0.60 },
     sapphire: { id: 'sapphire', label: '흑발 사파이어', hair: 0x1E2740, cap: 0x1E2740, strandRough: 0.58, capRough: 0.58 },
+    espresso: { id: 'espresso', label: '다크 에스프레소', hair: 0x2A1C15, cap: 0x2A1C15, strandRough: 0.62, capRough: 0.62 },
     chestnut: { id: 'chestnut', label: '밤색', hair: 0x6B4127, cap: 0x6B4127, strandRough: 0.62, capRough: 0.62 }
   };
   var STYLES = ['long', 'half', 'off'];
