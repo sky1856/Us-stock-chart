@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
   planStashTransfer, planNewCharacterPreservingStash, planShopPurchase,
   replayDecision, classifyPersistOutcome, bagViewSignature, bagNeedsRender, validateCandidate,
+  buildDurableReceiptRecord, validateDurableReceipt,
 } from '../modules/dark_salt_economy_tx_guard_v1.js';
 
 let n = 0; const t = (name, fn) => { fn(); n++; console.log('ok', name); };
@@ -19,6 +20,7 @@ const shop = {
   gold: 250, inventoryUids: ['g:1'], newUid: 'g:9', expectedRevision: 1, currentRevision: 1, authority,
 };
 const clone = (v) => JSON.parse(JSON.stringify(v));
+const receiptOf = (c, attemptId = 'att1', epoch = 1) => buildDurableReceiptRecord({ candidate: c, attemptId, epoch });
 
 t('deposit exact uid candidate deep-frozen', () => {
   const r = planStashTransfer(base);
@@ -45,11 +47,11 @@ t('mutated payload copy is not exact replay (dot 1)', () => {
   ]) {
     const forged = clone(c); mutate(forged);
     assert.equal(validateCandidate(forged), null);
-    assert.equal(replayDecision({ candidate: forged, processed: [c] }).ok, false);
+    assert.equal(replayDecision({ candidate: forged, processed: [receiptOf(c)] }).ok, false);
   }
   const nc = planNewCharacterPreservingStash({
     accountId: 'acc1', requestId: 'req2', newCharacterId: 'char2',
-    existingCharacterIds: ['char1'], stashUids: ['s:1'], stashRevision: 7, authority,
+    existingCharacterIds: ['char1'], stashUids: ['s:1'], stashRevision: 7, rosterRevision: 2, authority,
   });
   const wiped = clone(nc); wiped.payload.stashUids.length = 0;
   assert.equal(validateCandidate(wiped), null);
@@ -72,13 +74,13 @@ t('capacity authority: stash 48 full rejects 49th (dot 3)', () => {
   assert.equal(planShopPurchase({ ...shop, inventoryUids: bagFull }).reason, 'STORE_CAP');
   assert.equal(planNewCharacterPreservingStash({
     accountId: 'acc1', requestId: 'req2', newCharacterId: 'char9',
-    existingCharacterIds: ['c1', 'c2', 'c3', 'c4'], stashUids: [], stashRevision: 1, authority,
+    existingCharacterIds: ['c1', 'c2', 'c3', 'c4'], stashUids: [], stashRevision: 1, rosterRevision: 2, authority,
   }).reason, 'CHARACTER_CAP');
 });
 t('new character preserves shared stash', () => {
   const r = planNewCharacterPreservingStash({
     accountId: 'acc1', requestId: 'req2', newCharacterId: 'char2',
-    existingCharacterIds: ['char1'], stashUids: ['s:1', 's:2'], stashRevision: 7, authority,
+    existingCharacterIds: ['char1'], stashUids: ['s:1', 's:2'], stashRevision: 7, rosterRevision: 2, authority,
   });
   assert.equal(r.ok, true); assert.equal(r.payload.stashAction, 'preserve');
   assert.deepEqual(r.payload.stashUids, ['s:1', 's:2']); assert.ok(validateCandidate(r));
@@ -90,18 +92,23 @@ t('shop purchase + midnight offer change + guards', () => {
   assert.equal(planShopPurchase({ ...shop, gold: 50 }).reason, 'INSUFFICIENT_GOLD');
   assert.equal(planShopPurchase({ ...shop, newUid: 'g:1' }).reason, 'UID_EXISTS');
 });
-t('replay: whole ledger validated first (dot 2)', () => {
+t('replay: durable receipt ledger only (dot 8168686505-3)', () => {
   const c = planStashTransfer(base);
-  const conflict = planStashTransfer({ ...base, uids: ['g:2'] }); // same requestId, diff payload
-  assert.equal(replayDecision({ candidate: c, processed: [c] }).outcome, 'exact_replay_no_side_effect');
+  const conflict = planStashTransfer({ ...base, uids: ['g:2'] });
+  const rc = receiptOf(c); const rconf = receiptOf(conflict);
+  assert.ok(validateDurableReceipt(rc));
+  // 미적용 plan 후보 자체는 원장에 넣어도 exact replay 아님
+  assert.equal(replayDecision({ candidate: c, processed: [c] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [rc] }).outcome, 'exact_replay_no_side_effect');
   assert.equal(replayDecision({ candidate: c, processed: [] }).outcome, 'new');
-  assert.equal(replayDecision({ candidate: c, processed: [c, conflict] }).reason, 'INVALID_PROCESSED');
-  assert.equal(replayDecision({ candidate: c, processed: [conflict, c] }).reason, 'INVALID_PROCESSED');
-  assert.equal(replayDecision({ candidate: c, processed: [c, null] }).reason, 'INVALID_PROCESSED');
-  assert.equal(replayDecision({ candidate: c, processed: [c, c] }).reason, 'INVALID_PROCESSED');
-  assert.equal(replayDecision({ candidate: c, processed: [{ requestId: c.requestId, txId: c.txId, digest: c.digest }] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [rc, rconf] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [rconf, rc] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [rc, null] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [rc, rc] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [{ ...clone(rc), durable: false }] }).reason, 'INVALID_PROCESSED');
+  assert.equal(replayDecision({ candidate: c, processed: [{ ...clone(rc), accountId: 'acc2' }] }).reason, 'INVALID_PROCESSED');
   assert.equal(replayDecision({ candidate: { ...clone(c), txId: '', digest: '' }, processed: [] }).ok, false);
-  assert.equal(replayDecision({ candidate: conflict, processed: [c] }).reason, 'REQUEST_CONFLICT');
+  assert.equal(replayDecision({ candidate: conflict, processed: [rc] }).reason, 'REQUEST_CONFLICT');
 });
 function evidenceFor(c, mode) {
   const stores = c.payload.storeBindings.map((b) => mode === 'after'
@@ -110,31 +117,31 @@ function evidenceFor(c, mode) {
   return {
     accountId: c.payload.accountId, characterId: c.payload.characterId, stores,
     readback: {
-      placement: mode, source: 'host_durable_readback', attemptId: 'att1', candidateDigest: c.digest,
+      placement: mode, source: 'host_durable_readback', attemptId: 'att1', epoch: 1, candidateDigest: c.digest,
       receipt: mode === 'after'
-        ? { txId: c.txId, digest: c.digest, accountId: c.payload.accountId, characterId: c.payload.characterId, durable: true }
+        ? { txId: c.txId, digest: c.digest, accountId: c.payload.accountId, characterId: c.payload.characterId, durable: true, attemptId: 'att1', epoch: 1 }
         : null,
     },
   };
 }
 t('persist: evidence-bound committed only (dot 5)', () => {
   const c = planStashTransfer(base);
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'after') }).outcome, 'committed');
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'before') }).outcome, 'failed_clean');
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'after'), expectedAttempt: { attemptId: 'att1', epoch: 1 } }).outcome, 'committed');
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'before'), expectedAttempt: { attemptId: 'att1', epoch: 1 } }).outcome, 'failed_clean');
   // caller strings alone / arbitrary txId
   assert.equal(classifyPersistOutcome({ txId: 'tx:arbitrary', stores: {}, readback: {} }).ok, false);
   const ev = evidenceFor(c, 'after'); ev.stores[0].digest = '0000000000000000';
-  const ind = classifyPersistOutcome({ candidate: c, evidence: ev });
+  const ind = classifyPersistOutcome({ candidate: c, evidence: ev, expectedAttempt: { attemptId: 'att1', epoch: 1 } });
   assert.equal(ind.outcome, 'indeterminate'); assert.equal(ind.quarantine, true); assert.equal(ind.freeze, true);
   assert.equal(ind.successAllowed, false);
   const ev2 = evidenceFor(c, 'after'); ev2.readback.receipt.durable = false;
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev2 }).successAllowed, false);
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev2, expectedAttempt: { attemptId: 'att1', epoch: 1 } }).successAllowed, false);
   const ev3 = evidenceFor(c, 'after'); ev3.accountId = 'acc2';
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev3 }).ok, false);
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev3, expectedAttempt: { attemptId: 'att1', epoch: 1 } }).ok, false);
   const ev4 = evidenceFor(c, 'after'); ev4.readback.source = 'caller_claim';
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev4 }).ok, false);
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev4, expectedAttempt: { attemptId: 'att1', epoch: 1 } }).ok, false);
   const ev5 = evidenceFor(c, 'after'); ev5.stores[1].state = 'unknown';
-  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev5 }).outcome, 'indeterminate');
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: ev5, expectedAttempt: { attemptId: 'att1', epoch: 1 } }).outcome, 'indeterminate');
 });
 t('bag signature: order + view + fields (dot 4)', () => {
   const view = { viewRevision: 1, folderId: 'all', selectedUid: null, capacity: 24, sortMode: 'display_order' };
@@ -166,5 +173,45 @@ t('hostile inputs fail closed', () => {
   const c = planStashTransfer(base);
   const proxy = new Proxy(clone(c), { ownKeys() { throw new Error('x'); } });
   assert.equal(validateCandidate(proxy), null);
+});
+
+t('concurrent new character: shared roster CAS (dot 8168686505-1)', () => {
+  const mk = (id, req) => planNewCharacterPreservingStash({
+    accountId: 'acc1', requestId: req, newCharacterId: id,
+    existingCharacterIds: ['c1', 'c2', 'c3'], stashUids: ['s:1'],
+    stashRevision: 7, rosterRevision: 4, authority,
+  });
+  const c4 = mk('c4', 'reqA'); const c5 = mk('c5', 'reqB');
+  assert.equal(c4.ok, true); assert.equal(c5.ok, true);
+  const rb = (c) => c.payload.storeBindings.find((b) => b.store === 'account_roster');
+  // 둘 다 같은 roster expectedRevision·beforeDigest -> host CAS 하나만 통과
+  assert.equal(rb(c4).expectedRevision, 4); assert.equal(rb(c5).expectedRevision, 4);
+  assert.equal(rb(c4).beforeDigest, rb(c5).beforeDigest);
+  assert.notEqual(rb(c4).afterDigest, rb(c5).afterDigest);
+  assert.deepEqual(c4.payload.rosterAfter, ['c1', 'c2', 'c3', 'c4']);
+  // roster 변조/누락 거부
+  const forged = clone(c4); forged.payload.rosterAfter.push('c5');
+  assert.equal(validateCandidate(forged), null);
+  assert.equal(planNewCharacterPreservingStash({
+    accountId: 'acc1', requestId: 'reqC', newCharacterId: 'c4',
+    existingCharacterIds: ['c1'], stashUids: [], stashRevision: 7, authority,
+  }).ok, false); // rosterRevision 누락
+});
+t('stale attempt evidence rejected (dot 8168686505-2)', () => {
+  const c = planStashTransfer(base);
+  const exp = { attemptId: 'att2', epoch: 2 };
+  // 옛 attempt after 증거를 현재 실행에 재사용
+  const oldAfter = classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'after'), expectedAttempt: exp });
+  assert.equal(oldAfter.ok, false); assert.equal(oldAfter.reason, 'STALE_ATTEMPT_EVIDENCE');
+  assert.equal(oldAfter.successAllowed, false); assert.equal(oldAfter.quarantine, true);
+  // 다른 attempt before 증거로 retry 허용 금지
+  const oldBefore = classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'before'), expectedAttempt: exp });
+  assert.equal(oldBefore.ok, false); assert.equal(oldBefore.retryAllowed, false);
+  // readback은 현재 attempt인데 receipt만 옛 attempt
+  const ev = evidenceFor(c, 'after'); ev.readback.attemptId = 'att2'; ev.readback.epoch = 2;
+  const mixed = classifyPersistOutcome({ candidate: c, evidence: ev, expectedAttempt: exp });
+  assert.equal(mixed.successAllowed, false); assert.equal(mixed.outcome, 'indeterminate');
+  // expectedAttempt 누락
+  assert.equal(classifyPersistOutcome({ candidate: c, evidence: evidenceFor(c, 'after') }).ok, false);
 });
 console.log(`PASS ${n}/${n}`);
