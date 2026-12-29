@@ -1117,6 +1117,63 @@ for(const mode of ['enqueueThrow','okGetter','verifyGetter','receiver','verifyTh
     check('dispose counts all failures',queue.dispose().errors===65);
     budget.dispose();scheduler.close();
   }
+  for(const failEvery of [0,5]){
+    let calls=0;
+    const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:5});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{reserveMs:0.5,idPrefix:'stream_'});
+    const queue=createShaderPrewarm(THREE,{compile(){
+      calls++; if(failEvery && calls%failEvery===0)throw Error('compile');
+    }},{maxJobsPerFrame:1});
+    const bridge=bindFrame({prewarm:queue},{frameBudget,scheduler});
+    scheduler.submit({id:'other',estimateMs:0.1,run:()=>({done:true})});
+    scheduler.runFrame({budgetMs:1});
+    const mat=new THREE.MeshBasicMaterial();
+    const receipts=[bridge.enqueue('seed',mat)];
+    for(let i=0;i<200;i++){
+      receipts.push(bridge.enqueue('stream'+i,mat));
+      bridge.frame();
+    }
+    const pending=bridge.pending();
+    for(let i=0;i<4;i++)bridge.frame();
+    console.log('stream',failEvery,calls,pending,bridge.pending());
+    check('continuous stream '+failEvery,calls===201&&pending===1&&receipts.every((r,i)=>r.ok&&r.verify()===((failEvery && (i+1)%failEvery===0)?'failed':'done')));
+    check('stream drained '+failEvery,bridge.pending()===0&&scheduler.inspect().jobs.length===1&&scheduler.inspect().jobs[0].id==='other');
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
+  {
+    let time=0;
+    const scheduler=createFrameWorkScheduler({now:()=>time+=0.001,maxJobs:2});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{reserveMs:0.5});
+    const queue=createShaderPrewarm(THREE,{compile(){}},{maxJobsPerFrame:1});
+    const bridge=bindFrame({prewarm:queue},{frameBudget,scheduler});
+    const mat=new THREE.MeshBasicMaterial();
+    const over=[1.5,1.6,2,3].map((costMs,i)=>bridge.enqueue('over'+i,mat,{costMs}));
+    for(let i=0;i<100;i++)bridge.frame();
+    console.log('oversize pending',queue.remaining(),bridge.pending());
+    check('no unschedulable reservations',over.every(r=>!r.ok&&r.reason==='over-frame-budget')&&queue.remaining()===0&&scheduler.inspect().jobs.length===0);
+    const light=bridge.enqueue('light',mat,{costMs:1.4});
+    bridge.frame();
+    check('within budget still runs',light.verify?.()==='done'&&bridge.pending()===0);
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
+  {
+    // The cheaper pump runs the expensive material first. If it fails,
+    // the only pump that can still drain the queue belongs to that material.
+    let time=0,step=0.05,calls=0;
+    const scheduler=createFrameWorkScheduler({now:()=>time+=step,maxJobs:2});
+    const frameBudget=createAstraFrameBudgetAdapter(scheduler,{reserveMs:0.5});
+    const queue=createShaderPrewarm(THREE,{compile(){if(++calls===1)throw Error('first');}},{maxJobsPerFrame:1});
+    const bridge=bindFrame({prewarm:queue},{frameBudget,scheduler});
+    const mat=new THREE.MeshBasicMaterial();
+    const first=bridge.enqueue('expensive',mat,{costMs:1.49});
+    const second=bridge.enqueue('cheap',mat,{costMs:0.5});
+    bridge.frame();
+    check('preserve sole runnable pump',first.verify()==='failed'&&second.verify()==='pending'&&bridge.pending()===2);
+    step=0.001;
+    bridge.frame();
+    check('cross-pump recovery',second.verify()==='done'&&calls===2&&bridge.pending()===0&&scheduler.inspect().jobs.length===0);
+    queue.dispose();frameBudget.dispose();scheduler.close();
+  }
   for(const batch of [1,4]){
     let compiled=0,accepted=0,verified=0;
     const scheduler=createFrameWorkScheduler({now:()=>0,maxJobs:5});
