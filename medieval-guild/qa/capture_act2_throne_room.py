@@ -567,7 +567,7 @@ def build_before_after(out):
     def fit(im):
         return im.resize((CW, round(im.height * CW / im.width)), Image.LANCZOS)
     rows = [(0, 'v3.5 (PR #981) — 검은 다이아 납창(감옥 창살) · 창밖 단색 하늘 · 3/4 시안을 GLB로 바꿔 20~30° 틀어진 SF3D 왕좌 · 썰렁한 홀'),
-            (1, 'v3.6 — 맑은 통유리(납창 0)+야외 풍경 백드롭(하늘·구름·능선·아덴성·숲)+골드 고딕 트레이서리 · 다크엔진 좌우 100% 대칭 정면 왕좌 · 샹들리에·화분·배너 스탠드·스탠천/로프')]
+            (1, 'v3.6 — 통유리(납창 0)+야외 풍경·골드 트레이서리 · 다크엔진 대칭 정면 왕좌 · 샹들리에·화분·배너 스탠드·스탠천/로프')]
     crops = [[fit(t[0]) for t in imgs], [fit(t[1]) for t in imgs]]
     pad, head, gap = 24, 78, 18
     rowH = [max(c.height for c in crops[r]) for r in range(2)]
