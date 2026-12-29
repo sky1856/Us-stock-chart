@@ -6,6 +6,8 @@
  *   #82 4족 관절 리깅 달리기 + 첫 만남 모달 겹침 방지(#dkMeet 가드)
  *   #87 Carve CC0 22관절 · 10클립 .glb + 다크엔진 스무스 노멀 · 리얼 털 PBR(CanvasTexture roughness/bump/detail + 웜 림라이트)
  *   #90 Mint CC0 실사 저먼 셰퍼드 .glb(24관절 · 11클립 · PBR 3맵 보존) 전면 교체 + 3종 틴트/림라이트 다크엔진 마감
+ *   🐾 사족보행 관절 보정 레이어(2026-12-29) — 본 로컬 X축 실측 기반: 팔꿈치 뒤로만 굽힘(<)·손목 과신전/굴곡 한계 · 무릎 과굴곡 금지 · 비절 Z자 유지 ·
+ *       고관절 과회전→무릎·비절 연동 · 내전/외전 ±5° · 견갑골 대체 어깨 활주 · footClearance(실제 발바닥 정점 추적)
  *
  *  · classic script — act1_combat.js 보다 먼저 로드. window.Act1DogKitchen 으로 노출.
  *  · act1_combat.js 는 dogKit() 헬퍼로 init/update/zoneTarget/indoorTarget/serialize/restore/... 만 호출.
@@ -826,6 +828,297 @@
   }
 
   /* ══════════════════════════════════════════════════════════════════════
+   * 🐾 사족보행 해부학적 관절 보정 레이어 (2026-12-29 — "강아지 다리관절 이상함" → 동물 관절 표준 보정)
+   *   기준: notes/medieval-urbanism-and-quadruped-rig.md 「사족보행 관절학·보행역학 표준」
+   *   · 대상 모델: mint-german-shepherd-dog.glb (24관절 · 견갑골 본 없음 · 내장 11클립)
+   *   · 본 로컬 회전축 실측 (glTF 노드/트랙 직접 파싱):
+   *       - 전 노드 rest 회전 = identity (회전 트랙 전부 '로컬 X축 단일 회전', Trot/Run 다리 본 Y·Z = 0.0°)
+   *       - +X(오른손 법칙) = 아래로 향한 뼈가 몸 뒤(-Z)로 회전
+   *       - FrontUpperLeg(상완)   + : 후방 스윙 / − : 전방 도달
+   *       - FrontLowerLeg(팔꿈치) + : 신전(펴짐) / − : 굴곡   — 실측 rest 내각 150.4° + θ
+   *       - FrontFoot(손목)       + : 굴곡(발 접힘) / − : 과신전 — 실측 rest 내각 175.2° − θ
+   *       - HindUpperLeg(대퇴)    + : 후방 스윙 / − : 전방 스윙
+   *       - HindLowerLeg(무릎)    + : 굴곡(>) / − : 신전      — 실측 rest 내각 129.5° − θ
+   *       - HindFoot(비절)        + : 신전(쭉 폄) / − : 굴곡(<) — 실측 rest 내각 123.4° + θ
+   *   · 보정 규칙
+   *       ① 내전/외전(로컬 Y·Z 스윙) ±5° 클램프 → 가슴 속 파고듦·좌우 교차 0
+   *       ② 팔꿈치: 뒤로만 굽힘(<) · 역꺾임(과신전) 금지 — 내각 74°~165° (Walk 116~164 / Trot 89~165 / Run 75~165)
+   *       ③ 손목: 착지 순간 약한 과신전만(≤16°) · 스윙 굴곡은 내각 ≥ 81°
+   *       ④ 무릎: 가동범위 제한(과굴곡 금지 — 원본 Run 내각 10° → ≥ 61°) · 비절: 굴곡/추진 신전 103°~167°
+   *       ⑤ 원본 Run 고관절 −160°(대퇴가 위로 꺾여 '웅크린 엉덩이') 과회전을 −84°에서 자르고,
+   *          잘라낸 몫을 무릎 굴곡(×0.60)·비절 굴곡(×0.85)으로 연동 → Z자 접힘은 유지, 뻗은 막대기 방지
+   *       ⑥ 견갑골 본 대체: 상완 스윙에 비례해 어깨 관절(FrontUpperLeg 본 위치)을 흉곽 위로 ±2.6cm 활주
+   *       ⑦ footClearance: 실제 발바닥 정점(무게≥0.5 정점의 z-빈 하단 hull)을 본 변환으로 추적 → 땅 파고듦 0
+   * ══════════════════════════════════════════════════════════════════════ */
+  var DOG_JOINTS = (function () {
+    'use strict';
+    var D2R = Math.PI / 180, R2D = 180 / Math.PI;
+    var LAT_MAX = 5.0 * D2R;        /* 내전/외전(측방 스윙) 허용 상한 */
+    var KNEE = 6.0 * D2R;           /* 소프트 니 (한계 근처에서 C1 연속으로 수렴) */
+    var FEM_COUPLE = 0.60;          /* 고관절 초과 굴곡 → 무릎 굴곡 연동 */
+    var HOCK_COUPLE = 0.85;         /* 무릎 초과 굴곡 → 비절 굴곡 연동 */
+    var GLIDE_Z = 0.026, GLIDE_Y = 0.0;   /* 견갑 활주 — raw 모델 단위(키 0.8468 기준 ≈ 2.6cm, 수평 활주만: 착지 중 몸높이 개입 방지) */
+
+    /* 클립별 로컬 X 회전 한계 [min, max] (°) — 보행 3클립은 수의학 가동범위로 수렴, 그 외 클립은 안전 가드만 */
+    var LIMITS = {
+      Walk: { FUp: [-42, 34], FLow: [-48, 14], FFt: [-10, 90], HUp: [-56, 44], HLow: [-33, 58], HFt: [-14, 32] },
+      Trot: { FUp: [-50, 42], FLow: [-62, 15], FFt: [-12, 94], HUp: [-60, 50], HLow: [-36, 64], HFt: [-14, 42] },
+      Run:  { FUp: [-56, 52], FLow: [-76, 15], FFt: [-16, 94], HUp: [-84, 52], HLow: [-38, 68], HFt: [-20, 46] }
+    };
+    /* 보행 3클립(Walk/Trot/Run)은 수의학 가동범위로 수렴 — 비보행 클립(Idle/LookAround/Eat/Attack/Hit/Call/Jump)은
+     * 원본 포즈를 건드리지 않는 넓은 안전 가드만 적용(실측 원본 최대치 밖: Jump 팔꿈치 −91° · Jump 비절 −37° · Jump 손목 108° 등) */
+    var GENERAL = { FUp: [-100, 70], FLow: [-112, 26], FFt: [-30, 116], HUp: [-100, 70], HLow: [-62, 92], HFt: [-48, 62] };
+    /* 내각 환산용 rest 각(°) — glTF rest translation 실측 */
+    var REST = { elbow: 150.4, carpus: 175.2, stifle: 129.5, hock: 123.4 };
+
+    function softLimit(v, lo, hi) {
+      var knee = Math.min(KNEE, Math.max(1e-6, (hi - lo) * 0.45));
+      if (v > hi - knee) return hi - knee + knee * Math.tanh((v - (hi - knee)) / knee);
+      if (v < lo + knee) return lo + knee + knee * Math.tanh((v - (lo + knee)) / knee);
+      return v;
+    }
+    function readTwist(q) {
+      var x = q.x, w = q.w, l = Math.sqrt(x * x + w * w);
+      if (l < 1e-8) return 0;
+      var a = 2 * Math.atan2(x / l, w / l);
+      if (a > Math.PI) a -= 2 * Math.PI;
+      if (a < -Math.PI) a += 2 * Math.PI;
+      return a;
+    }
+    function setTwist(THREE, q, ang) {
+      /* q = swing(측방) * twist(X) 분해 → swing 측방각 ±LAT_MAX 클램프 + twist 를 ang 로 교체 */
+      var x = q.x, y = q.y, z = q.z, w = q.w, l = Math.sqrt(x * x + w * w);
+      var tx = 0, tw = 1;
+      if (l > 1e-8) { tx = x / l; tw = w / l; }
+      /* sw = q * conj(twist) : ax=-tx, aw=tw */
+      var sx = w * (-tx) + x * tw;
+      var sy = y * tw + z * (-tx);
+      var sz = y * tx + z * tw;
+      var sw2 = w * tw + x * tx;
+      var sl = Math.sqrt(sx * sx + sy * sy + sz * sz + sw2 * sw2) || 1;
+      sx /= sl; sy /= sl; sz /= sl; sw2 /= sl;
+      var cw = Math.min(1, Math.abs(sw2));
+      var sAng = 2 * Math.acos(cw);
+      if (sAng > 1e-4 && sAng > LAT_MAX) {
+        var f = Math.sin(LAT_MAX / 2) / Math.sin(sAng / 2);
+        sx *= f; sy *= f; sz *= f;
+        var nl = Math.sqrt(sx * sx + sy * sy + sz * sz + sw2 * sw2) || 1;
+        sx /= nl; sy /= nl; sz /= nl; sw2 /= nl;
+      }
+      /* newQ = swing * twist(ang) */
+      var hx = Math.sin(ang / 2), hw = Math.cos(ang / 2);
+      var nx = sw2 * hx + sx * hw + sy * 0 - sz * 0;
+      var ny = sw2 * 0 - sx * 0 + sy * hw + sz * hx;
+      var nz = sw2 * 0 + sx * 0 - sy * hx + sz * hw;
+      var nw = sw2 * hw - sx * hx - sy * 0 - sz * 0;
+      var n2 = Math.sqrt(nx * nx + ny * ny + nz * nz + nw * nw) || 1;
+      q.set(nx / n2, ny / n2, nz / n2, nw / n2);
+    }
+
+    /* twist(X)만 클램프, 측방/롤 스윙은 그대로 보존 (Spine·Chest·Hips 용) */
+    function keepSwingTwist(THREE, q, ang) {
+      var x = q.x, y = q.y, z = q.z, w = q.w, l = Math.sqrt(x * x + w * w);
+      var tx = 0, tw = 1;
+      if (l > 1e-8) { tx = x / l; tw = w / l; }
+      var sx = w * (-tx) + x * tw, sy = y * tw + z * (-tx), sz = y * tx + z * tw, sw2 = w * tw + x * tx;
+      var sl = Math.sqrt(sx * sx + sy * sy + sz * sz + sw2 * sw2) || 1;
+      sx /= sl; sy /= sl; sz /= sl; sw2 /= sl;
+      var hx = Math.sin(ang / 2), hw = Math.cos(ang / 2);
+      var nx = sw2 * hx + sx * hw, ny = sy * hw + sz * hx, nz = -sy * hx + sz * hw, nw = sw2 * hw - sx * hx;
+      var n2 = Math.sqrt(nx * nx + ny * ny + nz * nz + nw * nw) || 1;
+      q.set(nx / n2, ny / n2, nz / n2, nw / n2);
+    }
+
+    /* ── 발바닥(패드) 정점 실측 — 빌드 시 1회: 스킨 무게 최대 본이 Toes 인 정점을 z-빈 6칸의 최저점으로 축약 ── */
+    function measurePads(THREE, mesh, src) {
+      var geo = mesh.geometry, pos = geo.attributes.position, si = geo.attributes.skinIndex, sw = geo.attributes.skinWeight;
+      var skel = mesh.skeleton;
+      if (!pos || !si || !sw || !skel || !skel.bones) return null;
+      var names = ['FrontLeftToes', 'FrontRightToes', 'HindLeftToes', 'HindRightToes'];
+      var idxToName = {};
+      skel.bones.forEach(function (b, i) { if (names.indexOf(b.name) >= 0) idxToName[i] = b.name; });
+      var acc = {};
+      var pa = pos.array, sia = si.array, swa = sw.array, pistride = pos.itemSize || 3, wistride = sw.itemSize || 4, listride = si.itemSize || 4;
+      for (var i = 0; i < pos.count; i++) {
+        var bi = -1, bw = 0;
+        for (var k = 0; k < 4; k++) {
+          var w = swa[i * wistride + k];
+          if (w > bw) { bw = w; bi = sia[i * listride + k]; }
+        }
+        var nm = idxToName[bi]; if (!nm || bw < 0.5) continue;
+        (acc[nm] || (acc[nm] = [])).push([pa[i * pistride], pa[i * pistride + 1], pa[i * pistride + 2]]);
+      }
+      var out = null, v = new THREE.Vector3();
+      Object.keys(acc).forEach(function (nm) {
+        var bone = skel.bones.filter(function (b) { return b.name === nm; })[0]; if (!bone) return;
+        bone.getWorldPosition(v);   /* 스케일 적용 전 → raw 바인드 좌표 */
+        var bx = v.x, by = v.y, bz = v.z;
+        var list = acc[nm], zmin = 1e9, zmax = -1e9;
+        list.forEach(function (p) { if (p[2] < zmin) zmin = p[2]; if (p[2] > zmax) zmax = p[2]; });
+        var NB = 6, bins = [], b;
+        for (b = 0; b < NB; b++) bins.push(null);
+        var span = Math.max(1e-6, zmax - zmin);
+        list.forEach(function (p) {
+          var bz2 = Math.min(NB - 1, Math.floor((p[2] - zmin) / span * NB));
+          if (!bins[bz2] || p[1] < bins[bz2][1]) bins[bz2] = p;
+        });
+        var pts = [];
+        for (b = 0; b < NB; b++) if (bins[b]) pts.push([bins[b][0] - bx, bins[b][1] - by, bins[b][2] - bz]);
+        if (pts.length) { out = out || {}; out[nm] = pts; }
+      });
+      return out;
+    }
+
+    /* ── 리그별 보정기 생성 ── */
+    function attach(THREE, rig, src, mesh, s, baseRootY) {
+      var bones = rig.bones, padPts = rig._padPts || null;
+      var B = {};
+      function reg(name, key) { var b = bones[name]; if (b) B[name] = { b: b, key: key, px: b.position.x, py: b.position.y, pz: b.position.z, rx: b.quaternion.x, ry: b.quaternion.y, rz: b.quaternion.z, rw: b.quaternion.w }; }
+      ['FrontLeftUpperLeg', 'FrontRightUpperLeg'].forEach(function (n) { reg(n, 'FUp'); });
+      ['FrontLeftLowerLeg', 'FrontRightLowerLeg'].forEach(function (n) { reg(n, 'FLow'); });
+      ['FrontLeftFoot', 'FrontRightFoot'].forEach(function (n) { reg(n, 'FFt'); });
+      ['FrontLeftToes', 'FrontRightToes', 'HindLeftToes', 'HindRightToes'].forEach(function (n) { reg(n, 'Toes'); });
+      ['HindLeftUpperLeg', 'HindRightUpperLeg'].forEach(function (n) { reg(n, 'HUp'); });
+      ['HindLeftLowerLeg', 'HindRightLowerLeg'].forEach(function (n) { reg(n, 'HLow'); });
+      ['HindLeftFoot', 'HindRightFoot'].forEach(function (n) { reg(n, 'HFt'); });
+      var enabled = true, last = { clip: null, lift: 0, minPad: 0, pad: null, angles: null, xgap: 0 };
+      var _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3();
+
+      function localY(bone, pt) {
+        /* bone-local → src-local(raw) y 좌표 (src 변환 제외) */
+        _m.compose(bone.position, bone.quaternion, bone.scale);
+        var p = bone.parent;
+        while (p && p !== src) { _m2.compose(p.position, p.quaternion, p.scale); _m.premultiply(_m2); p = p.parent; }
+        _v.set(pt[0], pt[1], pt[2]).applyMatrix4(_m);
+        return _v.y;
+      }
+
+      function measurePadsNow() {
+        if (!padPts) return null;
+        var out = {}, minY = 1e9;
+        for (var nm in padPts) {
+          if (!Object.prototype.hasOwnProperty.call(padPts, nm)) continue;
+          var bn = bones[nm]; if (!bn) continue;
+          var pts = padPts[nm], m = 1e9;
+          for (var i = 0; i < pts.length; i++) { var y = localY(bn, pts[i]); if (y < m) m = y; }
+          out[nm] = +(baseRootY + s * m).toFixed(4);   /* rig.group 기준 m 단위 */
+          if (m < minY) minY = m;
+        }
+        return { minRaw: minY, pad: out };
+      }
+
+      function apply() {
+        var clip = rig.current || 'Idle';
+        if (!enabled) {
+          for (var k in B) { if (!Object.prototype.hasOwnProperty.call(B, k)) continue; var r0 = B[k]; r0.b.position.set(r0.px, r0.py, r0.pz); }
+          src.position.y = baseRootY;
+          last.lift = 0; last.minPad = 0;
+          return;
+        }
+        var prof = LIMITS[clip] || GENERAL, isGait = !!LIMITS[clip];
+        var i, side;
+        /* ── 앞다리 ── */
+        for (i = 0; i < 2; i++) {
+          side = i ? 'Right' : 'Left';
+          var fu = B['Front' + side + 'UpperLeg'], fl = B['Front' + side + 'LowerLeg'], ff = B['Front' + side + 'Foot'], ft = B['Front' + side + 'Toes'];
+          if (fu) {
+            var U = readTwist(fu.b.quaternion);
+            var U2 = softLimit(U, prof.FUp[0] * D2R, prof.FUp[1] * D2R);
+            setTwist(THREE, fu.b.quaternion, U2);
+            /* 견갑골 본 대체(보행 한정) — 상완 스윙 비례 어깨 관절 수평 활주 (전방 도달 시 앞, 후방 스윙 시 뒤) */
+            if (isGait) {
+              var tg = Math.max(-1, Math.min(1, U2 / (60 * D2R)));
+              fu.b.position.z = fu.pz - GLIDE_Z * tg;
+              fu.b.position.y = fu.py - GLIDE_Y * tg;
+              fu.b.position.x = fu.px;
+            } else { fu.b.position.set(fu.px, fu.py, fu.pz); }
+          }
+          if (fl) { var L = readTwist(fl.b.quaternion); setTwist(THREE, fl.b.quaternion, softLimit(L, prof.FLow[0] * D2R, prof.FLow[1] * D2R)); }
+          if (ff) { var F = readTwist(ff.b.quaternion); setTwist(THREE, ff.b.quaternion, softLimit(F, prof.FFt[0] * D2R, prof.FFt[1] * D2R)); }
+          if (ft) { setTwist(THREE, ft.b.quaternion, readTwist(ft.b.quaternion)); }   /* 발가락: 측방 가드만 */
+        }
+        /* ── 뒷다리 (고관절 → 무릎 → 비절 연동) ── */
+        for (i = 0; i < 2; i++) {
+          side = i ? 'Right' : 'Left';
+          var hu = B['Hind' + side + 'UpperLeg'], hl = B['Hind' + side + 'LowerLeg'], hf = B['Hind' + side + 'Foot'], ht = B['Hind' + side + 'Toes'];
+          if (!hu || !hl || !hf) continue;
+          var aU = readTwist(hu.b.quaternion), aL = readTwist(hl.b.quaternion), aF = readTwist(hf.b.quaternion);
+          var bU = softLimit(aU, prof.HUp[0] * D2R, prof.HUp[1] * D2R), exU = aU - bU;
+          var bL1 = aL - FEM_COUPLE * exU;
+          var bL = softLimit(bL1, prof.HLow[0] * D2R, prof.HLow[1] * D2R), exL = bL1 - bL;
+          var bF = softLimit(aF - HOCK_COUPLE * exL, prof.HFt[0] * D2R, prof.HFt[1] * D2R);
+          setTwist(THREE, hu.b.quaternion, bU); setTwist(THREE, hl.b.quaternion, bL); setTwist(THREE, hf.b.quaternion, bF);
+          if (ht) setTwist(THREE, ht.b.quaternion, readTwist(ht.b.quaternion));
+        }
+        /* ── 척추/골반(보행 한정): 갤럽 굴신 리듬 유지, 과접힘만 가드 — Die(Hips Z 롤 −86°)처럼 굴리는 클립은 건드리지 않음 ── */
+        if (isGait) {
+          [["Spine", -7, 7], ["Chest", -5, 5], ["Hips", -7, 5]].forEach(function (s) {
+            var b = bones[s[0]]; if (!b) return;
+            var a = readTwist(b.quaternion), a2 = softLimit(a, s[1] * D2R, s[2] * D2R);
+            if (a2 !== a) keepSwingTwist(THREE, b.quaternion, a2);
+          });
+        }
+        /* ── footClearance: 실제 발바닥 최저점이 땅(y=0)을 파고들지 않게 모델 루트 y 보정 ── */
+        var lift = 0;
+        if (clip !== 'Die') {
+          var mp = measurePadsNow();
+          if (mp) {
+            var clear = baseRootY + s * mp.minRaw;
+            if (clear < 0) lift = Math.min(0.08, -clear);
+            last.minPad = +(baseRootY + s * mp.minRaw + lift).toFixed(4);
+            last.pad = mp.pad;
+          }
+        } else { last.minPad = null; last.pad = null; }
+        last.lift = +(lift * 1000).toFixed(1);   /* mm */
+        src.position.y = baseRootY + lift;
+        last.clip = clip;
+      }
+
+      function metrics() {
+        var g = function (nm) { return bones[nm] ? readTwist(bones[nm].quaternion) * R2D : 0; };
+        var fUL = g('FrontLeftUpperLeg'), fLL = g('FrontLeftLowerLeg'), fFL = g('FrontLeftFoot');
+        var fUR = g('FrontRightUpperLeg'), fLR = g('FrontRightLowerLeg'), fFR = g('FrontRightFoot');
+        var hUL = g('HindLeftUpperLeg'), hLL = g('HindLeftLowerLeg'), hFL = g('HindLeftFoot');
+        var hUR = g('HindRightUpperLeg'), hLR = g('HindRightLowerLeg'), hFR = g('HindRightFoot');
+        var gapX = null;
+        if (bones.FrontLeftToes && bones.FrontRightToes) gapX = srcX(bones.FrontLeftToes) - srcX(bones.FrontRightToes);
+        var mp = measurePadsNow();
+        var liftCur = src.position.y - baseRootY;
+        if (mp && mp.pad) { for (var pk in mp.pad) { if (Object.prototype.hasOwnProperty.call(mp.pad, pk)) mp.pad[pk] = +(mp.pad[pk] + liftCur).toFixed(4); } }
+        return {
+          clip: rig.current, theta: { fUL: fUL, fLL: fLL, fFL: fFL, fUR: fUR, fLR: fLR, fFR: fFR, hUL: hUL, hLL: hLL, hFL: hFL, hUR: hUR, hLR: hLR, hFR: hFR },
+          interior: {
+            elbowL: +(REST.elbow + fLL).toFixed(1), elbowR: +(REST.elbow + fLR).toFixed(1),
+            carpusL: +(REST.carpus - fFL).toFixed(1), carpusR: +(REST.carpus - fFR).toFixed(1),
+            stifleL: +(REST.stifle - hLL).toFixed(1), stifleR: +(REST.stifle - hLR).toFixed(1),
+            hockL: +(REST.hock + hFL).toFixed(1), hockR: +(REST.hock + hFR).toFixed(1)
+          },
+          padClearanceM: mp ? mp.pad : null,
+          minPadM: mp ? +(baseRootY + s * mp.minRaw + liftCur).toFixed(4) : null,       /* 보정 리프트 적용 후 최저 발바닥 y (m) */
+          minPadBeforeLiftM: mp ? +(baseRootY + s * mp.minRaw).toFixed(4) : null,     /* 리프트 적용 전(보정 직후) 최저 발바닥 y */
+          liftMm: +(liftCur * 1000).toFixed(1), frontXGapM: gapX === null ? null : +(gapX * s).toFixed(4), scale: s, baseRootY: baseRootY
+        };
+      }
+      function srcX(bone) {
+        _m.compose(bone.position, bone.quaternion, bone.scale);
+        var p = bone.parent;
+        while (p && p !== src) { _m2.compose(p.position, p.quaternion, p.scale); _m.premultiply(_m2); p = p.parent; }
+        _v.set(0, 0, 0).applyMatrix4(_m);
+        return _v.x;
+      }
+      return {
+        apply: apply, metrics: metrics,
+        setEnabled: function (v) { enabled = !!v; apply(); },
+        isEnabled: function () { return enabled; },
+        info: function () { return { enabled: enabled, rules: 'canine-joint-v1', limits: LIMITS, general: GENERAL, rest: REST, couples: { fem: FEM_COUPLE, hock: HOCK_COUPLE }, glide: [GLIDE_Z, GLIDE_Y], latMaxDeg: LAT_MAX * R2D, padBones: padPts ? Object.keys(padPts) : [] }; },
+        last: last
+      };
+    }
+
+    return { attach: attach, measurePads: measurePads, REST: REST, LIMITS: LIMITS, GENERAL: GENERAL };
+  })();
+
+  /* ══════════════════════════════════════════════════════════════════════
    * #90 Mint 24관절 · 11클립 리그 빌더 — gltf.scene 그대로 + 다크엔진 PBR 코트
    * ══════════════════════════════════════════════════════════════════════ */
   var DOG_RIG = (function () {
@@ -851,6 +1144,10 @@
       if (!mesh) throw new Error('no SkinnedMesh in dog glb');
       var geo = mesh.geometry;
 
+      /* 1.5) 🐾 발바닥(패드) 정점 실측 — 스케일 적용 전 raw 바인드 좌표 (footClearance 추적용) */
+      var padPts = null;
+      try { padPts = DOG_JOINTS.measurePads(THREE, mesh, src); } catch (ePad) { padPts = null; }
+
       /* 2) 바인드 포즈 바운드(높이 0.8468 · 길이 0.9767 · 폭 0.273) → 목표 높이(h) 스케일 · 몸통 중심 정렬 · 발바닥 y=0
        *    — 실측: Idle/LookAround/Eat 최저 y=0.000 · Walk/Run 편차 ±0.007(≤7mm) 로 발바닥 접지 유지 (+Z 정면) */
       if (!geo.boundingBox) geo.computeBoundingBox();
@@ -863,6 +1160,7 @@
       src.position.z -= cz * s;
       src.position.y -= bb.min.y * s;
       src.updateMatrixWorld(true);
+      var baseRootY = src.position.y;   /* footClearance 보정 기준 (보통 0) */
 
       /* 3) 다크엔진 — 원본 PBR 3맵 100% 보존 + color 틴트 · 웜 림라이트 */
       var srcMat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
@@ -936,7 +1234,7 @@
           actions[key].setEffectiveTimeScale(t);
         },
         timeScaleOf: function (name) { var key = dogClipName(name); return (key && actions[key]) ? actions[key].getEffectiveTimeScale() : null; },
-        update: function (dt) { if (!frozen) mixer.update(dt); },
+        update: function (dt) { if (!frozen) { mixer.update(dt); jointCorr.apply(); } },
         /* QA — 지정 클립을 원하는 시점으로 고정 */
         force: function (name, time) {
           var key = dogClipName(name); if (!key || !actions[key]) return false;
@@ -946,8 +1244,13 @@
           mixer.setTime(Number(time) || 0);
           cur = a; curName = key; curAction = a; rig.current = key; rig.currentName = key;
           frozen = true; rig.frozen = true;
+          jointCorr.apply();
           return true;
         },
+        /* 🐾 사족보행 관절 보정 레이어 QA */
+        setJointCorrection: function (v) { jointCorr.setEnabled(v); return jointCorr.isEnabled(); },
+        jointMetrics: function () { return jointCorr.metrics(); },
+        jointCorrectionInfo: function () { return jointCorr.info(); },
         unfreeze: function () {
           frozen = false; rig.frozen = false; curName = null; rig.current = null; curAction = null;
           try { mixer.stopAllAction(); } catch (eU) {}
@@ -958,7 +1261,7 @@
             type: rig.type, model: rig.model, bones: boneNames.length, boneNames: boneNames.slice(),
             clips: animations.map(function (c) { return { name: c.name, duration: c.duration, tracks: c.tracks.length }; }),
             clipNames: Object.keys(actions), missingClips: missing.slice(),
-            coat: coat, fur: rig.furInfo,
+            coat: coat, fur: rig.furInfo, joints: jointCorr.info(),
             naturalSpeed: rig.natural, scale: s, modelH: modelH,
             triangles: geo.index ? Math.floor(geo.index.count / 3) : Math.floor(geo.attributes.position.count / 3),
             skinned: !!mesh.isSkinnedMesh, bound: true, current: rig.current,
@@ -970,6 +1273,10 @@
         var nm = (e && e.action && e.action.getClip) ? e.action.getClip().name : null;
         if (rig.onFinished) { try { rig.onFinished(nm); } catch (eF) {} }
       });
+      /* 🐾 사족보행 관절 보정 레이어 부착 (mixer.update 직후 적용) */
+      rig._padPts = padPts;
+      var jointCorr = DOG_JOINTS.attach(THREE, rig, src, mesh, s, baseRootY);
+      rig.jointCorr = jointCorr;
       return rig;
     }
 
@@ -1967,10 +2274,14 @@
         clips: dogRig.clips.map(function (c) { return { name: c.name, duration: c.duration, tracks: c.tracks.length }; }),
         clipNames: dogRig.clipNames, missingClips: inf.missingClips || [],
         weightStats: null, coat: inf.coat || null, fur: inf.fur || null, naturalSpeed: inf.naturalSpeed || null, triangles: inf.triangles || null,
-        source: 'Mint CC0 24-joint 11-clip (PBR 3맵 보존)', current: dogRig.current, animTime: dogRig.current && dogRig.actions[dogRig.current] ? dogRig.actions[dogRig.current].time : 0,
+        source: 'Mint CC0 24-joint 11-clip (PBR 3맵 보존) · 🐾 canine joint correction v1', current: dogRig.current, animTime: dogRig.current && dogRig.actions[dogRig.current] ? dogRig.actions[dogRig.current].time : 0,
+        joints: inf.joints || null,
         skinned: !!(dogRig.mesh && dogRig.mesh.isSkinnedMesh), bound: true, scaleH: dogRig.scaleH
       };
     };
+    /* 🐾 QA — 사족보행 관절 보정 ON/OFF · 실시간 관절/접지 수치 */
+    A.dogJointCorrection = function (on) { if (!dogRig || !dogRig.setJointCorrection) return null; return dogRig.setJointCorrection(on === undefined ? true : !!on); };
+    A.dogJointMetrics = function () { if (!dogRig || !dogRig.jointMetrics) return null; return dogRig.jointMetrics(); };
     /* QA — 클립을 원하는 시점으로 고정해 캡처 (테스트 전용) */
     A.dogForceAnim = function (name, time) {
       if (!dogRig || !dogRig.force) return false;
@@ -2026,6 +2337,7 @@
   window.Act1DogKitchen = {
     MODULE_ID: MODULE_ID, MODULE_VERSION: MODULE_VERSION,
     _rig: DOG_RIG,   /* QA — #90 Mint 24관절 11클립 리깅 + 다크엔진 PBR 코트 빌더(단위 테스트·검수 시트용 노출) */
+    _joints: DOG_JOINTS,   /* QA — 🐾 사족보행 관절 보정 레이어(한계표·패드 실측) */
     _fur: DOG_FUR,   /* QA — 3종 코트 사양(틴트·림라이트·보행 속도) */
     init: init, update: update,
     zoneTarget: zoneTarget, indoorTarget: indoorTarget,
