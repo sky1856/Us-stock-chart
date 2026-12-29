@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.4.0 캡처 + QA (2026-12-29).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.4.1 캡처 + QA (2026-12-30).
+  3.4.1 = 아덴 대성당 정문 포탈 — 첨두(고딕) 아치 문틀·아치볼트·기둥·다크 오크 양여닫이 문짝(징 40발·문고리 2)·장미 메달리온·계단 2단·벽부 등롱 2기·POI cathedralDoor → act2_cathedral.html 실제 이동.
   3.4.0 = 성벽 순찰로(allure) 석재 계단 4곳(외성 2 · 내성 2) + 성벽 위 도보 높이장/충돌 + 내성 본관 왕도 대문(keepDoor) → act2_throne_room.html 포탈.
   3.3.1 = 내성 둔턱·주변 집 파묻힘 수정(부르가주 24 + 인필 6, 둔턱 기슭 밖 여유 ≥2.19m) + 내성 본관 왕도 대문(아치 문틀·다크 오크 양여닫이·징·문고리·문장·계단 2단·등롱 2기·POI keepDoor).
 
@@ -7,7 +8,8 @@
   python3 qa/capture_act2_arden.py --shots overview,street
   python3 qa/capture_act2_arden.py --qa-only
 
-산출(기본 → /workspace/downloads, 3.3.0 기준선 act2-arden-mound-grass-*.png 는 덮지 않고 보존):
+산출(기본 → /workspace/downloads, 이전 기준선 act2-arden-mound-grass-* · wall-stairs-* 는 덮지 않고 보존):
+  act2-arden-cathedral-door.png          3.4.1 영웅이 대성당 정문 앞에 선 근접 샷 (첨두 아치 문틀 · 다크 오크 문짝 · 장미 메달리온 · 계단 · 등롱)
   act2-arden-wall-stairs-outer.png       3.4.0 외성벽 계단(남문 뒤 동측 츠빙거 · 28.6°→45.4°)
   act2-arden-wall-stairs-inner.png       3.4.0 내성벽 계단(서쪽 빈 통로 끝 · 279.4°→261.0°)
   act2-arden-wall-stairs-walkway-view.png 3.4.0 영웅이 외성벽 상단 순찰로에 서서 성안을 내려다보는 전경(게임 카메라)
@@ -59,6 +61,8 @@ SHOTS = [
     ('wallstair_inner', 'wallstair_inner', 1440, 900, False, 'act2-arden-wall-stairs-inner'),
     ('wallstair_walkway', 'game', 1440, 900, False, 'act2-arden-wall-stairs-walkway-view'),
     ('wallstair_overview', 'stairs_aerial', 1440, 900, False, 'act2-arden-wall-stairs-overview'),
+    # 3.4.1 대성당 정문 포탈 — 영웅이 문 앞에 선 근접 샷
+    ('cathedraldoor', 'cathedraldoor', 1440, 900, False, 'act2-arden-cathedral-door'),
 ]
 # 3.4.0 성벽 위 순찰로 전경 컷: 영웅이 외성 동측 계단 꼭대기에서 이어진 순찰로(θ 40.5° · r 67.7 · y 10.25)에 서서 성안을 내려다본다
 WALL_WALKWAY_SHOT = {'x': 43.95, 'z': 51.49, 'yaw': 3.85, 'camYaw': 0.707, 'camPitch': 0.55, 'camDist': 18.0}
@@ -109,6 +113,8 @@ def _wrap_pi(a):
 
 # IMG_3646 구도: 영웅이 본관 정문 계단 바로 앞(계단 충돌 앞면 -30.10 + 0.42)에 서서 북쪽(문)을 바라본다
 KEEP_DOOR_SHOT = {'pos': (0.0, -29.72), 'yaw': 3.14159}
+# 3.4.1 대성당 정문 샷: 영웅이 계단 충돌 앞면(-8.06 · 계단 앞 -8.50 + 영웅 반지름 0.42)에 서서 서쪽(정문)을 바라본다
+CATHEDRAL_DOOR_SHOT = {'pos': (-8.06, 6.0), 'yaw': -1.5708}
 BEFORE_AFTER = [('citadel', 'act2-arden-mound-grass-citadel.png', 'act2-arden-mound-house-citadel.png'),
                 ('overview', 'act2-arden-mound-grass-overview.png', 'act2-arden-mound-house-overview.png'),
                 ('market', 'act2-arden-mound-grass-market.png', 'act2-arden-mound-house-market.png')]
@@ -207,6 +213,10 @@ def run_shots(pw, base, wanted, out):
             pg.wait_for_timeout(2900)   # 구역 배너 소거
         if sid in ('wallstair_outer', 'wallstair_inner'):
             pg.wait_for_timeout(2900)   # 구역 배너(2.6s) 소거 뒤 깨끗한 샷
+        if sid == 'cathedraldoor':
+            # 3.4.1: 영웅이 대성당 정문 계단 앞에 서고, 동쪽 광장 상공에서 정문을 정면으로 본다
+            pg.evaluate(f"() => window.__ARDEN_TELEPORT__({CATHEDRAL_DOOR_SHOT['pos'][0]}, {CATHEDRAL_DOOR_SHOT['pos'][1]}, {CATHEDRAL_DOOR_SHOT['yaw']})")
+            pg.wait_for_timeout(2900)   # 구역 배너(2.6s) 소거 뒤 깨끗한 샷
         pg.evaluate("() => { window.__ARDEN_STEP__(2, 0.05); }")
         shot_s = round(time.time() - t1, 1)
         pg.wait_for_timeout(180)
@@ -262,7 +272,7 @@ def run_qa(pw, base, out):
           f"{st.get('urbanismModule')} v{st.get('urbanismVersion')} lots {st.get('burgageLots')}")
     check('이중 성벽 탑 24기 (외성 8 · 내성 12 · 내성 망루 4)', st.get('towers') == 24, f"towers {st.get('towers')}")
     check('가옥 40채+ (부르가주 24 + 인필 6 + 포부르 민가·창고·마구간)', st.get('houses', 0) >= 40, f"houses {st.get('houses')}")
-    check('포부르 풍차 2기 · 밀밭 3곳 · POI 9+', st.get('windmills') == 2 and st.get('wheatFields') == 3 and st.get('pois', 0) >= 9,
+    check('포부르 풍차 2기 · 밀밭 3곳 · POI 12곳 (랜드마크 11 + 대성당 정문 포탈)', st.get('windmills') == 2 and st.get('wheatFields') == 3 and st.get('pois', 0) == 12,
           f"windmills {st.get('windmills')} fields {st.get('wheatFields')} pois {st.get('pois')}")
     check('성능 예산: 드로우콜 150↓ · 삼각형 40만↓ · 텍스처 60MB↓', (st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60),
           f"calls {st['render']['calls']} tris {st['render']['triangles']} (stat {st['tris']}) tex {st['perf']['textureVram']['mb']}MB geo {st['render']['geometries']}")
@@ -297,12 +307,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.4.0',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.4.1',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.4.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.4.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -326,8 +336,8 @@ def run_qa(pw, base, out):
           and abs((kd.get('stepTopY') or [0, 0])[0] - 8.84) < 0.01 and abs((kd.get('stepTopY') or [0, 0])[1] - 9.18) < 0.01,
           f"installed {kd.get('installed')} archW {kd.get('archW')} portal {kd.get('portalW')}x{kd.get('portalH')} crownY {kd.get('crownY')} leaves {kd.get('leafCount')} studs {kd.get('studs')} steps {kd.get('stepTopY')} lanterns {kd.get('lanterns')} zFace {kd.get('zFace')}")
     kpoi = kd.get('poi') or {}
-    check('3.3.1 내성 본관 정문 POI(keepDoor · 왕성 알현실) 등재 — 본관 정면 앞 · POI 11곳',
-          kpoi.get('id') == 'keepDoor' and kpoi.get('x') == 0.0 and abs((kpoi.get('z') or 0) + 29.4) < 0.01 and kpoi.get('r') == 3.0 and st.get('pois', 0) >= 11,
+    check('3.3.1 내성 본관 정문 POI(keepDoor · 왕성 알현실) 등재 — 본관 정면 앞 · POI 12곳(랜드마크 11 + 대성당 정문)',
+          kpoi.get('id') == 'keepDoor' and kpoi.get('x') == 0.0 and abs((kpoi.get('z') or 0) + 29.4) < 0.01 and kpoi.get('r') == 3.0 and st.get('pois') == 12,
           f"poi {kpoi} total {st.get('pois')}")
     # 문 앞 접근 → 계단 충돌로 막힘 + POI 안내 + 상호작용 대사
     pg.evaluate("() => window.__ARDEN_TELEPORT__(0, -28.4)")
@@ -359,6 +369,48 @@ def run_qa(pw, base, out):
               ps.get('target') == 'act2_throne_room.html' and ps.get('blocked') == 'act2_throne_room.html' and ps.get('used') == 0
               and dlg2['open'] and '아직' in dlg2['text'] and ps.get('url') == PAGE,
               f"target {ps.get('target')} blocked {ps.get('blocked')} used {ps.get('used')} dlg {dlg2['text'][:48]}")
+
+    # ── 3.4.1 아덴 대성당 정문 → act2_cathedral.html 포탈 ──
+    cdd = st.get('cathedralDoor') or {}
+    check('3.4.1 아덴 대성당 정문 — 첨두 아치 문틀(5.0×7.7 · 개구부 2.4 · 스프링 3.5 · 정점 6.03) · 아치볼트 띠 0.36 · 기둥 2 · 다크 오크 양여닫이 문짝(경첩 띠 6 · 징 40발 · 문고리 2) · 계단 2단(상면 0.79/1.13 · 앞 끝 -8.50) · 장미 메달리온 · 등롱 2 · 통행 충돌',
+          cdd.get('installed') is True and cdd.get('pointedArch') is True and cdd.get('leafCount') == 2 and cdd.get('bands') == 6
+          and (cdd.get('studs') or 0) == 40 and cdd.get('knockers') == 2 and cdd.get('columns') == 2 and cdd.get('steps') == 2
+          and cdd.get('lanterns') == 2 and cdd.get('collider') is True
+          and cdd.get('portalW') == 5.0 and cdd.get('portalH') == 7.7 and cdd.get('archW') == 2.4 and cdd.get('springY') == 3.5
+          and abs((cdd.get('apexY') or 0) - 6.03) < 0.01 and abs((cdd.get('springAbsY') or 0) - 3.95) < 0.01
+          and abs((cdd.get('xWall') or 0) + 9.8) < 0.01 and abs((cdd.get('xFrame') or 0) + 9.3) < 0.01
+          and abs((cdd.get('stepTopY') or [0, 0])[0] - 0.79) < 0.01 and abs((cdd.get('stepTopY') or [0, 0])[1] - 1.13) < 0.01
+          and abs((cdd.get('stepFrontX') or 0) + 8.5) < 0.01 and (cdd.get('roseMedallion') or {}).get('r') == 0.56,
+          f"installed {cdd.get('installed')} archW {cdd.get('archW')} portal {cdd.get('portalW')}x{cdd.get('portalH')} apex {cdd.get('apexY')} leaves {cdd.get('leafCount')} studs {cdd.get('studs')} bands {cdd.get('bands')} steps {cdd.get('stepTopY')} front {cdd.get('stepFrontX')} lanterns {cdd.get('lanterns')} rose {cdd.get('roseMedallion')}")
+    cpoi = cdd.get('poi') or {}
+    check('3.4.1 대성당 정문 POI(cathedralDoor · 아덴 대성당 문) 등재 — 문 앞(-8.0, 6.0 · r 1.5) · portal act2_cathedral.html · 「대성당으로 들어가기」 · POI 12곳',
+          cpoi.get('id') == 'cathedralDoor' and cpoi.get('x') == -8.0 and abs((cpoi.get('z') or 0) - 6.0) < 0.01 and cpoi.get('r') == 1.5
+          and cpoi.get('portal') == 'act2_cathedral.html' and cpoi.get('portalLabel') == '대성당으로 들어가기' and st.get('pois') == 12,
+          f"poi {cpoi} total {st.get('pois')}")
+    # 문 앞 접근 — 광장(-6.0, 6.0)에서 서쪽(W · cam.yaw π/2)으로 걸어 계단 충돌 앞(x ≈ -8.06)에 정지 · cathedralDoor POI 활성
+    pg.evaluate("() => window.__ARDEN_LOOK__(Math.PI / 2, 0.52, 13.5)")
+    pg.evaluate("() => window.__ARDEN_TELEPORT__(-6.0, 6.0)")
+    pg.evaluate("() => window.__ARDEN_SIM__(1, 1/30)")
+    poi_c0 = pg.evaluate("() => window.__ARDEN_INFO__().activePoi")
+    pg.keyboard.down('KeyW'); cdt = pg.evaluate("() => window.__ARDEN_SIM__(90, 1/60)"); pg.keyboard.up('KeyW')
+    poi_c = pg.evaluate("() => window.__ARDEN_INFO__().activePoi")
+    check('3.4.1 대성당 정문 앞 — 계단·문틀 충돌로 통과 불가(충돌 박스 앞 끝 -8.48 + 영웅 반지름 0.42 = 경계 -8.06 · 계단 앞 끝 -8.50) · 접근 시 cathedral(랜드마크) → 문 앞 cathedralDoor POI 로 자연 전환',
+          poi_c == 'cathedralDoor' and poi_c0 == 'cathedral' and -8.08 <= cdt['x'] <= -7.98 and abs(cdt['y'] - 0.45) < 0.05,
+          f"x -6.0 → {cdt['x']} y {cdt['y']} activePoi {poi_c} (접근 전 {poi_c0})")
+    pg.keyboard.press('KeyE')
+    cdlg = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, name: document.getElementById('dlgName').textContent, text: document.getElementById('dlgText').textContent })")
+    cpr = pg.evaluate("() => window.__ARDEN_INFO__().poiPrompt")
+    check('3.4.1 대성당 정문 1차 [E] — 안내 대사 「대성당 입구」 · 프롬프트 전환(「대성당으로 들어가기 · 이동」)',
+          cdlg['open'] and '대성당' in cdlg['text'] and '이동' in cdlg['text'] and cpr.get('show') is True
+          and cpr.get('name') == '대성당으로 들어가기' and cpr.get('hint') == '이동',
+          cdlg['name'] + ' / ' + cdlg['text'][:56].replace('\n', ' ') + f" · prompt {cpr}")
+    pg.keyboard.press('KeyE')   # 2차 [E] → usePortal (HEAD 200 확인 후 이동)
+    pg.wait_for_timeout(1700)
+    moved = 'act2_cathedral' in pg.url
+    check('3.4.1 대성당 정문 2차 [E] → act2_cathedral.html 실제 이동', moved, f"navigated → {pg.url.split('/')[-1][:70]}")
+    if moved:
+        goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
+        pg.evaluate("() => window.__ARDEN_LOOK__(0, 0.52, 13.5)")
 
     # ── 3.4.0 성벽 순찰로(allure) 석재 계단 4곳 (외성 2 · 내성 2) ──
     s34 = st.get('stage34') or {}

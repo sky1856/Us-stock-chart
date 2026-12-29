@@ -64,6 +64,14 @@
         · 높이장 단차(>1.05m) 차단으로 계단 측면·벽면·순찰로 밖으로는 못 넘어간다 · 안쪽 환상 초록 덤불 2그루(26°·37°, inner_se 계단 자리)만 152.5°·202.5° 빈 자리로 이동(개수·반경 유지)
      ③ 내성 본관 왕도 대문(keepDoor) — [E] 확인 대사 뒤 한 번 더 [E]로 포탈 이동. act2_throne_room.html 이 아직 없으면(HEAD 404) 안내 문구만 남기고 이동하지 않는다
 
+   3.4.1단계 아덴 대성당 정문 포탈 (사용자 지시 "대성당 입구 포탈 연결" · 3.4.0 → 3.4.1)
+     ① 2단계의 평면 아치 패널 + 검은 개구부 상자를 **첨두(고딕) 아치 정문**으로 교체 — 등변 첨두 개구부(폭 2.4 · 스프링 3.5 · 정점 5.58m)
+        + 아치볼트 띠(0.36m · 앞면 0.06m 돌출) + 문설주 원통 기둥 2본(주두·기초돌) + 상단 코니스 + 장미 창 메달리온(로즈 텍스처 0.56m)
+     ② 다크 오크 양여닫이 첨두 문짝(문틀 안 0.15m) + 청철 경첩 띠 3줄×2 + 금빛 장식 징 40발 + 금빛 문고리 2 + 문지방 · 석재 계단 2단(상면 0.79 / 1.13m · 앞 끝 x -8.50) · 바닥에 0.02m 묻어 고정
+     ③ 벽부 등롱 2기(호박빛 글로우 · 바닥 빛풀) + 통행 충돌 박스(계단 앞 x -8.48 → 영웅은 x ≈ -8.06 에서 정지) + POI 'cathedralDoor'(아덴 대성당 문 · r 1.5)
+     ④ [E] 1차 안내 대사 → 프롬프트 「대성당으로 들어가기 · 이동」 → 2차 [E] → fetch('act2_cathedral.html', HEAD) 200 확인 후 act2_cathedral.html 실제 이동
+        · 기존 POI 'cathedral'(아덴 대성당)은 정문 앞 광장 안내(-7.0, 6.0 · r 2.6)로 유지해 두 POI 가 겹치지 않게 접근 동선을 나눈다 · 성능: 새 머티리얼 0 · 드로우콜 +0 · 삼각형 +1,894(292,274 → 294,168)
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -84,7 +92,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.4.0';
+export const MODULE_VERSION = '3.4.1';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -833,6 +841,35 @@ function archPanelG(W, H, openW, springY, depth) {
   hole.moveTo(-openW / 2, -0.6); hole.lineTo(-openW / 2, springY); hole.absarc(0, springY, openW / 2, Math.PI, 0, true); hole.lineTo(openW / 2, -0.6); hole.closePath();
   shape.holes.push(hole);
   const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 10 });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+/** 3.4.1: 첨두(고딕) 아치 패널 — 바깥 사각형에서 등변 첨두 아치 개구부를 뚫은 압출 (로컬: X 폭, Y 0..H, Z 두께 · 아래 1m 땅에 묻힘) */
+function pointedArchPanelG(W, H, openW, springY, depth) {
+  const shape = new THREE.Shape();
+  shape.moveTo(-W / 2, -1.0); shape.lineTo(W / 2, -1.0); shape.lineTo(W / 2, H); shape.lineTo(-W / 2, H); shape.closePath();
+  const hole = new THREE.Path();
+  hole.moveTo(-openW / 2, -0.6); hole.lineTo(-openW / 2, springY);
+  hole.absarc(openW / 2, springY, openW, Math.PI, Math.PI * 2 / 3, true);
+  hole.absarc(-openW / 2, springY, openW, Math.PI / 3, 0, true);
+  hole.lineTo(openW / 2, -0.6); hole.closePath();
+  shape.holes.push(hole);
+  const g = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 8 });
+  g.translate(0, 0, -depth / 2);
+  return g;
+}
+/** 3.4.1: 첨두 아치 아치볼트 띠(테두리) — 바깥 첨두 아치와 안쪽 첨두 아치 사이의 닫힌 띠 폴리곤을 압출 (구멍 0 · 삼각분할 안전) */
+function pointedArchRingG(openW, springY, band, bottomY, depth) {
+  const W2 = openW + band * 2;
+  const sh = new THREE.Shape();
+  sh.moveTo(-W2 / 2, bottomY); sh.lineTo(-W2 / 2, springY);
+  sh.absarc(W2 / 2, springY, W2, Math.PI, Math.PI * 2 / 3, true);
+  sh.absarc(-W2 / 2, springY, W2, Math.PI / 3, 0, true);
+  sh.lineTo(W2 / 2, bottomY); sh.lineTo(openW / 2, bottomY); sh.lineTo(openW / 2, springY);
+  sh.absarc(-openW / 2, springY, openW, 0, Math.PI / 3, false);
+  sh.absarc(openW / 2, springY, openW, Math.PI * 2 / 3, Math.PI, false);
+  sh.lineTo(-openW / 2, bottomY); sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: false, curveSegments: 6 });
   g.translate(0, 0, -depth / 2);
   return g;
 }
@@ -1861,7 +1898,98 @@ function addFountainPlinth(B, x, z) {
   }
 }
 
-function buildCathedral(B, boxColliders) {
+/* 3.4.1단계: 아덴 대성당 정문 — 첨두(고딕) 아치 문틀 + 아치볼트 띠 + 원통 기둥 2본 + 다크 오크 양여닫이 문짝
+   + 금빛 장미 메달리온·징·문고리 + 석재 계단 2단 + 벽부 등롱 2기
+   광장(동쪽)을 향한 종탑 동면(x = tx + TW/2 = -9.8) 중앙. 문틀 앞면 xFrame = -9.3 (2단계 archPanelG 앞면과 같은 면) ·
+   문짝은 문틀 안 0.15m 들어가고 · 계단 1단 앞 끝 x = -8.50 · 문틀·계단 모두 바닥(yG)에 0.02~1m 묻어 고정(공중 부양 0)
+   · 2단계의 평면 반원 아치 패널 + 검은 개구부 상자를 대체한다 · 통행 충돌 박스(계단 앞)로 영웅은 x ≈ -8.06 에서 정지 */
+function addCathedralPortal(B, o, glowSpots, poolSpots, out) {
+  const { tx, TW, zc, boxColliders } = o;
+  const yG = G;
+  const xWall = tx + TW / 2;            // -9.8 종탑 동면
+  const xFrame = xWall + 0.5;           // -9.3 문틀 앞면
+  const PW = 5.0, PH = 7.7;             // 문틀 패널 폭(z)·높이(y)
+  const OW = 2.4, SY = 3.5;             // 첨두 개구부 폭·스프링 높이
+  const RISE = OW * Math.sqrt(3) / 2;   // 2.0788 등변 첨두 상승
+  const APEX = SY + RISE;               // 5.58 문틀 정점
+  const frameDepth = 0.70;              // 문틀 두께(x) — x -10.0..-9.3
+  const thr = yG + 0.68;                // 1.13 문지방 상단(계단 2단 위)
+  // ① 첨두 아치 문틀 패널 (trim · 5.0×7.7 · 개구부 2.4 · 스프링 3.5 · 아래 1m 땅에 묻힘)
+  B.push('trim', pointedArchPanelG(PW, PH, OW, SY, frameDepth), trsM(xFrame - frameDepth / 2, yG, zc, 0, Math.PI / 2, 0));
+  // ② 아치볼트 띠 (base · 문틀 앞면에서 0.06m 돌출 · 아래는 계단에 묻힘)
+  B.push('base', pointedArchRingG(OW, SY, 0.36, -0.5, 0.12), trsM(xFrame, yG, zc, 0, Math.PI / 2, 0));
+  // ③ 문설주 원통 기둥 2본 (문지방 위 ~ 스프링 · 기초돌·주두)
+  const colY0 = thr + 0.18, colY1 = yG + SY - 0.22;
+  for (const s of [-1, 1]) {
+    const cz = zc + s * (OW / 2 + 0.18);        // ±1.38 — 아치볼트 띠(1.20~1.56) 가운데
+    B.add('base', cylG(0.075, 0.088, colY1 - colY0, 10), xFrame + 0.02, (colY0 + colY1) / 2, cz);
+    B.add('trim', boxG(0.30, 0.20, 0.30), xFrame + 0.02, thr + 0.09, cz);
+    B.add('trim', boxG(0.34, 0.22, 0.34), xFrame + 0.02, yG + SY - 0.11, cz);
+  }
+  // ④ 상단 코니스 (문틀 꼭대기 — 문틀 앞면에서 0.10m 내밈)
+  B.add('trim', boxG(0.80, 0.26, 5.3), xFrame - 0.30, yG + PH + 0.13, zc);
+  // ⑤ 장미 창 메달리온 — 문틀 정점 위 · 기존 로즈 텍스처 재사용(새 텍스처 0)
+  const roseY = yG + 6.65, roseX = xFrame + 0.012;
+  B.push('dark', discFaceG(0.68, 24), trsM(roseX, roseY, zc, 0, Math.PI / 2, 0));
+  B.push('rose', discFaceG(0.56, 24), trsM(roseX + 0.012, roseY, zc, 0, Math.PI / 2, 0));
+  B.add('gold', new THREE.TorusGeometry(0.62, 0.065, 5, 18), roseX + 0.025, roseY, zc, 0, Math.PI / 2, 0);
+  // ⑥ 다크 오크 양여닫이 첨두 문짝 (문틀 안 0.15m 들어가 · 아치 정점까지 꽉 참)
+  const rr = OW / 2 - 0.01;                   // 1.19
+  const gap = 0.025;                          // 가운데 맞물림 틈
+  const syL = SY - 0.68;                      // 2.82 문짝 로컬 스프링
+  const apexL = syL + Math.sqrt(OW * OW - rr * rr);   // 4.90 문짝 로컬 정점
+  const xLeaf = xFrame - 0.15 - 0.07;         // -9.52 문짝 중심 (앞면 -9.45)
+  const xF = xLeaf + 0.07;                    // -9.45 문짝 앞면
+  const studs = [];
+  for (const side of [-1, 1]) {
+    const sh = new THREE.Shape();
+    const xIn = side * gap, xOut = side * rr;
+    sh.moveTo(xIn, 0); sh.lineTo(xOut, 0); sh.lineTo(xOut, syL);
+    if (side > 0) sh.absarc(-rr, syL, OW, 0, Math.PI / 3, false);
+    else sh.absarc(rr, syL, OW, Math.PI, Math.PI * 2 / 3, true);
+    sh.lineTo(xIn, apexL); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.14, bevelEnabled: false, curveSegments: 6 });
+    g.translate(0, 0, -0.07);
+    B.push('oakDark', g, trsM(xLeaf, thr, zc, 0, Math.PI / 2, 0));
+    // 청철 경첩 띠 3줄 (문짝 앞면에 0.025m 돌출)
+    for (const [ly, w] of [[0.62, 1.08], [1.62, 1.10], [2.46, 0.86]]) {
+      B.add('iron', boxG(0.05, 0.15, w), xF + 0.025, thr + ly, zc + side * (0.06 + w / 2));
+    }
+    // 금빛 장식 징 — 다이아몬드 4열×5행 (leaf당 20발 · 총 40발)
+    for (const lx of [0.22, 0.50, 0.78, 1.04]) for (const ly of [0.34, 0.92, 1.42, 2.08, 2.72]) {
+      if (ly > 2.2 && ly + 0.05 > syL + Math.sqrt(Math.max(0, OW * OW - (lx + rr) * (lx + rr)))) continue;
+      B.add('gold', boxG(0.085, 0.085, 0.05), xF + 0.025, thr + ly, zc - side * lx, Math.PI / 4, 0, 0);
+      studs.push([side * lx, ly]);
+    }
+    // 금빛 문고리 (문짝 중심 기둥 옆)
+    B.add('gold', new THREE.TorusGeometry(0.15, 0.028, 5, 12), xF + 0.035, thr + 1.83, zc - side * 0.28, 0, Math.PI / 2, 0);
+    B.add('gold', boxG(0.12, 0.12, 0.07), xF + 0.03, thr + 1.98, zc - side * 0.28);
+  }
+  // ⑦ 문지방 · 석재 계단 2단 (바닥에 0.02m 묻어 고정 · 2단 상면 = 문지방 1.13)
+  B.add('base', boxG(0.36, 0.30, OW + 0.1), xLeaf, thr - 0.15, zc);           // 문지방
+  B.add('base', boxG(0.80, 0.36, 3.80), xFrame + 0.40, yG + 0.16, zc);        // 1단: x -9.30..-8.50 · 상면 0.79 · z 4.10..7.90
+  B.add('base', boxG(0.46, 0.34, 3.30), xFrame + 0.23, yG + 0.51, zc);        // 2단: x -9.30..-8.84 · 상면 1.13 · z 4.35..7.65
+  B.add('trim', boxG(0.10, 0.07, 3.82), xFrame + 0.75, yG + 0.31, zc);        // 1단 월귀돌
+  B.add('trim', boxG(0.10, 0.07, 3.32), xFrame + 0.45, yG + 0.66, zc);        // 2단 월귀돌
+  // ⑧ 양옆 벽부 등롱 2기 (호박빛 글로우 + 계단 앞 바닥 빛풀)
+  const lanterns = [];
+  for (const sx of [-1, 1]) {
+    const [ex, ez] = addWallLantern(B, xFrame - 0.02, yG + 3.15, zc + sx * 1.8, 1, 0, glowSpots);
+    poolSpots.push([ex + 0.78, yG + 0.105, ez, 2.4]); lanterns.push([+ex.toFixed(2), +ez.toFixed(2)]);
+  }
+  // ⑨ 통행 충돌 (계단·문틀 앞까지) — 영웅이 계단을 뚫고 못 들어가게
+  boxColliders.push({ x1: xFrame - 0.05, x2: xFrame + 0.82, z1: zc - 1.95, z2: zc + 1.95 });
+  out.cathedralDoor = {
+    installed: true, facing: 'east', xWall: +xWall.toFixed(2), xFrame: +xFrame.toFixed(2), zCenter: zc,
+    portalW: PW, portalH: PH, archW: OW, springY: SY, springAbsY: +(yG + SY).toFixed(2), apexY: +(yG + APEX).toFixed(2),
+    pointedArch: true, archivoltBand: 0.36, columns: 2, leafCount: 2, bands: 6, studs: studs.length, knockers: 2,
+    steps: 2, stepTopY: [+(yG + 0.34).toFixed(2), +thr.toFixed(2)], stepFrontX: +(xFrame + 0.80).toFixed(2),
+    roseMedallion: { r: 0.56, y: +roseY.toFixed(2) }, lanterns: 2, lanternPos: lanterns, collider: true,
+    poiId: 'cathedralDoor', portal: 'act2_cathedral.html'
+  };
+}
+
+function buildCathedral(B, boxColliders, glowSpots, poolSpots, out) {
   const cx = PLAZA.cathedral.pos[0], cz = PLAZA.cathedral.pos[1];
   const W = PLAZA.cathedral.widthM, Dp = PLAZA.cathedral.depthM;
   const x0 = cx - Dp / 2, x1 = cx + Dp / 2, zc = cz;
@@ -1912,12 +2040,11 @@ function buildCathedral(B, boxColliders) {
   }
   B.add('gold', coneG(0.12, 1.6, 4), tx, G + 24.8 + 17.0 + 0.8, zc);
   B.add('gold', boxG(0.9, 0.12, 0.12), tx, G + 24.8 + 17.0 + 1.1, zc);
-  // 장미 창 + 포탈 아치 (동쪽 광장 정면) — 2단계: 수직으로 바로 세워진 스테인드글라스 장미 창(트레이서리)
+  // 장미 창 + 정문 포탈 (동쪽 광장 정면) — 3.4.1: 첨두 아치 문틀·아치볼트·기둥·다크 오크 문짝·장미 메달리온·계단 2단·등롱 2기 + 통행 충돌
   B.push('dark', discFaceG(1.32, 24), trsM(tx + TW / 2 + 0.045, G + 15.2, zc, 0, Math.PI / 2, 0));
   B.push('rose', discFaceG(1.02, 24), trsM(tx + TW / 2 + 0.075, G + 15.2, zc, 0, Math.PI / 2, 0));
   B.add('trim', new THREE.TorusGeometry(1.14, 0.13, 5, 22), tx + TW / 2 + 0.07, G + 15.2, zc, 0, Math.PI / 2, 0);
-  B.push('trim', archPanelG(TW + 0.2, 6.6, 2.3, 3.4, 0.8), trsM(tx + TW / 2 + 0.1, G, zc, 0, Math.PI / 2, 0));
-  B.push('dark', boxG(0.2, 3.5, 2.1), trsM(tx + TW / 2 + 0.24, G + 1.75, zc));
+  addCathedralPortal(B, { tx, TW, zc, boxColliders }, glowSpots, poolSpots, out);
   // 종탑 동·서 첨두 창 — 2단계 격자 쿼드 + 석조 창틀
   for (const s of [-1, 1]) for (const sz of [-1, 1]) {
     B.push('dark', boxG(0.1, 3.5, 0.92), trsM(tx + s * (TW / 2 + 0.03), G + 12.2, zc + sz * 1.1));
@@ -3231,7 +3358,7 @@ export function createArdenOuterCity(opts = {}) {
   buildFortifications(B, circles, boxColliders, glowSpots, out);
   buildWallWalkStairs(B, out);   // 3.4.0: 성벽 순찰로 석재 계단 4곳 (외성 2 · 내성 2)
   buildCitadel(B, circles, boxColliders, out, glowSpots, poolSpots);
-  buildCathedral(B, boxColliders);
+  buildCathedral(B, boxColliders, glowSpots, poolSpots, out);
   buildGuildhall(B, boxColliders);
   buildCityHouses(B, circles, obbs, boxColliders, smokeList, out);
   dressBurgageStreets(B, circles, glowSpots, out, poolSpots);
@@ -3456,8 +3583,16 @@ export function createArdenOuterCity(opts = {}) {
       text: '쇠사슬로 들어 올리는 목조 도개교. 아래로 해자 물길이 성벽을 감싸 돈다.' },
     { id: 'fountain', name: '중앙 시장 광장 분수', x: 3.2, z: 8.0, r: 3.0,
       text: '2단 석조 분수. 시장 광장 한가운데서 물줄기가 황혼 빛을 받는다.\n— 광장을 둘러 대성당·길드홀·노점이 모여 있다.' },
-    { id: 'cathedral', name: '아덴 대성당', x: -9.2, z: 6.0, r: 3.0,
+    { id: 'cathedral', name: '아덴 대성당', x: -7.0, z: 6.0, r: 2.6,
       text: '첨탑이 도시에서 가장 높은 고딕 대성당. 종소리가 골목 깊이까지 퍼진다.' },
+    // 3.4.1: 대성당 정문 포탈 — [E] 확인 대사 뒤 한 번 더 [E]로 act2_cathedral.html 이동
+    //   · 기존 랜드마크 POI 'cathedral'은 정문 앞 광장 안내(-7.0, 6.0 · r 2.6)로 두고, 문 앞 1.5m 는 'cathedralDoor'가 맡는다(가장 가까운 POI 우선)
+    { id: 'cathedralDoor', name: '아덴 대성당 문', x: -8.0, z: 6.0, r: 1.5,
+      text: '「대성당 입구」\n첨두 아치 위로 장미 창이 빛나고, 겹호두나무 문짝에 금빛 장미 문장이 새겨져 있다. 무거운 문이 열리며 백회암 신랑과 촛불이 어른거린다.\n— 한 번 더 [E]를 누르면 대성당 안으로 이동한다.',
+      portal: 'act2_cathedral.html', portalLabel: '대성당으로 들어가기',
+      portalEnter: '대성당의 문이 무거운 소리를 내며 열린다. 잠시 후 대성당 안으로 들어간다…',
+      portalEnterReady: '대성당의 문이 무거운 소리를 내며 열린다. 「아덴 대성당」 안으로 들어간다…',
+      portalBlockedText: '대성당의 문은 아직 열리지 않았다. 안내자가 문을 여는 준비가 끝나면 이 문으로 들어갈 수 있다.' },
     { id: 'guildhall', name: '아덴 길드홀', x: 10.6, z: 6.0, r: 3.0,
       text: '길드홀. 아덴 상인 길드가 시장 세와 성벽 보수를 관장한다.' },
     { id: 'stall', name: '시장 노점', x: -4.4, z: 3.4, r: 2.6,
@@ -3468,7 +3603,10 @@ export function createArdenOuterCity(opts = {}) {
       text: '절벽 위 내성 성채의 문. 석조 계단을 오르면 왕실 천수각이 눈앞에 선다.' },
     { id: 'keepDoor', name: '왕성 알현실 문', x: 0.0, z: -29.4, r: 3.0,
       text: '「왕성 알현실 · 준비 중」\n금빛 왕관 문장이 새겨진 겹호두나무 대문이 무거운 소리를 내며 열린다. 공주님을 알현하는 의식은 아직 준비 중이지만, 먼저 알현실 안으로 들어가 볼 수 있다.\n— 한 번 더 [E]를 누르면 알현실로 이동한다.',
-      portal: 'act2_throne_room.html', portalLabel: '왕성 알현실로 들어가기' },   // 3.4.0: 왕도 대문 포탈 — 확인 대사 뒤 재입력으로 이동
+      portal: 'act2_throne_room.html', portalLabel: '왕성 알현실로 들어가기',
+      portalEnter: '대문이 활짝 열린다. 잠시 후 왕성 알현실로 들어간다…',
+      portalEnterReady: '대문이 활짝 열린다. 「왕성 알현실」로 들어간다…',
+      portalBlockedText: '왕성 알현실의 문은 아직 열리지 않았다. 알현실 공사가 끝나면 이 문으로 들어갈 수 있다.' },   // 3.4.0: 왕도 대문 포탈 — 확인 대사 뒤 재입력으로 이동
     { id: 'windmill', name: '풍차 언덕', x: -88.4, z: 59.2, r: 4.2,
       text: '바람을 받은 풍차 두 기가 밀가루를 빻는다. 밀밭 너머로 성벽이 병풍처럼 둘러 있다.' },
     { id: 'dock', name: '강변 부두', x: 98.4, z: -1.2, r: 3.8,
@@ -3690,6 +3828,7 @@ export function createArdenOuterCity(opts = {}) {
         };
       })(),
       keepDoor: out.keepDoor ? Object.assign({}, out.keepDoor, { poi: (() => { const p = pois.find((q) => q.id === 'keepDoor'); return p ? { id: p.id, name: p.name, x: p.x, z: p.z, r: p.r, portal: p.portal || null, portalLabel: p.portalLabel || null } : null; })() }) : null,
+      cathedralDoor: out.cathedralDoor ? Object.assign({}, out.cathedralDoor, { poi: (() => { const p = pois.find((q) => q.id === 'cathedralDoor'); return p ? { id: p.id, name: p.name, x: p.x, z: p.z, r: p.r, portal: p.portal || null, portalLabel: p.portalLabel || null } : null; })() }) : null,
       pois: pois.length, colliders: circles.length + boxColliders.length + obbs.length,
       windmills: out.windmills.length, wheatFields: out.wheatFields.length, trees: out.trees,
       detail: {

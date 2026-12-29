@@ -215,7 +215,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=8';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=9';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 
@@ -416,7 +416,9 @@ const PRESETS = {
   /* 3.4.0: 성벽 순찰로 계단 4곳 + 성벽 위 순찰 전경 샷 */
   wallstair_outer: { target: [39.0, 5.2, 52.5], yaw: -1.44, pitch: 0.02, dist: 23, fov: 52 },   // 외성 동측 계단(28.6°→45.4°) — 츠빙거 포석로에서 성벽 안쪽 면을 따라 오르는 구도
   wallstair_inner: { target: [-46.8, 8.0, 0.0], yaw: 1.571, pitch: 0.57, dist: 22.1, fov: 50 },    // 내성 서측 계단(279.4°→261.0°) — 서쪽 빈 통로 상공에서 내성벽 안쪽 면 구도
-  stairs_aerial: { target: [0.0, 4.0, 28.0], yaw: 0.0, pitch: 0.70, dist: 120, fov: 42 }       // 4곳 위치 항공 샷(남반부)
+  stairs_aerial: { target: [0.0, 4.0, 28.0], yaw: 0.0, pitch: 0.70, dist: 120, fov: 42 },      // 4곳 위치 항공 샷(남반부)
+  /* 3.4.1: 아덴 대성당 정문 앞 — 영웅이 문 앞에 선 근접 샷(동쪽 광장에서 서쪽 정문을 본다) */
+  cathedraldoor: { target: [-9.00, 3.75, 6.0], yaw: 1.70, pitch: 0.22, dist: 9.0, fov: 48 }
 };
 const presetState = { name: null, target: new THREE.Vector3(), yaw: 0, pitch: 0.4, dist: 50, fov: 42 };
 
@@ -576,7 +578,7 @@ function nearestPoi() {
 }
 function tryInteract() {
   if (!activePoi || portalBusy) return false;
-  // 3.4.0: 포탈 POI(왕도 대문) — 첫 [E]는 확인 대사, 두 번째 [E]로 알현실 장면으로 이동
+  // 3.4.0~3.4.1: 포탈 POI(왕도 대문 · 대성당 정문) — 첫 [E]는 확인 대사, 두 번째 [E]로 장면 이동
   if (activePoi.portal && portalArmed === activePoi.id) return usePortal(activePoi);
   dlgName.textContent = activePoi.name;
   dlgText.textContent = activePoi.text;
@@ -594,11 +596,13 @@ function tryInteract() {
   probe.lastPoi = activePoi.id;
   return true;
 }
-/* 3.4.0: 왕도 대문 → act2_throne_room.html 포탈 — 장면 파일이 아직 배포 전(HEAD 404)이면 이동하지 않고 안내만 남긴다 */
+/* 3.4.0~3.4.1: 포탈 POI(왕도 대문 · 대성당 정문) → 장면 파일 포탈. 대사는 POI가 싣는 portalEnter / portalEnterReady / portalBlockedText 를 쓴다
+   · HEAD 확인 404면 이동하지 않고 안내만 남긴다 */
 async function usePortal(poi) {
   portalBusy = true; portalArmed = null;
+  const scene = poi.portalScene || poi.portalLabel || poi.name;
   dlgName.textContent = poi.portalLabel || poi.name;
-  dlgText.textContent = '대문이 활짝 열린다. 잠시 후 왕성 알현실로 들어간다…';
+  dlgText.textContent = poi.portalEnter || ('문이 활짝 열린다. 잠시 후 ' + scene + '(으)로 들어간다…');
   dialog.classList.add('show');
   poiPrompt.classList.remove('show');
   clearTimeout(dlgTimer);
@@ -611,11 +615,11 @@ async function usePortal(poi) {
   probe.portalTarget = poi.portal;
   if (reachable) {
     probe.portalUsed = (probe.portalUsed || 0) + 1;
-    dlgText.textContent = '대문이 활짝 열린다. 「왕성 알현실」로 들어간다…';
+    dlgText.textContent = poi.portalEnterReady || ('문이 활짝 열린다. ' + scene + '(으)로 들어간다…');
     dlgTimer = setTimeout(() => { location.href = poi.portal; }, 700);
   } else {
     probe.portalBlocked = poi.portal;
-    dlgText.textContent = '왕성 알현실의 문은 아직 열리지 않았다. 알현실 공사가 끝나면 이 문으로 들어갈 수 있다.';
+    dlgText.textContent = poi.portalBlockedText || (scene + '의 문은 아직 열리지 않았다. 준비가 끝나면 이 문으로 들어갈 수 있다.');
     dlgTimer = setTimeout(() => { dialog.classList.remove('show'); portalBusy = false; resetPrompt(); if (activePoi) { poiName.textContent = activePoi.name; poiHint.textContent = '살펴보기'; poiPrompt.classList.add('show'); } }, 4800);
   }
   return true;
