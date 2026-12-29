@@ -118,3 +118,101 @@ test('page hidden during acquisition cannot resume as a writer', async () => {
   assert.equal(closed.act1Storage.recover(), false);
   assert.equal(closed.resetAct1Journey().ok, false);
 });
+
+// No locks and no storage event. The second tab must not adopt newer bytes
+// as the baseline for its old in-memory inventory, even after another read.
+for (const action of ['autosave', 'trade', 'reset', 'clear', 'pending']) {
+  test('fallback detects silent change before ' + action, async () => {
+    data.clear();
+    const first = await tab('initial-' + action);
+    const k = first.ECONOMY_KEYS;
+    const journal = first.ECONOMY_JOURNAL_KEY;
+    first.act1Storage.setItem(k.character, 'axe');
+    const old = await tab('stale-' + action);
+    const store = old.act1Storage;
+    assert.equal(store.getItem(k.character), 'axe');
+    if (action === 'clear') data.clear();
+    else if (action === 'pending') {
+      data.set(journal, JSON.stringify({ version: 1, entries: [
+        { key: k.stash, before: null, after: 'axe' },
+      ] }));
+      data.set(k.stash, 'axe');
+    } else {
+      assert.ok(first.act1Storage.transact([k.character, k.stash], () => {
+        first.act1Storage.setItem(k.character, 'empty');
+        first.act1Storage.setItem(k.stash, 'axe');
+        return { ok: true };
+      }).ok);
+    }
+    const before = new Map(data);
+    store.getItem(k.character);
+    if (action === 'autosave') assert.throws(() => store.setItem(k.character, 'axe'), /reload required/);
+    else if (action === 'trade') {
+      let staged = false;
+      assert.equal(store.transact([k.shop], () => {
+        staged = true;
+        store.setItem(k.shop, 'sold');
+        return { ok: true };
+      }).reason, 'recovery_required');
+      assert.equal(staged, false);
+    } else if (action === 'pending') assert.equal(store.recover(), false);
+    else assert.equal(old.resetAct1Journey().reason, 'recovery_required');
+    assert.deepEqual(data, before);
+    assert.equal(store.recover(), false);
+  });
+}
+
+test('fallback can recover on open and repeat its own writes', async () => {
+  data.clear();
+  const { ECONOMY_KEYS: k, ECONOMY_JOURNAL_KEY: journal } = await tab('seed');
+  data.set(journal, JSON.stringify({ version: 1, entries: [
+    { key: k.character, before: 'axe', after: 'empty' },
+  ] }));
+  data.set(k.character, 'empty');
+  const fresh = await tab('resume');
+  const store = fresh.act1Storage;
+  assert.equal(store.recover(), true);
+  assert.equal(store.getItem(k.character), 'axe');
+  data.set('settings', 'sound');
+  store.setItem(k.job, 'knight');
+  store.removeItem(k.job);
+  assert.ok(fresh.resetAct1Journey().ok);
+  store.setItem(k.character, 'new');
+  assert.deepEqual([...data], [['settings', 'sound'], [k.character, 'new']]);
+});
+
+test('fallback detects a different participant changing while staging', async () => {
+  data.clear();
+  const { act1Storage: store, ECONOMY_KEYS: k } = await tab('during-stage');
+  const result = store.transact([k.character], () => {
+    store.setItem(k.character, 'old');
+    data.set(k.shop, 'sold elsewhere');
+    return { ok: true };
+  });
+  assert.equal(result.reason, 'recovery_required');
+  assert.deepEqual([...data], [[k.shop, 'sold elsewhere']]);
+});
+
+test('fallback rolls back a failed trade and can retry', async () => {
+  data.clear();
+  const { act1Storage: store, ECONOMY_KEYS: k } = await tab('retry');
+  store.setItem(k.character, 'axe');
+  const deposit = () => store.transact([k.character, k.stash], () => {
+    store.setItem(k.character, 'empty');
+    store.setItem(k.stash, 'axe');
+    return { ok: true };
+  });
+  const write = localStorage.setItem;
+  try {
+    localStorage.setItem = (key, value) => {
+      if (key === k.stash) throw Error('quota');
+      write(key, value);
+    };
+    assert.equal(deposit().reason, 'write_failed');
+    assert.deepEqual([...data], [[k.character, 'axe']]);
+  } finally {
+    localStorage.setItem = write;
+  }
+  assert.ok(deposit().ok);
+  assert.deepEqual([...data], [[k.character, 'empty'], [k.stash, 'axe']]);
+});

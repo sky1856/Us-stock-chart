@@ -17,9 +17,32 @@ export function createAct1EconomyStorage(
   getStorage = () => globalThis.window?.localStorage ?? globalThis.localStorage,
   page = null,
   canWrite = () => true,
+  expected = null,
+  onConflict = () => {},
 ) {
   let staged = null;
   let reloadRequired = false;
+
+  function conflict() {
+    if (reloadRequired) return;
+    reloadRequired = true;
+    onConflict();
+  }
+
+  // Without Web Locks compare all participants, including keys this write
+  // does not touch. A read must never rebase a stale in-memory character.
+  function current(storage) {
+    if (reloadRequired) return false;
+    if (expected?.size) {
+      for (const [key, value] of expected) {
+        if (storage.getItem(key) !== value) {
+          conflict();
+          return false;
+        }
+      }
+    }
+    return true;
+  }
 
   // Another document changed the account. Its saved state and our live
   // inventory can no longer be combined safely, even after journal recovery.
@@ -31,7 +54,7 @@ export function createAct1EconomyStorage(
     } catch {
       // Storage access was revoked. Require a new session before writing.
     }
-    reloadRequired = true;
+    conflict();
   });
 
   function readJournal(storage) {
@@ -51,18 +74,20 @@ export function createAct1EconomyStorage(
   }
 
   function writeVerified(storage, key, value) {
+    if (!current(storage)) throw Error('economy reload required');
     try {
       if (value === null) storage.removeItem(key);
       else storage.setItem(key, value);
     } catch (error) {
       // A write can take effect before its caller receives an acknowledgement.
-      if (storage.getItem(key) === value) return;
-      throw error;
+      if (storage.getItem(key) !== value) throw error;
     }
     if (storage.getItem(key) !== value) throw Error('storage readback mismatch');
+    if (expected?.has(key)) expected.set(key, value);
   }
 
   function recoverJournal(storage, journal = readJournal(storage)) {
+    if (!current(storage)) throw Error('economy reload required');
     if (!journal) return;
     // Refuse to overwrite a value written independently since preparation.
     for (const { key, before, after } of journal.entries) {
@@ -100,6 +125,7 @@ export function createAct1EconomyStorage(
     if (managedKeys.has(key)) {
       if (reloadRequired || !canWrite()) throw Error('economy reload required');
       recoverJournal(storage);
+      if (expected?.size) return writeVerified(storage, key, value);
     }
     if (value === null) storage.removeItem(key);
     else storage.setItem(key, value);
@@ -120,6 +146,7 @@ export function createAct1EconomyStorage(
       const result = stageWrites();
       if (result?.ok !== true) return result || { ok: false, reason: 'stage_failed' };
       if (requiredKeys.some(required => !staged.has(required))) return { ok: false, reason: 'missing_write' };
+      if (!current(storage)) return { ok: false, reason: 'recovery_required' };
       const entries = [...staged.values()].filter(entry => entry.before !== entry.after);
       if (!entries.length) return { ok: true };
       if (readJournal(storage) || entries.some(entry => storage.getItem(entry.key) !== entry.before)) {
@@ -174,7 +201,9 @@ export function createAct1EconomyStorage(
 // Never queue an already-loaded tab behind a writer with newer inventory.
 async function openSession(page) {
   let writable = false;
-  const store = createAct1EconomyStorage(() => page.localStorage, page, () => writable);
+  const expected = new Map();
+  const store = createAct1EconomyStorage(() => page.localStorage, page, () => writable, expected,
+    () => warn('다른 탭에서 저장 기록이 변경되었습니다. 최신 여정을 다시 불러오세요.'));
   let release;
   let closed = false;
   function warn(message) {
@@ -202,8 +231,12 @@ async function openSession(page) {
   });
   try {
     const locks = page.navigator.locks;
-    // Older browsers still have the cross-document storage listener.
+    // Optimistic checks close the notification delay, but localStorage
+    // cannot atomically compare and write across processes.
     if (!locks) {
+      for (const key of [...managedKeys, ECONOMY_JOURNAL_KEY]) {
+        expected.set(key, page.localStorage.getItem(key));
+      }
       writable = true;
       return store;
     }

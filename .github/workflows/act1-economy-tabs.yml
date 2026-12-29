@@ -1,0 +1,31 @@
+name: Act 1 economy browser checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/act1/act1_economy_storage.js'
+      - 'medieval-guild/src/act1/save_and_respawn.js'
+      - 'medieval-guild/qa/test_act1_economy_tabs.py'
+      - '.github/workflows/act1-economy-tabs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/act1/act1_economy_storage.js
+            /medieval-guild/src/act1/save_and_respawn.js
+            /medieval-guild/qa/test_act1_economy_tabs.py
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/act1"
+          source "$RUNNER_TEMP/act1/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          python medieval-guild/qa/test_act1_economy_tabs.py

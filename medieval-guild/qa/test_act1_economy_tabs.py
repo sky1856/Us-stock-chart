@@ -44,6 +44,21 @@ def open_tab(context, url):
 
 
 def check(browser, url):
+    # Simulate a legacy browser with storage notifications still queued.
+    with browser.new_context() as context:
+        context.add_init_script("""Object.defineProperty(navigator, 'locks', {value: undefined});
+          addEventListener('storage', event => event.stopImmediatePropagation(), true);""")
+        first = open_tab(context, url)
+        assert first.evaluate("trade('start').ok")
+        old = open_tab(context, url)
+        assert old.evaluate("!navigator.locks && store.recover()")
+        assert first.evaluate("trade('committed').ok")
+        assert old.evaluate("trade('stale').reason") == "recovery_required"
+        assert old.evaluate("events.length === 0")
+        assert old.locator("#act1-save-blocked").is_visible()
+        assert first.evaluate("[store.getItem(k.character),store.getItem(k.stash)]") == ["committed"] * 2
+        print("no-locks delayed notification PASS")
+
     for action in ("trade", "clear", "autosave", "reset"):
         with browser.new_context() as context:
             first = open_tab(context, url)
