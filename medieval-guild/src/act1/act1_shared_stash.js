@@ -52,6 +52,7 @@ export const CHANGE_SCROLL_ITEM_ID = 'promotion_change_scroll';
 
 const RARITY_KO = { common: '일반', uncommon: '고급', rare: '희귀', epic: '영웅', legendary: '전설' };
 const CLASS_KO = { warrior: '전사', ranger: '궁수', mage: '마법사', rogue: '도적' };
+const MAX_STACK = 99;
 const MAT_LABEL = Object.freeze({
   rustIron: '녹슨 철조각', roughLeather: '거친 가죽', rawMeat: '생고기', herb: '야생 허브',
   mushroom: '들버섯', steelIngot: '강철 주괴', blueCrystal: '푸른 마석',
@@ -129,7 +130,7 @@ function validHost(host, canon) {
     rows.add(row.uid);
     if (row.kind === 'material') {
       if (!Object.hasOwn(MAT_LABEL, row.key) || !Number.isInteger(row.qty) ||
-          row.qty < 1 || row.qty > 99 || row.snapshot != null) return false;
+          row.qty < 1 || row.qty > MAX_STACK || row.snapshot != null) return false;
       continue;
     }
     const item = row.snapshot;
@@ -348,12 +349,19 @@ function scrollReceipt(kind, uid, before, after, prevRev) {
   };
 }
 
+function duplicateBook() {
+  return { ok: false, error: 'BOOK_UID_CONFLICT', message: '스킬책 또는 변경권의 고유번호가 겹쳐 이동을 중단했습니다.' };
+}
 export function depositBook(uid) {
   if (!canTransfer()) return loadError;
   const job = J().getState();
   if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
+  // A new journey may restart its local sequence. Never combine two
+  // independent scrolls under one slot UID or overwrite the carried one.
+  if (CANON.items.some(item => item.itemUid === uid) || SNAP.host.items.some(row => row.uid === uid)) return duplicateBook();
   const bidx = job.books.findIndex(function (b) { return b.uid === uid; });
   const sc = job.scrolls[uid];
+  if (bidx >= 0 && (sc || job.books.some((b, i) => i !== bidx && b.uid === uid))) return duplicateBook();
   let itemId = null; let isScroll = false;
   if (bidx >= 0) itemId = job.books[bidx].itemId;
   else if (sc && sc.qty === 1 && !sc.consumed) { itemId = CHANGE_SCROLL_ITEM_ID; isScroll = true; }
@@ -396,23 +404,35 @@ export function withdrawCanonical(itemUid) {
   const item = CANON.items.filter(function (it) { return it.itemUid === itemUid; })[0];
   if (!item) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
   const job = J().getState();
+  const previous = job.scrolls[itemUid];
+  if (job.books.some(b => b.uid === itemUid) ||
+      (previous && (item.itemId !== CHANGE_SCROLL_ITEM_ID || previous.qty !== 0 || previous.consumed))) return duplicateBook();
   const before = { snap: clone(SNAP), canon: CANON, job: clone(job) };
   const txId = nextStashTx();
+  // Job inventory stores one scroll per UID. A legacy stack must be
+  // split by the ledger so the remaining units keep their original UID.
+  const split = item.qty > 1 ? { qty: 1, withdrawnItemUid: 'scroll_' + txId } : null;
+  if (split && (job.scrolls[split.withdrawnItemUid] || job.books.some(b => b.uid === split.withdrawnItemUid) ||
+      SNAP.host.items.some(row => row.uid === split.withdrawnItemUid))) {
+    SNAP = before.snap;
+    return duplicateBook();
+  }
   let res = null;
   try {
     res = withdrawFromSharedStash(CANON, {
       accountId: ACCOUNT_ID, characterId: charIdNow(), txId: txId, expectedRevision: CANON.revision, itemUid: itemUid,
+      ...split,
     });
   } catch (e) { SNAP = before.snap; CANON = before.canon; return { ok: false, error: 'EXCEPTION', message: String(e && e.message || e) }; }
   if (!res || !res.ok) { SNAP = before.snap; CANON = before.canon; return { ok: false, error: res ? res.error : 'FAILED', detail: res ? res.detail : null, message: '꺼내지 못했다 (' + (res && res.error) + ')' }; }
   applyCanon(res.state);
   const gotUid = res.withdrawnItemUid || itemUid;
   if (res.itemId === CHANGE_SCROLL_ITEM_ID) {
-    const st = job.scrolls[itemUid];
+    const st = job.scrolls[gotUid];
     if (st) {
       const prevRev = st.ledgerRevision | 0;
       st.qty = 1; st.consumed = false; st.ledgerRevision = prevRev + 1;
-      st.receipts = (st.receipts || []).concat([scrollReceipt('stash_withdraw', itemUid, 0, 1, prevRev)]);
+      st.receipts = (st.receipts || []).concat([scrollReceipt('stash_withdraw', gotUid, 0, 1, prevRev)]);
     } else {
       job.scrolls[gotUid] = { uid: gotUid, qty: 1, ledgerRevision: 0, receipts: [], consumed: false };
     }
@@ -424,8 +444,10 @@ export function withdrawCanonical(itemUid) {
   const saved = saveTransfer(before, () => restoreJob(job, before.job), '꺼내지', true);
   if (!saved.ok) return saved;
   ping('ui');
-  say('공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
-  return { ok: true, uid: gotUid, itemId: res.itemId, skillId: res.skillId || null, revision: CANON.revision, stateDigest: CANON.stateDigest, txId: txId };
+  const message = res.partial ? '전직 변경권 1장 꺼냄 · 창고에 ' + res.remainingQty + '장 남음' : '';
+  say(message || '공유 창고에서 꺼냄 — ' + itemLabel(res.itemId) + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  return { ok: true, uid: gotUid, itemId: res.itemId, skillId: res.skillId || null, revision: CANON.revision,
+    stateDigest: CANON.stateDigest, txId, qty: res.qty, partial: res.partial, remainingQty: res.remainingQty, message };
 }
 
 function itemLabel(itemId) {
@@ -505,36 +527,54 @@ export function withdrawGear(uid) {
   return { ok: true, uid: uid, name: h.name, gearId: h.key };
 }
 
-export function depositMaterial(key, qty) {
+function invalidQty() {
+  return { ok: false, error: 'INVALID_QTY', message: '재료 수량을 확인하세요.' };
+}
+
+function depositLimit(view, free) {
+  if (view.source !== 'material') return free > 0 ? 1 : 0;
+  const available = SNAP.host.items.reduce((n, row) =>
+    row.kind === 'material' && row.key === view.matKey ? n + MAX_STACK - row.qty : n, free * MAX_STACK);
+  return Math.min(view.qty, available);
+}
+
+export function depositMaterial(key, qty = 1) {
   if (!canTransfer()) return loadError;
   const A = a1(); const S = A && A.S;
   if (!S || !S.mats || !Object.hasOwn(MAT_LABEL, key)) return { ok: false, error: 'INVALID_MATERIAL', message: '맡길 수 없는 재료다' };
-  let n = Math.max(1, Math.min(99, qty | 0));
-  const have = S.mats[key] | 0;
+  const have = S.mats[key] ?? 0;
+  if (!Number.isSafeInteger(have) || have > 0x7fffffff || !Number.isSafeInteger(qty) || qty < 1) return invalidQty();
   if (have < 1) return { ok: false, error: 'ITEM_NOT_OWNED', message: '보유한 재료가 없다' };
-  if (n > have) n = have;
-  /* 같은 재료 스택이 있으면 합치기(99 상한) */
-  let stack = SNAP.host.items.filter(function (h) { return h.kind === 'material' && h.key === key && h.qty < 99; })[0] || null;
-  let moved = 0;
-  if (stack) {
-    moved = Math.min(n, 99 - stack.qty);
-  } else {
-    if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
-    moved = n;
-  }
-  if (moved <= 0) return { ok: false, error: 'STACK_QTY_EXCEEDED', message: '같은 재료 스택이 99개로 가득 찼다' };
+  const requested = Math.min(qty, have);
   const before = { snap: clone(SNAP), canon: CANON, mats: clone(S.mats) };
-  if (stack) stack.qty += moved;
-  else SNAP.host.items.push({ uid: nextHostUid('mat'), kind: 'material', key: key, name: MAT_LABEL[key], qty: moved, depositedBy: charIdNow(), snapshot: null });
+  // Fill existing stacks first, including when there are no empty slots.
+  // A single material selection is committed or rolled back as one trade.
+  let remaining = requested;
+  for (const row of SNAP.host.items) {
+    if (row.kind !== 'material' || row.key !== key) continue;
+    const add = Math.min(remaining, MAX_STACK - row.qty);
+    row.qty += add;
+    remaining -= add;
+    if (!remaining) break;
+  }
+  while (remaining && totalSlots() < MAX_SLOTS) {
+    const add = Math.min(remaining, MAX_STACK);
+    SNAP.host.items.push({ uid: nextHostUid('mat'), kind: 'material', key, name: MAT_LABEL[key],
+      qty: add, depositedBy: charIdNow(), snapshot: null });
+    remaining -= add;
+  }
+  const moved = requested - remaining;
+  if (!moved) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
   S.mats[key] = have - moved;
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
   SNAP.stats.last = { op: 'deposit_material', key: key, qty: moved, at: Date.now() };
   const saved = saveTransfer(before, () => restorePlainInPlace(S.mats, before.mats), '맡기지');
   if (!saved.ok) return saved;
   ping('ui');
-  say('공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  const message = remaining ? MAT_LABEL[key] + ' ' + moved + '개 맡김 · 공간 부족으로 ' + remaining + '개 남음' : '';
+  say(message || '공유 창고에 맡김 — ' + MAT_LABEL[key] + ' ×' + moved + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
   try { if (A.updateHud) A.updateHud(); } catch (e2) {}
-  return { ok: true, key: key, qty: moved, name: MAT_LABEL[key] };
+  return { ok: true, key, qty: moved, name: MAT_LABEL[key], partial: remaining > 0, remainingQty: remaining, message };
 }
 
 export function withdrawMaterial(uid, qty) {
@@ -544,9 +584,12 @@ export function withdrawMaterial(uid, qty) {
   const idx = SNAP.host.items.findIndex(function (h) { return h.uid === uid && h.kind === 'material'; });
   if (idx < 0) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 재료다' };
   const h = SNAP.host.items[idx];
-  let n = Math.max(1, Math.min(h.qty, qty == null ? h.qty : (qty | 0)));
+  if (qty != null && (!Number.isSafeInteger(qty) || qty < 1)) return invalidQty();
+  const n = Math.min(h.qty, qty ?? h.qty);
+  const have = S.mats[h.key] ?? 0;
+  if (!Number.isSafeInteger(have) || have < 0 || have + n > 0x7fffffff) return invalidQty();
   const before = { snap: clone(SNAP), canon: CANON, mats: clone(S.mats) };
-  S.mats[h.key] = (S.mats[h.key] | 0) + n;
+  S.mats[h.key] = have + n;
   h.qty -= n;
   if (h.qty <= 0) SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
@@ -602,7 +645,7 @@ function canonItemView(it) {
     icon = J().bookIconUrl(it.itemId);
   } else if (it.itemId === CHANGE_SCROLL_ITEM_ID) {
     name = '전직 변경권'; rarity = 'rare'; sub = '같은 직업 안에서 갈래 변경'; icon = J().bookIconUrl(CHANGE_SCROLL_ITEM_ID);
-    detail = '같은 직업 안에서 갈래 변경';
+    detail = it.qty > 1 ? '한 번에 1장씩 꺼낼 수 있습니다' : '같은 직업 안에서 갈래 변경';
   }
   return { key: 'c:' + it.itemUid, uid: it.itemUid, kind: 'canon', itemId: it.itemId, name: name, rarity: rarity, rarityKo: RARITY_KO[rarity] || rarity, sub: sub, detail: detail, qty: it.qty, depositedBy: it.depositedBy, icon: icon, skillId: skillId };
 }
@@ -682,58 +725,83 @@ function dedupeRequests(list) {
   }
   return { list: out, duplicates: dup };
 }
-const BATCH_CRITICAL = { STASH_PROTECTED: 1, GEAR_UID_CONFLICT: 1, STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, RECOVERY_REQUIRED: 1, NO_GAME: 1 };
-export function depositBatch(keys) {
-  if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };
-  const raw = Array.isArray(keys) ? keys.filter(function (x) { return typeof x === 'string' && x; }) : [];
-  if (!raw.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
-  const deduped = dedupeRequests(raw);
-  const ordered = deduped.list;
-  if (!canTransfer()) return { ...loadError, moved: 0, failed: ordered.length, duplicates: deduped.duplicates };
-  let moved = 0; let lastErr = null;
+// A full grid can still accept a selected material in a partially filled
+// stack. Only stop processing later requests on a storage or identity error.
+const BATCH_CRITICAL = new Set(['STASH_PROTECTED', 'GEAR_UID_CONFLICT', 'BOOK_UID_CONFLICT',
+  'SAVE_FAILED', 'STASH_SAVE_FAILED', 'RECOVERY_REQUIRED', 'NO_GAME']);
+
+function depositSelected(key) {
+  const id = key.slice(2);
+  if (key.startsWith('g:')) return depositGear(id);
+  if (key.startsWith('m:')) return depositMaterial(id, a1()?.S?.mats?.[id]);
+  if (key.startsWith('b:') || key.startsWith('s:')) return depositBook(id);
+  return { ok: false, error: 'UNKNOWN_KEY', message: '알 수 없는 물건이다' };
+}
+
+function withdrawSelected(uid) {
+  if (CANON.items.some(it => it.itemUid === uid)) return withdrawCanonical(uid);
+  const row = SNAP.host.items.find(h => h.uid === uid);
+  if (row?.kind === 'gear') return withdrawGear(uid);
+  if (row?.kind === 'material') return withdrawMaterial(uid, null);
+  return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
+}
+
+function selectedUnits(key, deposit) {
+  if (!deposit) return CANON.items.find(it => it.itemUid === key)?.qty ??
+    SNAP.host.items.find(row => row.uid === key)?.qty ?? 0;
+  const id = key.slice(2);
+  const S = a1()?.S;
+  if (key.startsWith('m:')) {
+    const qty = S?.mats?.[id];
+    return Object.hasOwn(MAT_LABEL, id) && Number.isSafeInteger(qty) && qty > 0 ? qty : 0;
+  }
+  if (key.startsWith('g:')) return findGearIndexByUid(S?.backpack, id) >= 0 ? 1 : 0;
+  if (key.startsWith('b:')) return J().getState().books.some(b => b.uid === id) ? 1 : 0;
+  if (key.startsWith('s:')) return J().getState().scrolls[id]?.qty === 1 ? 1 : 0;
+  return 0;
+}
+
+function transferBatch(keys, deposit) {
+  const empty = { ok: false, moved: 0, movedQty: 0, failed: 0, partial: false };
+  if (BATCH_BUSY) return { ...empty, error: 'BUSY', message: '이미 옮기는 중이다' };
+  const raw = Array.isArray(keys) ? keys.filter(k => typeof k === 'string' && k) : [];
+  if (!raw.length) return { ...empty, error: 'NO_SELECTION', message: '선택한 물건이 없다' };
+  const { list, duplicates } = dedupeRequests(raw);
+  if (!canTransfer()) return { ...empty, ...loadError, failed: list.length, duplicates };
+  // Preserve the old "moved" count (selected rows). Report units separately
+  // so one material spanning multiple slots isn't reported as a single unit.
+  const requestedQty = list.reduce((sum, key) => sum + selectedUnits(key, deposit), 0);
+  let moved = 0, movedQty = 0, lastErr = null;
   BATCH_BUSY = true; QUIET = true;
   try {
-    for (let i = 0; i < ordered.length; i++) {
-      const k = ordered[i]; let r = null;
-      /* 장비 키(g:<UID>)는 반드시 정확한 UID 로만 찾는다 — 인덱스로 오해석하지 않는다 */
-      if (k.indexOf('g:') === 0) r = depositGear(k.slice(2));
-      else if (k.indexOf('m:') === 0) r = depositMaterial(k.slice(2), 99);
-      else if (k.indexOf('b:') === 0 || k.indexOf('s:') === 0) r = depositBook(k.slice(2));
-      else r = { ok: false, error: 'UNKNOWN_KEY', message: '알 수 없는 물건이다' };
-      if (r && r.ok) moved += 1; else { lastErr = r; if (r && BATCH_CRITICAL[r.error]) break; }
+    for (const key of list) {
+      const r = deposit ? depositSelected(key) : withdrawSelected(key);
+      if (!r.ok) {
+        lastErr = r;
+        if (BATCH_CRITICAL.has(r.error)) break;
+        continue;
+      }
+      moved++;
+      movedQty += r.qty ?? 1;
     }
   } finally { BATCH_BUSY = false; QUIET = false; }
-  const failed = ordered.length - moved;
-  let msg = '';
-  if (moved > 0) { sfx('ui'); toast('공유 창고에 ' + moved + '개 맡김 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 맡기지 못함') : '')); }
-  if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 맡기지 못했다';
-  return { ok: moved > 0, moved: moved, failed: failed, duplicates: deduped.duplicates, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
+  const failed = list.length - moved;
+  const remainingQty = Math.max(0, requestedQty - movedQty);
+  const partial = moved > 0 && (failed > 0 || remainingQty > 0);
+  let message = lastErr?.message || '';
+  if (moved > 0) {
+    const summary = movedQty + (deposit ? '개 맡김' : '개 꺼냄') +
+      (remainingQty ? (deposit ? ' · 가방에 ' : ' · 창고에 ') + remainingQty + '개 남음' : '') +
+      (failed ? ' · ' + failed + '개 항목 미이동' : '');
+    message = partial ? summary + (lastErr ? ' · ' + lastErr.message : '') : '';
+    sfx('ui');
+    toast(message || '공유 창고 · ' + summary + ' · ' + totalSlots() + '/' + MAX_SLOTS + '칸');
+  }
+  return { ok: moved > 0, moved, movedQty, requestedQty, remainingQty, partial, failed, duplicates,
+    error: lastErr?.error || null, message, slots: slotsInfo() };
 }
-export function withdrawBatch(uids) {
-  if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };
-  const raw = Array.isArray(uids) ? uids.filter(function (x) { return typeof x === 'string' && x; }) : [];
-  if (!raw.length) return { ok: false, error: 'NO_SELECTION', message: '선택한 물건이 없다', moved: 0, failed: 0 };
-  const deduped = dedupeRequests(raw);
-  const ordered = deduped.list;
-  if (!canTransfer()) return { ...loadError, moved: 0, failed: ordered.length, duplicates: deduped.duplicates };
-  let moved = 0; let lastErr = null;
-  BATCH_BUSY = true; QUIET = true;
-  try {
-    for (let i = 0; i < ordered.length; i++) {
-      const uid = ordered[i]; let r = null;
-      if (CANON.items.some(function (it) { return it.itemUid === uid; })) r = withdrawCanonical(uid);
-      else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'gear'; })) r = withdrawGear(uid);
-      else if (SNAP.host.items.some(function (h) { return h.uid === uid && h.kind === 'material'; })) r = withdrawMaterial(uid, null);
-      else r = { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 물건이다' };
-      if (r && r.ok) moved += 1; else { lastErr = r; if (r && BATCH_CRITICAL[r.error]) break; }
-    }
-  } finally { BATCH_BUSY = false; QUIET = false; }
-  const failed = ordered.length - moved;
-  let msg = '';
-  if (moved > 0) { sfx('ui'); toast('공유 창고에서 ' + moved + '개 꺼냄 · ' + totalSlots() + '/' + MAX_SLOTS + '칸' + (failed > 0 ? (' · ' + failed + '개는 꺼내지 못함') : '')); }
-  if (failed > 0) msg = (lastErr && lastErr.message) || '일부 물건을 꺼내지 못했다';
-  return { ok: moved > 0, moved: moved, failed: failed, duplicates: deduped.duplicates, error: moved > 0 ? (failed > 0 ? (lastErr && lastErr.error || 'PARTIAL_FAILED') : null) : (lastErr && lastErr.error || 'FAILED'), message: msg, slots: slotsInfo() };
-}
+export function depositBatch(keys) { return transferBatch(keys, true); }
+export function withdrawBatch(uids) { return transferBatch(uids, false); }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    UI — 공유 창고 창 v2 (#a1StashWin)
@@ -886,12 +954,12 @@ function onFootAction() {
     if (side === 'carry') {
       const keys = Object.keys(UI.selCarry); if (!keys.length) return;
       r = depositBatch(keys);
-      UI.lastAction = r ? { act: 'deposit-batch', n: keys.length, ok: !!r.ok, moved: r.moved || 0, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+      UI.lastAction = r ? { act: 'deposit-batch', n: keys.length, ok: !!r.ok, moved: r.moved || 0, movedQty: r.movedQty, remainingQty: r.remainingQty, partial: r.partial, error: r.error || null, message: r.message || null, at: Date.now() } : null;
     } else {
       const keys = Object.keys(UI.selStash); if (!keys.length) return;
       const uids = (LAST.stashAll || []).filter(function (v) { return keys.indexOf(v.key) >= 0 && v.uid; }).map(function (v) { return v.uid; });
       r = withdrawBatch(uids);
-      UI.lastAction = r ? { act: 'withdraw-batch', n: uids.length, ok: !!r.ok, moved: r.moved || 0, error: r.error || null, message: r.message || null, at: Date.now() } : null;
+      UI.lastAction = r ? { act: 'withdraw-batch', n: uids.length, ok: !!r.ok, moved: r.moved || 0, movedQty: r.movedQty, remainingQty: r.remainingQty, partial: r.partial, error: r.error || null, message: r.message || null, at: Date.now() } : null;
     }
   } else {
     if (!UI.focus) return;
@@ -989,8 +1057,10 @@ function renderFooter() {
         detail = item ? ((side === 'carry' ? '가방' : '창고') + ' 물건 ' + count + '개 — 마지막 선택: ' + item.name) : '';
       }
       if (side === 'carry') {
-        btnText = count + '개 한 번에 맡기기'; btnDis = sl.free <= 0;
-        if (sl.free <= 0) detail = '공유 창고 48칸이 가득 찼다';
+        btnText = count + '개 한 번에 맡기기';
+        btnDis = !pool.some(v => map[v.key] && depositLimit(v, sl.free) > 0);
+        if (count === 1 && item?.source === 'material') btnText = depositLimit(item, sl.free) + '개 맡기기';
+        if (btnDis) detail = '공유 창고 48칸이 가득 찼다';
       } else {
         btnText = count + '개 한 번에 꺼내기'; btnDis = false;
       }
@@ -1000,8 +1070,10 @@ function renderFooter() {
     if (v) {
       item = v; title = v.name; badge = v.rarityKo || ''; rarity = v.rarity || 'common'; detail = v.detail || '';
       if (v.source) {
-        btnText = '맡기기'; btnDis = sl.free <= 0;
-        if (sl.free <= 0) detail = '공유 창고 48칸이 가득 찼다';
+        const limit = depositLimit(v, sl.free);
+        btnText = v.source === 'material' && limit < v.qty ? limit + '개 맡기기' : '맡기기';
+        btnDis = limit === 0;
+        if (btnDis) detail = '공유 창고 48칸이 가득 찼다';
       } else { btnText = '꺼내기'; btnDis = false; }
     } else {
       title = '물건을 선택하십시오'; detail = '칸을 누르면 이름 · 등급 · 능력치가 여기에 표시된다'; btnText = '맡기기 / 꺼내기'; btnDis = true;

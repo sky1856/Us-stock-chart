@@ -466,3 +466,146 @@ test('empty storage is distinct from invalid content and accepts its first trans
   assert.equal(reopen().S.mats.herb, 1);
   assert.equal(stash.state().host.items[0].qty, 2);
 });
+
+function almostFull(stacks = 0) {
+  const game = begin();
+  game.S.mats.rustIron = 200;
+  game.S.mats.roughLeather = 99 * stacks;
+  assert.equal(stash.depositMaterial('rustIron', 98).qty, 98);
+  if (stacks) assert.equal(stash.depositMaterial('roughLeather', 99 * stacks).qty, 99 * stacks);
+  return game;
+}
+
+test('one material selection spans stacks and counts actual units in both directions', () => {
+  const { S, A1 } = almostFull();
+  const messages = [];
+  A1.toast = text => messages.push(text);
+  const r = stash.depositBatch(['m:rustIron', 'm:rustIron']);
+  assert.equal(S.mats.rustIron, 0);
+  assert.deepEqual([r.moved, r.movedQty, r.duplicates, r.partial], [1, 102, 1, false]);
+  assert.match(messages.at(-1), /102개/);
+  const rows = stash.state().host.items;
+  assert.deepEqual(rows.map(row => row.qty), [99, 99, 2]);
+  assert.equal(new Set(rows.map(row => row.uid)).size, 3);
+  assert.equal(reopen().S.mats.rustIron, 0);
+  const out = stash.withdrawBatch([...rows.map(row => row.uid), rows[0].uid]);
+  assert.deepEqual([out.moved, out.movedQty, out.duplicates], [3, 200, 1]);
+  assert.equal(reopen().S.mats.rustIron, 200);
+  assert.equal(stash.slots().used, 0);
+});
+
+test('full stash still fills existing stacks and reports exactly what remains', () => {
+  const { S, A1 } = almostFull(47);
+  const messages = [];
+  A1.toast = text => messages.push(text);
+  assert.equal(stash.slots().free, 0);
+  const r = stash.depositBatch(['m:rustIron']);
+  assert.deepEqual([r.ok, r.moved, r.movedQty, r.partial, r.remainingQty], [true, 1, 1, true, 101]);
+  assert.match(messages.at(-1), /1개.*101개/);
+  assert.equal(S.mats.rustIron, 101);
+  assert.equal(stash.state().host.items[0].qty, 99);
+  const before = new Map(data);
+  assert.equal(stash.depositBatch(['m:rustIron']).error, 'STASH_FULL');
+  assert.deepEqual(data, before);
+  assert.equal(reopen().S.mats.rustIron, 101);
+  assert.equal(stash.slots().used, 48);
+});
+
+test('mixed selections count partial stacks and still merge after a full-grid rejection', () => {
+  const { S } = almostFull(46);
+  S.mats.herb = 5;
+  const r = stash.depositBatch(['m:rustIron', 'm:herb']);
+  assert.deepEqual([r.moved, r.movedQty, r.failed, r.partial], [1, 100, 1, true]);
+  assert.deepEqual([r.requestedQty, r.remainingQty], [107, 7]);
+  assert.deepEqual([S.mats.rustIron, S.mats.herb], [2, 5]);
+  assert.equal(stash.slots().free, 0);
+  const restored = reopen();
+  restored.S.backpack = [structuredClone(rare)];
+  const newStack = stash.state().host.items.find(h => h.key === 'roughLeather');
+  assert.ok(stash.withdrawMaterial(newStack.uid, 1).ok);
+  const mixed = stash.depositBatch(['g:axe-A', 'm:roughLeather']);
+  assert.deepEqual([mixed.movedQty, mixed.failed, mixed.partial], [1, 1, true]);
+  assert.equal(restored.S.mats.roughLeather, 0);
+  assert.equal(restored.S.backpack[0].uid, 'axe-A');
+});
+
+test('multi-stack write failure restores all stack sizes and does not spend a slot ID', () => {
+  const { S } = almostFull();
+  const before = new Map(data);
+  const snapshot = stash.state();
+  try {
+    deny = keys.stash;
+    const r = stash.depositBatch(['m:rustIron']);
+    assert.equal(r.ok, false);
+    assert.equal(r.movedQty, 0);
+    assert.equal(S.mats.rustIron, 102);
+    assert.deepEqual(data, before);
+    assert.deepEqual(stash.state(), snapshot);
+  } finally { deny = null; }
+  const retry = stash.depositMaterial('rustIron', 102);
+  assert.equal(retry.qty, 102);
+  assert.deepEqual(stash.state().host.items.map(i => i.uid), ['st_m1', 'st_m2', 'st_m3']);
+  assert.equal(reopen().S.mats.rustIron, 0);
+});
+
+test('invalid quantities cannot silently move one unit', () => {
+  const { S } = almostFull();
+  const before = new Map(data);
+  for (const qty of [0, -2, 0.5, NaN, Infinity]) {
+    assert.equal(stash.depositMaterial('rustIron', qty).ok, false);
+    assert.equal(stash.withdrawMaterial('st_m1', qty).ok, false);
+  }
+  assert.equal(S.mats.rustIron, 102);
+  assert.deepEqual(data, before);
+});
+
+test('a second journey cannot merge its scroll into the same stored UID or overwrite a live one', () => {
+  begin();
+  const uid = 'uid_s1';
+  const fresh = () => ({ uid, qty: 1, ledgerRevision: 0, receipts: [], consumed: false });
+  job.getState().scrolls[uid] = fresh();
+  assert.ok(stash.depositBook(uid).ok);
+  job.getState().scrolls[uid] = fresh();
+  const before = new Map(data);
+  assert.equal(stash.depositBook(uid).ok, false);
+  assert.equal(stash.withdrawCanonical(uid).ok, false);
+  assert.equal(stash.ledger().items[0].qty, 1);
+  assert.equal(job.getState().scrolls[uid].qty, 1);
+  assert.deepEqual(data, before);
+  delete job.getState().scrolls[uid];
+  assert.ok(stash.withdrawCanonical(uid).ok);
+  assert.equal(stash.slots().used, 0);
+});
+
+test('a legacy scroll stack splits into individual scrolls without loss or replay', () => {
+  const { raw } = filledStash();
+  const accountId = stash.ACCOUNT_ID;
+  const old = ledger.createSharedStashState({ accountId, characterIds: [...stash.CHARACTER_IDS], maxSlots: 48 }).state;
+  const item = { itemUid: 'scroll_stack', itemId: 'promotion_change_scroll', qty: 2 };
+  const { state } = ledger.depositToSharedStash(old, { accountId, characterId: 'char_warrior',
+    txId: 'old_stack', expectedRevision: 0, item });
+  data.set(keys.stash, edited(raw, o => {
+    o.canon = { revision: 1, digest: state.stateDigest, json: ledger.serializeSharedStash(state).json };
+  }));
+  stash.reload();
+  const before = new Map(data);
+  try {
+    deny = keys.job;
+    assert.equal(stash.withdrawCanonical(item.itemUid).ok, false);
+    assert.deepEqual(data, before);
+    assert.equal(stash.ledger().items[0].qty, 2);
+  } finally { deny = null; }
+  const first = stash.withdrawBatch([item.itemUid, item.itemUid]);
+  assert.deepEqual([first.movedQty, first.remainingQty, first.partial], [1, 1, true]);
+  assert.equal(stash.reload().slots.canon, 1);
+  assert.equal(stash.ledger().items[0].qty, 1);
+  job.reload();
+  assert.equal(job.getState().scrolls.scroll_stx_1.qty, 1);
+  const second = stash.withdrawCanonical(item.itemUid);
+  assert.equal(second.uid, item.itemUid);
+  assert.equal(stash.withdrawCanonical(item.itemUid).ok, false);
+  job.reload();
+  assert.equal(job.getState().scrolls[item.itemUid].qty, 1);
+  assert.equal(job.getState().scrolls.scroll_stx_1.qty, 1);
+  assert.equal(stash.reload().slots.canon, 0);
+});

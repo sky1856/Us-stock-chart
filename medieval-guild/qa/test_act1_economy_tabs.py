@@ -305,6 +305,39 @@ def check_gear_and_stash(browser, url):
         assert third.evaluate("Act1JobChange.getState().books.filter(b => b.uid === 'keep').length") == 1
         print("legacy 24-to-48 expansion with real withdrawal history across documents PASS")
 
+    for filled in (0, 47):
+        with browser.new_context() as context:
+            first = game(context)
+            assert first.evaluate("""filled => {
+              state.mats.rustIron = 200;
+              state.mats.roughLeather = filled * 99;
+              if (!stash.depositMaterial('rustIron', 98).ok) return false;
+              if (filled && !stash.depositMaterial('roughLeather', filled * 99).ok) return false;
+              return stash.open();
+            }""", filled)
+            first.locator('#a1StSelMode').click()
+            first.locator('#a1StCarry [data-key="m:rustIron"]').click()
+            action = first.locator('#a1StFoot [data-st-act="foot"]')
+            assert action.is_enabled()
+            assert action.inner_text() == ("1개 맡기기" if filled else "102개 맡기기")
+            action.click()
+            result = first.evaluate("stash.uiState().lastAction")
+            assert result["ok"] and result["moved"] == 1
+            assert result["movedQty"] == (1 if filled else 102)
+            assert result["partial"] == bool(filled)
+            assert result["remainingQty"] == (101 if filled else 0)
+            if filled:
+                assert "101개 남음" in result["message"]
+                first.locator('#a1StCarry [data-key="m:rustIron"]').click()
+                assert action.is_disabled()
+            first.close()
+            second = game(context)
+            assert second.evaluate("state.mats.rustIron") == (101 if filled else 0)
+            stacks = second.evaluate("stash.state().host.items.filter(r=>r.key==='rustIron').map(r=>r.qty)")
+            assert stacks == ([99] if filled else [99, 99, 2])
+            assert second.evaluate("stash.slots().used") == (48 if filled else 3)
+            print("UI batch stack placement and reopen", filled, "other stacks PASS")
+
 
 def check(browser, url):
     check_gear_and_stash(browser, url)
