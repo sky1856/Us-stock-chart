@@ -530,11 +530,25 @@
       positions: FAN_POS.slice(), clock: FAN_CLOCK, className: (CFG.CLASSES[S.classId] || {}).name || S.classId };
   };
   var HFAC = null;
+  /* 2026-12-31 — iOS 오디오 수정: Act1Audio 의 단일 AudioContext(+sfxMaster 버스)를 그대로 쓴다.
+   *  별도 AudioContext 를 따로 만들면 iOS Safari 에서 제스처 밖 생성·잠금으로 통째로 무음이 될 수 있다. */
   function hfAudio() {
     if (HFAC) return HFAC;
     if (navigator.webdriver) return null;
-    try { var AC2 = window.AudioContext || window.webkitAudioContext; if (!AC2) return null; HFAC = new AC2(); } catch (e) { HFAC = null; }
+    try {
+      var AA = window.Act1Audio;
+      if (AA && AA.ac) { HFAC = AA.ac; return HFAC; }
+      if (AA && AA.applyAudioSession) AA.applyAudioSession();
+      var AC2 = window.AudioContext || window.webkitAudioContext; if (!AC2) return null;
+      HFAC = new AC2();
+    } catch (e) { HFAC = null; }
     return HFAC;
+  }
+  /* 레이어 SFX 출력처 — Act1Audio sfxMaster(부스트·리미터·sfxVolume)가 있으면 그곳으로 */
+  function hfDest(ac) {
+    var AA = window.Act1Audio;
+    if (AA && typeof AA.sfxDestination === 'function') { try { var d = AA.sfxDestination(); if (d) return d; } catch (e) {} }
+    return ac.destination;
   }
   function hfTone(ac, t0, type, f0, f1, dur, gain, p) {
     p = p || 1;
@@ -542,7 +556,7 @@
     o.type = type || 'sine'; o.frequency.setValueAtTime(Math.max(20, f0 * p), t0);
     if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * p), t0 + dur);
     g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g); g.connect(ac.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+    o.connect(g); g.connect(hfDest(ac)); o.start(t0); o.stop(t0 + dur + 0.02);
   }
   function hfNoise(ac, t0, f0, f1, dur, gain, q, p) {
     p = p || 1;
@@ -551,7 +565,7 @@
     var src = ac.createBufferSource(); src.buffer = buf;
     var bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = q || 1.2; bp.frequency.setValueAtTime(Math.max(30, f0 * p), t0); bp.frequency.exponentialRampToValueAtTime(Math.max(30, f1 * p), t0 + dur);
     var g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    src.connect(bp); bp.connect(g); g.connect(ac.destination); src.start(t0); src.stop(t0 + dur + 0.02);
+    src.connect(bp); bp.connect(g); g.connect(hfDest(ac)); src.start(t0); src.stop(t0 + dur + 0.02);
   }
   /* ── #64 연타 피치 변주 — 0.75초 안 연속 타격 시 3%씩 상승 + ±1.8% 지터 ── */
   var HF_SFX = { combo: 0, lastAt: 0 };
@@ -680,7 +694,10 @@
     }
     if (muted || navigator.webdriver) return;
     var ac = hfAudio(); if (!ac) return;
-    if (ac.state === 'suspended') { try { var pr = ac.resume(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {} }
+    if (ac.state !== 'running') {
+      if (window.Act1Audio && window.Act1Audio.applyAudioSession) { try { window.Act1Audio.applyAudioSession(); } catch (e0) {} }
+      try { var pr = ac.resume(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+    }
     var t = ac.currentTime + 0.008;
     try {
       if (name === 'swing') {
@@ -7309,6 +7326,14 @@
    *  · [건너뛰기] · 영상 종료 · Esc → 닫고 원래 자리로 복귀(게임 상태·저장 변화 0).
    * ══════════════════════════════════════════════════════════════════════════ */
   var REPLAY = { open: false, finished: false, skipped: false, errored: false, blocked: false, openedAt: 0, closedAt: 0, graceTimer: 0, bound: false };
+  /* 2026-12-31 — 오프닝 리플레이 「소리 켜기」: iOS audioSession='playback' + Act1Audio.unlock() 연동 */
+  function replayAudioSession() {
+    try { if (typeof navigator !== 'undefined' && navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch (e) {}
+    try { if (window.Act1Audio && typeof window.Act1Audio.unlock === 'function') window.Act1Audio.unlock(); } catch (e2) {}
+  }
+  function replayDuck(on) {
+    try { if (window.Act1Audio && typeof window.Act1Audio.setBgmDuck === 'function') window.Act1Audio.setBgmDuck(!!on, 0.1); } catch (e) {}
+  }
   function replayEls() {
     return { box: el('a1OpenReplay'), video: el('a1ReplayVideo'), skip: el('a1ReplaySkip'), sound: el('a1ReplaySound'), play: el('a1ReplayPlay'), hint: el('a1ReplayHint'), bar: el('a1ReplayBar') };
   }
@@ -7331,6 +7356,7 @@
   }
   function replayTryPlay(withSound) {
     var E = replayEls(); var v = E.video; if (!v) return;
+    if (withSound) { replayAudioSession(); try { v.volume = 1; } catch (e0) {} }
     v.muted = !withSound;
     var pr = null; try { pr = v.play(); } catch (e) { pr = null; }
     if (pr && typeof pr.then === 'function') {
@@ -7348,6 +7374,7 @@
     if (E.box) { E.box.classList.remove('is-on'); E.box.classList.add('a1-hidden'); }
     REPLAY.open = false; REPLAY.closedAt = nowMs();
     replayHideFallback();
+    replayDuck(false);
     if (E.sound) E.sound.classList.add('a1-hidden');
     if (E.bar) E.bar.style.width = '0%';
     return true;
@@ -7358,6 +7385,7 @@
     if (A1.closeMenu) A1.closeMenu();
     if (A1.closeBag) { try { A1.closeBag(); } catch (e) {} }
     REPLAY.open = true; REPLAY.finished = false; REPLAY.skipped = false; REPLAY.errored = false; REPLAY.blocked = false; REPLAY.openedAt = nowMs();
+    replayDuck(true);
     replayHideFallback();
     if (E.sound) E.sound.classList.add('a1-hidden');
     if (E.bar) E.bar.style.width = '0%';
@@ -7387,7 +7415,12 @@
     if (E.play) E.play.addEventListener('click', function (e) { if (e) { e.preventDefault(); e.stopPropagation(); } replayHideFallback(); replayTryPlay(true); });
     if (E.sound) E.sound.addEventListener('click', function (e) {
       if (e) { e.preventDefault(); e.stopPropagation(); }
-      var v = E.video; if (v.muted) { v.muted = false; var p = v.play && v.play(); if (p && p.catch) p.catch(function () { v.muted = true; replaySyncSound(); }); } else v.muted = true;
+      var v = E.video; if (v.muted) {
+        replayAudioSession();
+        try { v.volume = 1; } catch (e2) {}
+        v.muted = false;
+        var p = v.play && v.play(); if (p && p.catch) p.catch(function () { v.muted = true; replaySyncSound(); });
+      } else v.muted = true;
       replaySyncSound();
     });
     E.video.addEventListener('ended', function () { replayFinish(false); });

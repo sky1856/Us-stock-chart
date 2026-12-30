@@ -1,5 +1,5 @@
 /* ============================================================================
- * 《꺼져가는 등불의 순례》 1막 — act1_audio.js (v1.2.0 · 2탄)
+ * 《꺼져가는 등불의 순례》 1막 — act1_audio.js (v1.4.0 · iOS 오디오 수정 2026-12-31)
  * ① 8곡 필드별 BGM — 장소 자동 크로스페이드(1.4초) + 음소거 토글(#a1MuteBtn)
  *    downloads/bgm-*.mp3 → assets/audio/ 로 복사한 8곡:
  *      bgm-act1-village.mp3 · bgm-act1-village-night.mp3 · bgm-act1-inn.mp3 · bgm-act1-field.mp3
@@ -7,8 +7,11 @@
  * ② 0원 Web Audio 무지연 합성 SFX — 베기(swing) · 타격(hit) · 강타(heavy) · 스킬(skill) · 방패 가드(guard) ·
  *    회피(dodge) · 드랍(drop) · 줍기(pickup) · 물약(potion) · 상자 열기(chest) · 레벨업(levelup) · 포탈(portal) ·
  *    피격(hurt) · 문(door) · 화덕(forge) · 유품 획득(heirloom — 2026-12-27: 저음 드론 + 5도·옥타브 하프 아르페지오 + 종 + 고역 잔향)
- * ③ iOS 터치 언락 — 첫 touchstart/pointerdown/keydown 에서 AudioContext resume + 대기 중 BGM 재생
- * ④ QA·디버그 — window.Act1Audio.debugState() (트랙·재생 상태·음소거·SFX 호출 수·언락 여부)
+ * ③ iOS 터치 언락 — 첫 touchstart/pointerdown/touchend/click/keydown · visibilitychange 에서 audioSession='playback' +
+ *    AudioContext resume + 1-sample 무음 버퍼 재생, ac.state==='running' 일 때만 unlocked=true (suspended/interrupted 는 다음 제스처마다 재시도)
+ *    iOS 17+ navigator.audioSession.type='playback' — 무음 스위치 켜져 있어도 Web Audio SFX·BGM 재생
+ * ④ SFX 마스터 버스 — 모든 합성음 → sfxMaster(SFX_MASTER_GAIN 2.0 × sfxVolume) → 리미터 컴프레서 → destination (볼륨 1회만 곱, 클리핑 0)
+ * ⑤ QA·디버그 — window.Act1Audio.debugState() (트랙·재생 상태·음소거·SFX 호출 수·언락·audioSession·sfxMasterGain·lastSfxError·interruptedRecoveries)
  *
  * 전역: window.Act1Audio (클래식 스크립트 — act1_audio.js?v=1)
  * ========================================================================== */
@@ -16,9 +19,11 @@
   'use strict';
 
   var A = {
-    version: '1.3.0-act1', MODULE_ID: 'act1_audio',
+    version: '1.4.0-act1', MODULE_ID: 'act1_audio',
     BASE: './assets/audio/',
     CROSSFADE_SEC: 1.4,
+    SFX_MASTER_GAIN: 2.0,     /* BGM MP3(0.42~0.50) 대비 합성 SFX 가 또렷하게 들리도록 마스터 부스트 — 리미터 컴프레서로 클리핑 0 */
+    BGM_DUCK_FACTOR: 0.15,    /* 시네마·오프닝 영상 재생 중 BGM 임시 감소 배율 */
     /* 8곡 — zone id → 파일·라벨·기본 볼륨 (2탄: 여관 「잿빛 멧돼지」 추가) */
     TRACKS: {
       'village': { file: 'bgm-act1-village.mp3', label: '작은 고향 마을 · 낮', gain: 0.42 },
@@ -46,7 +51,10 @@
     fadeActive: false, fadeLast: 0,
     sfxCount: 0, sfxLast: null, sfxLastAt: 0, sfxCounts: {}, sfxLog: [], sfxEnabled: true,
     ac: null, noiseBuf: null, lastGestureAt: 0, lastToggleAt: 0,
-    qaForceSynth: false   /* #81 QA — 헤드리스에서도 합성 레시피를 실제 실행해 예외·파라미터 이상을 검증 */
+    qaForceSynth: false,  /* #81 QA — 헤드리스에서도 합성 레시피를 실제 실행해 예외·파라미터 이상을 검증 */
+    /* 2026-12-31 — iOS Safari 오디오 잠금·세션·진단 */
+    audioSessionType: 'unknown', interruptedRecoveries: 0, unlockTicks: 0, ctxState: null,
+    lastSfxError: null, sfxWhileLocked: 0, synthErrorCount: 0, bgmDuck: 1, sfxMaster: null, sfxLimiter: null
   };
   var MUTE_KEY = 'act1_audio_muted';
   var VOL_KEY = 'act1_audio_vol';      /* #73 — 메뉴 BGM · 효과음 볼륨 슬라이더 (0..1 · localStorage) */
@@ -101,7 +109,7 @@
       else if (A.ac && A.ac.state === 'running') { try { A.ac.suspend(); } catch (e) {} }
     } else {
       /* 현재 트랙 다시 시작 */
-      if (A.ac && A.ac.state === 'suspended') { try { A.ac.resume(); } catch (e) {} }
+      if (A.ac && A.ac.state !== 'running') { try { var pm = A.ac.resume(); if (pm && pm.catch) pm.catch(function () {}); } catch (e) {} }
       if (A.current) {
         if (procTrack(A.current)) { if (PROC.active === A.current) procApplyGain(0.2); else procStart(A.current); }
         else { A.vol[A.current] = 0; startCurrent(); }
@@ -133,7 +141,7 @@
     for (var id in A.els) {
       var el = A.els[id];
       if (!el) continue;
-      el.volume = clamp(Math.sqrt(Math.max(0, A.vol[id] || 0)) * trackGain(id) * A.bgmVolume, 0, 1);
+      el.volume = clamp(Math.sqrt(Math.max(0, A.vol[id] || 0)) * trackGain(id) * A.bgmVolume * A.bgmDuck, 0, 1);
     }
   }
   A.setBgmVolume = function (v) {
@@ -141,8 +149,15 @@
     return A.bgmVolume;
   };
   A.setSfxVolume = function (v) {
-    A.sfxVolume = clamp(Number(v) || 0, 0, 1); storeVolumes();
+    A.sfxVolume = clamp(Number(v) || 0, 0, 1); storeVolumes(); applySfxMasterGain();
     return A.sfxVolume;
+  };
+  /* 2026-12-31 — 시네마·오프닝 영상 재생 중 BGM 덕킹(기본 0.15배) — on=false 면 원래 볼륨으로 즉시 복원 */
+  A.setBgmDuck = function (on, factor) {
+    A.bgmDuck = on ? clamp(factor == null ? A.BGM_DUCK_FACTOR : Number(factor) || 0, 0, 1) : 1;
+    applyBgmVolume();
+    procApplyGain(0.22);
+    return A.bgmDuck;
   };
   A.getVolumes = function () { return { bgm: A.bgmVolume, sfx: A.sfxVolume, muted: !!A.muted }; };
 
@@ -155,7 +170,7 @@
   var PROC = { active: null, ac: null, master: null, wind: null, timer: 0, nextT: 0, step: 0, notes: 0, startedAt: 0, token: 0 };
   function procTrack(id) { var t = A.TRACKS[id]; return (t && t.procedural) ? t : null; }
   function mtof(m) { return 440 * Math.pow(2, (m - 69) / 12); }
-  function procGainTarget(id) { var t = procTrack(id); if (!t) return 0; return A.muted ? 0 : t.gain * A.bgmVolume * 0.62; }
+  function procGainTarget(id) { var t = procTrack(id); if (!t) return 0; return A.muted ? 0 : t.gain * A.bgmVolume * A.bgmDuck * 0.62; }
   function procApplyGain(rampSec) {
     if (!PROC.master || !PROC.ac || !PROC.active) return;
     try {
@@ -381,9 +396,9 @@
       try {
         var p = el.play();
         if (p && typeof p.then === 'function') {
-          p.then(function () { A.unlocked = true; A.unlockPending = false; A.started[id] = true; })
+          p.then(function () { A.unlockPending = false; A.started[id] = true; })
            .catch(function () { A.unlockPending = true; bindGesture(); });
-        } else { A.unlocked = true; A.started[id] = true; }
+        } else { A.started[id] = true; }
       } catch (e) { A.unlockPending = true; bindGesture(); }
     }
   }
@@ -417,7 +432,7 @@
       A.vol[id] = v;
       var g = trackGain(id) * v;
       /* 등곱(equal-power) 감각 — 작은 소리 구간을 살짝 올림 */
-      el.volume = clamp(Math.sqrt(Math.max(0, v)) * trackGain(id) * A.bgmVolume, 0, 1);
+      el.volume = clamp(Math.sqrt(Math.max(0, v)) * trackGain(id) * A.bgmVolume * A.bgmDuck, 0, 1);
       if (target > 0) {
         if (v > 0.001) tryPlay(id);
         if (v < 1) active = true;
@@ -473,45 +488,135 @@
     return A.current;
   };
 
-  /* ------------------------------------------------------------ iOS 터치 언락 */
+  /* ------------------------------------------------------------ iOS 터치 언락 · 오디오 세션 (2026-12-31)
+   *  · iOS 17+ navigator.audioSession.type='playback' — 무음 스위치가 켜져 있어도 Web Audio SFX·BGM 이 들린다.
+   *  · A.unlock() 은 ac.state==='running' 일 때만 unlocked=true — 'suspended'/'interrupted' 면 false 로 두고
+   *    다음 제스처(pointerdown·touchstart·touchend·click·keydown) · visibilitychange · focus 에서 다시 시도한다.
+   *  · Safari 언락 특유의 1-sample 무음 BufferSource 재생으로 디코더를 깨운다. */
+  var UNLOCK_EVENTS = ['pointerdown', 'touchstart', 'touchend', 'mousedown', 'click', 'keydown'];
+  A.applyAudioSession = function () {
+    try {
+      var s = (typeof navigator !== 'undefined') ? navigator.audioSession : null;
+      if (s) {
+        if (s.type !== 'playback') s.type = 'playback';
+        A.audioSessionType = s.type || 'playback';
+      } else A.audioSessionType = 'unsupported';
+    } catch (e) { A.audioSessionType = 'error'; }
+    return A.audioSessionType;
+  };
+  function primeWebAudio(ac) {
+    try {
+      var buf = ac.createBuffer(1, 1, ac.sampleRate || 44100);
+      var src = ac.createBufferSource(); src.buffer = buf;
+      src.connect(ac.destination);
+      if (src.start) src.start(0); else if (src.noteOn) src.noteOn(0);
+      A.unlockTicks++;
+    } catch (e) { A.lastSfxError = 'unlock-prime:' + (e && e.message || e); }
+  }
+  /* ac 가 실제로 'running' 이 된 순간 — 1-sample 언락 · unlocked=true · 대기 중 BGM/프로시저럴 재개 */
+  function ctxOnRunning(ac, prevState) {
+    if (ac !== A.ac) return;
+    if (prevState === 'interrupted') A.interruptedRecoveries++;
+    A.ctxState = 'running';
+    primeWebAudio(ac);
+    A.unlocked = true; A.unlockPending = false;
+    if (A.current && !A.muted) {
+      if (procTrack(A.current)) { if (PROC.active !== A.current) procStart(A.current); else procApplyGain(); }
+      else { ensureEl(A.current); tryPlay(A.current); }
+    }
+  }
   function onGesture() {
     A.lastGestureAt = nowMs();
     A.unlock();
+  }
+  function onVisibilityResume() {
+    try { if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return; } catch (e) {}
+    A.applyAudioSession();
+    if (A.ac && A.ac.state !== 'running') A.unlock();
   }
   function bindGesture() {
     if (A.gestureBound) return;
     A.gestureBound = true;
     var opts = { capture: true, passive: true };
-    ['touchstart', 'touchend', 'pointerdown', 'mousedown', 'keydown', 'click'].forEach(function (ev) {
-      window.addEventListener(ev, onGesture, opts);
-    });
+    UNLOCK_EVENTS.forEach(function (ev) { window.addEventListener(ev, onGesture, opts); });
+    try {
+      document.addEventListener('visibilitychange', onVisibilityResume);
+      window.addEventListener('pageshow', onVisibilityResume);
+      window.addEventListener('focus', onVisibilityResume);
+    } catch (e) { /* noop */ }
   }
   A.unlock = function () {
-    ensureContext();
-    if (A.ac && A.ac.state === 'suspended') { try { var p = A.ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
-    if (!A.unlocked || A.unlockPending) {
-      A.unlocked = true; A.unlockPending = false;
-      if (A.current && !A.muted) {
-        if (procTrack(A.current)) procStart(A.current);
-        else { ensureEl(A.current); tryPlay(A.current); }
-      }
-    } else if (A.current && !A.muted && procTrack(A.current) && PROC.active !== A.current) {
-      procStart(A.current);
+    A.applyAudioSession();
+    var ac = ensureContext();
+    if (!ac) { A.unlocked = false; A.unlockPending = true; return false; }
+    var prev = ac.state;
+    if (prev !== 'running') {
+      try {
+        var p = ac.resume();
+        if (p && typeof p.then === 'function') {
+          p.then(function () {
+            if (A.ac !== ac) return;
+            if (ac.state === 'running') { if (A.ctxState !== 'running') ctxOnRunning(ac, prev); }
+            else { A.unlocked = false; A.unlockPending = true; }
+          }, function () { A.unlocked = false; A.unlockPending = true; });
+        }
+      } catch (e) { /* 제스처 밖 호출이면 브라우저가 거부 — 다음 제스처에서 재시도 */ }
     }
-    return A.unlocked;
+    if (ac.state === 'running') {
+      if (A.ctxState !== 'running') ctxOnRunning(ac, prev);
+      else {
+        if (!A.unlockTicks) primeWebAudio(ac);
+        if (!A.unlocked) { A.unlocked = true; A.unlockPending = false; }
+      }
+      return A.unlocked;
+    }
+    A.unlocked = false; A.unlockPending = true;
+    return false;
   };
 
   /* ------------------------------------------------------------ 0원 Web Audio SFX 합성 */
+  function sfxMasterTarget() { return Math.round(A.SFX_MASTER_GAIN * A.sfxVolume * 1000) / 1000; }
+  function applySfxMasterGain() {
+    if (A.sfxMaster) { try { A.sfxMaster.gain.value = sfxMasterTarget(); } catch (e) { /* noop */ } }
+  }
+  /* 모든 SFX 합성음의 출력처 — sfxMaster(SFX_MASTER_GAIN × sfxVolume) → 리미터 → destination */
+  function sfxDestination() {
+    if (A.sfxMaster) return A.sfxMaster;
+    return A.ac ? A.ac.destination : null;
+  }
+  A.sfxDestination = sfxDestination;
   function ensureContext() {
     if (A.ac) return A.ac;
     try {
       var Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
       A.ac = new Ctx();
+      A.ctxState = A.ac.state;
       var len = Math.floor(A.ac.sampleRate * 0.6);
       A.noiseBuf = A.ac.createBuffer(1, len, A.ac.sampleRate);
       var data = A.noiseBuf.getChannelData(0);
       for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      /* SFX 마스터 버스: gain(SFX_MASTER_GAIN × sfxVolume) → 리미터 컴프레서(클리핑 방지) → destination */
+      try {
+        var m = A.ac.createGain();
+        m.gain.value = sfxMasterTarget();
+        var lim = null;
+        try { lim = A.ac.createDynamicsCompressor ? A.ac.createDynamicsCompressor() : null; } catch (e1) { lim = null; }
+        if (lim) {
+          lim.threshold.value = -10; lim.knee.value = 8; lim.ratio.value = 12; lim.attack.value = 0.002; lim.release.value = 0.16;
+          m.connect(lim); lim.connect(A.ac.destination);
+        } else m.connect(A.ac.destination);
+        A.sfxMaster = m; A.sfxLimiter = lim;
+      } catch (e2) { A.sfxMaster = null; A.sfxLimiter = null; }
+      /* iOS 'interrupted'(전화·알림)·'suspended' 복귀 감지 — running 이 되면 자동 재개 */
+      try {
+        A.ac.onstatechange = function () {
+          var ac = A.ac; if (!ac) return;
+          var cur = ac.state;
+          if (cur === 'running') { if (A.ctxState !== 'running') ctxOnRunning(ac, A.ctxState); }
+          else { A.unlocked = false; A.unlockPending = true; A.ctxState = cur; }
+        };
+      } catch (e3) { /* noop */ }
     } catch (e) { A.ac = null; }
     return A.ac;
   }
@@ -537,13 +642,15 @@
     } catch (e) { A.reverbBuf = null; }
     return A.reverbBuf;
   }
-  /* 따뜻한 사운드 버스 — gain → (lowpass) → compressor → destination, (lowpass) → convolver(잔향) → wet → destination */
+  /* 따뜻한 사운드 버스 — gain → (lowpass) → compressor → sfxDestination, (lowpass) → convolver(잔향) → wet → sfxDestination
+   *  2026-12-31 — sfxVolume 은 sfxMaster 에서 한 번만 곱한다(예전에는 버스와 노드 양쪽에서 곱해 sfxVolume² 가 됨). */
   function makeWarmBus(t0, opt) {
     opt = opt || {};
     var ac = A.ac; if (!ac) return null;
     try {
+      var dest = sfxDestination(); if (!dest) return null;
       var bus = ac.createGain();
-      bus.gain.setValueAtTime(Math.max(0.0001, a1Fin(opt.gain, 1.0) * A.sfxVolume), t0);
+      bus.gain.setValueAtTime(Math.max(0.0001, a1Fin(opt.gain, 1.0)), t0);
       var out = bus;
       if (opt.lp) {
         var f = ac.createBiquadFilter(); f.type = 'lowpass';
@@ -554,20 +661,22 @@
       try { comp = ac.createDynamicsCompressor ? ac.createDynamicsCompressor() : null; } catch (e1) { comp = null; }
       if (comp) {
         comp.threshold.value = -20; comp.knee.value = 22; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.22;
-        out.connect(comp); comp.connect(ac.destination);
-      } else out.connect(ac.destination);
+        out.connect(comp); comp.connect(dest);
+      } else out.connect(dest);
       var wet = a1Fin(opt.wet, 0.22);
       if (wet > 0) {
         var ir = createReverbBuf(ac);
         if (ir) {
           var conv = ac.createConvolver(); conv.buffer = ir;
           var wg = ac.createGain(); wg.gain.value = wet;
-          out.connect(conv); conv.connect(wg); wg.connect(ac.destination);
+          out.connect(conv); conv.connect(wg); wg.connect(dest);
         }
       }
       return bus;
     } catch (e2) { return null; }
   }
+  /* 개별 노드 이득 — 버스(o.dest)나 sfxMaster 가 있으면 sfxVolume 을 여기서 또 곱하지 않는다 */
+  function nodeVolScale(o) { return (o.dest || A.sfxMaster) ? 1 : A.sfxVolume; }
   function synthTone(t0, o) {
     var ac = A.ac; if (!ac) return;
     try {
@@ -577,7 +686,7 @@
       var atk = Math.min(dur * 0.6, Math.max(0.002, a1Fin(o.attack, 0.004)));
       osc.frequency.setValueAtTime(f0, t0);
       if (o.f1 && o.f1 !== o.f0 && isFinite(Number(o.f1))) osc.frequency.exponentialRampToValueAtTime(Math.max(1, Number(o.f1)), t0 + dur);
-      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * A.sfxVolume);
+      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * nodeVolScale(o));
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
@@ -586,9 +695,9 @@
         var flt = ac.createBiquadFilter(); flt.type = 'lowpass'; flt.frequency.setValueAtTime(a1Fin(o.lp, 2400), t0); flt.Q.value = a1Fin(o.lpQ, 0.6);
         g.connect(flt); node = flt;
       }
-      node.connect(o.dest || ac.destination);
+      node.connect(o.dest || sfxDestination() || ac.destination);
       osc.start(t0); osc.stop(t0 + dur + 0.03);
-    } catch (e) { /* 파라미터 이상은 조용히 버린다 */ }
+    } catch (e) { A.lastSfxError = 'synth-tone:' + (e && e.message || e); A.synthErrorCount++; }
   }
   function synthNoise(t0, o) {
     var ac = A.ac; if (!ac || !A.noiseBuf) return;
@@ -601,13 +710,13 @@
       flt.frequency.setValueAtTime(a1Fin(o.f0, 900), t0);
       if (o.f1 && o.f1 !== o.f0 && isFinite(Number(o.f1))) flt.frequency.exponentialRampToValueAtTime(Math.max(20, Number(o.f1)), t0 + dur);
       var g = ac.createGain();
-      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * A.sfxVolume);
+      var peak = Math.max(0.0001, a1Fin(o.gain, 0.05) * nodeVolScale(o));
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(peak, t0 + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      src.connect(flt); flt.connect(g); g.connect(o.dest || ac.destination);
+      src.connect(flt); flt.connect(g); g.connect(o.dest || sfxDestination() || ac.destination);
       src.start(t0, Math.random() * 0.2); src.stop(t0 + dur + 0.03);
-    } catch (e) { /* 파라미터 이상은 조용히 버린다 */ }
+    } catch (e) { A.lastSfxError = 'synth-noise:' + (e && e.message || e); A.synthErrorCount++; }
   }
   /* 합성 레시피 — 대부분 0.06~0.65초 짧은 무지연 합성 (heirloom 만 약 1.75초 획득 연출) */
   var RECIPES = {
@@ -732,8 +841,8 @@
       try { comp = ac.createDynamicsCompressor ? ac.createDynamicsCompressor() : null; } catch (e) { comp = null; }
       if (comp) {
         comp.threshold.value = -22; comp.knee.value = 24; comp.ratio.value = 3; comp.attack.value = 0.004; comp.release.value = 0.24;
-        bus.connect(comp); comp.connect(ac.destination);
-      } else bus.connect(ac.destination);
+        bus.connect(comp); comp.connect(sfxDestination() || ac.destination);
+      } else bus.connect(sfxDestination() || ac.destination);
       /* ① 낮은 공명 드론 — D1(73.42Hz)·D2·A2(5도) 사인/트라이앵글, 0.28초 스웰 */
       synthTone(t, { type: 'sine', f0: 73.42, dur: 1.74, gain: 0.105, attack: 0.28, dest: bus });
       synthTone(t, { type: 'triangle', f0: 146.83, dur: 1.72, gain: 0.05, attack: 0.24, dest: bus });
@@ -800,7 +909,8 @@
   RECIPES.level = RECIPES.levelup;
   RECIPES.gold = RECIPES.drop;
   RECIPES.click = RECIPES.ui;
-  /** sfx(name) — 호출 기록은 헤드리스 QA 에서도 남기고, 합성은 실제 오디오 환경에서만 */
+  /** sfx(name) — 호출 기록은 헤드리스 QA 에서도 남기고, 합성은 실제 오디오 환경에서만
+   *  2026-12-31 — ac.state !== 'running' 이면 즉시 resume() 재시도 + A.lastSfxError 에 원인 기록(조용히 삼키지 않는다) */
   A.sfx = function (name) {
     name = String(name || 'ui');
     A.sfxCount++; A.sfxLast = name; A.sfxLastAt = nowMs();
@@ -808,10 +918,21 @@
     if (A.sfxLog.length < 60) A.sfxLog.push(name);
     if (A.muted || !A.sfxEnabled || (isHeadless() && !A.qaForceSynth)) return false;
     var ac = ensureContext();
-    if (!ac) return false;
-    if (ac.state === 'suspended') { try { var p = ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    if (!ac) { A.lastSfxError = 'no-audiocontext:' + name; return false; }
+    if (ac.state !== 'running') {
+      A.lastSfxError = 'ctx-' + ac.state + ':' + name;
+      A.sfxWhileLocked++;
+      A.applyAudioSession();
+      try {
+        var p = ac.resume();
+        if (p && p.catch) p.catch(function (e) { A.lastSfxError = 'resume-reject:' + (e && e.message || e); });
+      } catch (e) { A.lastSfxError = 'resume-throw:' + (e && e.message || e); }
+    }
     var fn = RECIPES[name] || RECIPES.ui;
-    try { fn(ac.currentTime + 0.001); } catch (e) { return false; }
+    try { fn(ac.currentTime + 0.001); }
+    catch (e) { A.lastSfxError = 'sfx:' + name + ':' + (e && e.message || e); return false; }
+    /* running 상태에서 예외 없이 합성됐으면 오류 플래그를 내린다 */
+    if (ac.state === 'running' && !A.synthErrorCount) A.lastSfxError = null;
     return true;
   };
 
@@ -830,6 +951,12 @@
       tracks: Object.keys(A.TRACKS).map(function (k) { return { id: k, file: A.TRACKS[k].file, label: A.TRACKS[k].label, exists: !!A.TRACKS[k] }; }),
       zone: A.zone, current: A.current, manual: A.manual, timeOfDay: A.timeOfDay(), timeOfDayOverride: A.timeOfDayOverride,
       unlocked: A.unlocked, unlockPending: A.unlockPending, gestureBound: A.gestureBound,
+      audioSessionType: A.audioSessionType,
+      sfxMasterGain: A.sfxMaster ? Math.round(A.sfxMaster.gain.value * 1000) / 1000 : null,
+      sfxMasterBoost: A.SFX_MASTER_GAIN,
+      lastSfxError: A.lastSfxError, sfxWhileLocked: A.sfxWhileLocked, synthErrorCount: A.synthErrorCount,
+      interruptedRecoveries: A.interruptedRecoveries, unlockTicks: A.unlockTicks, ctxState: A.ctxState,
+      bgmDuck: Math.round(A.bgmDuck * 1000) / 1000,
       muted: A.muted, mutedStored: A.mutedStored,
       bgmVolume: Math.round(A.bgmVolume * 100) / 100, sfxVolume: Math.round(A.sfxVolume * 100) / 100, volStored: A.volStored,
       fade: { active: A.fadeActive, crossfadeSec: A.CROSSFADE_SEC },
@@ -851,11 +978,12 @@
   function init() {
     if (A._inited) return A;
     A._inited = true;
+    A.applyAudioSession();
     loadVolumes();
     loadMuted();
     bindGesture();
     ensureContext();
-    if (A.ac && A.ac.state === 'suspended') { try { var p = A.ac.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} }
+    A.unlock();   /* 이미 running 이면 unlocked=true · suspended 면 다음 제스처에서 재시도 */
     bindMuteButton();
     refreshMuteButton();
     /* URL ?a1bgm=<track> 이면 수동 override 로 즉시 재생 (QA·미리듣기) */
