@@ -11,6 +11,26 @@ export const ECONOMY_KEYS = Object.freeze({
 export const ECONOMY_JOURNAL_KEY = 'darksalt_act1.economy_undo_v1';
 const managedKeys = new Set(Object.values(ECONOMY_KEYS));
 
+// Every factory instance in this module targets the same synchronous save
+// namespace. Separate adapters may wrap the very same underlying storage.
+// Web Locks cover documents; this guard also covers reentrant callbacks.
+let writing = false;
+function exclusive(action) {
+  if (writing) throw Error('economy writer busy');
+  writing = true;
+  try { return action(); }
+  finally { writing = false; }
+}
+
+// Identical trades need distinct markers, even after a reload. Keep v1 undo
+// entries readable by earlier clients and accept old records without an id.
+function prepare(entries) {
+  // A replacement must not grow the marker when storage is near quota.
+  const words = globalThis.crypto.getRandomValues(new Uint32Array(4));
+  const attempt = Array.from(words, word => word.toString(16).padStart(8, '0')).join('');
+  return { entries, raw: JSON.stringify({ version: 1, attempt, entries }) };
+}
+
 // Leave the existing save keys in place. The presence of the undo record means
 // the whole transaction is still uncommitted, including after a page reload.
 export function createAct1EconomyStorage(
@@ -61,7 +81,9 @@ export function createAct1EconomyStorage(
     const raw = storage.getItem(ECONOMY_JOURNAL_KEY);
     if (raw === null) return null;
     const record = JSON.parse(raw);
-    if (record?.version !== 1 || !Array.isArray(record.entries) || record.entries.length < 1 ||
+    if (record?.version !== 1 ||
+        (record.attempt !== undefined && (typeof record.attempt !== 'string' || !record.attempt)) ||
+        !Array.isArray(record.entries) || record.entries.length < 1 ||
         record.entries.length > managedKeys.size) throw Error('invalid economy journal');
     const seen = new Set();
     for (const entry of record.entries) {
@@ -73,8 +95,16 @@ export function createAct1EconomyStorage(
     return { raw, entries: record.entries };
   }
 
-  function writeVerified(storage, key, value) {
+  function checkOwner(storage, raw) {
+    if (reloadRequired || !canWrite() || storage.getItem(ECONOMY_JOURNAL_KEY) !== raw) {
+      conflict();
+      throw Error('economy journal ownership lost');
+    }
+  }
+
+  function writeVerified(storage, key, value, owner) {
     if (!current(storage)) throw Error('economy reload required');
+    checkOwner(storage, owner);
     try {
       if (value === null) storage.removeItem(key);
       else storage.setItem(key, value);
@@ -83,26 +113,65 @@ export function createAct1EconomyStorage(
       if (storage.getItem(key) !== value) throw error;
     }
     if (storage.getItem(key) !== value) throw Error('storage readback mismatch');
+    checkOwner(storage, key === ECONOMY_JOURNAL_KEY ? value : owner);
     if (expected?.has(key)) expected.set(key, value);
   }
 
-  function recoverJournal(storage, journal = readJournal(storage)) {
+  function verifySnapshot(storage, journal, side, owner) {
+    checkOwner(storage, owner);
+    for (const entry of journal.entries) {
+      if (storage.getItem(entry.key) !== entry[side]) throw Error('economy snapshot mismatch');
+    }
+    checkOwner(storage, owner);
+  }
+
+  function finish(storage, journal, side) {
+    // Verify the entire snapshot on BOTH sides of removing the undo marker.
+    verifySnapshot(storage, journal, side, journal.raw);
+    writeVerified(storage, ECONOMY_JOURNAL_KEY, null, journal.raw);
+    verifySnapshot(storage, journal, side, null);
+  }
+
+  function recoverJournal(storage, ownJournal = null) {
     if (!current(storage)) throw Error('economy reload required');
+    let journal = ownJournal || readJournal(storage);
     if (!journal) return;
-    // Refuse to overwrite a value written independently since preparation.
     for (const { key, before, after } of journal.entries) {
-      const current = storage.getItem(key);
-      if (current !== before && current !== after) throw Error('economy recovery conflict');
+      const value = storage.getItem(key);
+      if (value !== before && value !== after) throw Error('economy recovery conflict');
     }
-    for (const { key, before } of journal.entries) {
-      if (storage.getItem(key) !== before) writeVerified(storage, key, before);
+    if (!ownJournal) {
+      // A fresh recovery takes ownership BEFORE undoing any participant.
+      // A suspended writer must not resume with its old marker.
+      const claim = prepare(journal.entries);
+      writeVerified(storage, ECONOMY_JOURNAL_KEY, claim.raw, journal.raw);
+      journal = claim;
     }
-    writeVerified(storage, ECONOMY_JOURNAL_KEY, null);
+    for (const { key, before, after } of journal.entries) {
+      const value = storage.getItem(key);
+      if (value === before) continue;
+      if (value !== after) throw Error('economy recovery conflict');
+      writeVerified(storage, key, before, journal.raw);
+    }
+    try { finish(storage, journal, 'before'); }
+    catch (error) {
+      // An intact marker is retryable. A missing or replaced one requires
+      // fresh state unless all original bytes are independently confirmed.
+      try {
+        const marker = storage.getItem(ECONOMY_JOURNAL_KEY);
+        if (marker === null) {
+          verifySnapshot(storage, journal, 'before', null);
+          return;
+        }
+        if (marker !== journal.raw) conflict();
+      } catch { conflict(); }
+      throw error;
+    }
   }
 
   function recover() {
-    if (staged || reloadRequired || !canWrite()) return false;
-    try { recoverJournal(getStorage()); return true; } catch { return false; }
+    if (writing || reloadRequired || !canWrite()) return false;
+    try { exclusive(() => recoverJournal(getStorage())); return true; } catch { return false; }
   }
 
   function getItem(key) {
@@ -114,80 +183,90 @@ export function createAct1EconomyStorage(
   }
 
   function setValue(key, value) {
-    const storage = getStorage();
+    if (key === ECONOMY_JOURNAL_KEY) throw Error('reserved economy journal');
     if (staged) {
       if (!managedKeys.has(key)) throw Error('key outside economy transaction');
       const entry = staged.get(key);
       if (entry) entry.after = value;
-      else staged.set(key, { key, before: storage.getItem(key), after: value });
+      else staged.set(key, { key, before: getStorage().getItem(key), after: value });
       return;
     }
-    if (managedKeys.has(key)) {
-      if (reloadRequired || !canWrite()) throw Error('economy reload required');
-      recoverJournal(storage);
-      if (expected?.size) return writeVerified(storage, key, value);
+    if (!managedKeys.has(key)) {
+      if (value === null) getStorage().removeItem(key);
+      else getStorage().setItem(key, value);
+      return;
     }
-    if (value === null) storage.removeItem(key);
-    else storage.setItem(key, value);
+    if (reloadRequired || !canWrite()) throw Error('economy reload required');
+    exclusive(() => {
+      const storage = getStorage();
+      recoverJournal(storage);
+      writeVerified(storage, key, value, null);
+    });
   }
 
   function transact(requiredKeys, stageWrites) {
-    if (staged || reloadRequired || !canWrite()) return { ok: false, reason: 'recovery_required' };
+    if (writing || reloadRequired || !canWrite()) return { ok: false, reason: 'recovery_required' };
+    return exclusive(() => runTransaction(requiredKeys, stageWrites));
+  }
+
+  function runTransaction(requiredKeys, stageWrites) {
     let storage;
     try { storage = getStorage(); recoverJournal(storage); }
     catch { return { ok: false, reason: 'recovery_required' }; }
 
-    staged = new Map();
-    let journalRaw = null;
+    let journal = null;
     let key = ECONOMY_JOURNAL_KEY;
     let finalizing = false;
     let writesStarted = false;
     try {
-      const result = stageWrites();
+      const pending = new Map();
+      staged = pending;
+      let result;
+      try { result = stageWrites(); }
+      finally { staged = null; }
       if (result?.ok !== true) return result || { ok: false, reason: 'stage_failed' };
-      if (requiredKeys.some(required => !staged.has(required))) return { ok: false, reason: 'missing_write' };
+      if (requiredKeys.some(required => !pending.has(required))) return { ok: false, reason: 'missing_write' };
       if (!current(storage)) return { ok: false, reason: 'recovery_required' };
-      const entries = [...staged.values()].filter(entry => entry.before !== entry.after);
-      if (!entries.length) return { ok: true };
-      if (readJournal(storage) || entries.some(entry => storage.getItem(entry.key) !== entry.before)) {
+      const participants = [...pending.values()];
+      if (readJournal(storage) || participants.some(entry => storage.getItem(entry.key) !== entry.before)) {
         return { ok: false, reason: 'storage_changed' };
       }
-      journalRaw = JSON.stringify({ version: 1, entries });
-      writeVerified(storage, key, journalRaw);
+      const entries = participants.filter(entry => entry.before !== entry.after);
+      if (!entries.length) return { ok: true };
+      journal = prepare(entries);
+      writeVerified(storage, key, journal.raw, null);
       writesStarted = true;
       for (const entry of entries) {
         key = entry.key;
         if (storage.getItem(key) !== entry.before) throw Error('storage changed before write');
-        writeVerified(storage, key, entry.after);
+        writeVerified(storage, key, entry.after, journal.raw);
       }
       key = ECONOMY_JOURNAL_KEY;
-      if (storage.getItem(key) !== journalRaw || entries.some(entry => storage.getItem(entry.key) !== entry.after)) {
-        throw Error('storage changed before commit');
-      }
       finalizing = true;
-      writeVerified(storage, key, null);
+      finish(storage, journal, 'after');
       return { ok: true };
     } catch {
-      if (journalRaw !== null) {
+      if (journal) {
         try {
-          const journal = readJournal(storage);
-          if (!journal && finalizing) return { ok: true }; // commit marker removal took effect
-          if (journal?.raw === journalRaw) {
+          const marker = storage.getItem(ECONOMY_JOURNAL_KEY);
+          if (marker === null && finalizing) {
+            verifySnapshot(storage, journal, 'after', null);
+            return { ok: true };
+          }
+          if (marker === journal.raw) {
             try { recoverJournal(storage, journal); }
             catch { return { ok: false, reason: 'recovery_required', key }; }
-          } else if (writesStarted) {
-            reloadRequired = true;
+          } else if (writesStarted || marker !== null) {
+            conflict();
             return { ok: false, reason: 'recovery_required', key };
           }
         } catch {
           // Without a readback, this page cannot know which snapshot to keep.
-          reloadRequired = true;
+          conflict();
           return { ok: false, reason: 'recovery_required', key };
         }
       }
-      return { ok: false, reason: 'write_failed', key };
-    } finally {
-      staged = null;
+      return { ok: false, reason: reloadRequired ? 'recovery_required' : 'write_failed', key };
     }
   }
 
@@ -203,7 +282,7 @@ async function openSession(page) {
   let writable = false;
   const expected = new Map();
   const store = createAct1EconomyStorage(() => page.localStorage, page, () => writable, expected,
-    () => warn('다른 탭에서 저장 기록이 변경되었습니다. 최신 여정을 다시 불러오세요.'));
+    () => warn('저장 기록이 바뀌었거나 확인할 수 없습니다. 최신 여정을 다시 불러오세요.'));
   let release;
   let closed = false;
   function warn(message) {

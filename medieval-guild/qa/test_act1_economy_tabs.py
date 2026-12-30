@@ -31,6 +31,7 @@ def open_tab(context, url):
       const m = await import('/act1_economy_storage.js');
       window.store = m.act1Storage;
       window.k = m.ECONOMY_KEYS;
+      window.marker = m.ECONOMY_JOURNAL_KEY;
       window.events = [];
       addEventListener('storage', e => events.push(e.key));
       window.trade = value => store.transact([k.character, k.stash], () => {
@@ -43,7 +44,54 @@ def open_tab(context, url):
     return page
 
 
+def check_interrupted_trade(browser, url):
+    # Keep an unconfirmed writer alive. A second document must not undo its
+    # journal until the writer closes and a new session owns the Web Lock.
+    with browser.new_context() as context:
+        writer = open_tab(context, url)
+        result = writer.evaluate("""() => {
+          const keys = Object.values(k);
+          keys.forEach(key => store.setItem(key, 'old'));
+          const get = Storage.prototype.getItem;
+          let lost = false;
+          Storage.prototype.getItem = function(key) {
+            const value = get.call(this, key);
+            if (this === localStorage && key === k.character && value === 'new') lost = true;
+            if (lost) throw Error('injected readback loss');
+            return value;
+          };
+          try {
+            return store.transact(keys, () => {
+              keys.forEach(key => store.setItem(key, 'new'));
+              return {ok: true};
+            });
+          } finally {
+            Storage.prototype.getItem = get;
+          }
+        }""")
+        assert result["reason"] == "recovery_required"
+        raw_values = "Object.values(k).map(key => localStorage.getItem(key))"
+        assert writer.evaluate(raw_values) == ["new"] + ["old"] * 4
+        undo = writer.evaluate("localStorage.getItem(marker)")
+        assert undo and not writer.evaluate("store.recover()")
+        observer = open_tab(context, url)
+        assert not observer.evaluate("store.recover()")
+        assert observer.evaluate("localStorage.getItem(marker)") == undo
+        assert observer.evaluate("Object.values(k).map(key => store.getItem(key))") == ["old"] * 5
+        assert observer.evaluate(raw_values) == ["new"] + ["old"] * 4
+        writer.close()
+        assert not observer.evaluate("store.recover()")
+        observer.close()
+        fresh = open_tab(context, url)
+        assert fresh.evaluate("store.recover()")
+        assert fresh.evaluate(raw_values) == ["old"] * 5
+        assert fresh.evaluate("localStorage.getItem(marker)") is None
+        assert fresh.evaluate("trade('retry').ok")
+        print("interrupted writer, blocked peer and fresh recovery PASS")
+
+
 def check(browser, url):
+    check_interrupted_trade(browser, url)
     # Simulate a legacy browser with storage notifications still queued.
     with browser.new_context() as context:
         context.add_init_script("""Object.defineProperty(navigator, 'locks', {value: undefined});
