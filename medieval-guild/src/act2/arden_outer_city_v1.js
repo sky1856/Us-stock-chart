@@ -88,6 +88,17 @@
         주름 명암) · 깃대 다크 오크(oakDark) + 황금 가로 크로스바 + 금빛 창끝/보석 피니얼(cone+octahedron) — 성문 4 · 탑 6 · 츠빙거 6 · 천수각 1 · 대성당 2 = 19기 일괄
      ④ 성능: 새 머티리얼 0(공유 'banner' 1장 · alphaTest 컷아웃) · 드로우콜 +0 · 텍스처 VRAM 58.2 → 60.0MB(512×768 · 예산 60MB 이내) · 삼각형 +3,274 (overview 395,870 → 399,144 · stats.stage451.bannerHeraldry)
 
+   3.6.0단계 (@MUSE Batch 31 10종 실배치 + DOT 04:30 P1/P0 외성 보완 · 3.5.1 → 3.6.0)
+     ① @MUSE Batch 31 SF3D .glb 10종(assets/models/batch31/) — 빵집 진열대·게시판·비둘기장·걸이 꽃바구니·짚단 더미·물약 진열장·왕실 의전 마차·석조 음수대·왕실 무기 거치대·나무 손수레
+        · 개별 메시 10콜 · bottom-center 정규화(바닥 밀착 0.000m) · 꽃바구니 1종만 길드홀 서벽 걸이(지면 위 2.45m 벽부 브래킷)
+        · texCap 160 — VRAM 60MB 예산 재분배(B30 oak 512→384 · pine/planter 384→256) 후 59.9MB · 삼각형 +12,300(게임 뷰 316,452→328,752 · overview 399,144→411,444)
+        · solid proxy 9종(원형 8 + 왕실 마차 OBB 1) — 걸이 꽃바구니는 지면 충돌 없음 · NPC·문·기존 소품 최소 여유 실측
+     ② DOT 04:30 P1 — Batch 30 소품 13·수목 35기 solid proxy 등록(트렁크/수관 분리 · 아치 트레일리스는 기둥 2개만 막고 개구부 통로 유지 · 목책 문은 실제 폭 박스)
+        · trunk 와 canopy 반경을 따로 기록(참나무 수관 반폭 4.20m / 소나무 2.75m · 줄기 1.15m / 0.34m) · 수관-건물 여유 canopyMinGapM 정직 표기
+        · Batch 30 로더 전부 실패(0/10) 시 status.state='degraded' · stats.degraded=true (조용한 0기 ready 금지)
+     ③ DOT 04:30 P0/P1 — 외성 강 (114,0) 지면 -3.5m 물속 통과 차단(수역 경계: 지면 < WATER_Y-0.2 · 도개교 2곳만 예외) · 분수 fallback 물판 G+0.95(1.40m) 가 기단 상단 G+1.12(1.57m) 아래 매몰 → 절차 분수 통째로 기단 위로 lift(FX 앵커 동기화)
+     ④ dispose 를 Set 기반 1회 해제로 재작성 — B30 geo 10종 2회 dispose 수정 · 공유 재질·텍스처·Points·인스턴스 지오메트리 누락 0 · 2회 호출 무해
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -108,7 +119,7 @@ import {
 } from '../shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 
 export const MODULE_ID = 'arden_outer_city_v1';
-export const MODULE_VERSION = '3.5.1';
+export const MODULE_VERSION = '3.6.0';
 export const URBANISM_DATA = ARDEN_URBANISM_DATA;
 export { URBANISM_MODULE_ID, URBANISM_MODULE_VERSION };
 
@@ -4247,20 +4258,26 @@ export function createArdenOuterCity(opts = {}) {
   /* ⑤-b. 3.5.0 @MUSE Batch 30 — 수목·정원·조경 SF3D .glb 10종 (종류당 InstancedMesh 1콜)
      원화 10종 → SF3D full → quadric 감량 → xatlas 재전개 → 원본 텍스처 재베이크 → 감마 톤 복원 → bottom-center 정규화 */
   const B30 = './assets/models/batch30/';
+  /* 3.6.0: solid proxy · trunk(줄기 충돌 반경) vs canopy(수관 반폭) 분리 — GLB 실측(m, 배치 scale 1 기준)
+     · oak 수관 반폭 4.20m(모델 0.95×8.84/2) · pine 2.75m · cypress 1.06m · shrub 1.14m — 줄기 충돌은 trunk 만 쓴다(잎·가지는 통행 차단 아님)
+     · texCap 재분배(oak 512→384 · pine/planter 384→256) — Batch 31 10종(160px) 수용, VRAM 60.0 → 59.9MB */
   const b30Defs = {
-    oak:     { url: B30 + 'b30-arden-royal-oak-tree.glb',     tris: 850,  texCap: 512, height: 7.6,  radius: 0.45, lift: 1.22, fill: 0.16, shadow: true },
-    pine:    { url: B30 + 'b30-arden-pine-tree.glb',          tris: 600,  texCap: 384, height: 10.0, radius: 0.45, lift: 1.22, fill: 0.16, shadow: true },
-    cypress: { url: B30 + 'b30-arden-cypress-tree.glb',       tris: 400,  texCap: 256, height: 11.0, radius: 0.35, lift: 1.18, fill: 0.14, shadow: true },
-    shrub:   { url: B30 + 'b30-arden-courtyard-shrub.glb',    tris: 340,  texCap: 256, height: 1.60, radius: 1.10, lift: 1.18, fill: 0.14, shadow: false },
-    planter: { url: B30 + 'b30-arden-flower-planter.glb',     tris: 450,  texCap: 384, height: 0.95, radius: 0.57, lift: 1.14, fill: 0.16, shadow: true },
-    bench:   { url: B30 + 'b30-arden-garden-bench.glb',       tris: 1100, texCap: 256, height: 1.05, radius: 0.62, lift: 1.14, fill: 0.16, shadow: true },
-    hedge:   { url: B30 + 'b30-arden-trimmed-hedge.glb',      tris: 780,  texCap: 256, height: 0.85, radius: 0.69, lift: 0.95, fill: 0.08, shadow: true },
-    trellis: { url: B30 + 'b30-arden-stone-arch-trellis.glb', tris: 1100, texCap: 256, height: 3.20, radius: 1.08, lift: 1.14, fill: 0.16, shadow: true },
-    statue:  { url: B30 + 'b30-arden-angel-statue.glb',       tris: 1250, texCap: 256, height: 3.20, radius: 0.65, lift: 1.14, fill: 0.16, shadow: true },
-    fence:   { url: B30 + 'b30-arden-wooden-fence-gate.glb',  tris: 400,  texCap: 256, height: 1.25, radius: 0.95, lift: 1.18, fill: 0.14, shadow: true }
+    oak:     { url: B30 + 'b30-arden-royal-oak-tree.glb',     tris: 850,  texCap: 384, height: 7.6,  radius: 0.45, trunk: 1.15, canopy: 4.20, lift: 1.22, fill: 0.16, shadow: true },
+    pine:    { url: B30 + 'b30-arden-pine-tree.glb',          tris: 600,  texCap: 256, height: 10.0, radius: 0.45, trunk: 0.34, canopy: 2.75, lift: 1.22, fill: 0.16, shadow: true },
+    cypress: { url: B30 + 'b30-arden-cypress-tree.glb',       tris: 400,  texCap: 256, height: 11.0, radius: 0.35, trunk: 0.22, canopy: 1.06, lift: 1.18, fill: 0.14, shadow: true },
+    shrub:   { url: B30 + 'b30-arden-courtyard-shrub.glb',    tris: 340,  texCap: 256, height: 1.60, radius: 1.10, trunk: 1.14, canopy: 1.14, lift: 1.18, fill: 0.14, shadow: false },
+    planter: { url: B30 + 'b30-arden-flower-planter.glb',     tris: 450,  texCap: 256, height: 0.95, radius: 0.57, solid: 0.57, lift: 1.14, fill: 0.16, shadow: true },
+    bench:   { url: B30 + 'b30-arden-garden-bench.glb',       tris: 1100, texCap: 256, height: 1.05, radius: 0.62, solid: 0.62, lift: 1.14, fill: 0.16, shadow: true },
+    hedge:   { url: B30 + 'b30-arden-trimmed-hedge.glb',      tris: 780,  texCap: 256, height: 0.85, radius: 0.69, solid: 0.69, lift: 0.95, fill: 0.08, shadow: true },
+    // 아치 트레일리스 — 개구부(로컬 x -0.42..0.00m · 중심 -0.21m)를 비우고 양 기둥만 막는다: legs [로컬 x(정규화 단위), 반경(m)]
+    trellis: { url: B30 + 'b30-arden-stone-arch-trellis.glb', tris: 1100, texCap: 256, height: 3.20, radius: 1.08, solid: 1.08, legs: [[-0.2588, 0.26], [0.2444, 0.49]], lift: 1.14, fill: 0.16, shadow: true },
+    statue:  { url: B30 + 'b30-arden-angel-statue.glb',       tris: 1250, texCap: 256, height: 3.20, radius: 0.65, solid: 0.65, lift: 1.14, fill: 0.16, shadow: true },
+    // 목책 문 — 닫힌 문 모델: 회전 90° 기준 실제 폭 박스(로컬 x ±0.958·z ±0.415m)를 고체로 등록
+    fence:   { url: B30 + 'b30-arden-wooden-fence-gate.glb',  tris: 400,  texCap: 256, height: 1.25, radius: 0.95, solid: 0.96, box: [0.958, 0.415], lift: 1.18, fill: 0.14, shadow: true }
   };
   const b30Loaded = {};
-  const b30 = { loaded: [], failed: [], types: {}, tris: 0, instances: 0, bottomGapMaxM: 0, norm: {}, decorMinGapM: 99, decorWorst: null, treeMinGapM: 99, treeWorst: null, legacyAngular: 0 };
+  const b30 = { loaded: [], failed: [], types: {}, tris: 0, instances: 0, bottomGapMaxM: 0, norm: {}, decorMinGapM: 99, decorWorst: null, treeMinGapM: 99, treeWorst: null, canopyMinGapM: 99, canopyWorst: null, canopyOverlap: 0, legacyAngular: 0,
+    colliders: { circles: 0, boxes: 0, trellisLegs: 0, fenceBoxes: 0 }, solidChecked: 0, solidBlocked: 0, solidMiss: [], status: 'loading', degraded: false, spots: {} };
   function loadB30(key) {
     return new Promise((resolve) => {
       const def = b30Defs[key];
@@ -4324,6 +4341,7 @@ export function createArdenOuterCity(opts = {}) {
   function buildBatch30() {
     const spots = out.b30Spots || {};
     const decorKeys = ['planter', 'bench', 'hedge', 'trellis', 'statue', 'fence'];
+    const pending = [];   // 3.6.0: solid proxy 는 여유 실측이 끝난 뒤 일괄 등록(자기 자신과의 간섭 0)
     for (const key of Object.keys(b30Defs)) {
       const ld = b30Loaded[key], def = b30Defs[key], list = spots[key] || [];
       if (!ld || !list.length) continue;
@@ -4333,6 +4351,7 @@ export function createArdenOuterCity(opts = {}) {
       const inst = new THREE.InstancedMesh(ld.geo, ld.mat, list.length);
       inst.name = 'B30_' + key; inst.castShadow = !!def.shadow; inst.receiveShadow = true; inst.frustumCulled = false;
       const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+      b30.spots[key] = list.map((sp) => [sp[0], sp[1], sp[2], (sp[3] === undefined ? null : sp[3]), sp[4] || 0]);
       list.forEach((sp, i) => {
         const x = sp[0], z = sp[1], sc = sp[2], rotDeg = sp[3], yOff = sp[4] || 0;
         const y = terrainHeight(x, z) + yOff;
@@ -4340,19 +4359,180 @@ export function createArdenOuterCity(opts = {}) {
         Q.setFromAxisAngle(up, ry);
         M.compose(Pv.set(x, y, z), Q, Sv.set(sc, sc, sc));
         inst.setMatrixAt(i, M);
-        const gap = b30Gap(x, z, (key === 'shrub' && yOff > 0) ? 0.22 * sc : def.radius * sc);
         const isDecor = decorKeys.indexOf(key) >= 0;
+        const isPotShrub = (key === 'shrub' && yOff > 0);
+        // 3.6.0: 여유 실측은 solid 반경(나무 = 줄기 trunk · 소품 = solid · 화단 위 관목 = 0.22)으로 — 예전엔 def.radius(0.45)로 수관(반폭 4.20m)을 숨겼다
+        const solidR = isPotShrub ? 0.22 * sc : ((def.trunk !== undefined ? def.trunk : def.solid) * sc);
+        const gap = b30Gap(x, z, solidR);
         if (isDecor) { if (gap < b30.decorMinGapM) { b30.decorMinGapM = gap; b30.decorWorst = { key, i, x, z, gap: +gap.toFixed(2) }; } }
-        else if (!(key === 'shrub' && yOff > 0) && gap < b30.treeMinGapM) { b30.treeMinGapM = gap; b30.treeWorst = { key, i, x, z, gap: +gap.toFixed(2) }; }   // 상자 화분 관목은 집 벽 발치 — 별도
+        else if (!isPotShrub && gap < b30.treeMinGapM) { b30.treeMinGapM = gap; b30.treeWorst = { key, i, x, z, gap: +gap.toFixed(2) }; }
+        // 수관(잎·가지) 반폭 기준 별도 여유 — 통행 충돌은 줄기만, 수관이 건물·탑에 닿는지는 정직하게 기록
+        if (def.canopy !== undefined && !isPotShrub) {
+          const cg = b30Gap(x, z, def.canopy * sc);
+          if (cg < 0) b30.canopyOverlap += 1;
+          if (cg < b30.canopyMinGapM) { b30.canopyMinGapM = cg; b30.canopyWorst = { key, i, x, z, gap: +cg.toFixed(2) }; }
+        }
+        // solid proxy 수집 (등록은 루프 종료 후)
+        if (isPotShrub) { /* 화단 상자 충돌원(r 0.62)이 이미 담당 — 별도 등록 없음 */ }
+        else if (def.legs) {
+          // 아치 트레일리스: 개구부(로컬 x -0.42..0.00m)를 비우고 양 기둥에만 원형 충돌 — legs [로컬 x(정규화 단위), 반경 m]
+          for (const [lxN, lr] of def.legs) {
+            const ox = lxN * norm.scale * sc * Math.cos(ry), oz = -lxN * norm.scale * sc * Math.sin(ry);
+            pending.push({ kind: 'circle', x: +(x + ox).toFixed(4), z: +(z + oz).toFixed(4), r: lr, src: 'trellis' });
+          }
+        } else if (def.box) {
+          // 목책 문(닫힌 문 모델): 로컬 x(폭) 반 0.958m · z(두께) 반 0.415m — 회전(90°) 반영 AABB
+          const hx = def.box[0] * sc, hz = def.box[1] * sc, c = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));
+          const ax = hx * c + hz * sn, az = hx * sn + hz * c;
+          pending.push({ kind: 'box', box: { x1: +(x - ax).toFixed(4), x2: +(x + ax).toFixed(4), z1: +(z - az).toFixed(4), z2: +(z + az).toFixed(4) }, src: 'fence' });
+        } else {
+          pending.push({ kind: 'circle', x, z, r: +solidR.toFixed(4), src: key });
+        }
       });
       inst.instanceMatrix.needsUpdate = true;
       group.add(inst);
       b30.types[key] = list.length; b30.instances += list.length; b30.tris += def.tris * list.length;
       b30.loaded.push(key);
     }
+    // 3.6.0: solid proxy 일괄 등록 — 정원 소품 13 · 수목 줄기(화단 관목 2 제외) · 트레일리스 기둥 2 · 목책 문 2
+    for (const c of pending) {
+      if (c.kind === 'box') { boxColliders.push(c.box); b30.colliders.boxes += 1; if (c.src === 'fence') b30.colliders.fenceBoxes += 1; }
+      else { circles.push({ x: c.x, z: c.z, r: c.r }); b30.colliders.circles += 1; if (c.src === 'trellis') b30.colliders.trellisLegs += 1; }
+    }
+    // 전수 자기 검증 — WORLD_R 안 40기(수목 25 + 정원 소품 13 + 트레일리스 1 + 목책문 2 − 화단 관목 2… 실측) 중심이 blocked() 로 막혔는지
+    for (const key of Object.keys(b30.spots)) {
+      if (b30.loaded.indexOf(key) < 0) continue;
+      b30.spots[key].forEach((sp, i) => {
+        const x = sp[0], z = sp[1], yOff = sp[4] || 0;
+        if (Math.hypot(x, z) > WORLD_R) return;       // 이동 반경 밖 원경 수목 — 플레이어 도달 불가
+        if (key === 'shrub' && yOff > 0) return;      // 화단 위 관목은 상자 충돌원이 담당(기존)
+        b30.solidChecked += 1;
+        if (!blocked(x, z)) { if (b30.solidMiss.length < 8) b30.solidMiss.push({ key, i, x, z }); } else b30.solidBlocked += 1;
+      });
+    }
   }
 
-  /* ⑥ 충돌 판정 · 지면 */
+  /* ⑤-c. 3.6.0 @MUSE Batch 31 — 아덴성 거리·광장·포부르 생활 소품 SF3D .glb 10종 (종류당 1기 · 개별 메시 10콜)
+     · 원화 10종 → SF3D → 재베이크 → 감마 톤 복원 → bottom-center 정규화(바닥 밀착 0.000m) · assets/models/batch31/
+     · texCap 160 — VRAM 60MB 예산 재분배(B30 oak 384 · pine/planter 256)로 10종 +1.3MB 수용
+     · 걸이 꽃바구니 1종은 길드홀 서벽 걸이(모델 바닥 = 지면 위 2.45m · 벽부 브래킷) — 지면 충돌 없음
+     · solid proxy 9종(원형 8 + 왕실 마차 OBB 1) · 배치 전 여유 실측(기존 소품·NPC·문·B30 충돌체 포함) · 등록은 실측 후 일괄 */
+  const B31 = './assets/models/batch31/';
+  const b31Defs = {
+    breadRack:   { url: B31 + 'b31-arden-bakery-bread-rack.glb',     tris: 1400, texCap: 160, height: 1.55, lift: 1.16, fill: 0.12, solid: 0.52, kor: '빵집 빵 진열대' },
+    board:       { url: B31 + 'b31-arden-bulletin-board.glb',        tris: 800,  texCap: 160, height: 1.95, lift: 1.16, fill: 0.12, solid: 1.00, kor: '아덴성 게시판' },
+    dovecote:    { url: B31 + 'b31-arden-dovecote-birdhouse.glb',    tris: 1100, texCap: 160, height: 2.80, lift: 1.16, fill: 0.12, solid: 0.64, kor: '백회암 비둘기장' },
+    basket:      { url: B31 + 'b31-arden-hanging-flower-basket.glb', tris: 1400, texCap: 160, height: 1.35, lift: 1.16, fill: 0.12, solid: 0, wall: true, kor: '걸이 꽃바구니' },
+    hayBale:     { url: B31 + 'b31-arden-hay-bale-stack.glb',        tris: 1000, texCap: 160, height: 1.15, lift: 1.16, fill: 0.12, solid: 0.68, kor: '짚단 더미' },
+    potionShelf: { url: B31 + 'b31-arden-potion-display-shelf.glb',  tris: 1400, texCap: 160, height: 2.10, lift: 1.16, fill: 0.12, solid: 0.66, kor: '물약 진열대' },
+    carriage:    { url: B31 + 'b31-arden-royal-carriage.glb',        tris: 2200, texCap: 160, height: 2.40, lift: 1.16, fill: 0.12, obbHalf: [1.12, 1.66], axisAzDeg: 115.5, kor: '왕실 의전 마차' },
+    trough:      { url: B31 + 'b31-arden-stone-drinking-trough.glb', tris: 800,  texCap: 160, height: 0.95, lift: 1.16, fill: 0.12, solid: 0.85, kor: '석제 말 물통' },
+    weaponRack:  { url: B31 + 'b31-arden-weapon-rack-royal.glb',     tris: 1200, texCap: 160, height: 2.10, lift: 1.16, fill: 0.12, solid: 0.88, kor: '왕실 무기 거치대' },
+    wheelbarrow: { url: B31 + 'b31-arden-wooden-wheelbarrow.glb',    tris: 1000, texCap: 160, height: 0.85, lift: 1.16, fill: 0.12, solid: 0.78, kor: '외바퀴 수레' }
+  };
+  /* 배치표 — ry = three.js rotation.y (라디안). 모델 정면은 -Z(방위각 180°), 원화 부감 보정으로 품목마다 실제 정면 방위가 ±25° 안에서 다르다.
+     · 광장: 게시판(남변)·빵 진열대(남서 노점 옆)·물약 진열대(길드홀 서벽)·무기 거치대(북동 갑옷 노점 옆)·걸이 꽃바구니(길드홀 서벽 2.45m)
+     · 내성: 왕실 의전 마차(천수각 앞뜰 동측 · 지면 y 8.5)
+     · 포부르: 석제 말 물통(마구간 북서)·외바퀴 수레(부두·창고 앞)·짚단 더미(밀밭 1 동쪽 입구 밖)·비둘기장(남쪽 민가 마당) */
+  const b31Spots = [
+    { key: 'board',       x: 4.70,  z: 19.90, ry: 2.855,  name: 'B31_bulletinBoard' },   // 정면(공고문 면)이 남쪽 대가로 입구를 향한다 (모델 정면 az 205° + 164° = 9°)
+    { key: 'breadRack',   x: -3.15, z: 13.65, ry: -0.33,  name: 'B31_breadRack' },
+    { key: 'potionShelf', x: 10.42, z: 2.00,  ry: 1.35,   name: 'B31_potionShelf' },
+    { key: 'weaponRack',  x: 9.00,  z: -0.60, ry: 2.70,   name: 'B31_weaponRack' },
+    { key: 'basket',      x: 10.83, z: 9.60,  ry: Math.PI, y: G + 2.45, name: 'B31_hangingBasket' },
+    { key: 'carriage',    x: 5.60,  z: -26.80, ry: -2.0158, name: 'B31_royalCarriage' },
+    { key: 'trough',      x: 89.80, z: 23.20, ry: 0.30,   name: 'B31_drinkingTrough' },
+    { key: 'wheelbarrow', x: 92.00, z: -8.00, ry: 0.40,   name: 'B31_wheelbarrow' },
+    { key: 'hayBale',     x: -87.50, z: 25.60, ry: 0.20,  name: 'B31_hayBaleStack' },
+    { key: 'dovecote',    x: 30.80, z: 90.60, ry: 0.50,   name: 'B31_dovecote' }
+  ];
+  const b31Loaded = {};
+  const b31 = { loaded: [], failed: [], types: {}, tris: 0, instances: 0, bottomGapMaxM: 0, norm: {}, minGapM: 99, worst: null, wallMounts: 0,
+    colliders: { circles: 0, obbs: 0 }, props: [], status: 'loading', degraded: false };
+  function loadB31(key) {
+    return new Promise((resolve) => {
+      const def = b31Defs[key];
+      new GLTFLoader(opts.manager).load(def.url, (gltf) => {
+        const src = gltf.scene; src.updateMatrixWorld(true);
+        let mesh = null; src.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+        if (!mesh) { b31Loaded[key] = null; b31.failed.push(key); resolve(key); return; }
+        const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
+        const m = mesh.material.clone(); m.side = THREE.FrontSide;
+        m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
+        m.metalness = 0.04; m.roughness = Math.max(0.70, m.roughness || 0.85);
+        const cap = def.texCap || 160;
+        for (const slot of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+          const t = m[slot]; if (!t) continue;
+          const img = t.image, w = (img && img.width) || 0, h = (img && img.height) || 0;
+          if (w && h) {
+            glbTexStat.source += 1; glbTexStat.srcMB += w * h * 4 * 1.334 / 1048576;
+            if (Math.max(w, h) > cap) { m[slot] = downscaleTex(t, cap); t.dispose(); glbTexStat.downscaled += 1; glbTexStat.capMB += cap * cap * 4 * 1.334 / 1048576; }
+            else { t.anisotropy = 2; glbTexStat.capMB += w * h * 4 * 1.334 / 1048576; }
+          }
+        }
+        if (def.fill && m.map) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = def.fill; }
+        m.needsUpdate = true;
+        b31Loaded[key] = { geo, mat: m };
+        resolve(key);
+      }, undefined, () => { b31Loaded[key] = null; b31.failed.push(key); resolve(key); });
+    });
+  }
+  function buildBatch31() {
+    const placed = [];
+    for (const key of Object.keys(b31Defs)) {
+      const ld = b31Loaded[key], def = b31Defs[key];
+      const spot = b31Spots.find((sp) => sp.key === key);
+      if (!ld || !spot) continue;
+      const norm = normalizeProp(ld.geo, def.height);
+      b31.norm[key] = norm;
+      if (Math.abs(norm.bottomY) > b31.bottomGapMaxM) b31.bottomGapMaxM = Math.abs(norm.bottomY);
+      const y = (spot.y !== undefined) ? spot.y : terrainHeight(spot.x, spot.z);
+      const gapR = def.obbHalf ? Math.max(def.obbHalf[0], def.obbHalf[1]) : (def.solid || 0);
+      let gap = null;
+      if (!def.wall) {
+        gap = b30Gap(spot.x, spot.z, gapR);
+        if (gap < b31.minGapM) { b31.minGapM = gap; b31.worst = { key, x: spot.x, z: spot.z, gap: +gap.toFixed(2) }; }
+      }
+      const mesh = new THREE.Mesh(ld.geo, ld.mat);
+      mesh.name = spot.name || ('B31_' + key);
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+      mesh.position.set(spot.x, y, spot.z);
+      mesh.rotation.y = spot.ry || 0;
+      group.add(mesh);
+      b31.types[key] = 1; b31.instances += 1; b31.tris += def.tris;
+      b31.loaded.push(key);
+      if (def.wall) b31.wallMounts += 1;
+      const prop = { key, kor: def.kor, name: mesh.name, x: spot.x, z: spot.z, y: +y.toFixed(3), rotY: +mesh.rotation.y.toFixed(4), height: def.height, scale: +norm.scale.toFixed(4),
+        baseSize: norm.baseSize, bottomGapM: +Math.abs(norm.bottomY).toFixed(4), wall: !!def.wall, gapM: gap === null ? null : +gap.toFixed(2), collider: null };
+      b31.props.push(prop);
+      placed.push({ key, spot, def, prop });
+    }
+    // 등록은 여유 실측 후 일괄 — 배치끼리 간섭 없음
+    for (const { key, spot, def, prop } of placed) {
+      if (def.wall) { prop.collider = { type: 'none', note: 'wall-mounted above head (2.45m)' }; continue; }
+      if (def.obbHalf) {
+        const ry = spot.ry || 0;
+        const A = ((def.axisAzDeg !== undefined ? def.axisAzDeg : 180) * DEG) + ry;   // 길이축 월드 방위각 az=atan2(x,z)
+        const a = Math.PI / 2 - A;
+        obbs.push({ x: spot.x, z: spot.z, ca: Math.cos(a), sa: Math.sin(a), hw: def.obbHalf[0], hd: def.obbHalf[1], front: 0 });
+        b31.colliders.obbs += 1;
+        prop.collider = { type: 'obb', hw: def.obbHalf[0], hd: def.obbHalf[1], axisAzDeg: +(((A / DEG) % 360 + 360) % 360).toFixed(1) };
+      } else if (def.solid > 0) {
+        circles.push({ x: spot.x, z: spot.z, r: def.solid });
+        b31.colliders.circles += 1;
+        prop.collider = { type: 'circle', r: def.solid };
+      }
+    }
+    // 등록 후 자기 검증 — 9기 중심 blocked() + 걸이 꽃바구니는 지면 위 높이 확인
+    for (const prop of b31.props) {
+      if (prop.wall) { prop.centerBlocked = false; continue; }
+      prop.centerBlocked = blocked(prop.x, prop.z);
+    }
+    b31.status = b31.loaded.length === 0 ? 'degraded' : (b31.failed.length ? 'partial' : 'ok');
+    b31.degraded = b31.loaded.length === 0;
+  }
+
+  /* ⑥ 충돌 판정 · 지면 */  /* ⑥ 충돌 판정 · 지면 */
   const CIT_RING = CIT.wallRadiusM, CIT_TH = CIT.wallThicknessM;
   const STAIR_STEP_MAX = 1.05;   // 3.4.0: 한 프레임에 넘을 수 있는 높이장 단차 상한(m) — 계단 램프(프레임당 ≤0.2m)는 통과, 벽면·계단 측면·낙하·둔턱 절벽은 차단
   function blocked(x, z, y) {
@@ -4362,6 +4542,13 @@ export function createArdenOuterCity(opts = {}) {
     if (r > MOAT_IN - 0.8 && r < MOAT_OUT + 0.8) {
       const south = Math.abs(x) <= 2.7 && z > 0, east = Math.abs(z) <= 2.35 && x > 0;
       if (!south && !east) return true;
+    }
+    /* 3.6.0: 수역 경계 — 해자·외성 강은 물속으로 걸어 들어갈 수 없다 (DOT 04:30 · 외성 강 (114,0) 지면 -3.5m 통과 차단)
+       · 도개교 2곳(남 |x|≤3.2 · z 72.4~85.6 / 동 |z|≤2.8 · x 72.4~85.6 · 다리 지면 0.68)만 예외
+       · 수면 아래로 0.2m 넘게 잠기는 지면(강바닥 BED_Y=-3.5 · 해자 바닥)이면 고체 — 물 위로 걸을 수 없다 */
+    if (waterDepth(x, z) > 0.02) {
+      const onBridge = (Math.abs(x) <= 3.2 && z > 72.4 && z < 85.6) || (Math.abs(z) <= 2.8 && x > 72.4 && x < 85.6);
+      if (!onBridge && terrainHeight(x, z) < WATER_Y - 0.2) return true;
     }
     /* 3.4.0: 성벽 고리 — y(발높이)에 따라 다르게 동작한다
        · 지상(y 생략 또는 성벽 상단보다 낮음): 벽체 그대로 고체(기존 동작과 같다)
@@ -4459,6 +4646,8 @@ export function createArdenOuterCity(opts = {}) {
   ];
 
   /* ⑧ 비동기 GLB 로드 */
+  /* 3.6.0: 자산 상태 — 로드 전 'loading' → 완료 후 'ready' / 필수 조경 전멸 시 'degraded' (stats.degraded · world.status) */
+  const status = { state: 'loading', degraded: false, reasons: [], assets: { glb: null, b30: null, b31: null } };
   let readyResolve; const ready = new Promise((res) => { readyResolve = res; });
   (async () => {
     const keys = Object.keys(glbDefs); let done = 0;
@@ -4469,8 +4658,25 @@ export function createArdenOuterCity(opts = {}) {
     // 3.5.0 Batch 30 — 수목·정원·조경 GLB 10종 로드 → InstancedMesh 실배치 (3.4.1 절차 각진 나무·덤불은 이미 0기)
     await Promise.all(Object.keys(b30Defs).map((k) => loadB30(k)));
     buildBatch30();
+    // 3.6.0 Batch 31 — 거리·광장·포부르 생활 소품 GLB 10종 로드 → 개별 메시 실배치 + solid proxy
+    await Promise.all(Object.keys(b31Defs).map((k) => loadB31(k)));
+    buildBatch31();
     for (const key of Object.keys(fallbackGroups)) {
       if (loaded[key]) { const g = fallbackGroups[key]; if (g && g.parent) g.parent.remove(g); fallbackGroups[key] = null; }
+    }
+    // 3.6.0: 자산 상태 — Batch 30 로더 전부 실패(0/10)면 조용히 0기로 ready 하지 않고 degraded 로 표시
+    {
+      const glbFailedKeys = keys.filter((k) => !loaded[k]);
+      b30.status = b30.loaded.length === 0 ? 'degraded' : (b30.failed.length ? 'partial' : 'ok');
+      b30.degraded = b30.loaded.length === 0;
+      status.assets.glb = { loaded: keys.length - glbFailedKeys.length, failed: glbFailedKeys.length, failedKeys: glbFailedKeys };
+      status.assets.b30 = { loaded: b30.loaded.length, failed: b30.failed.length, failedKeys: b30.failed.slice(), instances: b30.instances, trieCount: b30.tris, state: b30.status, degraded: b30.degraded };
+      status.assets.b31 = { loaded: b31.loaded.length, failed: b31.failed.length, failedKeys: b31.failed.slice(), instances: b31.instances, state: b31.status, degraded: b31.degraded };
+      status.degraded = b30.degraded || b31.degraded;
+      status.reasons = [];
+      if (b30.degraded) status.reasons.push('batch30:all-failed');
+      if (b31.degraded) status.reasons.push('batch31:all-failed');
+      status.state = status.degraded ? 'degraded' : 'ready';
     }
     // 분수 FX 재앵커 — GLB 분수는 실측 대야 비율(모델 H 0.871 대역), 절차 폴백 분수는 2단계 좌표
     {
@@ -4481,8 +4687,12 @@ export function createArdenOuterCity(opts = {}) {
         fount.discs = [{ x: fx, y: G + 0.375 * Hf, z: fz, r: rL }, { x: fx, y: G + 0.64 * Hf, z: fz, r: rU }];
         fount.jet = { x: fx, y: G + 0.93 * Hf, z: fz, yUpper: G + 0.64 * Hf, yLower: G + 0.375 * Hf, rUpper: rU + 0.12 };
       } else {
-        fount.discs = [{ x: fx, y: G + 0.95, z: fz, r: 2.3 }, { x: fx, y: G + 3.04, z: fz, r: 0.99 }];
-        fount.jet = { x: fx, y: G + 4.28, z: fz, yUpper: G + 3.05, yLower: G + 0.96, rUpper: 1.0 };
+        /* 3.6.0: 분수 GLB 실패(절차 폴백) — 항상 표시되는 팔각 화강암 기단(상단 G+1.12 = 1.57m) 위로 절차 분수를 통째로 올린다.
+           기존 폴백 물판 y=G+0.95(1.40m)가 기단 상단 1.57m 아래에 매몰돼 보이던 결함(DOT 04:30) 수정 — FX 앵커·물줄기도 같은 lift. */
+        const lift = FOUNTAIN_PLINTH.t2y1;
+        if (fallbackGroups.fountain) fallbackGroups.fountain.position.y = lift;
+        fount.discs = [{ x: fx, y: G + lift + 0.95, z: fz, r: 2.3 }, { x: fx, y: G + lift + 3.04, z: fz, r: 0.99 }];
+        fount.jet = { x: fx, y: G + lift + 4.28, z: fz, yUpper: G + lift + 3.05, yLower: G + lift + 0.96, rUpper: 1.0 };
       }
     }
     fountFX = buildFountainFX(group, fount);
@@ -4638,7 +4848,11 @@ export function createArdenOuterCity(opts = {}) {
         fountainPlinth: {
           tiers: 2, bottomY: +(G + P.t1y0).toFixed(3), topY: +(G + P.t2y1).toFixed(3), baseRadius: P.t1r, topRadius: P.t2rt,
           fxAnchor: loaded.fountain ? 'glb' : 'procedural', discs: fxDiscs, jet: fxJet,
-          fxLowerAbovePlinth: fxDiscs.length > 0 && fxDiscs[0].y > G + P.t2y1
+          fxLowerAbovePlinth: fxDiscs.length > 0 && fxDiscs[0].y > G + P.t2y1,
+          // 3.6.0: 폴백(절차) 분수는 기단 위로 lift(1.12m) — 물판이 기단 상단(1.57m) 아래에 매몰되지 않는다
+          fallbackLiftM: +(loaded.fountain ? 0 : P.t2y1).toFixed(2),
+          plinthTopY: +(G + P.t2y1).toFixed(3),
+          fallbackWaterDiscAbovePlinth: fxDiscs.length > 0 && fxDiscs[0].y > G + P.t2y1
         },
         weathering: {
           ashlarRoughnessMap: !!tex.ashlar.roughnessMap, ashlarRows: ASHLAR_ROWS.length, ashlarIrregular: true,
@@ -4674,7 +4888,62 @@ export function createArdenOuterCity(opts = {}) {
           bottomGapM: +b30.bottomGapMaxM.toFixed(3), legacyAngularTrees: b30.legacyAngular,
           decor: { count: ['planter', 'bench', 'hedge', 'trellis', 'statue', 'fence'].reduce((a, k) => a + (b30.types[k] || 0), 0), minGapM: +b30.decorMinGapM.toFixed(2), worst: b30.decorWorst },
           tree: { count: ['oak', 'pine', 'cypress', 'shrub'].reduce((a, k) => a + (b30.types[k] || 0), 0), minGapM: +b30.treeMinGapM.toFixed(2), worst: b30.treeWorst },
-          treeSpots: out.trees, decorSpots: out.b30Decor ? Object.fromEntries(Object.keys(out.b30Decor).map((k) => [k, out.b30Decor[k].length])) : {}
+          treeSpots: out.trees, decorSpots: out.b30Decor ? Object.fromEntries(Object.keys(out.b30Decor).map((k) => [k, out.b30Decor[k].length])) : {},
+          // 3.6.0 (DOT 04:30 P1) — solid proxy 등록 결과 · 트렁크/수관 분리 · 아치 통로 유지 · degraded 상태
+          state: b30.status, degraded: b30.degraded,
+          colliders: Object.assign({}, b30.colliders, { total: b30.colliders.circles + b30.colliders.boxes }),
+          solid: { checked: b30.solidChecked, blocked: b30.solidBlocked, miss: b30.solidMiss },
+          trunkR: Object.fromEntries(['oak', 'pine', 'cypress', 'shrub'].map((k) => [k, b30Defs[k].trunk])),
+          canopyR: Object.fromEntries(['oak', 'pine', 'cypress', 'shrub'].map((k) => [k, b30Defs[k].canopy])),
+          canopy: { minGapM: +b30.canopyMinGapM.toFixed(2), worst: b30.canopyWorst, overlapCount: b30.canopyOverlap },
+          trellisPassage: (() => {
+            const sp = (b30.spots.trellis || [])[0];
+            if (!sp) return null;
+            // 개구부 중심(로컬 x -0.2105m) → rot 180° → 월드 x = sp[0] - (로컬 x) = -5.2 + 0.2105
+            const sc = sp[2] || 1, ry = (sp[3] === null || sp[3] === undefined) ? 0 : sp[3] * DEG;
+            const lxOpen = -0.2105 * sc;
+            const wx = sp[0] + lxOpen * Math.cos(ry), wz = sp[1] - lxOpen * Math.sin(ry);
+            return { centerX: +wx.toFixed(3), centerZ: +wz.toFixed(3), centerBlocked: blocked(wx, wz), legs: b30.colliders.trellisLegs, openWidthM: 0.42 * sc };
+          })(),
+          spots: b30.spots
+        }
+      },
+      /* 3.6.0: 자산 상태 · 수역 경계 · Batch 31 배치 요약 */
+      degraded: status.degraded,
+      status: { state: status.state, degraded: status.degraded, reasons: status.reasons.slice(), assets: status.assets },
+      stage36: {
+        waterBoundary: (() => {
+          const samples = [[114, 0], [114, 10], [114, -10], [108, 0], [104, 5], [114, -40], [60, 78], [70, 100]];
+          const blockedSamples = samples.map(([x, z]) => ({ x, z, blocked: blocked(x, z), ground: +groundHeight(x, z).toFixed(2) }));
+          const bridges = [[0, 78.5], [0, 80.0], [0, 76.0], [78.5, 0], [80.0, 0]].map(([x, z]) => ({ x, z, blocked: blocked(x, z), ground: +groundHeight(x, z).toFixed(2) }));
+          return {
+            rule: 'waterDepth>0.02 && terrainHeight < WATER_Y-0.2 → blocked (도개교 2곳 제외)',
+            riverCenter114_0: { blocked: blocked(114, 0), ground: +groundHeight(114, 0).toFixed(2) },
+            samples: blockedSamples, allSamplesBlocked: blockedSamples.every((q) => q.blocked),
+            bridges, allBridgesWalkable: bridges.every((q) => !q.blocked)
+          };
+        })(),
+        fountainFallback: {
+          mode: loaded.fountain ? 'glb' : 'procedural-fallback',
+          plinthTopY: +(G + FOUNTAIN_PLINTH.t2y1).toFixed(3),
+          fallbackLiftM: +(loaded.fountain ? 0 : FOUNTAIN_PLINTH.t2y1).toFixed(2),
+          lowerDiscY: fount.discs.length ? +fount.discs[0].y.toFixed(3) : null,
+          lowerDiscAbovePlinth: fount.discs.length ? fount.discs[0].y > G + FOUNTAIN_PLINTH.t2y1 : false,
+          jetY: fount.jet ? +fount.jet.y.toFixed(3) : null
+        }
+      },
+      stage5: {
+        batch31: {
+          versionTag: '3.6.0', glbLoaded: b31.loaded.length, glbKeys: b31.loaded.slice(), glbFailed: b31.failed.slice(),
+          instances: b31.instances, byType: b31.types, tris: b31.tris,
+          triPerType: Object.fromEntries(Object.keys(b31Defs).map((k) => [k, b31Defs[k].tris])),
+          heights: Object.fromEntries(Object.keys(b31.norm).map((k) => [k, b31.norm[k].baseSize])),
+          bottomGapM: +b31.bottomGapMaxM.toFixed(3),
+          wallMounts: b31.wallMounts,
+          minGapM: +b31.minGapM.toFixed(2), worstGap: b31.worst,
+          colliders: { circles: b31.colliders.circles, obbs: b31.colliders.obbs, total: b31.colliders.circles + b31.colliders.obbs },
+          state: b31.status, degraded: b31.degraded,
+          props: b31.props.map((pr) => Object.assign({}, pr))
         }
       },
       stage451: (() => {
@@ -4728,17 +4997,35 @@ export function createArdenOuterCity(opts = {}) {
       }
     };
   }
+  /* 3.6.0 dispose — Set 기반 1회 해제(DOT 04:30 P1: B30 geo 10종이 group traverse + b30Loaded 루프에서 2회 dispose 되던 문제).
+     · 지오메트리·재질·텍스처를 각각 Set 으로 모아 정확히 1회씩만 dispose — 공유 재질·텍스처·Points·InstancedMesh 중복 0
+     · 두 번째 호출은 즉시 반환(이중 해제 0) */
+  let disposed = false;
   function dispose() {
-    group.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); });
-    for (const k of Object.keys(tex)) { tex[k].map.dispose(); tex[k].bumpMap.dispose(); if (tex[k].roughnessMap) tex[k].roughnessMap.dispose(); }
-    bannerTex.dispose(); water.mat.dispose(); waterNoise.dispose();
-    windowAtlas.dispose(); roseTex.dispose(); stripeRed.dispose(); stripeBlue.dispose();
-    pools.tex.dispose(); pools.mat.dispose(); glows.mat.dispose();
-    if (fountFX.dropTex) fountFX.dropTex.dispose();
-    for (const m of fountFX.mats) m.dispose(); if (fountFX.pmat) fountFX.pmat.dispose();
-    if (wheatTufts) { wheatTufts.geometry.dispose(); wheatTufts.material.dispose(); }
-    if (moundTufts) { moundTufts.geometry.dispose(); moundTufts.material.dispose(); }
-    for (const k of Object.keys(b30Loaded)) { const ld = b30Loaded[k]; if (ld) { ld.geo.dispose(); ld.mat.dispose(); } }
+    if (disposed) return { alreadyDisposed: true };
+    disposed = true;
+    const geos = new Set(), matsSet = new Set(), texSet = new Set();
+    const addMat = (m) => {
+      if (!m || !m.isMaterial || matsSet.has(m)) return;
+      matsSet.add(m);
+      for (const slot of GLB_TEX_SLOTS) { const t = m[slot]; if (t && t.isTexture) texSet.add(t); }
+    };
+    group.traverse((o) => {
+      if (o.geometry) geos.add(o.geometry);
+      if (o.material) { const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) addMat(m); }
+    });
+    for (const k of Object.keys(b30Loaded)) { const ld = b30Loaded[k]; if (ld) { geos.add(ld.geo); addMat(ld.mat); } }
+    for (const k of Object.keys(b31Loaded)) { const ld = b31Loaded[k]; if (ld) { geos.add(ld.geo); addMat(ld.mat); } }
+    if (wheatTufts) { geos.add(wheatTufts.geometry); addMat(wheatTufts.material); }
+    if (moundTufts) { geos.add(moundTufts.geometry); addMat(moundTufts.material); }
+    addMat(water.mat); addMat(pools.mat); addMat(glows.mat);
+    for (const m of fountFX.mats) addMat(m); if (fountFX.pmat) addMat(fountFX.pmat);
+    for (const k of Object.keys(tex)) for (const slot of ['map', 'bumpMap', 'roughnessMap']) { const t = tex[k] && tex[k][slot]; if (t && t.isTexture) texSet.add(t); }
+    for (const t of [bannerTex, waterNoise, windowAtlas, roseTex, stripeRed, stripeBlue, pools.tex, fountFX.dropTex]) if (t && t.isTexture) texSet.add(t);
+    for (const g of geos) g.dispose();
+    for (const m of matsSet) m.dispose();
+    for (const t of texSet) t.dispose();
+    return { geometries: geos.size, materials: matsSet.size, textures: texSet.size };
   }
 
   const world = {
@@ -4748,7 +5035,8 @@ export function createArdenOuterCity(opts = {}) {
     wallWalk: WALL_WALK, wallStairs: WALL_STAIRS,
     windmills: out.windmills, windmillSpinners, smoke, glows, pools, fountain: fountFX, wheatTufts, state,
     colliders: { circles, obbs, boxes: boxColliders }, circles, obbs, boxColliders,
-    anchors: { spawn: { x: 0, z: 97.5, yaw: Math.PI }, barbican: [0, 89.5], moat: [MOAT_IN, MOAT_OUT], plaza: PLAZA.center, citadel: [CIT_X, CIT_Z] }
+    anchors: { spawn: { x: 0, z: 97.5, yaw: Math.PI }, barbican: [0, 89.5], moat: [MOAT_IN, MOAT_OUT], plaza: PLAZA.center, citadel: [CIT_X, CIT_Z] },
+    status, b30, b31, b30Spots: b30.spots, b31Props: b31.props, waterDepth, terrainHeight
   };
   world.layout = { G, WATER_Y, R_OUT, R_IN, MOAT_IN, MOAT_OUT, CIT: [CIT_X, CIT_Z], CIT_TOP, PLAZA, WORLD_R, river: RIVER, FOUNTAIN_PLINTH };
   update(0);
