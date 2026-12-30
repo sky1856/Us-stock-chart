@@ -107,6 +107,15 @@
      · VRAM 예산: furrow 512→256(2.0MB 절감) 으로 PMREM 0.88MB 수용 → 메시 텍스처 57.9 + PMREM 0.88 = 58.8MB (≤ 60.0MB)
      · 모듈 버전 문자열 3.6.0 은 기존 QA(capture_act2_arden.py) 버전 단언과 같게 유지 — 적용 상태는 window.__ARDEN_TOUCHUP__ / probe.touchup.stats 로 노출
 
+   3.7.0단계 (@MUSE Batch 36 정상 7종 실배치 · 2026-12-31 · 모듈 버전 문자열 3.6.0 유지)
+     · PR #1007 SF3D .glb 10종 중 정상 7종만 실배치 — ① 물레방아(부두↔창고 강변 제방 102.0,−6.8 · ry −90° 바퀴 면을 동쪽 강물로)
+       ② 목제 형툴(시장 광장 남동 모서리 10.3,18.8) ③ 석제 이정표(남문 바비칸 밖 갈림길 잔디 4.9,99.9) ④ 약제사 작업대(북동 노점 앞 광장 5.6,5.5)
+       ⑤ 목수 작업대(대가로 북측 부르가주 기옥 처마 앞 7.0,29.0) ⑥ 성 종탑 거치대(내성문 경비병 초소 옆 즈빙거 4.4,55.2) ⑦ 길드 두루마리 설교대(대성당·학자 옆 −6.6,10.9)
+     · 주의 3종(saddle-rack-stand · barrel-hoop-stack · candle-dipping-rack) 은 결함(SF3D 파편·바닥 흰 판·리본 양초)으로 이번 배치 제외 — 로드하지 않는다
+     · texCap 160(512→160 리샘플 7장 × 0.1304MB = +0.91MB) → 메시 텍스처 57.9 → 58.8MB (+PMREM 0.88 = 59.7MB ≤ 60.0MB) · 드로우콜 92→99 · 삼각형 328,752→339,152
+     · bottom-center 정규화(바닥 밀착 0.000m) · solid proxy 원형 7기(반경 1.05·0.80·0.48·0.80·0.85·0.86·0.62) · 배치 전 여유 실측(기존 충돌체·POI·B30·B31) · userData.touchupSkip = true · 건물·NPC·분수·도로·통행 차단 0
+     · 신규 stats.stage6.batch36 (로드 7/7 · 좌표·rotY·baseSize·bottomGapM·gapM·poiGapM·collider·centerBlocked) · world.b36 / world.b36Props
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -4548,6 +4557,116 @@ export function createArdenOuterCity(opts = {}) {
     b31.degraded = b31.loaded.length === 0;
   }
 
+  /* ⑤-d. 3.7.0 @MUSE Batch 36 — 아덴성 외성 성문·광장·공방·강변 소품 SF3D .glb 7종 (정상 판정 7종만 · 주의 3종 제외)
+     · 원화 10종(PR #1007 `assets/models/batch36/`) 중 정상 7종만 실배치 — 물레방아 · 목제 형틀 · 석제 이정표 · 약제사 작업대 · 목수 작업대 · 성 종탑 거치대 · 길드 두루마리 설교대
+       (주의 3종 saddle-rack-stand · barrel-hoop-stack · candle-dipping-rack 은 결함으로 이번 배치 제외 · 로드하지 않는다)
+     · texCap 160 (Batch 31 과 동일 규칙) — 512→160 리샘플 7장 × 0.13MB = +0.91MB → 메시 텍스처 57.9 → 58.8MB (+ PMREM 0.88 = 59.7MB ≤ 60.0MB)
+     · bottom-center 정규화(바닥 밀착 0.000m) · solid proxy 7종(원형) · 배치 전 여유 실측(기존 충돌체·POI 인터랙션 원·B30·B31 포함) · 등록은 실측 후 일괄
+     · userData.touchupSkip = true (DarkEngine 터치업 v1.1 색감 보존 · B27/B28·B30·B31 과 동일 규칙) · 개별 메시 7콜(드로우콜 +7) */
+  const B36 = './assets/models/batch36/';
+  const b36Defs = {
+    waterWheel:  { url: B36 + 'b36-arden-water-wheel.glb',            tris: 1800, texCap: 160, height: 2.30, lift: 1.16, fill: 0.12, solid: 1.05, kor: '강변 물레방아' },
+    pillory:     { url: B36 + 'b36-arden-pillory-stocks.glb',         tris: 1200, texCap: 160, height: 1.05, lift: 1.16, fill: 0.12, solid: 0.80, kor: '시장 광장 형틀' },
+    milepost:    { url: B36 + 'b36-arden-stone-milepost.glb',         tris: 1200, texCap: 160, height: 1.35, lift: 1.16, fill: 0.12, solid: 0.48, kor: '남문 이정표' },
+    mortarTable: { url: B36 + 'b36-arden-apothecary-mortar-table.glb', tris: 1800, texCap: 160, height: 1.15, lift: 1.16, fill: 0.12, solid: 0.80, kor: '약제사 작업대' },
+    workbench:   { url: B36 + 'b36-arden-carpenter-workbench.glb',     tris: 1600, texCap: 160, height: 1.15, lift: 1.16, fill: 0.12, solid: 0.85, kor: '목수 작업대' },
+    bellStand:   { url: B36 + 'b36-arden-castle-bell-stand.glb',       tris: 1400, texCap: 160, height: 2.35, lift: 1.16, fill: 0.12, solid: 0.86, kor: '성 종탑 거치대' },
+    lectern:     { url: B36 + 'b36-arden-guild-scroll-lectern.glb',    tris: 1400, texCap: 160, height: 1.38, lift: 1.16, fill: 0.12, solid: 0.62, kor: '길드 두루마리 설교대' }
+  };
+  /* 배치표 — ry = three.js rotation.y (모델 정면 −Z · 정면 방위 az = ry + 180°)
+     · waterWheel (102.0, −6.8): 부두와 창고 사이 강변 제방 — 바퀴 면을 동쪽 강물로 향함(ry −π/2)
+     · pillory (10.3, 18.8): 시장 광장 남동 모서리(게시판·화단·가로등과 여유) — 광장 중앙을 향함
+     · milepost (4.9, 99.9): 남문 바비칸 정문 밖 갈림길 잔디 삼각지 — 남서 대가로를 향함
+     · mortarTable (5.6, 5.5): 북동 노점 앞 광장 — 분수·광장 중앙을 향함
+     · workbench (7.0, 29.0): 대가로 북측 부르가주 가옥 처마 앞 — 거리를 향함
+     · bellStand (4.4, 55.2): 내성문 경비병 초소 옆 츠빙거 — 대가로(서쪽)를 향함
+     · lectern (−6.6, 10.9): 대성당·학자 옆(남서 노점 북동 모서리) — 광장(동쪽)을 향함 */
+  const b36Spots = [
+    { key: 'waterWheel',  x: 102.0, z: -6.8,  ry: -Math.PI / 2, name: 'B36_waterWheel' },
+    { key: 'pillory',     x: 10.3,  z: 18.8,  ry: 0.77,        name: 'B36_pilloryStocks' },
+    { key: 'milepost',    x: 4.9,   z: 99.9,  ry: 0.785,       name: 'B36_stoneMilepost' },
+    { key: 'mortarTable', x: 5.6,   z: 5.5,   ry: 1.99,        name: 'B36_apothecaryMortarTable' },
+    { key: 'workbench',   x: 7.0,   z: 29.0,  ry: 0.785,       name: 'B36_carpenterWorkbench' },
+    { key: 'bellStand',   x: 4.4,   z: 55.2,  ry: 1.571,       name: 'B36_castleBellStand' },
+    { key: 'lectern',     x: -6.6,  z: 10.9,  ry: -1.05,       name: 'B36_guildScrollLectern' }
+  ];
+  const b36Loaded = {};
+  const b36 = { loaded: [], failed: [], types: {}, tris: 0, instances: 0, bottomGapMaxM: 0, norm: {}, minGapM: 99, worst: null,
+    poiMinGapM: 99, poiWorst: null, colliders: { circles: 0 }, solid: { checked: 0, blocked: 0, miss: [] }, props: [], status: 'loading', degraded: false };
+  function loadB36(key) {
+    return new Promise((resolve) => {
+      const def = b36Defs[key];
+      new GLTFLoader(opts.manager).load(def.url, (gltf) => {
+        const src = gltf.scene; src.updateMatrixWorld(true);
+        let mesh = null; src.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
+        if (!mesh) { b36Loaded[key] = null; b36.failed.push(key); resolve(key); return; }
+        const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
+        const m = mesh.material.clone(); m.side = THREE.FrontSide;
+        m.userData = m.userData || {}; m.userData.touchupSkip = true;   // DarkEngine 터치업 v1.1 — Batch 36 소품 손튜닝 색감 보존
+        m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
+        m.metalness = 0.04; m.roughness = Math.max(0.70, m.roughness || 0.85);
+        const cap = def.texCap || 160;
+        for (const slot of ['map', 'normalMap', 'bumpMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap']) {
+          const t = m[slot]; if (!t) continue;
+          const img = t.image, w = (img && img.width) || 0, h = (img && img.height) || 0;
+          if (w && h) {
+            glbTexStat.source += 1; glbTexStat.srcMB += w * h * 4 * 1.334 / 1048576;
+            if (Math.max(w, h) > cap) { m[slot] = downscaleTex(t, cap); t.dispose(); glbTexStat.downscaled += 1; glbTexStat.capMB += cap * cap * 4 * 1.334 / 1048576; }
+            else { t.anisotropy = 2; glbTexStat.capMB += w * h * 4 * 1.334 / 1048576; }
+          }
+        }
+        if (def.fill && m.map) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = m.map; m.emissiveIntensity = def.fill; }
+        m.needsUpdate = true;
+        b36Loaded[key] = { geo, mat: m };
+        resolve(key);
+      }, undefined, () => { b36Loaded[key] = null; b36.failed.push(key); resolve(key); });
+    });
+  }
+  function buildBatch36() {
+    const placed = [];
+    for (const key of Object.keys(b36Defs)) {
+      const ld = b36Loaded[key], def = b36Defs[key];
+      const spot = b36Spots.find((sp) => sp.key === key);
+      if (!ld || !spot) continue;
+      const norm = normalizeProp(ld.geo, def.height);
+      b36.norm[key] = norm;
+      if (Math.abs(norm.bottomY) > b36.bottomGapMaxM) b36.bottomGapMaxM = Math.abs(norm.bottomY);
+      const y = terrainHeight(spot.x, spot.z);
+      // 배치 전 여유 실측 — 기존 충돌체(원·박스·OBB·가옥 처마·B30·B31) + POI 인터랙션 원
+      const gap = b30Gap(spot.x, spot.z, def.solid);
+      if (gap < b36.minGapM) { b36.minGapM = gap; b36.worst = { key, x: spot.x, z: spot.z, gap: +gap.toFixed(2) }; }
+      let pg = 1e9, pwho = null;
+      for (const p of pois) { const g = Math.hypot(spot.x - p.x, spot.z - p.z) - p.r - def.solid; if (g < pg) { pg = g; pwho = p.id; } }
+      if (pg < b36.poiMinGapM) { b36.poiMinGapM = pg; b36.poiWorst = { key, x: spot.x, z: spot.z, poi: pwho, gap: +pg.toFixed(2) }; }
+      const mesh = new THREE.Mesh(ld.geo, ld.mat);
+      mesh.name = spot.name || ('B36_' + key);
+      mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false;
+      mesh.position.set(spot.x, y, spot.z);
+      mesh.rotation.y = spot.ry || 0;
+      group.add(mesh);
+      b36.types[key] = 1; b36.instances += 1; b36.tris += def.tris;
+      b36.loaded.push(key);
+      const prop = { key, kor: def.kor, name: mesh.name, x: spot.x, z: spot.z, y: +y.toFixed(3), rotY: +mesh.rotation.y.toFixed(4), height: def.height, scale: +norm.scale.toFixed(4),
+        baseSize: norm.baseSize, bottomGapM: +Math.abs(norm.bottomY).toFixed(4), solidR: def.solid, gapM: +gap.toFixed(2), poiGapM: +pg.toFixed(2), poi: pwho, collider: null, centerBlocked: false };
+      b36.props.push(prop);
+      placed.push({ key, spot, def, prop });
+    }
+    // solid proxy 등록 — 실측 후 일괄 (배치끼리 간섭 없음)
+    for (const { spot, def, prop } of placed) {
+      circles.push({ x: spot.x, z: spot.z, r: def.solid });
+      b36.colliders.circles += 1;
+      prop.collider = { type: 'circle', r: def.solid };
+    }
+    // 등록 후 자기 검증 — 7기 중심 blocked() 실측
+    for (const prop of b36.props) {
+      prop.centerBlocked = blocked(prop.x, prop.z);
+      b36.solid.checked += 1;
+      if (prop.centerBlocked) b36.solid.blocked += 1; else b36.solid.miss.push({ key: prop.key, x: prop.x, z: prop.z });
+    }
+    b36.status = b36.loaded.length === 0 ? 'degraded' : (b36.failed.length ? 'partial' : 'ok');
+    b36.degraded = b36.loaded.length === 0;
+  }
+
   /* ⑥ 충돌 판정 · 지면 */  /* ⑥ 충돌 판정 · 지면 */
   const CIT_RING = CIT.wallRadiusM, CIT_TH = CIT.wallThicknessM;
   const STAIR_STEP_MAX = 1.05;   // 3.4.0: 한 프레임에 넘을 수 있는 높이장 단차 상한(m) — 계단 램프(프레임당 ≤0.2m)는 통과, 벽면·계단 측면·낙하·둔턱 절벽은 차단
@@ -4663,7 +4782,7 @@ export function createArdenOuterCity(opts = {}) {
 
   /* ⑧ 비동기 GLB 로드 */
   /* 3.6.0: 자산 상태 — 로드 전 'loading' → 완료 후 'ready' / 필수 조경 전멸 시 'degraded' (stats.degraded · world.status) */
-  const status = { state: 'loading', degraded: false, reasons: [], assets: { glb: null, b30: null, b31: null } };
+  const status = { state: 'loading', degraded: false, reasons: [], assets: { glb: null, b30: null, b31: null, b36: null } };
   let readyResolve; const ready = new Promise((res) => { readyResolve = res; });
   (async () => {
     const keys = Object.keys(glbDefs); let done = 0;
@@ -4677,6 +4796,9 @@ export function createArdenOuterCity(opts = {}) {
     // 3.6.0 Batch 31 — 거리·광장·포부르 생활 소품 GLB 10종 로드 → 개별 메시 실배치 + solid proxy
     await Promise.all(Object.keys(b31Defs).map((k) => loadB31(k)));
     buildBatch31();
+    // 3.7.0 Batch 36 — 강변·광장·공방·성문 소품 GLB 7종(정상 판정) 로드 → 개별 메시 실배치 + solid proxy
+    await Promise.all(Object.keys(b36Defs).map((k) => loadB36(k)));
+    buildBatch36();
     for (const key of Object.keys(fallbackGroups)) {
       if (loaded[key]) { const g = fallbackGroups[key]; if (g && g.parent) g.parent.remove(g); fallbackGroups[key] = null; }
     }
@@ -4688,10 +4810,12 @@ export function createArdenOuterCity(opts = {}) {
       status.assets.glb = { loaded: keys.length - glbFailedKeys.length, failed: glbFailedKeys.length, failedKeys: glbFailedKeys };
       status.assets.b30 = { loaded: b30.loaded.length, failed: b30.failed.length, failedKeys: b30.failed.slice(), instances: b30.instances, trieCount: b30.tris, state: b30.status, degraded: b30.degraded };
       status.assets.b31 = { loaded: b31.loaded.length, failed: b31.failed.length, failedKeys: b31.failed.slice(), instances: b31.instances, state: b31.status, degraded: b31.degraded };
-      status.degraded = b30.degraded || b31.degraded;
+      status.assets.b36 = { loaded: b36.loaded.length, failed: b36.failed.length, failedKeys: b36.failed.slice(), instances: b36.instances, state: b36.status, degraded: b36.degraded };
+      status.degraded = b30.degraded || b31.degraded || b36.degraded;
       status.reasons = [];
       if (b30.degraded) status.reasons.push('batch30:all-failed');
       if (b31.degraded) status.reasons.push('batch31:all-failed');
+      if (b36.degraded) status.reasons.push('batch36:all-failed');
       status.state = status.degraded ? 'degraded' : 'ready';
     }
     // 분수 FX 재앵커 — GLB 분수는 실측 대야 비율(모델 H 0.871 대역), 절차 폴백 분수는 2단계 좌표
@@ -4962,6 +5086,24 @@ export function createArdenOuterCity(opts = {}) {
           props: b31.props.map((pr) => Object.assign({}, pr))
         }
       },
+      /* 3.7.0: Batch 36 정상 7종 실배치 요약(주의 3종 제외) */
+      stage6: {
+        batch36: {
+          versionTag: '3.7.0', glbLoaded: b36.loaded.length, glbKeys: b36.loaded.slice(), glbFailed: b36.failed.slice(),
+          excludedNotorious: ['saddle-rack-stand', 'barrel-hoop-stack', 'candle-dipping-rack'],
+          instances: b36.instances, byType: b36.types, tris: b36.tris,
+          triPerType: Object.fromEntries(Object.keys(b36Defs).map((k) => [k, b36Defs[k].tris])),
+          texCap: 160,
+          heights: Object.fromEntries(Object.keys(b36.norm).map((k) => [k, b36.norm[k].baseSize])),
+          bottomGapM: +b36.bottomGapMaxM.toFixed(3),
+          minGapM: +b36.minGapM.toFixed(2), worstGap: b36.worst,
+          poiMinGapM: +b36.poiMinGapM.toFixed(2), poiWorst: b36.poiWorst,
+          colliders: { circles: b36.colliders.circles, total: b36.colliders.circles },
+          solid: { checked: b36.solid.checked, blocked: b36.solid.blocked, miss: b36.solid.miss },
+          state: b36.status, degraded: b36.degraded,
+          props: b36.props.map((pr) => Object.assign({}, pr))
+        }
+      },
       stage451: (() => {
         const bs = B.bannerStat || {};
         const u = bannerTex.userData || {};
@@ -5032,6 +5174,7 @@ export function createArdenOuterCity(opts = {}) {
     });
     for (const k of Object.keys(b30Loaded)) { const ld = b30Loaded[k]; if (ld) { geos.add(ld.geo); addMat(ld.mat); } }
     for (const k of Object.keys(b31Loaded)) { const ld = b31Loaded[k]; if (ld) { geos.add(ld.geo); addMat(ld.mat); } }
+    for (const k of Object.keys(b36Loaded)) { const ld = b36Loaded[k]; if (ld) { geos.add(ld.geo); addMat(ld.mat); } }
     if (wheatTufts) { geos.add(wheatTufts.geometry); addMat(wheatTufts.material); }
     if (moundTufts) { geos.add(moundTufts.geometry); addMat(moundTufts.material); }
     addMat(water.mat); addMat(pools.mat); addMat(glows.mat);
@@ -5052,7 +5195,7 @@ export function createArdenOuterCity(opts = {}) {
     windmills: out.windmills, windmillSpinners, smoke, glows, pools, fountain: fountFX, wheatTufts, state,
     colliders: { circles, obbs, boxes: boxColliders }, circles, obbs, boxColliders,
     anchors: { spawn: { x: 0, z: 97.5, yaw: Math.PI }, barbican: [0, 89.5], moat: [MOAT_IN, MOAT_OUT], plaza: PLAZA.center, citadel: [CIT_X, CIT_Z] },
-    status, b30, b31, b30Spots: b30.spots, b31Props: b31.props, waterDepth, terrainHeight
+    status, b30, b31, b36, b30Spots: b30.spots, b31Props: b31.props, b36Props: b36.props, waterDepth, terrainHeight
   };
   world.layout = { G, WATER_Y, R_OUT, R_IN, MOAT_IN, MOAT_OUT, CIT: [CIT_X, CIT_Z], CIT_TOP, PLAZA, WORLD_R, river: RIVER, FOUNTAIN_PLINTH };
   update(0);
