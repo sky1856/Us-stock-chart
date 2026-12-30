@@ -191,11 +191,12 @@
   <div class="b-note" id="bootNote">다크엔진 절차 PBR + 보유 .glb(화로·근위·공주·인장함) 구축 중…</div>
 </div>
 
+<script src="./src/shared/darkengine_touchup_v1.js?v=1"></script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=7';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=8';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 import { readAct1Identity, readHandoff, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
 
@@ -239,29 +240,8 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xd9d0c2);
 const camera = new THREE.PerspectiveCamera(46, innerWidth / innerHeight, 0.12, 220);
 
-/* ── 환경맵(IBL) — 밝은 대리석 홀 (PMREM) ── */
-function buildEnv() {
-  const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#f2ede4'); g.addColorStop(0.30, '#efe7d8'); g.addColorStop(0.52, '#d9cdb8'); g.addColorStop(0.72, '#b9ae9a'); g.addColorStop(1, '#8a8172');
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  for (const [cx, cy, r, col] of [[58, 42, 34, 'rgba(255,246,222,0.95)'], [178, 46, 30, 'rgba(255,240,208,0.85)'], [128, 20, 46, 'rgba(236,238,244,0.6)']]) {
-    const rg = x.createRadialGradient(cx, cy, 2, cx, cy, r); rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(255,246,222,0)');
-    x.fillStyle = rg; x.fillRect(cx - r, cy - r, r * 2, r * 2);
-  }
-  // v3.5 — 스테인드글라스 컬러 반사 제거: 맑은 낮 하늘/햇살의 중성 데이라이트 창빛 띠만 은은하게
-  for (const [cx, w2, col] of [[38, 20, 'rgba(232,242,255,0.30)'], [86, 14, 'rgba(255,248,232,0.34)'], [128, 22, 'rgba(255,246,226,0.42)'], [176, 16, 'rgba(232,242,255,0.28)'], [220, 18, 'rgba(255,248,234,0.30)']]) {
-    const cg = x.createLinearGradient(0, 24, 0, 78); cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(0.42, col); cg.addColorStop(1, 'rgba(0,0,0,0)');
-    x.fillStyle = cg; x.fillRect(cx - w2 / 2, 24, w2, 54);
-  }
-  x.fillStyle = 'rgba(232,222,204,0.35)'; x.fillRect(0, 84, W, 20);
-  const tex = new THREE.CanvasTexture(cv); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
-  const pmrem = new THREE.PMREMGenerator(renderer); pmrem.compileEquirectangularShader();
-  const rt = pmrem.fromEquirectangular(tex); tex.dispose(); pmrem.dispose();
-  return rt.texture;
-}
-scene.environment = buildEnv();
-scene.environmentIntensity = 0.34;
+/* ── 환경맵(IBL · PMREM)은 부팅 말미 DarkEngine 터치업 엔진(v1.1 preset throne_royal)이 생성·공유한다 ──
+   (기존 HTML 내장 buildEnv 는 제거 — 같은 256×128 에퀴렉트 1장을 엔진이 만들어 PMREMGenerator 즉시 dispose) */
 
 /* ── 월드 — 2막 아덴 왕성 알현실 ── */
 const world = createArdenThroneRoom({ scene, onProgress: (p) => { bootBar.style.width = Math.round(10 + p * 70) + '%'; } });
@@ -1438,6 +1418,14 @@ window.addEventListener('resize', () => {
     bootNote.textContent = '순례 기사 · 공주님 조립 중…';
     await loadHero();
     await loadPrincess();
+    /* ── DarkEngine 터치업 엔진 v1.1 — preset throne_royal (PMREM 공유 환경맵 · PBR 수치 교정 · Warm Key vs Cool Fill · FogExp2 · AgX) ── */
+    try {
+      const tRes = window.DARKENGINE_TOUCHUP.apply({
+        THREE, scene, renderer, preset: 'throne_royal',
+        applyEnvironment: true, overwriteEnvironment: true, enableFog: true
+      });
+      window.__THRONE_TOUCHUP__ = tRes; probe.touchup = tRes.stats;
+    } catch (e) { probe.errors.push('touchup: ' + String(e && e.message || e)); }
     bootBar.style.width = '96%';
     const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
     if (compact) joyZone.classList.add('on');

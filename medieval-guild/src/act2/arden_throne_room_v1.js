@@ -64,7 +64,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRoyalBannerTexture, applyRoyalBannerCloth, ROYAL_HERALDRY_VERSION } from './arden_royal_heraldry.js?v=1';
 
 export const MODULE_ID = 'arden_throne_room_v1';
-export const MODULE_VERSION = '1.5.0';
+export const MODULE_VERSION = '1.6.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·미니맵·앵커가 같은 표를 읽는다) ── */
 export const THRONE_LAYOUT = Object.freeze({
@@ -2084,6 +2084,7 @@ export function createArdenThroneRoom(opts = {}) {
       const ml = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of ml) {
         if (!m) continue; m.envMapIntensity = 0.55;
+        m.userData = m.userData || {}; m.userData.touchupSkip = true;   // v1.1 — 손으로 맞춘 GLB 소품 색감은 DarkEngine 터치업 엔진이 건드리지 않는다
         if (tone === 'silver') { m.color.setRGB(1.16, 1.24, 1.38); m.metalness = Math.min(0.5, (m.metalness || 0) * 0.55); m.roughness = Math.min(0.85, (m.roughness || 0.5) * 1.15 + 0.12); m.envMapIntensity = 0.8; }
         else if (tone === 'slight') { m.color.setRGB(1.12, 1.10, 1.05); m.metalness = Math.min(0.85, (m.metalness || 0) * 0.8); m.envMapIntensity = 0.75; }
       }
