@@ -15,7 +15,7 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(b"<!doctype html><title>Act1 storage QA</title>")
-        elif self.path in ("/act1_economy_storage.js", "/save_and_respawn.js"):
+        elif self.path in ("/act1_economy_storage.js", "/save_and_respawn.js", "/act1_save_boot.js"):
             super().do_GET()
         else:
             self.send_error(404)
@@ -90,7 +90,78 @@ def check_interrupted_trade(browser, url):
         print("interrupted writer, blocked peer and fresh recovery PASS")
 
 
+def check_quota(browser, url):
+    with browser.new_context() as context:
+        page = open_tab(context, url)
+        page.add_script_tag(url=url + "act1_save_boot.js")
+        result = page.evaluate("""async () => {
+          const {createAct1SaveSystem} = await import('/act1_economy_storage.js');
+          const seed = createAct1SaveSystem();
+          if (!seed.save({v:1, classId:'warrior', gold:123}).ok) throw Error('seed failed');
+          const original = localStorage.getItem(k.character);
+          // Exhaust only this temporary browser context's real localStorage.
+          let size = 1024 * 1024, fills = 0;
+          while (size && fills < 64) {
+            try {
+              localStorage.setItem('fill-' + fills, 'x'.repeat(size));
+              fills++;
+            } catch (e) {
+              if (e.name !== 'QuotaExceededError') throw e;
+              size = Math.floor(size / 2);
+            }
+          }
+          const save = createAct1SaveSystem();
+          const messages = [], A1 = {mode:'indoor'};
+          const sb = Act1SaveBoot.create({
+            A1, S:{classId:'warrior', gold:124, hp:5, mp:1, mats:{}, potions:{}, unlocked:{},
+              backpack:[], equipped:{}, quest:[], subQuest:[]},
+            wired:()=>({save}), toast:message=>messages.push(message), EQUIP_SLOT_IDS:[],
+            WPS:{discovered:{}}, INDOOR_STATE:{}, CHIEF_STATE:{}, WORLD:{INDOOR:{}},
+            dogKit:()=>null, player:{x:0,z:0,yaw:0},
+          });
+          const gold = save.resume().payload.gold;
+          const blocked = A1.saveNow();
+          A1.saveNow();
+          const preserved = localStorage.getItem(k.character) === original && sb.SAVE_UI.count === 0;
+          for (let i=0; i<fills; i++) localStorage.removeItem('fill-' + i);
+          const retry = A1.saveNow();
+          return {gold, blocked:blocked.ok, volatile:blocked.volatile, preserved, warnings:messages.length,
+            retry:retry.ok, error:sb.SAVE_UI.error, count:sb.SAVE_UI.count};
+        }""")
+        assert result == dict(gold=123, blocked=False, volatile=False, preserved=True,
+                              warnings=1, retry=True, error=None, count=1), result
+        page.close()
+        fresh = open_tab(context, url)
+        assert fresh.evaluate("JSON.parse(store.getItem(k.character)).payload.gold") == 124
+        print("real quota, save warning, retry and reopen PASS")
+
+
+def check_boot_wait(browser, url):
+    with browser.new_context() as context:
+        page = open_tab(context, url)
+        page.add_script_tag(url=url + "act1_save_boot.js")
+        page.evaluate("""() => {
+          history.replaceState(null, '', '?mode=new');
+          window.Act1World = {}; window.Act1Config = {}; window.THREE = {};
+          window.api = {}; window.calls = 0; window.resets = 0; window.bridge = null;
+          window.sb = Act1SaveBoot.create({A1:api, wired:()=>bridge, el:()=>null});
+          sb.start();
+        }""")
+        assert page.evaluate("!api._bootError && !sb.SAVE_UI.error")
+        page.evaluate("""() => {
+          window.bridge = {
+            save:{resume(){ calls++; return {canResume:false, reason:'read_failed', shouldReset:false}; }},
+            resetAct1Journey(){ resets++; return {ok:true}; }
+          };
+        }""")
+        page.wait_for_function("calls > 0", timeout=3000)
+        assert page.evaluate("calls === 1 && resets === 0 && !api._bootError && sb.SAVE_UI.error === 'save_unconfirmed'")
+        print("delayed save bridge and refused read preserve journey PASS")
+
+
 def check(browser, url):
+    check_quota(browser, url)
+    check_boot_wait(browser, url)
     check_interrupted_trade(browser, url)
     # Simulate a legacy browser with storage notifications still queued.
     with browser.new_context() as context:

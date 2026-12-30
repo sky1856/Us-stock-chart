@@ -112,8 +112,12 @@
       var W = wired(); if (!W || !W.save) return null;
       try {
         var r = W.save.autosave(event, saveSnapshot());
-        if (r && r.ok) { SAVE_UI.count = r.autoSaveCount || (SAVE_UI.count + 1); SAVE_UI.last = { event: event, savedAt: r.savedAt, labelKo: r.labelKo, autoSaveCount: r.autoSaveCount, bytes: r.bytes }; SAVE_UI.saveCount = SAVE_UI.count; }
-        else if (r) SAVE_UI.error = r.reason || 'save_failed';
+        if (r && r.ok) { SAVE_UI.error = null; SAVE_UI.count = r.autoSaveCount || (SAVE_UI.count + 1); SAVE_UI.last = { event: event, savedAt: r.savedAt, labelKo: r.labelKo, autoSaveCount: r.autoSaveCount, bytes: r.bytes }; SAVE_UI.saveCount = SAVE_UI.count; }
+        else if (r) {
+          var firstFailure = !SAVE_UI.error;
+          SAVE_UI.error = r.reason || 'save_failed';
+          if (firstFailure && typeof toast === 'function') toast('저장하지 못했습니다. 브라우저 저장 공간과 권한을 확인하세요.');
+        }
         return r;
       } catch (e) { SAVE_UI.error = String(e && e.message || e); return null; }
     }
@@ -444,6 +448,16 @@
     }
 
     /* ------------------------------------------------------ 부트 */
+    function retrySaveBoot(reason) {
+      SAVE_UI.error = reason;
+      var sub = document.querySelector('#a1Boot .boot-card span');
+      if (sub) sub.textContent = '저장 기록을 확인할 수 없습니다. 기존 여정은 유지됩니다.';
+      var retry = el('a1BootRetry');
+      if (retry) {
+        retry.classList.remove('a1-hidden');
+        retry.onclick = function () { location.reload(); };
+      }
+    }
     function boot() {
       try {
         var params = new URLSearchParams(location.search);
@@ -455,15 +469,13 @@
          *  예전에는 이때 저장본을 지우고 오두막 침대 기상으로 되돌렸다(“초코여신 영상 끝나니 오두막 침대로 돌아가던” 원인).
          *  정상 [새로 시작하기]는 index.html startNewJourney() 가 먼저 clearAct1Save() 로 저장본을 지운 뒤 넘어온다 —
          *  그래서 여기서 저장본이 남아 있다는 건 '이미 시작한 여정의 재로드'다. 지우지 않고 그 자리를 복원한다. */
-        var existingSave = null;
-        try { var rsN = wired() && wired().save ? wired().save.resume() : null; if (rsN && rsN.canResume && rsN.payload) existingSave = rsN.payload; } catch (eN) {}
+        var resume = null;
+        try { resume = wired().save.resume(); } catch (eN) {}
+        if (!resume || resume.reason === 'read_failed') return retrySaveBoot('save_unconfirmed');
+        var savedHint = resume.canResume ? resume.payload : null;
         if (BOOT_MODE === 'new') {
-          if (existingSave) BOOT_SAVE_META.keptSave = 'existing-save';
-          else clearSaveForNewStart();   /* [새로 시작하기] — 이전 기록 초기화 후 침대 기상 */
-        }
-        var savedHint = existingSave;
-        if (!savedHint && BOOT_MODE === 'continue') {
-          try { var rs0 = wired() && wired().save ? wired().save.resume() : null; if (rs0 && rs0.canResume && rs0.payload) savedHint = rs0.payload; } catch (e0) {}
+          if (savedHint) BOOT_SAVE_META.keptSave = 'existing-save';
+          else if (!resume.shouldReset || !clearSaveForNewStart()) return retrySaveBoot('reset_failed');
         }
         var cls = (params.get('class') || (savedHint && savedHint.classId) || 'warrior').toLowerCase();
         if (!CFG.CLASSES[cls]) cls = 'warrior';
@@ -704,9 +716,20 @@
       }, 120);
     }
 
+    // DOMContentLoaded can precede the asynchronous Web Lock acquisition.
+    // Do not build a blank character while the save bridge is still loading.
+    var bootStarted = false, waitStarted = null;
     function start() {
-      if (window.Act1World && window.Act1Config && window.THREE) boot();
-      else setTimeout(start, 60);
+      if (bootStarted) return;
+      var bridge = wired();
+      if (window.Act1World && window.Act1Config && window.THREE && bridge && bridge.save) {
+        bootStarted = true;
+        boot();
+        return;
+      }
+      if (waitStarted === null) waitStarted = Date.now();
+      if (Date.now() - waitStarted >= 35000) return retrySaveBoot('bridge_timeout');
+      setTimeout(start, 60);
     }
 
     /* ── 반환 API — act1_combat.js 가 같은 이름의 별칭으로 받아 원래 호출부를 그대로 유지 ── */

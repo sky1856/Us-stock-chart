@@ -1,4 +1,4 @@
-import { createSaveEnvelope, DEFAULT_PREFIX, SAVE_FORMAT, verifyEnvelope } from './save_and_respawn.js';
+import { createSaveEnvelope, createSaveSystem, DEFAULT_PREFIX, SAVE_FORMAT, verifyEnvelope } from './save_and_respawn.js';
 
 const character = DEFAULT_PREFIX + '.auto.' + SAVE_FORMAT;
 export const ECONOMY_KEYS = Object.freeze({
@@ -175,11 +175,18 @@ export function createAct1EconomyStorage(
   }
 
   function getItem(key) {
-    const storage = getStorage();
-    if (!managedKeys.has(key)) return storage.getItem(key);
+    if (!managedKeys.has(key)) return getStorage().getItem(key);
     if (staged?.has(key)) return staged.get(key).after;
-    const entry = readJournal(storage)?.entries.find(candidate => candidate.key === key);
-    return entry ? entry.before : storage.getItem(key);
+    try {
+      const storage = getStorage();
+      const entry = readJournal(storage)?.entries.find(candidate => candidate.key === key);
+      return entry ? entry.before : storage.getItem(key);
+    } catch (error) {
+      // A failed read must not initialize a blank inventory that can later
+      // overwrite the inaccessible character, stash or shop.
+      conflict();
+      throw error;
+    }
   }
 
   function setValue(key, value) {
@@ -341,6 +348,13 @@ const page = globalThis.window;
 export const act1Storage = page?.navigator && page.addEventListener
   ? await openSession(page)
   : createAct1EconomyStorage(undefined, page);
+
+// Both title and gameplay must see the same persistent save. A session-only
+// fallback cannot authorize a permanent purchase or a page transition.
+export function createAct1SaveSystem(storage = act1Storage) {
+  storage.recover();
+  return createSaveSystem({ slot: 'auto', storage, memoryFallback: false });
+}
 
 export function saveAct1Economy(snapshot, auxiliaryKeys, saveAuxiliary) {
   if (typeof snapshot !== 'function') return { ok: false, reason: 'no_character_save' };

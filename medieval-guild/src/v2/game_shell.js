@@ -23,14 +23,12 @@ import {
 import { createVillageScene } from './village_scene.js';
 import { initCharSelect } from './charselect.js';
 import { initOpening } from './opening.js';
-import { createSaveSystem } from '../act1/save_and_respawn.js';
-import { act1Storage, resetAct1Journey } from '../act1/act1_economy_storage.js';
+import { createAct1SaveSystem, resetAct1Journey } from '../act1/act1_economy_storage.js';
 
 const $ = (id) => document.getElementById(id);
 
 /* ── #67 저장 분기 — act1 저장 정본(createSaveSystem, slot 'auto' → darksalt_act1.auto.save_envelope_v1) ── */
-act1Storage.recover();
-const saveSys = createSaveSystem({ slot: 'auto', storage: act1Storage });
+const saveSys = createAct1SaveSystem();
 const ACT1_ZONE_LABEL = {
   cabin: '외진 오두막', village: '작은 고향 마을', chief_house: '촌장집', east_field: '동쪽 초보 사냥터',
   inn: '여관 「잿빛 멧돼지」', well_secret: '우물 지하 비밀 수로',
