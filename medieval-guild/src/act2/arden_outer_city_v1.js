@@ -99,6 +99,14 @@
      ③ DOT 04:30 P0/P1 — 외성 강 (114,0) 지면 -3.5m 물속 통과 차단(수역 경계: 지면 < WATER_Y-0.2 · 도개교 2곳만 예외) · 분수 fallback 물판 G+0.95(1.40m) 가 기단 상단 G+1.12(1.57m) 아래 매몰 → 절차 분수 통째로 기단 위로 lift(FX 앵커 동기화)
      ④ dispose 를 Set 기반 1회 해제로 재작성 — B30 geo 10종 2회 dispose 수정 · 공유 재질·텍스처·Points·인스턴스 지오메트리 누락 0 · 2회 호출 무해
 
+   3.6.0 + DarkEngine 터치업 엔진 v1.1 (act2_arden.html 부팅 말미 · preset 'castle_day' · 2026-12-31)
+     · 공통 엔진 src/shared/darkengine_touchup_v1.js v1.1.0 — PMREM 공유 환경맵(256×128 equirect → CubeUV 336×256 · generator 즉시 dispose) · PBR 수치 교정
+       (metalness 0/1 이분법 · 단철 죽은 검정 구제 #2e3138→#6c7075급 · 금장 roughness 0.28·env 1.25 · 유리 roughness 0.12 · 금속 env 하한) · Warm Key vs Cool Fill · FogExp2 · ACES · restore() 전면 롤백
+     · 보존: GLB 소품(B27·B28 lift/fill) · Batch 30 수목·정원 · Batch 31 생활 소품 · 밀 이삭·둔턱 잔디 포기(정점 색)는 userData.touchupSkip = true 로 손튜닝 색감 불변
+     · 석재 4종(stone/base/trim/soot)은 userData.pbrKind='stone_ashlar' 명시 — 'arden_trim' 이 금장(gold)으로 오분류되는 것을 차단
+     · VRAM 예산: furrow 512→256(2.0MB 절감) 으로 PMREM 0.88MB 수용 → 메시 텍스처 57.9 + PMREM 0.88 = 58.8MB (≤ 60.0MB)
+     · 모듈 버전 문자열 3.6.0 은 기존 QA(capture_act2_arden.py) 버전 단언과 같게 유지 — 적용 상태는 window.__ARDEN_TOUCHUP__ / probe.touchup.stats 로 노출
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -3774,6 +3782,7 @@ function makeWheatTuftGeo() {
 function buildWheatTufts(group, tufts) {
   const geo = makeWheatTuftGeo();
   const mat = new THREE.MeshStandardMaterial({ name: 'arden_wheat_tuft', vertexColors: true, roughness: 0.9, metalness: 0, side: THREE.DoubleSide });
+  mat.userData = { touchupSkip: true };   // 정점 색이 실제 알베도 — 터치업(과노출 클램프)이 흰 승수 색을 깎지 않게 보존
   const mesh = new THREE.InstancedMesh(geo, mat, tufts.length);
   mesh.name = 'ArdenWheatTufts';
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
@@ -3854,6 +3863,7 @@ function buildMoundGrassTufts(group) {
   }
   const geo = makeMoundGrassTuftGeo();
   const mat = new THREE.MeshStandardMaterial({ name: 'arden_mound_grass_tuft', vertexColors: true, roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
+  mat.userData = { touchupSkip: true };   // 둔턱 잔디 포기 — 손튜닝 정점 색 보존(DarkEngine 터치업 v1.1)
   const mesh = new THREE.InstancedMesh(geo, mat, spots.length);
   mesh.name = 'ArdenMoundGrassTufts';
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Pv = new THREE.Vector3(), Sv = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), C = new THREE.Color();
@@ -4014,6 +4024,9 @@ function buildMaterials(tex, extras = {}) {
     banner: applyBannerCloth(mk('arden_banner', { map: bannerTex, roughness: 0.86, metalness: 0.0, side: THREE.DoubleSide, alphaTest: 0.45, transparent: false, emissive: 0x0a1530, emissiveIntensity: 0.42 }), extras.bannerWave),
     waterBlue: mk('arden_fountain_water', { color: 0x4aa3b0, roughness: 0.16, metalness: 0.05, emissive: 0x1d5a68, emissiveIntensity: 0.35 })
   };
+  /* DarkEngine 터치업 엔진 v1.1 연동 — 석재 4종은 이름에 'trim' 이 들어가 금장(gold)으로 오분류될 수 있어 pbrKind 를 명시한다
+     (stone_ashlar: metalness 0 · roughnessMap 이 있으므로 스칼라 roughness 유지 — 완전 백색성·풍화 셰이더 불변) */
+  for (const k of ['stone', 'base', 'trim', 'soot']) { mats[k].userData = mats[k].userData || {}; mats[k].userData.pbrKind = 'stone_ashlar'; }
   return { mats, bannerTex };
 }
 
@@ -4038,7 +4051,7 @@ export function createArdenOuterCity(opts = {}) {
     rock: makeTex(512, paintRock, 6, 'arden_rock'),
     thatch: makeTex(256, paintThatch, 3, 'arden_thatch'),
     dirt: makeTex(256, paintDirt, 5, 'arden_dirt'),
-    furrow: makeTex(512, paintFurrow, 4, 'arden_furrow')
+    furrow: makeTex(256, paintFurrow, 4, 'arden_furrow')   // DarkEngine 터치업 v1.1: 512→256 — PMREM 환경맵(0.88MB) 수용 위해 2.0MB 절감(VRAM ≤ 60MB)
   };
   const windowAtlas = makeWindowAtlas();
   const roseTex = makeRoseTexture();
@@ -4209,6 +4222,7 @@ export function createArdenOuterCity(opts = {}) {
           const ms = Array.isArray(o.material) ? o.material : [o.material];
           for (const m of ms) {
             if (!m) continue; m.side = THREE.FrontSide;
+            m.userData = m.userData || {}; m.userData.touchupSkip = true;   // DarkEngine 터치업 v1.1 — GLB(NPC 4종 포함)은 손튜닝 소재라 건드리지 않는다(알현실·대성당과 동일 규칙)
             if (def.lift) {
               // 3단계 소품: SF3D 메탈릭/러프니스 추정치(돌·천에 금속 0.2~0.3)를 완화 — 환경맵 없는 씬에서 금속도가 높으면 어둡게 죽는다
               m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
@@ -4287,6 +4301,7 @@ export function createArdenOuterCity(opts = {}) {
         if (!mesh) { b30Loaded[key] = null; b30.failed.push(key); resolve(key); return; }
         const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
         const m = mesh.material.clone(); m.side = THREE.FrontSide;
+        m.userData = m.userData || {}; m.userData.touchupSkip = true;   // DarkEngine 터치업 v1.1 — Batch 30 수목·정원 손튜닝 색감 보존
         m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
         m.metalness = 0.04; m.roughness = Math.max(0.72, m.roughness || 0.85);
         const cap = def.texCap || 256;
@@ -4458,6 +4473,7 @@ export function createArdenOuterCity(opts = {}) {
         if (!mesh) { b31Loaded[key] = null; b31.failed.push(key); resolve(key); return; }
         const geo = mesh.geometry.clone(); geo.applyMatrix4(mesh.matrixWorld);
         const m = mesh.material.clone(); m.side = THREE.FrontSide;
+        m.userData = m.userData || {}; m.userData.touchupSkip = true;   // DarkEngine 터치업 v1.1 — Batch 31 생활 소품 손튜닝 색감 보존
         m.color.setRGB(def.lift * 1.03, def.lift, def.lift * 0.95);
         m.metalness = 0.04; m.roughness = Math.max(0.70, m.roughness || 0.85);
         const cap = def.texCap || 160;

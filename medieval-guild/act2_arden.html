@@ -215,10 +215,11 @@
   <div class="b-note" id="bootNote">중세도시학 도시 배치 · 다크엔진 절차 PBR 구축 중…</div>
 </div>
 
+<script src="./src/shared/darkengine_touchup_v1.js?v=1"></script>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=11';
+import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=12';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
 import { readAct1Identity, readHandoff, writeHandoff, readStory, hasThroneAccess, grantStory, resetStory, portalPermission, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
@@ -976,7 +977,8 @@ window.__ARDEN_INFO__ = () => ({
   },
   stats: Object.assign({}, world.getStats(), {
     render: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }
-  })
+  }),
+  touchup: probe.touchup || null
 });
 
 /* ── 리사이즈 ── */
@@ -989,6 +991,17 @@ window.addEventListener('resize', () => {
 (async () => {
   await world.ready;
   await loadHero();
+  /* ── DarkEngine 터치업 엔진 v1.1 — preset castle_day (PMREM 공유 환경맵 · PBR 수치 교정 · Warm Key vs Cool Fill · FogExp2 · ACES) ── */
+  try {
+    const tRes = window.DARKENGINE_TOUCHUP.apply({
+      THREE, scene, renderer, preset: 'castle_day',
+      applyEnvironment: true, overwriteEnvironment: true, enableFog: true,
+      /* 외성은 항공 전경(overview · 카메라 거리 306m)까지 한 화면에 담기므로 프리셋 안개 밀도(0.0026)를 그대로 쓰면
+         도시 전체가 50% 안개로 덮여 로열 블루 지붕·초원 채도가 빠진다 → 공기 원근법은 유지하되 밀도만 0.0015(전경 16% · 원경 능선 60%↑) */
+      overrides: { fogDensity: 0.0015 }
+    });
+    window.__ARDEN_TOUCHUP__ = tRes; probe.touchup = tRes.stats;
+  } catch (e) { probe.errors.push('touchup: ' + String(e && e.message || e)); }
   // 조이스틱 표시: 터치 기기 또는 좁은 화면
   const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
   if (compact) joyZone.classList.add('on');
