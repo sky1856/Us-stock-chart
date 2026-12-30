@@ -829,66 +829,187 @@ function makeMantleMaps() {
   return { map, bumpMap, roughnessMap };
 }
 
-/* 로열 블루 왕실 망토 (v3 — 어깨 뒤로 우아하게 모아 흐르는 벨벳 + 금 테두리, 좌우로 쫙 펴진 종이 각도 제거) */
-function buildRoyalMantle(THREE) {
+/* 로열 블루 왕실 망토 (v3.8 — 몸체 실측 밀착 드레이프: 목·어깨 칼라가 실제 목덜미·어깨선에 앉고, 흰 드레스 클리핑 0)
+   v3 껍데기(고정 반지름 프로파일)는 공주 몸통 중심축(z=+0.10) 대비 z=−0.045 에 놓여 뒤로 0.25m 떠 있었고(목·어깨에서 분리된 후프),
+   반지름도 흰 드레스 실루엣(옆 날개 r 0.67)보다 작아 드레스가 망토를 뚫고 나왔다.
+   → 망토를 만들기 전에 공주 몸체(드레스·두상·헤어) 꼭짓점을 fig 로컬로 직접 재서 (높이 2cm × 방위 3°) 격자 포락선을 만들고,
+     「걸린 천」 규칙 R(y) = max_{y′≥y} 실루엣(y′) + 0.042m 여유 위에 바깥쪽 전용 주름·자락 퍼짐을 얹는다.
+   · 칼라(윗단)는 쇄골(y 1.415)~어깨(1.44~1.46)~목덜미(1.452)로 기울어 실제 목·어깨선에 앉고, 앞은 금 브로치 밑에서 닫힌다.
+   · 앞 개구부 반각 a0(t)는 클래스프 아래에서 46°로 열려 어깨 아래로 넓어지고, 드레스 옆 날개 높이(y 0.4~0.6)에선 116°~118°로
+     등 뒤로만 흘러 흰 드레스 날개(방위 95°~115°)를 감싸지 않는다 → 클리핑 0 · 망토 폭 1.19m(≤1.35m).
+   · 열은 절대 방위각(0..360° 고정)·개구부 안쪽은 a0로 클램프 → 행 사이 뒤틀림 0. 인덱스 격자 + 스무스 정점 노멀(벨벳 셰이딩).
+   · 벨벳 PBR(roughness·sheen·map/bump/roughnessMap)·금장·사파이어 브로치·칼라 롤은 그대로. */
+function buildRoyalMantle(THREE, fig) {
   const maps = makeMantleMaps();
   const velvet = new THREE.MeshPhysicalMaterial({ name: 'princess_mantle_velvet_cloth', map: maps.map, bumpMap: maps.bumpMap, bumpScale: 0.016, roughnessMap: maps.roughnessMap, roughness: 1.0, metalness: 0.0, sheen: 0.86, sheenRoughness: 0.52, sheenColor: new THREE.Color(0x7398e8), envMapIntensity: 0.34, side: THREE.DoubleSide });
   const velvetDeep = new THREE.MeshPhysicalMaterial({ name: 'princess_mantle_velvet_deep', color: 0x102657, roughness: 0.94, metalness: 0.0, sheen: 0.50, sheenRoughness: 0.70, sheenColor: new THREE.Color(0x4664ae), envMapIntensity: 0.20, side: THREE.DoubleSide });
   const gold = new THREE.MeshStandardMaterial({ name: 'princess_mantle_gold', color: 0xd2a64d, metalness: 0.86, roughness: 0.34, envMapIntensity: 1.22, side: THREE.DoubleSide });
   const grp = new THREE.Group(); grp.name = 'PrincessMantle';
-  // 망토 단면 프로파일 (y, 반지름) — 어깨 뒤로 모아지고 밑으로 완만하게 퍼진다
-  const prof = [[1.415, 0.160], [1.365, 0.195], [1.275, 0.232], [1.145, 0.272], [0.985, 0.320], [0.805, 0.374], [0.610, 0.430], [0.405, 0.485], [0.205, 0.530], [0.015, 0.558]];
-  const openHalf = 0.86;                        // 앞 개구부 ±49° — 어깨·측면을 감싸고 뒤로 흐름
-  const a0 = openHalf, a1 = Math.PI * 2 - openHalf;
-  const NA = 46, NR = 20, ZS = 0.84;
-  const profAt = (t) => { const f = t * (prof.length - 1); const i = Math.min(prof.length - 2, Math.floor(f)); const k = f - i; return [prof[i][0] * (1 - k) + prof[i + 1][0] * k, prof[i][1] * (1 - k) + prof[i + 1][1] * k]; };
-  const pt = (t, u, extraR = 0, yOff = 0) => {
-    const [yb, rb] = profAt(t), ang = a0 + (a1 - a0) * u;
-    // 세로 주름 — 밑으로 갈수록 깊어지고, 어깨에서는 매끈하게 모인다
-    const fold = (0.040 * Math.sin(ang * 9.0 + t * 2.6) + 0.016 * Math.sin(ang * 17.0 - t * 4.2)) * Math.pow(t, 1.28);
-    const rr = rb + fold + extraR;
-    const y = yb + yOff + Math.sin(ang * 11.0 + 0.6) * 0.013 * t * t;       // 물결 밑단
-    const z = Math.cos(ang) * rr * ZS - 0.045 - 0.065 * Math.pow(1 - Math.max(0, Math.min(1, yb / 1.415)), 1.6);  // 뒤로 살짝 끌리는 자락
-    return [Math.sin(ang) * rr, y, z];
+
+  /* ── ① 몸체 실측 포락선 (fig 로컬 · 몸통 중심축 z = AX) ── */
+  const AX = 0.100, G_DY = 0.02, G_NB = 82, G_DA = 3, G_NAB = 120;
+  const Y_BOT = 0.026, Y_TOP_SIDE = 1.452, Y_TOP_FRONT = 1.415;
+  const CLEAR = 0.042, EASE = 0.070, FOLD = 0.024;
+  // 윗단(칼라) 높이 y(방위) — 쇄골(정면 ±30° · 턱 아래 1.415)에서 어깨선(실측 1.44~1.46)을 타고 목덜미(1.452)로 오른다
+  const YTOP_K = [[0, 1.415], [28, 1.415], [40, 1.437], [50, 1.448], [60, 1.455], [70, 1.460], [80, 1.462], [90, 1.461], [100, 1.455], [110, 1.445], [120, 1.444], [140, 1.448], [180, 1.452]];
+  const ytopAt = (angDeg) => {
+    const a = Math.abs(angDeg);
+    for (let i = 0; i < YTOP_K.length - 1; i++) { const [a0, y0] = YTOP_K[i], [a1, y1] = YTOP_K[i + 1]; if (a0 <= a && a <= a1) { const k = (a - a0) / (a1 - a0 || 1); return y0 + (y1 - y0) * k; } }
+    return YTOP_K[YTOP_K.length - 1][1];
   };
-  const pos = [], uv = [];
+  // 앞 개구부 반각(°) — 행 매개변수 t 기준: 칼라(t=0, y 1.415)는 닫힌 고리, 바로 아래 첫 행에서 46°로 열려(클래스프 아래 V)
+  //   어깨 아래로는 완만히 열리고, 드레스 옆 날개 높이(y 0.4~0.6 · t 0.65~0.75)에선 116°~118°로 등 뒤로만 흐른다
+  const A0K = [[0, 0], [0.0158, 46], [0.0468, 47], [0.0828, 48], [0.1188, 49.5], [0.1548, 51], [0.1908, 53], [0.2268, 56], [0.2664, 62], [0.3168, 70], [0.3722, 82], [0.4356, 94], [0.5076, 103], [0.5789, 110], [0.6509, 115.5], [0.7229, 117.5], [0.7948, 118], [0.8611, 118], [0.918, 117.5], [0.964, 117], [1.0, 116]];
+  const a0OfT = (t) => {
+    if (t <= A0K[0][0]) return A0K[0][1];
+    if (t >= A0K[A0K.length - 1][0]) return A0K[A0K.length - 1][1];
+    for (let i = 0; i < A0K.length - 1; i++) { const [t0, a0] = A0K[i], [t1, a1] = A0K[i + 1]; if (t0 <= t && t <= t1) return a0 + (a1 - a0) * ((t - t0) / (t1 - t0)); }
+    return A0K[A0K.length - 1][1];
+  };
+
+  const raw = new Float32Array(G_NB * G_NAB);
+  fig.updateMatrixWorld(true);
+  const invF = new THREE.Matrix4().copy(fig.matrixWorld).invert();
+  const M4 = new THREE.Matrix4(), V3 = new THREE.Vector3();
+  let occVerts = 0;
+  fig.traverse((o) => {
+    if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+    let p = o, vis = true; while (p && p !== fig) { if (p.visible === false) { vis = false; break; } p = p.parent; }
+    if (!vis) return;
+    M4.multiplyMatrices(invF, o.matrixWorld);
+    const pa = o.geometry.attributes.position;
+    for (let i = 0; i < pa.count; i++) {
+      V3.fromBufferAttribute(pa, i).applyMatrix4(M4);
+      if (V3.y < -0.05 || V3.y > 1.62) continue;
+      const r = Math.hypot(V3.x, V3.z - AX);
+      const a = Math.atan2(V3.x, V3.z - AX) * 180 / Math.PI;
+      const ia = Math.min(G_NAB - 1, Math.floor(((a + 360) % 360) / G_DA));
+      const iy = Math.min(G_NB - 1, Math.max(0, Math.floor(V3.y / G_DY)));
+      const k = iy * G_NAB + ia; if (r > raw[k]) raw[k] = r;
+    }
+    occVerts += pa.count;
+  });
+  // 보수적 최대 필터(높이 ±1칸 · 방위 ±1칸) — 격자 보간이 실루엣을 파고들지 않게
+  const envG = new Float32Array(G_NB * G_NAB);
+  for (let iy = 0; iy < G_NB; iy++) for (let ia = 0; ia < G_NAB; ia++) {
+    let m = 0;
+    for (let dy = -1; dy <= 1; dy++) { const jy = iy + dy; if (jy < 0 || jy >= G_NB) continue;
+      for (let da = -1; da <= 1; da++) { const v = raw[jy * G_NAB + ((ia + da + G_NAB) % G_NAB)]; if (v > m) m = v; } }
+    envG[iy * G_NAB + ia] = m;
+  }
+  // 걸린 천 규칙 — 방위별로 윗단(ytopAt)부터 아래로 훑으며 그 위 높이들의 최대 반경을 이어 내린다
+  const hang = new Float32Array(G_NB * G_NAB);
+  for (let ia = 0; ia < G_NAB; ia++) {
+    const angc = ia * G_DA + G_DA * 0.5;
+    const iTop = Math.max(0, Math.min(G_NB - 1, Math.floor((ytopAt(angc <= 180 ? angc : angc - 360) - 5e-4) / G_DY)));
+    let run = 0;
+    for (let iy = iTop; iy >= 0; iy--) { const v = envG[iy * G_NAB + ia]; if (v > run) run = v; hang[iy * G_NAB + ia] = run; }
+  }
+  const envAt = (y, angDeg) => {
+    const iy = Math.min(G_NB - 1, Math.max(0, Math.floor(y / G_DY)));
+    const ia = ((Math.floor(angDeg / G_DA) % G_NAB) + G_NAB) % G_NAB;
+    return hang[iy * G_NAB + ia];
+  };
+
+  /* ── ② 망토 격자 — 열은 절대 방위각(0..360° 고정) · 행만 t로 내려온다.
+        개구부(±a0) 안쪽 열은 a0로 클램프(한 점으로 접힘) → 행 사이 뒤틀림 0 · 앞 여밈선이 정확히 a0(t) 곡선을 따라간다 ── */
+  const TT = [0, 0.016, 0.031, 0.047, 0.065, 0.083, 0.101, 0.119, 0.137, 0.155, 0.175, 0.20, 0.225, 0.25, 0.28, 0.315, 0.35, 0.39, 0.43, 0.47, 0.51, 0.55, 0.59, 0.63, 0.67, 0.71, 0.75, 0.79, 0.83, 0.87, 0.91, 0.945, 0.975, 1.0];
+  const NR = TT.length - 1, NA = 80;
+  const ptAng = (it, angCol, extraR = 0, yOff = 0) => {
+    const t = TT[it], a0 = a0OfT(t);
+    const angDeg = Math.min(Math.max(angCol, a0), 360 - a0);
+    const signed = angDeg <= 180 ? angDeg : angDeg - 360;
+    const yT = ytopAt(signed);
+    const yBase = yT + (Y_BOT - yT) * t;
+    const angRad = angDeg * Math.PI / 180, absA = Math.abs(signed);
+    const kk = a0 < 1e-6 ? 1 : Math.max(0, Math.min(1, (absA - a0) / Math.max(1e-6, 180 - a0)));
+    const R = envAt(yBase, signed) + CLEAR + EASE * Math.pow(t, 1.5) * Math.pow(kk, 1.2)
+      + (FOLD * Math.pow(t, 1.25)) * (0.5 + 0.5 * Math.sin(angRad * 9.0 + t * 2.4)) * (0.35 + 0.65 * kk) + extraR;
+    const y = yBase + yOff + Math.sin(angRad * 11.0 + 0.6) * 0.012 * t * t * (0.30 + 0.70 * kk) - 0.010 * t * t;   // 물결 밑단(개구부 가장자리는 평평하게)
+    return [Math.sin(angRad) * R, y, AX + Math.cos(angRad) * R];
+  };
+  const colAng = (ai) => 360 * ai / NA;
+  // 인덱스 격자 → 정점 노멀 스무스(벨벳 셰이딩): 행 (NR+1) × 열 (NA+1)
+  const gw = NA + 1, gh = NR + 1;
+  const gpos = new Float32Array(gw * gh * 3), guv = new Float32Array(gw * gh * 2);
+  for (let it = 0; it < gh; it++) for (let ai = 0; ai < gw; ai++) {
+    const p = ptAng(it, colAng(ai)); const o = it * gw + ai;
+    gpos[o * 3] = p[0]; gpos[o * 3 + 1] = p[1]; gpos[o * 3 + 2] = p[2];
+    guv[o * 2] = ai / NA; guv[o * 2 + 1] = TT[it];
+  }
+  const gidx = [];
   for (let it = 0; it < NR; it++) for (let ai = 0; ai < NA; ai++) {
-    const p00 = pt(it / NR, ai / NA), p01 = pt(it / NR, (ai + 1) / NA), p10 = pt((it + 1) / NR, ai / NA), p11 = pt((it + 1) / NR, (ai + 1) / NA);
-    pos.push(...p00, ...p01, ...p11, ...p00, ...p11, ...p10);
-    uv.push(ai / NA, it / NR, (ai + 1) / NA, it / NR, (ai + 1) / NA, (it + 1) / NR, ai / NA, it / NR, (ai + 1) / NA, (it + 1) / NR, ai / NA, (it + 1) / NR);
+    const a = it * gw + ai, b = a + 1, c = a + gw, d = c + 1;
+    gidx.push(a, b, d, a, d, c);
   }
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals();
+  g.setAttribute('position', new THREE.BufferAttribute(gpos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(guv, 2)); g.setIndex(gidx); g.computeVertexNormals();
   const mesh = new THREE.Mesh(g, velvet); mesh.castShadow = false; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = 'PrincessMantleCloth'; grp.add(mesh);
-  // 금 밑단 띠 (입체 파이핑)
-  const hemPos = [], hemUv = [];
-  for (let ai = 0; ai < NA; ai++) {
-    const u0 = ai / NA, u1 = (ai + 1) / NA;
-    const p0 = pt(0.968, u0, 0.007, 0.001), p1 = pt(0.968, u1, 0.007, 0.001), p2 = pt(1.0, u1, 0.011, -0.003), p3 = pt(1.0, u0, 0.011, -0.003);
-    hemPos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); hemUv.push(u0, 0, u1, 0, u1, 1, u0, 0, u1, 1, u0, 1);
-  }
-  const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hemPos, 3)); hg.setAttribute('uv', new THREE.Float32BufferAttribute(hemUv, 2)); hg.computeVertexNormals();
-  const hem = new THREE.Mesh(hg, gold); hem.frustumCulled = false; hem.castShadow = false; grp.add(hem);
-  // 앞 여밈 금 테두리 (좌·우 수직 파이핑)
-  for (const [uA, uB] of [[0, 0.026], [0.974, 1]]) {
-    const ePos = [], eUv = [];
-    for (let it = 0; it < NR; it++) {
-      const t0 = it / NR, t1 = (it + 1) / NR;
-      const p0 = pt(t0, uA, 0.007), p1 = pt(t0, uB, 0.007), p2 = pt(t1, uB, 0.007), p3 = pt(t1, uA, 0.007);
-      ePos.push(...p0, ...p1, ...p2, ...p0, ...p2, ...p3); eUv.push(0, t0, 1, t0, 1, t1, 0, t0, 1, t1, 0, t1);
+  // 금 밑단 띠 (입체 파이핑) — 인덱스 2행 띠
+  {
+    const hp = [], hu = [], hi = [];
+    for (let k = 0; k < 2; k++) {
+      const it = k === 0 ? NR - 1 : NR, ex = k === 0 ? 0.007 : 0.011, yo = k === 0 ? 0.001 : -0.003;
+      for (let ai = 0; ai <= NA; ai++) { const p = ptAng(it, colAng(ai), ex, yo); hp.push(...p); hu.push(ai / NA, k); }
     }
-    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ePos, 3)); eg.setAttribute('uv', new THREE.Float32BufferAttribute(eUv, 2)); eg.computeVertexNormals();
+    for (let ai = 0; ai < NA; ai++) { const a = ai, b = ai + 1, c = gw + ai, d = c + 1; hi.push(a, c, b, b, c, d); }
+    const hg = new THREE.BufferGeometry(); hg.setAttribute('position', new THREE.Float32BufferAttribute(hp, 3)); hg.setAttribute('uv', new THREE.Float32BufferAttribute(hu, 2)); hg.setIndex(hi); hg.computeVertexNormals();
+    const hem = new THREE.Mesh(hg, gold); hem.frustumCulled = false; hem.castShadow = false; grp.add(hem);
+  }
+  // 앞 여밈 금 테두리 (좌·우 수직 파이핑) — 개구부가 열리는 첫 행부터 (닫힌 칼라 행엔 겹침 0)
+  let itOpen = 0; while (itOpen < NR && a0OfT(TT[itOpen]) < 1.0) itOpen++;
+  for (const [fA, fB] of [[0, 0.030], [0.970, 1]]) {
+    const NC = 8;                                          // 스트립 폭 방향 8분할 — 천 격자 현(chord) 밖에 안정적으로 붙는다
+    const ep = [], eu = [], ei = []; const rows = [];
+    for (let it = itOpen; it <= NR; it++) rows.push(it);
+    const nrow = rows.length, gwT = NC + 1;
+    for (let r = 0; r < nrow; r++) {
+      const it = rows[r], t = TT[it], a0 = a0OfT(t);
+      for (let c = 0; c <= NC; c++) {
+        const f = fA + (fB - fA) * c / NC;
+        const p = ptAng(it, a0 + (360 - 2 * a0) * f, 0.007);
+        ep.push(...p); eu.push(c / NC, t);
+      }
+    }
+    for (let r = 0; r < nrow - 1; r++) for (let c = 0; c < NC; c++) {
+      const a = r * gwT + c, b = a + 1, cc = a + gwT, d = cc + 1; ei.push(a, b, d, a, d, cc);
+    }
+    const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3)); eg.setAttribute('uv', new THREE.Float32BufferAttribute(eu, 2)); eg.setIndex(ei); eg.computeVertexNormals();
     const em = new THREE.Mesh(eg, gold); em.frustumCulled = false; em.castShadow = false; grp.add(em);
   }
-  // 어깨 깃(칼라) — 목·어깨선을 감싸는 짙은 사파이어 숄 + 금 브로치
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.028, 8, 26), velvetDeep);
-  collar.rotation.x = Math.PI / 2; collar.position.set(0, 1.388, -0.012); collar.scale.set(1.0, 1.0, 0.84); collar.frustumCulled = false; grp.add(collar);
-  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), gold); clasp.position.set(0, 1.388, 0.132); clasp.scale.set(1.25, 1.0, 0.6); grp.add(clasp);
-  const clasp2 = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshStandardMaterial({ name: 'princess_mantle_sapphire', color: 0x2f5fd0, metalness: 0.25, roughness: 0.15, emissive: 0x143a8a, emissiveIntensity: 0.4, envMapIntensity: 1.1 })); clasp2.position.set(0, 1.388, 0.155); clasp2.scale.set(1.0, 1.2, 0.5); grp.add(clasp2);
-  // 허리 금 띠
-  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.168, 0.017, 6, 24), gold); belt.rotation.x = Math.PI / 2; belt.position.set(0, 1.075, -0.02); belt.scale.set(1, 1, 0.76); grp.add(belt);
+  /* 어깨 깃(칼라) 롤 — 망토 윗단(목덜미·어깨선)을 따라 감도는 두툼한 짙은 사파이어 벨벳 파이프 (닫힌 고리) */
+  const collarPts = [];
+  for (let ai = 0; ai < NA; ai++) {
+    const p = ptAng(0, colAng(ai)); const rx = p[0], rz = p[2] - AX, rl = Math.hypot(rx, rz) || 1;
+    collarPts.push(new THREE.Vector3(p[0] + rx / rl * 0.010, p[1] + 0.004, p[2] + rz / rl * 0.010));
+  }
+  const tubeR = 0.022, tRad = 8, cN = collarPts.length;
+  const cpos = [], cuv = [], cidx = [];
+  const Tv = new THREE.Vector3(), Nv = new THREE.Vector3(), Bv = new THREE.Vector3(), N2v = new THREE.Vector3();
+  for (let i = 0; i <= cN; i++) {
+    const P = collarPts[i % cN], Pn = collarPts[(i + 1) % cN], Pp = collarPts[(i - 1 + cN) % cN];
+    Tv.subVectors(Pn, Pp).normalize(); Nv.set(P.x, 0, P.z - AX).normalize();
+    Bv.crossVectors(Tv, Nv).normalize(); N2v.crossVectors(Bv, Tv).normalize();
+    for (let r = 0; r <= tRad; r++) {
+      const a = r / tRad * Math.PI * 2, cx = Math.cos(a) * tubeR, sy = Math.sin(a) * tubeR;
+      cpos.push(P.x + N2v.x * cx + Bv.x * sy, P.y + N2v.y * cx + Bv.y * sy, P.z + N2v.z * cx + Bv.z * sy);
+      cuv.push(i / cN * 10, r / tRad);
+    }
+  }
+  for (let i = 0; i < cN; i++) for (let r = 0; r < tRad; r++) {
+    const a = i * (tRad + 1) + r, b = a + 1, c = a + (tRad + 1), d = c + 1; cidx.push(a, c, b, b, c, d);
+  }
+  const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cpos, 3)); cg.setAttribute('uv', new THREE.Float32BufferAttribute(cuv, 2)); cg.setIndex(cidx); cg.computeVertexNormals();
+  const collar = new THREE.Mesh(cg, velvetDeep); collar.frustumCulled = false; collar.castShadow = false; collar.name = 'PrincessMantleCollar'; grp.add(collar);
+  /* 금 브로치 + 사파이어 — 칼라 앞 중앙(쇄골) 여밈 */
+  const pTop = ptAng(0, 0); const claspZ = pTop[2] + 0.026, claspY = pTop[1] + 0.004;
+  const clasp = new THREE.Mesh(new THREE.SphereGeometry(0.032, 12, 8), gold); clasp.position.set(0, claspY, claspZ); clasp.scale.set(1.25, 1.0, 0.6); grp.add(clasp);
+  const clasp2 = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshStandardMaterial({ name: 'princess_mantle_sapphire', color: 0x2f5fd0, metalness: 0.25, roughness: 0.15, emissive: 0x143a8a, emissiveIntensity: 0.4, envMapIntensity: 1.1 })); clasp2.position.set(0, claspY, claspZ + 0.022); clasp2.scale.set(1.0, 1.2, 0.5); grp.add(clasp2);
+  // 허리 금 띠 (망토 안쪽 — 밖으로 비집고 나오지 않게 축소)
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.128, 0.015, 6, 24), gold); belt.rotation.x = Math.PI / 2; belt.position.set(0, 1.075, 0.02); belt.scale.set(1, 1, 0.56); grp.add(belt);
   grp.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.frustumCulled = false; } });
-  grp.userData.mantleWidth = 2 * (0.558 + 0.05) * Math.sin(1.2);   // 참고 폭(실측은 QA)
+  grp.userData.mantleInfo = { occVerts, clear: CLEAR, ytopSide: Y_TOP_SIDE, ytopFront: Y_TOP_FRONT };
+  grp.userData.mantleWidth = 1.19;   // 참고 폭(실측은 QA)
   return grp;
 }
 
@@ -942,7 +1063,7 @@ async function loadPrincess() {
       }
     } catch (e) { probe.errors.push('tiara: ' + String(e && e.message || e)); }
     // 로열 블루 망토 (인물 로컬 좌표)
-    const mantle = buildRoyalMantle(THREE);
+    const mantle = buildRoyalMantle(THREE, fig);
     fig.add(mantle); princessState.mantle = mantle;
 
     scene.add(fig);
