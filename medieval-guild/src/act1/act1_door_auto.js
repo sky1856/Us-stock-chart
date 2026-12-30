@@ -53,6 +53,11 @@
       if (kind === 'cabin-in' || kind === 'chief-in' || kind === 'inn-in') return 'outdoor';
       return null;
     }
+    function doorSpotForKind(kind) {
+      var spots = doorSpots();
+      for (var k in spots) { if (spots[k] && spots[k].kind === kind) return spots[k]; }
+      return null;
+    }
     function doorSpots() {
       var CH = CFG.CHIEF_HOUSE || {};
       var ex = CH.exit || { x: 1.86, z: -10.19 };
@@ -124,6 +129,9 @@
       if (DOOR_AUTO.fade.active) return false;
       if (D.EXT.travel.busy) return false;
       if (doorAutoBlocked()) return false;
+      /* DOT 04:30 P0 — 여관 모드·팝업 가드: 출발 mode 가 맞지 않으면(inn-in=outdoor · inn-out=inn) 즉시 차단 */
+      var innNeed = doorKindFromMode(kind);
+      if (innNeed && A1.mode !== innNeed) return false;
       if (kind === 'inn-in') {
         if (zoneTravel('inn', 'fromVillage', { via: 'inn_door', source: 'auto_door' })) { DOOR_AUTO.triggers++; DOOR_AUTO.entries++; DOOR_AUTO.lastKind = kind; DOOR_AUTO.lastAt = nowMs(); DOOR_AUTO.arm = false; DOOR_AUTO.rearmAt = { mode: 'inn', x: D.INN_EXIT.x, z: D.INN_EXIT.z, r: 1.60, kind: 'inn-out' }; DOOR_AUTO.cd = 1.0; sfx('doorpass'); return true; }
         return false;
@@ -136,8 +144,12 @@
       var need = doorKindFromMode(kind);
       if (need && A1.mode !== need) return false;
       DOOR_AUTO.reqGen++;
+      var dsp = doorSpotForKind(kind);
       DOOR_AUTO.fade.active = true; DOOR_AUTO.fade.t = 0; DOOR_AUTO.fade.done = false; DOOR_AUTO.fade.kind = kind; DOOR_AUTO.fade.gen = DOOR_AUTO.reqGen;
-      DOOR_AUTO.pending = { kind: kind, gen: DOOR_AUTO.reqGen, entry: (kind === 'cabin-in' || kind === 'chief-in'), prevLastKind: DOOR_AUTO.lastKind, prevLastAt: DOOR_AUTO.lastAt };
+      /* DOT 04:30 P0 — 페이드 시작 시점의 위치·스폰 세대·모드 스냅샷(commit 시 변조 검증) */
+      DOOR_AUTO.pending = { kind: kind, gen: DOOR_AUTO.reqGen, entry: (kind === 'cabin-in' || kind === 'chief-in'), prevLastKind: DOOR_AUTO.lastKind, prevLastAt: DOOR_AUTO.lastAt,
+        x: player.x, z: player.z, spawnGen: DOOR_AUTO.spawnGen | 0, mode: A1.mode,
+        spotX: dsp ? dsp.x : null, spotZ: dsp ? dsp.z : null, spotR: dsp ? dsp.r : null };
       DOOR_AUTO.triggers++; DOOR_AUTO.lastKind = kind; DOOR_AUTO.lastAt = nowMs();
       if (kind === 'cabin-in' || kind === 'chief-in') DOOR_AUTO.entries++; else DOOR_AUTO.exits++;
       setTravelFade(true, 300);
@@ -202,10 +214,20 @@
           DOOR_AUTO.fade.done = true;
           var kind = DOOR_AUTO.fade.kind, gen = DOOR_AUTO.fade.gen;
           var need = doorKindFromMode(kind);
-          var stale = !DOOR_AUTO.pending || DOOR_AUTO.pending.kind !== kind || DOOR_AUTO.pending.gen !== gen;
+          var pd = DOOR_AUTO.pending;
+          var stale = !pd || pd.kind !== kind || pd.gen !== gen;
+          /* DOT 04:30 P0 — commit 직전 재검증: 페이드 시작 뒤 위치·spawn 세대·mode 가 바뀌었거나 차단 모달이 열렸으면 롤백 */
+          var moved = false, spawnChanged = false, modeChanged = false;
+          if (!stale) {
+            modeChanged = (pd.mode !== A1.mode) || !!(need && A1.mode !== need);
+            spawnChanged = (pd.spawnGen | 0) !== (DOOR_AUTO.spawnGen | 0);
+            moved = dist(player.x, player.z, pd.x, pd.z) > 0.75;   /* 페이드 시작 뒤 순간이동·넘어짐 등 위치 변경 */
+          }
           /* P1 — commit 직전 재검증: 페이드 시작 뒤에 LETTER_POP 등 차단 모달이 열렸거나 mode 가 바뀌었으면 전환 대신 롤백 */
-          if (stale || doorAutoBlocked() || (need && A1.mode !== need)) {
-            doorAutoAbort(kind, stale ? 'stale' : (doorAutoBlocked() ? 'blocked' : 'mode_mismatch'));
+          if (stale || modeChanged || spawnChanged || moved || doorAutoBlocked()) {
+            var why = stale ? 'stale' : (modeChanged ? 'mode_mismatch' : (spawnChanged ? 'spawn_changed' : (moved ? 'moved' : 'blocked')));
+            DOOR_AUTO.lastReject = { kind: kind, reason: why, spawnGen: DOOR_AUTO.spawnGen | 0, pendingSpawnGen: pd ? pd.spawnGen : null, mode: A1.mode, pendingMode: pd ? pd.mode : null, x: player.x, z: player.z };
+            doorAutoAbort(kind, why);
             return;
           }
           var ok = false;
@@ -228,7 +250,8 @@
         cd: Math.round(DOOR_AUTO.cd * 100) / 100, arm: DOOR_AUTO.arm, rearmAt: DOOR_AUTO.rearmAt ? { mode: DOOR_AUTO.rearmAt.mode, r: DOOR_AUTO.rearmAt.r, kind: DOOR_AUTO.rearmAt.kind || null } : null,
         triggers: DOOR_AUTO.triggers, entries: DOOR_AUTO.entries, exits: DOOR_AUTO.exits, lastKind: DOOR_AUTO.lastKind, lastAt: DOOR_AUTO.lastAt,
         spawnGen: DOOR_AUTO.spawnGen | 0, modeGen: DOOR_AUTO.modeGen | 0, reqGen: DOOR_AUTO.reqGen | 0, seenMode: DOOR_AUTO.seenMode,
-        transitions: DOOR_AUTO.transitions | 0, cancelled: DOOR_AUTO.cancelled | 0, fails: DOOR_AUTO.fails | 0, lastCancel: DOOR_AUTO.lastCancel, lastError: DOOR_AUTO.lastError,
+        transitions: DOOR_AUTO.transitions | 0, cancelled: DOOR_AUTO.cancelled | 0, fails: DOOR_AUTO.fails | 0, lastCancel: DOOR_AUTO.lastCancel, lastError: DOOR_AUTO.lastError, lastReject: DOOR_AUTO.lastReject || null,
+        pending: DOOR_AUTO.pending ? { kind: DOOR_AUTO.pending.kind, spawnGen: DOOR_AUTO.pending.spawnGen, mode: DOOR_AUTO.pending.mode, x: DOOR_AUTO.pending.x, z: DOOR_AUTO.pending.z } : null,
         fadeEl: !!(el('a1TravelFade') && el('a1TravelFade').classList.contains('is-on')),
         spots: sp ? Object.keys(sp).reduce(function (o, k) { o[k] = { x: Math.round(sp[k].x * 1000) / 1000, z: Math.round(sp[k].z * 1000) / 1000, r: sp[k].r, mode: sp[k].mode, kind: sp[k].kind, rearmR: sp[k].rearm.r }; return o; }, {}) : null,
         doorPromptHidden: !(D.interactTarget && D.DOOR_PROMPT_KEYS[D.interactTarget])

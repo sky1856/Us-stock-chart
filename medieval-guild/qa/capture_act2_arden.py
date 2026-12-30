@@ -377,19 +377,29 @@ def run_qa(pw, base, out):
     check('3.4.0 왕도 대문 포탈 — 1차 [E] 확인 대사 뒤 프롬프트 전환(「왕성 알현실로 들어가기 · 이동」)',
           kp.get('show') is True and '알현' in (kp.get('name') or '') and kp.get('hint') == '이동',
           f"prompt show {kp.get('show')} name {kp.get('name')} hint {kp.get('hint')}")
-    pg.keyboard.press('KeyE')   # 2차 [E] → usePortal (HEAD 확인 후 이동 또는 안내)
+    pg.keyboard.press('KeyE')   # 2차 [E] → usePortal — 스토리 영수증 전에는 잠금(DOT 04:30 P0)
+    pg.wait_for_timeout(1200)
+    ps_lock = pg.evaluate("() => window.__ARDEN_PORTAL_STATE__()")
+    dlg2 = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, text: document.getElementById('dlgText').textContent })")
+    check('3.4.0 [DOT P0] 왕도 대문 — 공주 명령서·서임 영수증 전 잠금(HEAD 아님 · 이동 0)',
+          'act2_throne_room' not in pg.url and ps_lock.get('used') == 0 and ps_lock.get('locked') == 'act2_throne_room.html' and ps_lock.get('blockedCount', 0) >= 1
+          and dlg2['open'] and ('명령서' in dlg2['text'] or '서임' in dlg2['text']),
+          f"url {pg.url.split('/')[-1][:40]} locked {ps_lock.get('locked')} used {ps_lock.get('used')} blocked {ps_lock.get('blockedCount')} dlg {dlg2['text'][:60]}")
+    # 잠금 대화 타이머 정리 → 스토리 영수증(공주 명령서 + 서임) 부여 → 재시도 → 실제 이동
+    pg.wait_for_timeout(4000)
+    pg.evaluate("() => { window.__ARDEN_STORY__.reset(); window.__ARDEN_STORY__.grant('princessOrder'); window.__ARDEN_STORY__.grant('sealReceipt'); }")
+    pg.evaluate("() => window.__ARDEN_TELEPORT__(0, -28.4)")
+    pg.keyboard.down('KeyW'); pg.evaluate("() => window.__ARDEN_SIM__(45, 1/30)"); pg.keyboard.up('KeyW')
+    pg.keyboard.press('KeyE')
+    pg.keyboard.press('KeyE')
     pg.wait_for_timeout(1700)
     if 'act2_throne_room' in pg.url:
-        # 알현실 장면이 이미 머지된 경우 — 포탈이 실제로 이동했다
-        check('3.4.0 왕도 대문 포탈 — 2차 [E] → act2_throne_room.html 실제 이동', True, f"navigated → {pg.url.split('/')[-1][:60]}")
+        check('3.4.0 [DOT P0] 왕도 대문 — 명령서·서임 영수증 후 2차 [E] → act2_throne_room.html 실제 이동', True, f"navigated → {pg.url.split('/')[-1][:60]}")
         goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
     else:
         ps = pg.evaluate("() => window.__ARDEN_PORTAL_STATE__()")
-        dlg2 = pg.evaluate("() => ({ open: window.__ARDEN_INFO__().dialogOpen, text: document.getElementById('dlgText').textContent })")
-        check('3.4.0 왕도 대문 포탈 — 2차 [E] → act2_throne_room.html 연결 확인 (장면 미배포 시 HEAD 404 → 안내만·이동 0 · 머지되면 자동 이동)',
-              ps.get('target') == 'act2_throne_room.html' and ps.get('blocked') == 'act2_throne_room.html' and ps.get('used') == 0
-              and dlg2['open'] and '아직' in dlg2['text'] and ps.get('url') == PAGE,
-              f"target {ps.get('target')} blocked {ps.get('blocked')} used {ps.get('used')} dlg {dlg2['text'][:48]}")
+        check('3.4.0 [DOT P0] 왕도 대문 — 영수증 후 2차 [E] → act2_throne_room.html 실제 이동(HEAD 200)', False,
+              f"url {pg.url.split('/')[-1][:50]} state {ps}")
 
     # ── 3.4.1 아덴 대성당 정문 → act2_cathedral.html 포탈 ──
     cdd = st.get('cathedralDoor') or {}

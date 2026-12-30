@@ -107,10 +107,25 @@
     function grantChiefLetter(fromDialogue) {
       if (CHIEF_STATE.letterDone) return false;
       if (!chiefPrereqMet()) { D.DOOR_AUTO.letterGateBlocks = (D.DOOR_AUTO.letterGateBlocks | 0) + 1; return false; }   /* 유품/q0 미완료 — 편지·2단계 완료 금지 */
+      /* DOT 04:30 P0 — autosave 실패·throw 반례: 저장 성공을 확인한 뒤에만 편지·q1 완료를 확정한다.
+       *  · 실패 시 CHIEF_STATE/letter/q1/경험치 롤백 + 재시도 가능(letterDone=false) */
+      var q1 = S.quest && S.quest[1];
+      var prev = { letterDone: CHIEF_STATE.letterDone, letter: !!S.letter, q1Count: q1 ? q1.count : 0, q1Done: q1 ? !!q1.done : false,
+        exp: S.exp, level: S.level, hp: S.hp, mp: S.mp, maxHp: S.maxHp, maxMp: S.maxMp, atk: S.atk, def: S.def };
       CHIEF_STATE.letterDone = true; S.letter = true;
       if (WORLD.setChiefLetterHighlight) WORLD.setChiefLetterHighlight(1, 9);
       questProgress(1, 1, true);   /* 2단계 「촌장님께 온 편지」 완료 → 우상단 2/10 「광장 중앙의 빛」 즉시 갱신(편지 팝업이 알린다 — 중복 토스트 없음, PR #929 규칙) */
-      D.autosave('quest');   /* 저장 보장 — 편지·퀘스트 2단계가 저장 전에 남는 일 0 (questProgress 가 조기 반환해도 확정 저장) */
+      var sr = null;
+      try { sr = D.autosave('quest'); } catch (eSave) { sr = null; }   /* 저장 보장 — 결과를 반드시 검사 */
+      if (!(sr && sr.ok === true)) {
+        CHIEF_STATE.letterDone = prev.letterDone; S.letter = prev.letter;
+        if (q1) { q1.count = prev.q1Count; q1.done = prev.q1Done; }
+        S.exp = prev.exp; S.level = prev.level; S.hp = prev.hp; S.mp = prev.mp; S.maxHp = prev.maxHp; S.maxMp = prev.maxMp; S.atk = prev.atk; S.def = prev.def;
+        if (WORLD.setChiefLetterHighlight) { try { WORLD.setChiefLetterHighlight(1, 0); } catch (eH) {} }
+        try { if (D.toast) D.toast((D.icoSvg ? D.icoSvg('scroll') + ' ' : '') + '저장에 실패해 편지를 받지 못했다 — 잠시 후 다시 말을 걸어 달라'); } catch (eT) {}
+        A1.updateHud();
+        return false;
+      }
       sfx('quest');          /* #81 — 얇은 '띠릭' 대신 따뜻한 저역+하프+종 완료음 */
       A1.updateHud();
       void fromDialogue;
@@ -130,9 +145,9 @@
       var icam = WORLD.INDOOR && WORLD.INDOOR.cam; if (icam) { icam.fov = 50; icam.updateProjectionMatrix(); }
       if (!CHIEF_STATE.letterDone) {
         if (chiefPrereqMet()) {
-          grantChiefLetter(true);
-          openLetterPopup();
-          D.autosave('quest');   /* 만남 완료·편지 수령 저장 보장 */
+          var granted = grantChiefLetter(true);
+          if (granted) { openLetterPopup(); }
+          else { CHIEF_MEET.done = false; }   /* 저장 실패 → 편지·q1 완료 롤백 · 다시 만날 수 있게 */
         } else {
           /* 유품/q0 미완료면 편지·퀘스트 완료 금지 + 다시 만날 수 있도록 done 해제 */
           CHIEF_MEET.done = false;

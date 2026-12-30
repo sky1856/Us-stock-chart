@@ -138,6 +138,8 @@
   #boot{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
     background:radial-gradient(70% 60% at 50% 42%,#2a1e12 0%,#0d0906 78%);transition:opacity .5s ease;}
   #boot.hide{opacity:0;pointer-events:none;}
+  .modeChip{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:16px;border:1px solid rgba(226,181,106,.42);background:rgba(34,25,14,.78);color:#ffe6b4;font-size:11px;font-weight:700;letter-spacing:.04em;}
+  .modeChip[hidden]{display:none !important;}
   #boot .b-icon{font-family:var(--serif);font-weight:800;font-size:15px;letter-spacing:.34em;color:#c9a45c;text-transform:uppercase;}
   #boot .b-title{font-family:var(--serif);font-weight:800;font-size:34px;letter-spacing:.06em;color:#ffe6b4;text-shadow:0 0 26px rgba(190,130,50,.55),0 2px 4px rgba(0,0,0,.9);}
   #boot .b-sub{font-size:12px;font-weight:600;letter-spacing:.14em;color:#bfa87e;}
@@ -190,6 +192,7 @@
 
 <div id="hudRight">
   <span id="buildChip">건축 모드 · <b>2막 후반 해금</b></span>
+  <span id="modeChip" class="modeChip" hidden>외성 구경 · 미리보기</span>
   <button id="btnBgm" class="medalBtn" type="button" aria-label="배경음악 켜기 끄기">배경음악 <b id="bgmState">ON</b></button>
   <button id="btnCam" class="medalBtn" type="button" aria-label="카메라 시점 전환">시점 <b id="camState">2/3</b></button>
 </div>
@@ -218,10 +221,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { createArdenOuterCity } from './src/act2/arden_outer_city_v1.js?v=11';
 import { ARDEN_URBANISM_DATA, getLotCorners } from './src/shared/dark_salt_arden_urbanism_data_v1.js?v=2';
 import { createArdenAudio } from './src/act2/arden_audio.js';
+import { readAct1Identity, readHandoff, writeHandoff, readStory, hasThroneAccess, grantStory, resetStory, portalPermission, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
+window.ArdenHandoffGrant = grantStory; window.ArdenHandoffReset = resetStory; window.ArdenHandoffRead = readHandoff;
 
 const params = new URLSearchParams(location.search);
 const manual = params.get('manual') === '1';
-const probe = { ready: false, mode: 'game', errors: [], frames: 0, info: null };
+let previewMode = params.get('preview') === '1' || params.get('mode') === 'preview';
+const probe = { ready: false, mode: 'game', errors: [], frames: 0, info: null, preview: previewMode, portal: null };
 window.__ARDEN__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
 window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
@@ -232,7 +238,11 @@ const minimapCanvas = $('minimapCanvas'), minimapBtn = $('minimapBtn');
 const poiPrompt = $('poiPrompt'), poiName = $('poiName'), dialog = $('dialog'), dlgName = $('dlgName'), dlgText = $('dlgText');
 const poiHint = poiPrompt.querySelector('small'), poiKey = poiPrompt.querySelector('.key');
 const zoneBanner = $('zoneBanner'), hintMove = $('hintMove'), btnCam = $('btnCam'), camStateEl = $('camState');
-const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState');
+const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState'), modeChip = $('modeChip'), lvBadgeEl = $('lvBadge'), heroNameEl = $('heroName');
+const identity = readAct1Identity();   /* Lv.26·순례자 고정값 대신 1막 저장본의 실제 캐릭터 */
+if (lvBadgeEl) lvBadgeEl.textContent = 'Lv.' + identity.level;
+if (heroNameEl) { const sm = heroNameEl.querySelector('small'); heroNameEl.textContent = identity.heroName + ' '; if (sm) heroNameEl.appendChild(sm); }
+if (modeChip && previewMode) modeChip.hidden = false;
 const joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob');
 const fullMap = $('fullMap'), fullMapCanvas = $('fullMapCanvas');
 
@@ -565,6 +575,12 @@ function groundAt(x, z) { return world.groundHeight(x, z); }
 let activePoi = null; let dlgTimer = 0;
 let portalArmed = null;          // 3.4.0: 확인 대사를 본 포탈 POI — 한 번 더 [E]로 이동
 let portalBusy = false;
+/* DOT 04:30 P0 — 포탈 전환 경쟁 차단 상태(시도 token · 현재 POI/거리 · 씬 세대 · 허가/저장 재검증) */
+let sceneGen = 0;
+let portalTokenSeq = 0;
+let portalAttempt = null;
+const PORTAL = { attempts: 0, committed: 0, cancelled: 0, blocked: 0, timeouts: 0, saveFails: 0, last: null, lastCancel: null, lastBlocked: null, lastSceneChange: null };
+function bumpSceneGen(reason) { sceneGen += 1; PORTAL.lastSceneChange = { reason: reason || 'change', gen: sceneGen, at: Date.now() }; return sceneGen; }
 function resetPrompt() {
   poiName.textContent = ''; poiHint.textContent = '살펴보기'; poiKey.textContent = 'E';
 }
@@ -580,8 +596,31 @@ function nearestPoi() {
   }
   return best;
 }
+function portalInRange(p) { return !!p && Math.hypot(player.x - p.x, player.z - p.z) <= p.r; }
+function portalPermNow(p) { return portalPermission(p.id, { preview: previewMode }); }
+function clearPortalDialogLater(attempt, ms) {
+  attempt.timer = setTimeout(() => {
+    if (portalAttempt !== attempt) return;      /* 이미 취소·대체된 시도면 무시 */
+    portalAttempt = null; portalBusy = false;
+    dialog.classList.remove('show'); resetPrompt();
+    if (activePoi) { poiName.textContent = activePoi.name; poiHint.textContent = '살펴보기'; poiPrompt.classList.add('show'); }
+  }, ms);
+}
+function cancelPortalAttempt(reason) {
+  const a = portalAttempt;
+  if (!a) return false;
+  portalAttempt = null;
+  try { clearTimeout(a.timer); } catch (e) {}
+  try { if (a.ctrl) a.ctrl.abort(); } catch (e2) {}
+  portalBusy = false; portalArmed = null;
+  PORTAL.cancelled += 1; PORTAL.lastCancel = { reason: reason || 'cancelled', poiId: a.poiId, phase: a.phase, token: a.token, at: Date.now() };
+  dialog.classList.remove('show'); resetPrompt();
+  probe.portalCancelled = (probe.portalCancelled || 0) + 1;
+  if (activePoi) { poiName.textContent = activePoi.name; poiHint.textContent = '살펴보기'; poiPrompt.classList.add('show'); }
+  return true;
+}
 function tryInteract() {
-  if (!activePoi || portalBusy) return false;
+  if (!activePoi || portalBusy || portalAttempt) return false;
   // 3.4.0~3.4.1: 포탈 POI(왕도 대문 · 대성당 정문) — 첫 [E]는 확인 대사, 두 번째 [E]로 장면 이동
   if (activePoi.portal && portalArmed === activePoi.id) return usePortal(activePoi);
   dlgName.textContent = activePoi.name;
@@ -600,36 +639,103 @@ function tryInteract() {
   probe.lastPoi = activePoi.id;
   return true;
 }
-/* 3.4.0~3.4.1: 포탈 POI(왕도 대문 · 대성당 정문) → 장면 파일 포탈. 대사는 POI가 싣는 portalEnter / portalEnterReady / portalBlockedText 를 쓴다
-   · HEAD 확인 404면 이동하지 않고 안내만 남긴다 */
+/* 3.4.0~3.4.1 + DOT 04:30 P0: 포탈 POI(왕도 대문 · 대성당 정문) → 장면 파일 포탈.
+   · HEAD 은 권한이 아니다 — 시도 token · 현재 POI/거리 · 씬 세대 · 허가(스토리/프리뷰) · 인계 저장 readback 을
+     응답 시점과 commit(700ms) 시점 모두에서 재검증한다. 문을 벗어나거나 세대가 바뀌면 즉시 취소. */
 async function usePortal(poi) {
-  portalBusy = true; portalArmed = null;
+  if (!poi || !poi.portal || portalAttempt) return false;
   const scene = poi.portalScene || poi.portalLabel || poi.name;
+  const attempt = { token: ++portalTokenSeq, poiId: poi.id, portal: poi.portal, x: player.x, z: player.z, r: poi.r, sceneGen: sceneGen, phase: 'head', timer: 0, ctrl: (typeof AbortController !== 'undefined') ? new AbortController() : null };
+  portalAttempt = attempt; portalBusy = true; portalArmed = null;
+  PORTAL.attempts += 1; PORTAL.last = { token: attempt.token, poiId: poi.id, portal: poi.portal, sceneGen: attempt.sceneGen, at: Date.now() };
   dlgName.textContent = poi.portalLabel || poi.name;
   dlgText.textContent = poi.portalEnter || ('문이 활짝 열린다. 잠시 후 ' + scene + '(으)로 들어간다…');
   dialog.classList.add('show');
   poiPrompt.classList.remove('show');
   clearTimeout(dlgTimer);
   audio.sfx('interact');
-  let reachable = false;
+  /* ① 시작 시점 허가 검증 — 내성/알현실은 2막 stage03 명령서·서임 영수증 전 잠금 */
+  const perm0 = portalPermNow(poi);
+  if (!perm0.ok) {
+    PORTAL.blocked += 1; PORTAL.lastBlocked = { poiId: poi.id, code: perm0.code, phase: 'start', token: attempt.token, at: Date.now() };
+    probe.portalLocked = poi.portal; probe.portalBlocked = poi.portal;
+    dlgText.textContent = perm0.message || poi.portalBlockedText || (scene + '의 문은 아직 열리지 않았다.');
+    clearPortalDialogLater(attempt, 4800);
+    return true;
+  }
+  let reachable = false; let timedOut = false;
+  const to = setTimeout(() => { timedOut = true; try { if (attempt.ctrl) attempt.ctrl.abort(); } catch (e) {} }, 4500);
   try {
-    const res = await fetch(poi.portal, { method: 'HEAD', cache: 'no-store' });
+    const res = await fetch(poi.portal, { method: 'HEAD', cache: 'no-store', signal: attempt.ctrl ? attempt.ctrl.signal : undefined });
     reachable = !!(res && res.ok);
   } catch (e) { reachable = false; }
+  clearTimeout(to);
   probe.portalTarget = poi.portal;
-  if (reachable) {
-    probe.portalUsed = (probe.portalUsed || 0) + 1;
-    dlgText.textContent = poi.portalEnterReady || ('문이 활짝 열린다. ' + scene + '(으)로 들어간다…');
-    dlgTimer = setTimeout(() => { location.href = poi.portal; }, 700);
-  } else {
+  /* ② 응답 시점 재검증 — 취소·토큰 변경·POI 이탈·씬 세대 변경이면 진행 금지 */
+  if (portalAttempt !== attempt || attempt.token !== portalTokenSeq) return false;
+  if (timedOut) {
+    PORTAL.timeouts += 1; PORTAL.blocked += 1; PORTAL.lastBlocked = { poiId: poi.id, code: 'head_timeout', phase: 'response', token: attempt.token, at: Date.now() };
+    probe.portalBlocked = poi.portal;
+    dlgText.textContent = scene + '의 문이 응답하지 않는다. 잠시 후 다시 시도해라.';
+    clearPortalDialogLater(attempt, 4800);
+    return true;
+  }
+  if (activePoi !== poi || !portalInRange(poi) || attempt.sceneGen !== sceneGen) { cancelPortalAttempt('response_stale'); return false; }
+  const perm1 = portalPermNow(poi);
+  if (!perm1.ok) {
+    PORTAL.blocked += 1; PORTAL.lastBlocked = { poiId: poi.id, code: perm1.code, phase: 'response', token: attempt.token, at: Date.now() };
+    probe.portalLocked = poi.portal; probe.portalBlocked = poi.portal;
+    dlgText.textContent = perm1.message || poi.portalBlockedText || (scene + '의 문은 아직 열리지 않았다.');
+    clearPortalDialogLater(attempt, 4800);
+    return true;
+  }
+  if (!reachable) {
+    PORTAL.blocked += 1; PORTAL.lastBlocked = { poiId: poi.id, code: 'unreachable', phase: 'response', token: attempt.token, at: Date.now() };
     probe.portalBlocked = poi.portal;
     dlgText.textContent = poi.portalBlockedText || (scene + '의 문은 아직 열리지 않았다. 준비가 끝나면 이 문으로 들어갈 수 있다.');
-    dlgTimer = setTimeout(() => { dialog.classList.remove('show'); portalBusy = false; resetPrompt(); if (activePoi) { poiName.textContent = activePoi.name; poiHint.textContent = '살펴보기'; poiPrompt.classList.add('show'); } }, 4800);
+    clearPortalDialogLater(attempt, 4800);
+    return true;
   }
+  /* ③ 200 확인 — 700ms 뒤 commit. commit 시점에도 token·POI/거리·세대·허가·인계 저장을 다시 검증 */
+  attempt.phase = 'wait';
+  dlgText.textContent = poi.portalEnterReady || ('문이 활짝 열린다. ' + scene + '(으)로 들어간다…');
+  attempt.timer = setTimeout(() => {
+    if (portalAttempt !== attempt || attempt.token !== portalTokenSeq) return;
+    if (activePoi !== poi || !portalInRange(poi) || attempt.sceneGen !== sceneGen) { cancelPortalAttempt('commit_stale'); return; }
+    const perm2 = portalPermNow(poi);
+    if (!perm2.ok) {
+      PORTAL.blocked += 1; PORTAL.lastBlocked = { poiId: poi.id, code: perm2.code, phase: 'commit', token: attempt.token, at: Date.now() };
+      probe.portalLocked = poi.portal; probe.portalBlocked = poi.portal;
+      dlgText.textContent = perm2.message || poi.portalBlockedText || (scene + '의 문은 아직 열리지 않았다.');
+      clearPortalDialogLater(attempt, 4800);
+      return;
+    }
+    /* 인계 상태 저장 + readback 확인 — 실패하면 이동하지 않는다 */
+    const hw = writeHandoff({ v: 1, from: poi.id, to: poi.portal, preview: previewMode, mode: previewMode ? 'preview' : 'journey', returnAnchor: poi.id,
+      outer: { x: Math.round(player.x * 1000) / 1000, z: Math.round(player.z * 1000) / 1000, yaw: Math.round(player.yaw * 1000) / 1000, zone: player.zone },
+      identity: { heroName: identity.heroName, level: identity.level, classId: identity.classId, classNameKo: identity.classNameKo }, savedAt: Date.now() });
+    if (!hw || hw.ok !== true) {
+      PORTAL.saveFails += 1;
+      PORTAL.lastBlocked = { poiId: poi.id, code: 'handoff_save_failed', phase: 'commit', token: attempt.token, save: hw || null, at: Date.now() };
+      cancelPortalAttempt('handoff_save_failed');
+      dlgText.textContent = '인계 상태를 저장하지 못해 이동하지 않았다 — 잠시 후 다시 시도해라.';
+      dialog.classList.add('show');
+      return;
+    }
+    portalAttempt = null;
+    PORTAL.committed += 1;
+    probe.portalUsed = (probe.portalUsed || 0) + 1;
+    probe.portalCommitted = (probe.portalCommitted || 0) + 1;
+    const sep = poi.portal.indexOf('?') >= 0 ? '&' : '?';
+    location.href = poi.portal + sep + 'from=' + encodeURIComponent(poi.id) + (previewMode ? '&preview=1' : '');
+  }, 700);
   return true;
 }
 window.__ARDEN_INTERACT__ = () => tryInteract();
-window.__ARDEN_PORTAL_STATE__ = () => ({ armed: portalArmed, busy: portalBusy, target: probe.portalTarget || null, used: probe.portalUsed || 0, blocked: probe.portalBlocked || null, url: location.pathname.split('/').pop() });
+window.__ARDEN_PORTAL_STATE__ = () => ({ armed: portalArmed, busy: portalBusy, target: probe.portalTarget || null, used: probe.portalUsed || 0, blocked: probe.portalBlocked || null, url: location.pathname.split('/').pop(),
+  locked: probe.portalLocked || null, attempts: PORTAL.attempts, committed: PORTAL.committed, cancelled: PORTAL.cancelled, blockedCount: PORTAL.blocked, timeouts: PORTAL.timeouts, saveFails: PORTAL.saveFails,
+  phase: portalAttempt ? portalAttempt.phase : null, token: portalAttempt ? portalAttempt.token : 0, sceneGen, preview: previewMode, last: PORTAL.last, lastCancel: PORTAL.lastCancel, lastBlocked: PORTAL.lastBlocked, lastSceneChange: PORTAL.lastSceneChange });
+window.__ARDEN_STORY__ = { hasThroneAccess, read: readStory, grant: grantStory, reset: resetStory };   /* 2막 stage03 명령서·서임 영수증 QA 훅 */
 
 /* ── 구역 · 배너 — faubourg(성밖) / city(성안) / citadel(내성) ── */
 let bannerTimer = 0;
@@ -648,7 +754,7 @@ function showZoneBanner(zone) {
 function updateZone() {
   const z = world.zoneAt(player.x, player.z);
   if (z !== player.zone) {
-    player.zone = z; audio.setZone(ZONE_META[z].audio); showZoneBanner(z); audio.sfx('zone'); probe.zoneChanges = (probe.zoneChanges || 0) + 1;
+    player.zone = z; audio.setZone(ZONE_META[z].audio); showZoneBanner(z); audio.sfx('zone'); probe.zoneChanges = (probe.zoneChanges || 0) + 1; bumpSceneGen('zone:' + z);
   }
 }
 
@@ -818,11 +924,17 @@ function simulate(dt) {
   const p = nearestPoi();
   if (p !== activePoi) {
     if (portalArmed) portalArmed = null;
-    portalBusy = false;
     activePoi = p;
     resetPrompt();
     if (p) { poiName.textContent = p.name; poiPrompt.classList.add('show'); }
     else poiPrompt.classList.remove('show');
+  }
+  /* DOT 04:30 P0 — HEAD 대기·commit 대기 중 문 이탈(activePoi 변경·거리 이탈·씬 세대 변경) → 즉시 취소 */
+  if (portalAttempt) {
+    const a = portalAttempt; const ap = world.pois.find((q) => q.id === a.poiId);
+    if (!ap || activePoi !== ap || !portalInRange(ap) || a.sceneGen !== sceneGen || a.token !== portalTokenSeq) {
+      cancelPortalAttempt(!ap || activePoi !== ap ? 'left_poi' : (!portalInRange(ap) ? 'out_of_range' : (a.sceneGen !== sceneGen ? 'scene_changed' : 'stale')));
+    }
   }
 }
 function renderFrame(updateShadow = true) {
@@ -839,7 +951,7 @@ window.__ARDEN_SET_CAM__ = (name) => {
 };
 window.__ARDEN_STEP__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); renderFrame(); drawMinimap(); return probe.frames; };
 window.__ARDEN_SIM__ = (n = 1, dt = 0.033) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); drawMinimap(); return { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), moving: player.moving, speed: player.speed }; };
-window.__ARDEN_TELEPORT__ = (x, z, yaw) => { player.x = x; player.z = z; if (yaw !== undefined) player.yaw = yaw; player.y = groundAt(x, z); playerRoot.position.set(player.x, player.y, player.z); updateZone(); drawMinimap(); return { x: player.x, z: player.z }; };
+window.__ARDEN_TELEPORT__ = (x, z, yaw) => { player.x = x; player.z = z; if (yaw !== undefined) player.yaw = yaw; player.y = groundAt(x, z); playerRoot.position.set(player.x, player.y, player.z); bumpSceneGen('teleport'); updateZone(); const np = nearestPoi(); if (np !== activePoi) { portalArmed = null; activePoi = np; resetPrompt(); if (np) { poiName.textContent = np.name; poiPrompt.classList.add('show'); } else poiPrompt.classList.remove('show'); } drawMinimap(); return { x: player.x, z: player.z }; };
 window.__ARDEN_ORBIT__ = (dx, dy) => { cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.07, Math.min(1.28, cam.pitch + dy * 0.0032)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3) }; };
 /* 3.4.0 QA: 게임 카메라 방향·거리 직접 지정(계단 따라 걷기 검증용) */
 window.__ARDEN_LOOK__ = (yaw, pitch, dist) => { if (cam.mode !== 'game') setView(cam.view || 2); if (typeof yaw === 'number') cam.yaw = yaw; if (typeof pitch === 'number') cam.pitch = Math.max(0.07, Math.min(1.28, pitch)); if (typeof dist === 'number') cam.dist = Math.max(5, Math.min(44, dist)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: cam.dist }; };
@@ -849,6 +961,7 @@ window.__ARDEN_VIEW__ = () => ({ camMode: cam.mode, view: cam.view, yaw: +cam.ya
 window.__ARDEN_INFO__ = () => ({
   ready: probe.ready, mode: probe.mode, frames: probe.frames, errors: probe.errors.slice(0, 12),
   player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), y: +player.y.toFixed(2), yaw: +player.yaw.toFixed(3), zone: player.zone, moving: player.moving, speed: player.speed, heroOk: heroState.ok, heroClip: heroState.cur, head: !!heroState.head },
+  preview: previewMode, identity: { heroName: identity.heroName, level: identity.level, classId: identity.classId, source: identity.source }, story: readStory(), throneAccess: hasThroneAccess(), hud: { lv: lvBadgeEl ? lvBadgeEl.textContent : null, name: heroNameEl ? heroNameEl.firstChild.textContent.trim() : null, modeChip: !!(modeChip && !modeChip.hidden), modeChipText: modeChip ? modeChip.textContent : null },
   camera: { mode: cam.mode, view: cam.view, preset: presetState.name, yaw: cam.mode === 'preset' ? +presetState.yaw.toFixed(3) : +cam.yaw.toFixed(3), pos: camera.position.toArray().map((v) => +v.toFixed(2)) },
   activePoi: activePoi ? activePoi.id : null, dialogOpen: dialog.classList.contains('show'), lastPoi: probe.lastPoi || null,
   poiPrompt: { show: poiPrompt.classList.contains('show'), name: poiName.textContent, hint: poiHint.textContent }, portal: window.__ARDEN_PORTAL_STATE__(),
@@ -885,6 +998,21 @@ window.addEventListener('resize', () => {
     if (['1', '2', '3'].includes(camParam)) setView(Number(camParam)); else setPreset(camParam);
   } else { setView(2); cam.yaw = 0.0; }
   if (params.get('pos')) { const [px, pz] = params.get('pos').split(',').map(Number); window.__ARDEN_TELEPORT__(px, pz); }
+  /* DOT 04:30 P0 — 실내(대성당·알현실)에서 귀환 시 실제 인계 상태(외성 위치·귀환 앵커) 복원 */
+  const returnId = params.get('return');
+  if (returnId && !params.get('pos')) {
+    const hf = readHandoff();
+    const rp = world.pois.find((p) => p.id === returnId);
+    if (hf && hf.outer && Number.isFinite(hf.outer.x) && Number.isFinite(hf.outer.z)) {
+      window.__ARDEN_TELEPORT__(hf.outer.x, hf.outer.z, Number.isFinite(hf.outer.yaw) ? hf.outer.yaw : undefined);
+      probe.returnedFrom = returnId; probe.returnRestored = 'handoff_outer';
+    } else if (rp) {
+      const ox = rp.id === 'cathedralDoor' ? rp.x + 1.2 : rp.x; const oz = rp.id === 'cathedralDoor' ? rp.z : rp.z + 1.1;
+      window.__ARDEN_TELEPORT__(ox, oz, rp.id === 'cathedralDoor' ? Math.PI / 2 : Math.PI);
+      probe.returnedFrom = returnId; probe.returnRestored = 'anchor_fallback';
+    }
+    if (hf && hf.preview === true && !previewMode && params.get('journey') !== '1') { previewMode = true; probe.preview = true; if (modeChip) modeChip.hidden = false; }   /* URL preview 가 빠져도 인계의 preview 상태를 이어받는다 */
+  }
   cam.tx = player.x; cam.ty = player.y + cam.look; cam.tz = player.z;
   simulate(0.0001); renderFrame(); drawMinimap();
   probe.ready = true; probe.info = window.__ARDEN_INFO__();
