@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#141018">
+<title>아덴성 실내 6템플릿 — 《다크 솔트 : 꺼져가는 등불의 순례》 2막</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@500;600;700;800&family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --gold:#ecc783; --gold-hi:#ffe6b0; --gold-dim:#b28c4d; --ink:#f5e8cd; --ink-dim:#c9b592;
+    --espresso:#160f09; --panel-a:rgba(40,29,18,.90); --panel-b:rgba(14,10,7,.94);
+    --line:rgba(214,168,92,.52); --line-soft:rgba(214,168,92,.26);
+    --sat:env(safe-area-inset-top,0px); --sal:env(safe-area-inset-left,0px);
+    --sar:env(safe-area-inset-right,0px); --sab:env(safe-area-inset-bottom,0px);
+    --serif:"Noto Serif KR","Nanum Myeongjo","Apple SD Gothic Neo",serif;
+    --sans:"Noto Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;height:100%;background:#0d0a07;overflow:hidden;}
+  body{font-family:var(--sans);color:var(--ink);user-select:none;-webkit-user-select:none;touch-action:none;}
+  #stage{position:fixed;inset:0;}
+  #stage canvas{display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab;}
+  #stage canvas:active{cursor:grabbing;}
+  #vignette{position:fixed;inset:0;pointer-events:none;z-index:2;
+    background:radial-gradient(130% 105% at 50% 46%,rgba(0,0,0,0) 62%,rgba(20,14,8,.34) 100%),
+               linear-gradient(180deg,rgba(16,11,6,.26) 0%,rgba(0,0,0,0) 12%,rgba(0,0,0,0) 84%,rgba(16,11,6,.36) 100%);}
+
+  /* ── 좌상단: 브랜드 · 방 이름 · 카운터 ── */
+  #topLeft{position:fixed;left:calc(14px + var(--sal));top:calc(12px + var(--sat));z-index:12;pointer-events:none;
+    padding:11px 18px 12px 14px;border-radius:14px;border:1px solid var(--line-soft);
+    background:linear-gradient(180deg,rgba(36,26,16,.86),rgba(13,9,6,.9));box-shadow:0 6px 20px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,230,176,.18);}
+  #brandIcon{display:inline-flex;align-items:center;gap:7px;font-family:var(--serif);font-weight:800;font-size:11px;letter-spacing:.26em;color:#c9a45c;text-transform:uppercase;}
+  #brandIcon::before{content:"";width:7px;height:7px;transform:rotate(45deg);background:linear-gradient(135deg,#ffe2a1,#b8862f);box-shadow:0 0 6px rgba(226,180,96,.7);}
+  #brandTitle{font-family:var(--serif);font-weight:800;font-size:20px;letter-spacing:.04em;color:#ffe6b4;margin-top:2px;
+    text-shadow:0 2px 4px rgba(20,12,4,.9),0 0 18px rgba(180,120,40,.4);}
+  #roomName{font-family:var(--serif);font-weight:700;font-size:13px;color:var(--gold-hi);margin-top:4px;display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+  #roomName .rn-act{font-family:var(--sans);font-weight:800;font-size:10px;letter-spacing:.08em;color:#2a1a08;
+    background:linear-gradient(180deg,#ffe2a1,#c9983f);border:1px solid #f4d590;border-radius:8px;padding:1px 7px;}
+  #roomName .rn-en{font-family:var(--sans);font-weight:600;font-size:9.5px;letter-spacing:.14em;color:#8c7b62;}
+  #roomCount{font-size:11.5px;font-weight:700;letter-spacing:.02em;color:#d9c49a;margin-top:4px;}
+  #roomCount b{color:var(--gold-hi);}
+  #coverage{font-size:10.5px;font-weight:600;color:#9b8a6c;margin-top:2px;}
+  #coverage b{color:#ffe2a1;}
+
+  /* ── 상단 중앙: 6개 방 전환 탭 ── */
+  #tabs{position:fixed;left:50%;top:calc(14px + var(--sat));transform:translateX(-50%);z-index:13;display:flex;gap:6px;
+    padding:5px;border-radius:26px;border:1px solid var(--line);background:linear-gradient(180deg,rgba(36,26,16,.92),rgba(12,8,5,.95));
+    box-shadow:0 6px 22px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,230,176,.2);max-width:calc(100vw - 380px);}
+  .tab{height:36px;padding:0 13px;border-radius:20px;border:1px solid transparent;background:transparent;color:#bfa87e;
+    font-family:var(--serif);font-weight:700;font-size:13px;letter-spacing:.01em;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;}
+  .tab .t-act{font-family:var(--sans);font-weight:800;font-size:9.5px;color:#8b7858;}
+  .tab:hover{color:#ffe6b0;border-color:var(--line-soft);}
+  .tab.active{color:#2a1a08;background:linear-gradient(180deg,#ffe2a1 0%,#d7a94e 55%,#a5772c 100%);border-color:#f4d590;
+    box-shadow:0 2px 8px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.55);}
+  .tab.active .t-act{color:#4a3110;}
+
+  /* ── 우상단 버튼 ── */
+  #hudRight{position:fixed;right:calc(14px + var(--sar));top:calc(12px + var(--sat));z-index:13;display:flex;align-items:center;gap:8px;}
+  .medalBtn{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line);color:var(--gold-hi);font-family:var(--serif);font-weight:700;font-size:12.5px;letter-spacing:.02em;
+    background:linear-gradient(180deg,#3a2a18 0%,#1b120a 55%,#0f0a06 100%);
+    box-shadow:0 4px 12px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,230,176,.30),inset 0 -2px 4px rgba(0,0,0,.55);
+    cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none;}
+  .medalBtn:hover{border-color:var(--gold-hi);color:#fff4d8;}
+  .medalBtn:active{transform:translateY(1px);}
+  .medalBtn b{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 4px;border-radius:11px;font-size:11px;font-weight:800;color:#2a1a08;
+    background:linear-gradient(180deg,#ffe2a1,#c9983f);border:1px solid #f4d590;box-shadow:inset 0 1px 0 rgba(255,255,255,.55);}
+  #btnExit{padding:0 12px;border-color:rgba(226,190,120,.62);}
+  #btnExit::before{content:"◀";font-size:9px;color:var(--gold);margin-right:1px;}
+
+  /* ── 좌하단: 방 설명 + 배치 에셋 목록 ── */
+  #assetPanel{position:fixed;left:calc(14px + var(--sal));bottom:calc(18px + var(--sab));z-index:11;max-width:min(430px,calc(100vw - 28px));
+    padding:11px 14px 12px;border-radius:13px;border:1px solid var(--line-soft);
+    background:linear-gradient(180deg,rgba(34,24,14,.85),rgba(12,8,5,.9));box-shadow:0 6px 20px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,230,176,.16);}
+  #assetPanel .ap-desc{font-size:11.5px;line-height:1.55;color:#d8c7a4;margin-bottom:7px;}
+  #assetChips{display:flex;flex-wrap:wrap;gap:4px;}
+  .chip{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:600;color:#e8d7b5;padding:3px 7px;border-radius:9px;
+    background:rgba(64,46,26,.62);border:1px solid rgba(214,168,92,.28);white-space:nowrap;}
+  .chip small{color:#a58f68;font-weight:600;}
+  .chip.caution{border-color:rgba(226,150,80,.6);background:rgba(84,48,22,.55);color:#ffd9a8;}
+  #perfNote{font-size:9.5px;color:#7b6d57;margin-top:7px;letter-spacing:.01em;}
+
+  /* ── 하단 안내 ── */
+  #hintMove{position:fixed;left:50%;bottom:calc(20px + var(--sab));transform:translateX(-50%);z-index:10;pointer-events:none;font-size:11.5px;font-weight:600;letter-spacing:.02em;color:#cdbb98;
+    padding:6px 14px;border-radius:16px;background:rgba(20,15,10,.72);border:1px solid rgba(214,168,92,.32);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+    white-space:nowrap;transition:opacity .8s ease;}
+  #hintMove.fade{opacity:0;}
+  #hintMove b{color:var(--gold-hi);}
+
+  /* ── 조이스틱 ── */
+  #joyZone{position:fixed;right:calc(18px + var(--sar));bottom:calc(18px + var(--sab));width:150px;height:150px;z-index:11;display:none;touch-action:none;}
+  #joyZone.on{display:block;}
+  #joyBase{position:absolute;right:18px;bottom:18px;width:112px;height:112px;border-radius:50%;
+    background:radial-gradient(circle at 50% 45%,rgba(52,38,22,.56),rgba(13,9,6,.62));border:1px solid rgba(214,168,92,.5);
+    box-shadow:0 6px 16px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,230,176,.22),inset 0 0 18px rgba(0,0,0,.55);}
+  #joyKnob{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
+    background:radial-gradient(circle at 40% 34%,#ffe3a6 0%,#c2923c 52%,#6f4d1c 100%);border:1px solid #f3d38d;
+    box-shadow:0 4px 10px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.5);pointer-events:none;}
+
+  /* ── 로딩 ── */
+  #boot{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+    background:radial-gradient(70% 60% at 50% 42%,#2a1e12 0%,#0d0906 78%);transition:opacity .5s ease;}
+  #boot.hide{opacity:0;pointer-events:none;}
+  #boot .b-icon{font-family:var(--serif);font-weight:800;font-size:15px;letter-spacing:.34em;color:#c9a45c;text-transform:uppercase;}
+  #boot .b-title{font-family:var(--serif);font-weight:800;font-size:32px;letter-spacing:.05em;color:#ffe6b4;text-shadow:0 0 26px rgba(190,130,50,.55),0 2px 4px rgba(0,0,0,.9);}
+  #boot .b-sub{font-size:12px;font-weight:600;letter-spacing:.12em;color:#bfa87e;text-align:center;padding:0 18px;}
+  #boot .b-bar{width:min(320px,70vw);height:4px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:8px;}
+  #boot .b-bar i{display:block;height:100%;width:2%;background:linear-gradient(90deg,#8f6425,#ffe2a1);transition:width .25s ease;}
+  #boot .b-note{font-size:11px;color:#7d6f5b;margin-top:2px;text-align:center;padding:0 20px;}
+
+  /* ── 방 전환 페이드 ── */
+  #fade{position:fixed;inset:0;z-index:20;pointer-events:none;background:#0b0805;opacity:0;transition:opacity .22s ease;}
+  #fade.on{opacity:1;}
+
+  @media (max-width:1100px){
+    #tabs{max-width:calc(100vw - 320px);}
+    .tab{padding:0 10px;font-size:12px;}
+  }
+  @media (max-width:960px){
+    #topLeft{padding:6px 10px 7px;left:calc(9px + var(--sal));top:calc(6px + var(--sat));border-radius:11px;}
+    #brandIcon{display:none;}
+    #brandTitle{font-size:13px;}
+    #roomName{font-size:10.5px;margin-top:1px;}
+    #roomName .rn-en{display:none;}
+    #roomCount{font-size:9.5px;margin-top:1px;}
+    #coverage{display:none;}
+    #tabs{left:calc(8px + var(--sal));right:calc(8px + var(--sar));top:calc(80px + var(--sat));transform:none;max-width:none;
+      justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;border-radius:19px;padding:4px;gap:4px;
+      -webkit-overflow-scrolling:touch;touch-action:pan-x;}
+    #tabs::-webkit-scrollbar{display:none;}
+    .tab{height:29px;padding:0 9px;font-size:10.5px;border-radius:15px;flex:0 0 auto;gap:4px;}
+    .tab .t-act{font-size:8.5px;}
+    #hudRight{gap:5px;right:calc(9px + var(--sar));top:calc(8px + var(--sat));}
+    .medalBtn{height:30px;padding:0 9px;font-size:10px;letter-spacing:-.01em;border-radius:15px;gap:4px;} .medalBtn b{min-width:17px;height:17px;font-size:9.5px;}
+    #btnExit{padding:0 8px;}
+    #assetPanel{display:none;}
+    #hintMove{display:none;}
+    #joyZone{display:block;width:128px;height:128px;right:calc(8px + var(--sar));bottom:calc(6px + var(--sab));}
+    #joyZone:not(.on){display:none;}
+    #joyBase{width:94px;height:94px;right:12px;bottom:12px;} #joyKnob{width:40px;height:40px;margin:-20px 0 0 -20px;}
+  }
+  @media (max-height:440px){
+    #topLeft{top:calc(5px + var(--sat));padding:5px 9px 6px;}
+    #brandTitle{font-size:12.5px;} #roomName{font-size:10px;} #roomCount{font-size:9.5px;} #coverage{display:none;}
+    #tabs{top:calc(78px + var(--sat));}
+    #hudRight{top:calc(5px + var(--sat));}
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.min.js",
+    "three/addons/": "./vendor/three/addons/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage" aria-label="아덴성 실내 6템플릿 3D 화면"></div>
+<div id="vignette"></div>
+
+<div id="topLeft">
+  <div id="brandIcon">Dark Salt · Act II</div>
+  <div id="brandTitle">아덴성 실내 6템플릿</div>
+  <div id="roomName"><span class="rn-act" id="rnAct">Ⅰ</span><span id="rnKo">농가</span><span class="rn-en" id="rnEn">PEASANT COTTAGE</span></div>
+  <div id="roomCount">배치 <b id="cntUnique">0</b>종 · <b id="cntInst">0</b>점 · 누락 <b id="cntMiss">0</b></div>
+  <div id="coverage">44종 커버리지 <b id="covNow">0</b>/44 · 방문 <b id="covRooms">0</b>/6</div>
+</div>
+
+<nav id="tabs" aria-label="실내 6템플릿 전환">
+  <button class="tab" data-room="peasant" type="button"><span class="t-act">Ⅰ</span><span class="t-name">농가</span></button>
+  <button class="tab" data-room="commoner" type="button"><span class="t-act">Ⅱ</span><span class="t-name">고급 민가</span></button>
+  <button class="tab" data-room="shop" type="button"><span class="t-act">Ⅲ</span><span class="t-name">상점</span></button>
+  <button class="tab" data-room="inn" type="button"><span class="t-act">Ⅳ</span><span class="t-name">여관</span></button>
+  <button class="tab" data-room="guildhall" type="button"><span class="t-act">Ⅴ</span><span class="t-name">길드홀</span></button>
+  <button class="tab" data-room="noble" type="button"><span class="t-act">Ⅵ</span><span class="t-name">귀족 저택</span></button>
+</nav>
+
+<div id="hudRight">
+  <a id="btnExit" class="medalBtn" href="./act2_arden.html" aria-label="아덴성으로 나가기">아덴성으로 나가기</a>
+  <button id="btnCam" class="medalBtn" type="button" aria-label="카메라 프리셋 전환">시점 <b id="camLabel">1/3</b></button>
+</div>
+
+<div id="assetPanel">
+  <div class="ap-desc" id="roomDesc"></div>
+  <div id="assetChips"></div>
+  <div id="perfNote">중세 사료 기준 6종 방 템플릿 · 실내 .glb 44종 전수 배치 1차 · 실기기 iPhone FPS·발열 미측정</div>
+</div>
+
+<div id="hintMove"><b>WASD</b>·터치 이동 · <b>드래그</b> 시점 · <b>휠</b> 거리 · <b>C</b> 시점 프리셋 · <b>1~6</b> 방 전환</div>
+
+<div id="joyZone"><div id="joyBase"><div id="joyKnob"></div></div></div>
+<div id="fade"></div>
+
+<div id="boot">
+  <div class="b-icon">Dark Salt · Act II</div>
+  <div class="b-title">아덴성 실내 6템플릿</div>
+  <div class="b-sub">농가 · 고급 민가 · 상점 · 여관 · 길드홀 · 귀족 저택 — 실내 .glb 44종 전수 배치</div>
+  <div class="b-bar"><i id="bootBar"></i></div>
+  <div class="b-note" id="bootNote">사료 기준 방 구조(절차 PBR)와 44종 .glb 를 준비하는 중…</div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {
+  createArdenInterior, estimateTextureVramMB, INTERIOR_ROOMS, INTERIOR_ASSETS, ROOM_ORDER, COVERAGE_TOTAL
+} from './src/act2/arden_interiors_v1.js?v=1';
+import { readAct1Identity, readHandoff, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
+
+const params = new URLSearchParams(location.search);
+const manual = params.get('manual') === '1';
+const probe = {
+  ready: false, errors: [], room: null, frames: 0, visitedRooms: [], coverage: [], lastDisposed: false,
+  lastDisposeInfo: null, switchCount: 0, mode: 'game', roomReadyAt: 0
+};
+window.__INTERIORS__ = probe;
+window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
+window.addEventListener('unhandledrejection', (e) => probe.errors.push('unhandledrejection: ' + String(e.reason)));
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), bootEl = $('boot'), bootBar = $('bootBar'), bootNote = $('bootNote');
+const tabsEl = $('tabs'), btnCam = $('btnCam'), camLabel = $('camLabel'), btnExit = $('btnExit');
+const rnAct = $('rnAct'), rnKo = $('rnKo'), rnEn = $('rnEn'), roomDesc = $('roomDesc'), assetChips = $('assetChips');
+const cntUnique = $('cntUnique'), cntInst = $('cntInst'), cntMiss = $('cntMiss'), covNow = $('covNow'), covRooms = $('covRooms');
+const joyZone = $('joyZone'), joyKnob = $('joyKnob'), fadeEl = $('fade'), hintMove = $('hintMove');
+
+/* 1막 인계 상태(귀환 앵커 보존) */
+const handoffNow = readHandoff();
+const identity = (handoffNow && handoffNow.identity) ? handoffNow.identity : readAct1Identity();
+btnExit.setAttribute('href', buildReturnHref('interiorsDoor'));
+probe.handoff = handoffNow; probe.identity = { heroName: identity.heroName, level: identity.level };
+
+/* ── 렌더러 · 장면 ── */
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+const DPR_CAP = (innerWidth <= 900) ? 1.35 : 1.6;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, DPR_CAP));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.needsUpdate = true;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.96;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#1a130c');
+const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.08, 80);
+window.__INTERIORS_SCENE__ = scene; window.__INTERIORS_RENDERER__ = renderer; window.__INTERIORS_CAMERA__ = camera; window.__INTERIORS_THREE__ = THREE;
+
+/* ── 방별 환경맵(IBL) — 창밖 하늘/실내 반사 ── */
+let envRT = null;
+function buildEnv(topHex, bottomHex) {
+  const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, topHex); g.addColorStop(0.55, topHex); g.addColorStop(0.56, bottomHex); g.addColorStop(1, bottomHex);
+  x.fillStyle = g; x.fillRect(0, 0, W, H);
+  const rg = x.createRadialGradient(W * 0.3, H * 0.25, 2, W * 0.3, H * 0.25, 46);
+  rg.addColorStop(0, 'rgba(255,246,222,0.95)'); rg.addColorStop(1, 'rgba(255,246,222,0)');
+  x.fillStyle = rg; x.fillRect(0, 0, W, H);
+  const tex = new THREE.CanvasTexture(cv); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
+  const pmrem = new THREE.PMREMGenerator(renderer); pmrem.compileEquirectangularShader();
+  const rt = pmrem.fromEquirectangular(tex); tex.dispose(); pmrem.dispose();
+  return rt;
+}
+
+/* ── 카메라 (부드러운 프리셋 + 자유 이동) ── */
+const cam = { tx: 0, ty: 1.0, tz: 0.0, yaw: 0, pitch: 0.3, dist: 5.0, fov: 56, presetIdx: 0, presetName: '', mode: 'preset' };
+const camTween = { active: false, t: 0, dur: 0.9, from: null, to: null };
+function camSnapshot() { return { tx: cam.tx, ty: cam.ty, tz: cam.tz, yaw: cam.yaw, pitch: cam.pitch, dist: cam.dist, fov: cam.fov }; }
+function snapToPreset(i, snap = false) {
+  const S = world ? world.spec : null; if (!S || !S.presets || !S.presets[i]) return null;
+  const P = S.presets[i];
+  cam.presetIdx = i; cam.presetName = P.name; cam.mode = 'preset';
+  const to = { tx: P.tx, ty: P.ty, tz: P.tz, yaw: P.yaw, pitch: P.pitch, dist: P.dist, fov: P.fov };
+  if (snap) { Object.assign(cam, to); camTween.active = false; }
+  else { camTween.active = true; camTween.t = 0; camTween.dur = 0.85; camTween.from = camSnapshot(); camTween.to = to; }
+  updateCamLabel();
+  return cam.presetName;
+}
+function nextPreset() {
+  const S = world ? world.spec : null; if (!S) return;
+  snapToPreset((cam.presetIdx + 1) % S.presets.length, false);
+}
+function updateCamLabel() { camLabel.textContent = (cam.presetIdx >= 0 ? (cam.presetIdx + 1) : '자유') + '/' + (world ? world.spec.presets.length : 3); }
+
+function updateTween(dt) {
+  if (!camTween.active) return;
+  camTween.t += dt; const k = Math.min(1, camTween.t / camTween.dur); const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+  for (const key of ['tx', 'ty', 'tz', 'yaw', 'pitch', 'dist', 'fov']) cam[key] = camTween.from[key] + (camTween.to[key] - camTween.from[key]) * e;
+  if (k >= 1) camTween.active = false;
+}
+
+/* ── 입력 ── */
+const keys = new Set();
+const joy = { active: false, dx: 0, dz: 0, pid: null };
+const drag = { active: false, x: 0, y: 0, moved: 0 };
+function cancelTweenToFree() { if (camTween.active) camTween.active = false; if (cam.presetIdx !== -1) { cam.presetIdx = -1; cam.presetName = '자유'; cam.mode = 'free'; updateCamLabel(); } }
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'KeyC') nextPreset();
+  if (e.code === 'KeyV') nextPreset();
+  if (e.code.startsWith('Digit')) { const n = Number(e.code.slice(5)); if (n >= 1 && n <= ROOM_ORDER.length) setRoom(ROOM_ORDER[n - 1]); }
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => keys.clear());
+
+const cv = renderer.domElement;
+cv.addEventListener('pointerdown', (e) => { drag.active = true; drag.x = e.clientX; drag.y = e.clientY; drag.moved = 0; try { cv.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } });
+cv.addEventListener('pointermove', (e) => {
+  if (!drag.active) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (Math.abs(dx) + Math.abs(dy) > 0) { cancelTweenToFree(); cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.04, Math.min(1.05, cam.pitch + dy * 0.0032)); drag.moved += Math.abs(dx) + Math.abs(dy); }
+});
+const endDrag = () => { drag.active = false; };
+cv.addEventListener('pointerup', endDrag); cv.addEventListener('pointercancel', endDrag);
+cv.addEventListener('wheel', (e) => { e.preventDefault(); cancelTweenToFree(); cam.dist = Math.max(1.6, Math.min(9.5, cam.dist * Math.exp(e.deltaY * 0.001))); }, { passive: false });
+
+/* 조이스틱 (터치 이동) */
+function joyStart(e) { joy.active = true; joy.pid = e.pointerId; try { joyZone.setPointerCapture(e.pointerId); } catch (er) { /* noop */ } joyMove(e); }
+function joyMove(e) { if (!joy.active) return; const r = joyZone.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2; let dx = (e.clientX - cx) / 46, dy = (e.clientY - cy) / 46; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; } joy.dx = dx; joy.dz = dy; joyKnob.style.transform = `translate(${dx * 30}px, ${dy * 30}px)`; }
+function joyEnd() { joy.active = false; joy.dx = 0; joy.dz = 0; joyKnob.style.transform = 'translate(0,0)'; }
+joyZone.addEventListener('pointerdown', joyStart); joyZone.addEventListener('pointermove', joyMove); joyZone.addEventListener('pointerup', joyEnd); joyZone.addEventListener('pointercancel', joyEnd);
+
+/* 탭 클릭 */
+tabsEl.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => setRoom(b.dataset.room)));
+btnCam.addEventListener('click', () => nextPreset());
+
+/* ── 월드 · 방 전환 ── */
+let world = null;
+let roomBusy = false, switchSeq = 0;
+const visitedRooms = new Set(); const coverageSet = new Set();
+const roomStatsCache = {};
+
+function simulate(dt) {
+  dt = Math.max(0, Math.min(0.05, dt || 0));
+  if (world) world.update(dt);
+  updateTween(dt);
+  if (world) {
+    const S = world.spec, hw = S.w / 2, hd = S.d / 2;
+    // WASD · 조이스틱 이동 (카메라 기준 상대 · blocked() 슬라이드)
+    let ix = 0, iz = 0;
+    if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
+    if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
+    if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+    if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+    if (joy.active) { ix += joy.dx; iz -= joy.dz; }
+    if (ix !== 0 || iz !== 0) {
+      cancelTweenToFree();
+      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(joy.dx, joy.dz) > 0.92;
+      const sp = (run ? 4.4 : 2.6) * dt; const l = Math.hypot(ix, iz) || 1; ix /= l; iz /= l;
+      const fwdX = -Math.sin(cam.yaw), fwdZ = -Math.cos(cam.yaw), rgtX = Math.cos(cam.yaw), rgtZ = -Math.sin(cam.yaw);
+      const mx = (fwdX * iz + rgtX * ix) * sp, mz = (fwdZ * iz + rgtZ * ix) * sp;
+      const nx = Math.max(-(hw - 0.5), Math.min(hw - 0.5, cam.tx + mx)), nz = Math.max(-(hd - 0.5), Math.min(hd - 0.5, cam.tz + mz));
+      if (!world.blocked(nx, cam.tz)) cam.tx = nx;
+      if (!world.blocked(cam.tx, nz)) cam.tz = nz;
+    }
+    cam.tx = Math.max(-(hw - 0.5), Math.min(hw - 0.5, cam.tx));
+    cam.tz = Math.max(-(hd - 0.5), Math.min(hd - 0.5, cam.tz));
+    cam.ty = Math.max(0.4, Math.min(S.h - 0.6, cam.ty));
+    cam.pitch = Math.max(0.04, Math.min(1.05, cam.pitch));
+  }
+  // 카메라 위치 = 목표 + 구면 오프셋 → 방 안으로 클램프
+  const S = world ? world.spec : { w: 8, d: 8, h: 3 };
+  const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+  let px = cam.tx + Math.sin(cam.yaw) * cp * cam.dist;
+  let pz = cam.tz + Math.cos(cam.yaw) * cp * cam.dist;
+  let py = cam.ty + sp * cam.dist;
+  const hw = S.w / 2 - 0.3, hd = S.d / 2 - 0.3;
+  px = Math.max(-hw, Math.min(hw, px)); pz = Math.max(-hd, Math.min(hd, pz)); py = Math.max(0.3, Math.min(S.h - 0.24, py));
+  camera.position.set(px, py, pz); camera.lookAt(cam.tx, cam.ty, cam.tz);
+  if (Math.abs(camera.fov - cam.fov) > 0.01) { camera.fov = cam.fov; camera.updateProjectionMatrix(); }
+}
+
+function renderFrame(updateShadow = false) {
+  /* 그림자 맵 갱신 프레임은 갱신 직후 같은 맵으로 한 번 더 그려 화면 반영을 확정한다(소프트웨어 GL/헤드리스 보정 · 실 GPU 비용 미미) */
+  if (updateShadow && !renderer.shadowMap.autoUpdate) {
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, camera);
+    renderer.shadowMap.needsUpdate = false;
+  }
+  renderer.render(scene, camera);
+  probe.frames += 1;
+}
+
+function updateRoomUI() {
+  const S = world ? world.spec : null; if (!S) return;
+  rnAct.textContent = S.act; rnKo.textContent = S.name; rnEn.textContent = S.en; roomDesc.textContent = S.desc;
+  tabsEl.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.room === S.id));
+  const st = world.getStats();
+  cntUnique.textContent = st.glbLoaded.length; cntInst.textContent = st.placements; cntMiss.textContent = Object.keys(st.glbFailed).length;
+  covNow.textContent = coverageSet.size; covRooms.textContent = visitedRooms.size;
+  updateCamLabel();
+  // 에셋 칩 (한글 라벨 · 주의 표시)
+  const seen = new Set(); assetChips.innerHTML = '';
+  for (const it of st.layout) {
+    if (seen.has(it.asset)) continue; seen.add(it.asset);
+    const A = INTERIOR_ASSETS[it.asset]; const n = st.layout.filter((x) => x.asset === it.asset).length;
+    const el = document.createElement('span'); el.className = 'chip' + (A.caution ? ' caution' : '');
+    el.textContent = A.label + (n > 1 ? ' ×' + n : '') + (A.caution ? ' ⚠' : '');
+    if (A.caution) el.title = '주의: ' + A.caution;
+    assetChips.appendChild(el);
+  }
+}
+
+async function setRoom(roomId, opts2 = {}) {
+  if (!INTERIOR_ROOMS[roomId]) return null;
+  const mySeq = ++switchSeq;
+  roomBusy = true;
+  if (!opts2.noFade) { fadeEl.classList.add('on'); await new Promise((r) => setTimeout(r, opts2.snap ? 30 : 170)); }
+  else { fadeEl.classList.remove('on'); }
+  if (mySeq !== switchSeq) return null;
+  // 이전 방 해제 (dispose Set 기반 1회)
+  if (world) {
+    const prevId = world.roomId, prevGeo = renderer.info.memory.geometries, prevTex = renderer.info.memory.textures;
+    world.dispose(); probe.lastDisposed = true;
+    probe.lastDisposeInfo = { room: prevId, geometriesBefore: prevGeo, texturesBefore: prevTex, disposed: true };
+    world = null;
+  }
+  if (envRT) { envRT.dispose(); envRT = null; }
+  const S = INTERIOR_ROOMS[roomId];
+  bootBar.style.width = '8%'; bootNote.textContent = S.name + ' 구조(절차 PBR)와 .glb ' + new Set(S.placements.map((p) => p.a)).size + '종을 준비하는 중…';
+  const w = createArdenInterior(roomId, { onProgress: (p) => { bootBar.style.width = Math.round(8 + p * 82) + '%'; } });
+  world = w; scene.add(w.group);
+  await w.ready;
+  if (mySeq !== switchSeq) { w.dispose(); if (world === w) world = null; return null; }
+  // 환경 · 노출 · 배경
+  envRT = buildEnv(S.envTop, S.envBottom); scene.environment = envRT.texture; scene.environmentIntensity = 0.38;
+  scene.background = new THREE.Color(S.bg); renderer.toneMappingExposure = S.exposure;
+  // 방문 · 커버리지 누적
+  visitedRooms.add(roomId); const st = w.getStats();
+  for (const a of st.glbLoaded) coverageSet.add(a);
+  probe.room = roomId; probe.visitedRooms = Array.from(visitedRooms); probe.coverage = Array.from(coverageSet);
+  probe.switchCount += 1; probe.roomReadyAt = Date.now();
+  probe.ready = true;
+  roomStatsCache[roomId] = { glbLoaded: st.glbLoaded.slice(), placements: st.placements, tris: st.tris, glbTris: st.glbTris };
+  // 카메라 프리셋 0 스냅
+  if (opts2.preset !== undefined && S.presets[opts2.preset]) snapToPreset(opts2.preset, true); else snapToPreset(0, true);
+  updateRoomUI();
+  simulate(0); renderFrame(true);
+  bootBar.style.width = '100%';
+  if (bootEl && !bootEl.classList.contains('hide')) { bootEl.classList.add('hide'); setTimeout(() => { bootEl.style.display = 'none'; }, 650); }
+  if (!opts2.noFade) { setTimeout(() => fadeEl.classList.remove('on'), 60); }
+  roomBusy = false;
+  return probe.room;
+}
+
+/* ── QA 훅 ── */
+window.__INTERIORS_STEP__ = (n = 1, dt = 1 / 30, shadow = false) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) { simulate(dt); renderFrame(shadow && i === k - 1); } return probe.frames; };
+window.__INTERIORS_SIM__ = (n = 1, dt = 1 / 30) => { const k = Math.max(1, n | 0); for (let i = 0; i < k; i++) simulate(dt); return { tx: +cam.tx.toFixed(2), tz: +cam.tz.toFixed(2), ty: +cam.ty.toFixed(2), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), mode: cam.mode }; };
+window.__INTERIORS_TELEPORT__ = (x, z) => { cam.tx = x; cam.tz = z; camTween.active = false; cam.presetIdx = -1; cam.mode = 'free'; updateCamLabel(); simulate(0.0001); return { tx: +cam.tx.toFixed(2), tz: +cam.tz.toFixed(2), blocked: world ? world.blocked(x, z) : null }; };
+window.__INTERIORS_SET_CAM__ = (name) => {
+  if (!world) return null;
+  if (name === 'free' || name === 'game') { camTween.active = false; cam.presetIdx = -1; cam.mode = 'free'; updateCamLabel(); simulate(0); renderFrame(false); return 'free'; }
+  const P = world.spec.presets; let idx = -1;
+  if (typeof name === 'number') idx = name; else idx = P.findIndex((p) => p.name === name);
+  if (idx < 0 || !P[idx]) return null;
+  snapToPreset(idx, true); simulate(0); renderFrame(false); return 'preset:' + P[idx].name;
+};
+window.__INTERIORS_SET_PRESET_TWEEN__ = (idx) => { const r = snapToPreset(idx, false); return r ? 'preset:' + r : null; };
+window.__INTERIORS_ROOM__ = (id, o) => setRoom(id, o || {});
+window.__INTERIORS_GROUND__ = () => (world ? world.getGroundContact() : []);
+window.__INTERIORS_BLOCKED__ = (x, z) => (world ? world.blocked(x, z) : true);
+window.__INTERIORS_BLOCKED_STRICT__ = (x, z) => (world ? world.blockedStrict(x, z) : true);
+window.__INTERIORS_COLLIDER_REPORT__ = () => (world ? world.getColliderReport() : null);
+window.__INTERIORS_CAM__ = () => ({ mode: cam.mode, presetIdx: cam.presetIdx, presetName: cam.presetName, tx: +cam.tx.toFixed(2), ty: +cam.ty.toFixed(2), tz: +cam.tz.toFixed(2), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2), fov: +cam.fov.toFixed(1), pos: camera.position.toArray().map((v) => +v.toFixed(2)) });
+window.__INTERIORS_DISPOSE__ = () => { try { if (world) { world.dispose(); world = null; } return true; } catch (e) { return false; } };
+window.__INTERIORS_ORBIT__ = (dx, dy) => { cancelTweenToFree(); cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.04, Math.min(1.05, cam.pitch + dy * 0.0032)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3) }; };
+window.__INTERIORS_INFO__ = () => {
+  const st = world ? world.getStats() : null;
+  const vram = world ? estimateTextureVramMB(scene) : { mb: 0, count: 0, list: [] };
+  const render = { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, points: renderer.info.render.points, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures };
+  const ui = {
+    tabCount: tabsEl.querySelectorAll('.tab').length, activeTab: (tabsEl.querySelector('.tab.active') || {}).dataset ? tabsEl.querySelector('.tab.active').dataset.room : null,
+    tabLabels: Array.from(tabsEl.querySelectorAll('.tab .t-name')).map((e) => e.textContent),
+    roomTitle: document.getElementById('brandTitle').textContent, roomKo: rnKo.textContent, roomAct: rnAct.textContent, roomEn: rnEn.textContent,
+    roomDesc: roomDesc.textContent, roomCountText: document.getElementById('roomCount').textContent, coverageText: document.getElementById('coverage').textContent,
+    chips: assetChips.querySelectorAll('.chip').length, cautionChips: assetChips.querySelectorAll('.chip.caution').length,
+    exitHref: btnExit.getAttribute('href'), exitText: btnExit.textContent.trim(), exitVisible: btnExit.offsetWidth > 0,
+    camLabel: camLabel.textContent, hudRight: document.querySelectorAll('#hudRight .medalBtn').length,
+    joyOn: joyZone.classList.contains('on'), joyVisible: joyZone.offsetWidth > 0,
+    scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, innerW: innerWidth, innerH: innerHeight,
+    tabsScrollable: tabsEl.scrollWidth > tabsEl.clientWidth + 1, tabsRect: (() => { const r = tabsEl.getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; })(),
+    topLeftRect: (() => { const r = document.getElementById('topLeft').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom) }; })(),
+    hudRightRect: (() => { const r = document.getElementById('hudRight').getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), right: Math.round(r.right), bottom: Math.round(r.bottom) }; })(),
+    assetPanelVisible: document.getElementById('assetPanel').offsetWidth > 0,
+    bootHidden: bootEl.classList.contains('hide'), lang: document.documentElement.lang
+  };
+  return {
+    ready: probe.ready, room: probe.room, frames: probe.frames, errors: probe.errors.slice(0, 12), sceneChildren: scene.children.length,
+    visitedRooms: Array.from(visitedRooms), coverage: { count: coverageSet.size, total: COVERAGE_TOTAL, assets: Array.from(coverageSet) },
+    switchCount: probe.switchCount, lastDisposed: probe.lastDisposed, lastDisposeInfo: probe.lastDisposeInfo,
+    camera: window.__INTERIORS_CAM__(),
+    ui,
+    stats: st ? Object.assign({}, st, { render, perf: { textureVram: vram } }) : null,
+    roomStatsCache
+  };
+};
+
+/* ── 리사이즈 ── */
+window.addEventListener('resize', () => {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
+  if (compact) joyZone.classList.add('on'); else joyZone.classList.remove('on');
+});
+
+/* ── 부팅 ── */
+(async () => {
+  try {
+    const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
+    if (compact) joyZone.classList.add('on');
+    const initial = params.get('room') && INTERIOR_ROOMS[params.get('room')] ? params.get('room') : 'peasant';
+    await setRoom(initial, { noFade: true, preset: params.get('cam') && !isNaN(Number(params.get('cam'))) ? Number(params.get('cam')) - 1 : 0 });
+    if (params.has('clean')) { hintMove.style.display = 'none'; }
+    else { setTimeout(() => hintMove.classList.add('fade'), 6500); }
+    if (!manual) {
+      let last = performance.now(); let frameIdx = 0;
+      function loop(now) {
+        const dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+        simulate(dt); renderFrame(false);
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    }
+  } catch (e) {
+    probe.errors.push('boot: ' + String(e && e.message || e));
+    bootNote.textContent = '오류: ' + String(e && e.message || e).slice(0, 100);
+  }
+})();
+</script>
+</body>
+</html>
