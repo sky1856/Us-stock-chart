@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.5.1 캡처 + QA (2026-12-30).
+"""act2_arden.html — 《다크 솔트》 2막 아덴성 외곽 대도시 3.6.0 캡처 + QA (2026-12-30).
+  3.6.0 = @MUSE Batch 31 10종 실배치(광장·내성·포부르 · 걸이 꽃바구니 벽부 · solid proxy 9종) + DOT 04:30 P0/P1 외성 보완
+          (외성 강 (114,0) 지면 -3.5m 물속 통과 차단 · 분수 fallback 물판 1.40m ↔ 기단 상단 1.57m 매몰 수정 · Batch 30 소품 13·수목 35 solid proxy(줄기/수관 분리 · 아치 개구부 유지) ·
+           Batch 30 전멸 시 degraded 상태 · dispose Set 기반 1회 해제). 신규 단언: 강 경계·분수 fallback · B30/B31 충돌체 · dispose(1회) · 주입 QA(분수 실패 / B30 전멸).
   3.5.1 = 왕실 고급 문장 깃발 교체 — 512×768 알파 컷아웃 절차 캔버스(딥 로열 블루 벨벳 다마스크 · 이중 앤티크 골드 브로케이드 보더 · 제비꼬리 + 금술 프린지·태슬 ·
           4분할 고딕 방패[아주르 백합 3 / 궬 람판트 사자] + 음영 골드 고딕 왕관·보석 4 + 등불 불꽃 피니얼 + 황금 월계수 화환 + 아칸서스 만틀링 + 모토 리본 LUX IN TENEBRIS)
           · 8×9 세그먼트 천 19기 + 버텍스 셰이더 바람 물결(arden-banner-cloth-v1 · uBannerTime) · 다크 오크 깃대 + 황금 크로스바 + 금빛 창끝/보석 피니얼.
@@ -328,12 +331,12 @@ def run_qa(pw, base, out):
           f"tiers {fp.get('tiers')} bottomY {fp.get('bottomY')} topY {fp.get('topY')} discs {fp.get('discs')} jet {fp.get('jet')}")
     w35 = s35.get('weathering') or {}
     check('3.5 보정 — 성벽 풍화 PBR (비정형 애쉴러 · roughnessMap · 파라펫 그을음 AO 밴드 · 하단 습기 셰이더)',
-          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.5.1',
+          w35.get('ashlarRoughnessMap') is True and w35.get('ashlarIrregular') is True and (w35.get('sootBands') or 0) >= 20 and st.get('version') == '3.6.0',
           f"v{st.get('version')} rough {w35.get('ashlarRoughnessMap')} rows {w35.get('ashlarRows')} sootBands {w35.get('sootBands')} damp {w35.get('dampShader')}")
     s33 = st.get('stage33') or {}
     mg = s33.get('moundGrass') or {}
     check('3.3 내성 둔턱 잔디 — 옹벽 전용 재질 mound(잔디·흙 PBR + 월드좌표 블렌드) · 바위 덩어리 rock 유지 · 작은 잔디 포기만(큰 조각·관목 0)',
-          st.get('version') == '3.5.1' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
+          st.get('version') == '3.6.0' and mg.get('skirtParts') == 1 and mg.get('rockBoulders') == 12 and mg.get('materialName') == 'arden_citadel_mound_grass'
           and mg.get('shader') == 'arden-mound-grass-v1' and mg.get('mapTex') is True and mg.get('bumpMap') is True and 100 <= (mg.get('tufts') or 0) <= 200 and mg.get('shrubs') == 0,
           f"v{st.get('version')} skirt {mg.get('skirtParts')} boulders {mg.get('rockBoulders')} mat {mg.get('materialName')} shader {mg.get('shader')} tex {mg.get('texMeanRGB')} tufts {mg.get('tufts')}")
     pw = s33.get('pureWhite') or {}
@@ -465,9 +468,48 @@ def run_qa(pw, base, out):
           b30.get('bottomGapM') == 0 and all(isinstance(v, list) and len(v) == 3 for v in (b30.get('heights') or {}).values())
           and len(b30.get('heights') or {}) == 10,
           f"bottomGap {b30.get('bottomGapM')}m heights {b30.get('heights')}")
-    check('3.5.0 충돌 · NPC · 문 겹침 0 — 정원 소품 최소 여유 0.65m · 수목 최소 여유 0.51m (충돌원·박스·OBB·가옥 처마 전수)',
+    check('3.5.0 충돌 · NPC · 문 겹침 0 — 정원 소품 최소 여유 0.50m↑ · 수목(줄기) 최소 여유 0.45m↑ (충돌원·박스·OBB·가옥 처마 전수 · 3.6.0 줄기 반경 기준)',
           (b30.get('decor') or {}).get('minGapM', -1) >= 0.50 and (b30.get('tree') or {}).get('minGapM', -1) >= 0.45,
           f"decor min {((b30.get('decor') or {}).get('minGapM'))}m {((b30.get('decor') or {}).get('worst'))} · tree min {((b30.get('tree') or {}).get('minGapM'))}m {((b30.get('tree') or {}).get('worst'))}")
+    # ── 3.6.0 (DOT 04:30 P1) Batch 30 solid proxy — 소품 13 · 수목 35(줄기) · 트레일리스 기둥 2(개구부 유지) · 목책 문 2 · 수관/줄기 분리 ──
+    b30c = b30.get('colliders') or {}
+    b30s = b30.get('solid') or {}
+    check('3.6.0 Batch 30 solid proxy 등록 — 원형 45 + 박스 2(목책 문 2 · 트레일리스 기둥 2) · 반경 내 38기 중심 전수 blocked() (미차단 0)',
+          b30c.get('circles') == 45 and b30c.get('boxes') == 2 and b30c.get('trellisLegs') == 2 and b30c.get('fenceBoxes') == 2
+          and b30c.get('total') == 47 and b30s.get('checked') == 38 and b30s.get('blocked') == 38 and len(b30s.get('miss') or []) == 0,
+          f"colliders {b30c} solid checked {b30s.get('checked')} blocked {b30s.get('blocked')} miss {b30s.get('miss')}")
+    tr = b30.get('trunkR') or {}
+    cr = b30.get('canopyR') or {}
+    cn = b30.get('canopy') or {}
+    check('3.6.0 트렁크 ↔ 수관 분리 — 줄기 충돌 oak 1.15m · pine 0.34 · cypress 0.22 · shrub 1.14 / 수관 반폭 oak 4.20m · pine 2.75 (수관–건물 여유 별도 기록)',
+          tr.get('oak') == 1.15 and tr.get('pine') == 0.34 and tr.get('cypress') == 0.22 and tr.get('shrub') == 1.14
+          and cr.get('oak') == 4.20 and cr.get('pine') == 2.75 and cr.get('cypress') == 1.06 and cr.get('shrub') == 1.14
+          and cn.get('overlapCount') == 3 and (cn.get('minGapM') or 0) <= -1.0 and (cn.get('minGapM') or 0) >= -1.5,
+          f"trunk {tr} canopy {cr} canopyGap {cn}")
+    # 실제 blocked() 실측 — 38기 중심 + 트레일리스 아치 개구부 중심(통로 유지) + 기둥 2곳
+    bsolid = pg.evaluate("""() => {
+      const w = window.__ARDEN_WORLD__, st = window.__ARDEN_INFO__().stats;
+      const b30 = st.stage4.batch30, spots = b30.spots || {};
+      const rows = [];
+      for (const key of Object.keys(spots)) {
+        if (!['oak','pine','cypress','shrub','planter','bench','hedge','trellis','statue','fence'].includes(key)) continue;
+        spots[key].forEach((sp, i) => {
+          const x = sp[0], z = sp[1], yOff = sp[4] || 0;
+          if (Math.hypot(x, z) > w.layout.WORLD_R) return;
+          if (key === 'shrub' && yOff > 0) return;
+          rows.push({ key, i, x, z, blocked: w.blocked(x, z) });
+        });
+      }
+      const tp = b30.trellisPassage || {};
+      const legs = w.circles.filter((c) => Math.abs(c.z + 9.9) < 0.01 && (Math.abs(c.x - (-4.30)) < 0.02 || Math.abs(c.x - (-6.05)) < 0.02));
+      return { count: rows.length, blocked: rows.filter((r) => r.blocked).length, miss: rows.filter((r) => !r.blocked).slice(0, 5),
+        passage: { x: tp.centerX, z: tp.centerZ, centerBlocked: w.blocked(tp.centerX, tp.centerZ), legs: legs.map((c) => ({ x: c.x, r: c.r, blocked: w.blocked(c.x, c.z) })) } };
+    }""")
+    check('3.6.0 blocked() 실측 — Batch 30 38기 중심 전부 차단 · 아치 트레일리스 개구부 중심(-4.99,-9.9) 통행 가능(blocked false) · 기둥 2곳 차단',
+          bsolid.get('count') == 38 and bsolid.get('blocked') == 38
+          and (bsolid.get('passage') or {}).get('centerBlocked') is False and len((bsolid.get('passage') or {}).get('legs') or []) == 2
+          and all(l.get('blocked') is True for l in ((bsolid.get('passage') or {}).get('legs') or [])),
+          f"samples {bsolid.get('blocked')}/{bsolid.get('count')} miss {bsolid.get('miss')} passage {bsolid.get('passage')}")
     # ── 3.5.1 왕실 고급 문장 깃발 (512×768 알파 컷아웃 텍스처 · 8×9 세그먼트 천 19기 · 버텍스 셰이더 바람 물결 · 크로스바/피니얼/깃대) ──
     bh = (st.get('stage451') or {}).get('bannerHeraldry') or {}
     bt = bh.get('texture') or {}
@@ -493,12 +535,61 @@ def run_qa(pw, base, out):
           bw.get('applied') is True and bw.get('shader') == 'arden-banner-cloth-v1' and bw.get('uniform') == 'uBannerTime'
           and wv['u0'] >= 0 and wv['u1'] > wv['u0'] and bw.get('anchor') == 'top-crossbar' and 'top' in str(bw.get('anchor')),
           f"shader {bw.get('shader')} applied {bw.get('applied')} anchor {bw.get('anchor')} uBannerTime {wv['u0']} → {wv['u1']} (state.time {wv['t']})")
-    check('3.5.1 성능 예산 유지 — 드로우콜 150↓ · 삼각형 400k↓ · 텍스처 VRAM 60MB↓ (v3.5.0 → v3.5.1: VRAM 58.2 → 60.0MB[+512×768 배너 2.0 − 기존 0.17] · overview 삼각형 395,870 → 399,144[+3,274] · 드로우콜 +0)',
+    check('3.5.1/3.6.0 성능 예산 유지 — 드로우콜 150↓ · 삼각형 400k↓ · 텍스처 VRAM 60MB↓ (3.5.1 → 3.6.0: 드로우콜 82→92 · 게임 뷰 삼각형 316,452→328,752 · VRAM 60.0→59.9MB[Batch 31 10종 160px +1.3 · B30 oak 384·pine/planter 256 재분배] · 배너 512×768 2.0MB 유지)',
           st['render']['calls'] <= 150 and st['render']['triangles'] <= 400000 and st['perf']['textureVram']['mb'] <= 60.0
-          and (st['perf']['textureVram']['mb'] - bt.get('vramMB', 0)) <= 58.5 and st.get('version') == '3.5.1'
+          and (st['perf']['textureVram']['mb'] - bt.get('vramMB', 0)) <= 58.5 and st.get('version') == '3.6.0'
           and bt.get('w') == 512 and bt.get('h') == 768,
           f"calls {st['render']['calls']} tris {st['render']['triangles']} tex {st['perf']['textureVram']['mb']}MB (banner {bt.get('vramMB')}MB) v{st.get('version')}")
 
+    # ── 3.6.0 @MUSE Batch 31 10종 실배치 (광장·내성·포부르 · 걸이 꽃바구니 벽부 · solid proxy 9종) ──
+    b31 = (st.get('stage5') or {}).get('batch31') or {}
+    b31p = b31.get('props') or []
+    b31by = {pr['key']: pr for pr in b31p}
+    keys31 = {'breadRack', 'board', 'dovecote', 'basket', 'hayBale', 'potionShelf', 'carriage', 'trough', 'weaponRack', 'wheelbarrow'}
+    check('3.6.0 Batch 31 GLB 10종 로드 — 빵집 진열대·게시판·비둘기장·걸이 꽃바구니·짚단 더미·물약 진열장·왕실 의전 마차·석조 음수대·왕실 무기 거치대·나무 손수레 (10/10 · 12,300 tris)',
+          b31.get('glbLoaded') == 10 and len(b31.get('glbFailed') or []) == 0 and set(b31.get('glbKeys') or []) == keys31
+          and b31.get('instances') == 10 and b31.get('tris') == 12300
+          and all(b31by.get(k, {}).get('height') for k in keys31),
+          f"loaded {b31.get('glbLoaded')} failed {b31.get('glbFailed')} inst {b31.get('instances')} tris {b31.get('tris')} keys {b31.get('glbKeys')}")
+    check('3.6.0 Batch 31 바닥 밀착 0.000m(bottom-center 정규화) · 걸이 꽃바구니 1종만 벽부 장착(지면 위 2.45m · 지면 충돌 없음)',
+          b31.get('bottomGapM') == 0 and len(b31.get('heights') or {}) == 10 and b31.get('wallMounts') == 1
+          and b31by.get('basket', {}).get('wall') is True and abs((b31by.get('basket', {}).get('y') or 0) - 2.90) < 0.01
+          and b31by.get('basket', {}).get('centerBlocked') is False and b31by.get('basket', {}).get('collider', {}).get('type') == 'none',
+          f"bottomGap {b31.get('bottomGapM')} heights {len(b31.get('heights') or {})} wallMounts {b31.get('wallMounts')} basket {b31by.get('basket')}")
+    check('3.6.0 Batch 31 solid proxy 9종(원형 8 + 왕실 마차 OBB 1 · hw 1.12 × hd 1.66 · 길이축 남북) · 배치 9기 중심 blocked() 실측',
+          (b31.get('colliders') or {}).get('circles') == 8 and (b31.get('colliders') or {}).get('obbs') == 1 and (b31.get('colliders') or {}).get('total') == 9
+          and sum(1 for pr in b31p if pr.get('centerBlocked') is True) == 9
+          and b31by.get('carriage', {}).get('collider', {}).get('type') == 'obb'
+          and (b31by.get('carriage', {}).get('collider', {}).get('axisAzDeg') == 0),
+          f"colliders {b31.get('colliders')} blocked {sum(1 for pr in b31p if pr.get('centerBlocked') is True)}/9 carriage {b31by.get('carriage', {}).get('collider')}")
+    check('3.6.0 Batch 31 배치 — NPC·문(POI)·기존 소품 간섭 0 · 최소 여유 0.02m(길드홀 서벽 물약 진열장 벽 접촉) · POI 여유 ≥ 0.5m',
+          (b31.get('minGapM') or -1) >= 0.0 and (b31.get('worstGap') or {}).get('key') == 'potionShelf'
+          and (b31by.get('potionShelf', {}).get('gapM') or -1) >= 0.0,
+          f"minGap {b31.get('minGapM')}m worst {b31.get('worstGap')} gaps " + ' '.join(f"{k}:{b31by.get(k, {}).get('gapM')}" for k in keys31))
+    pclr = pg.evaluate("""() => {
+      const w = window.__ARDEN_WORLD__, st = window.__ARDEN_INFO__().stats;
+      const props = (st.stage5.batch31.props || []), pois = w.pois;
+      let best = 1e9, worst = null;
+      for (const pr of props) for (const p of pois) { const g = Math.hypot(pr.x - p.x, pr.z - p.z) - p.r; if (g < best) { best = g; worst = { prop: pr.key, poi: p.id, gap: +g.toFixed(2) }; } }
+      const ws = w.blocked(10.42, 2.0) && w.blocked(4.7, 19.9) && w.blocked(5.6, -26.8) && w.blocked(89.8, 23.2) && w.blocked(92.0, -8.0) && w.blocked(9.0, -0.6) && w.blocked(-3.15, 13.65) && w.blocked(-87.5, 25.6) && w.blocked(30.8, 90.6);
+      return { best: +best.toFixed(2), worst, live: ws };
+    }""")
+    check('3.6.0 Batch 31 POI(문·랜드마크) 간섭 0 — 전 소품↔POI 최소 여유 ≥ 0.5m · 9기 중심 live blocked()',
+          (pclr.get('best') or -1) >= 0.5 and pclr.get('live') is True,
+          f"min POI gap {pclr.get('best')}m {pclr.get('worst')} live {pclr.get('live')}")
+    wb = (st.get('stage36') or {}).get('waterBoundary') or {}
+    check('3.6.0 DOT P0 — 외성 강 (114,0) 지면 -3.5m 물속 통과 차단(수역 경계) · 강 시료 8점 전부 차단 · 도개교 2곳은 여전히 보행 가능',
+          (wb.get('riverCenter114_0') or {}).get('blocked') is True and abs((wb.get('riverCenter114_0') or {}).get('ground') or 0 + 3.5) < 0.01 if False else ((wb.get('riverCenter114_0') or {}).get('blocked') is True and (wb.get('riverCenter114_0') or {}).get('ground') == -3.5)
+          and wb.get('allSamplesBlocked') is True and wb.get('allBridgesWalkable') is True,
+          f"114,0 {wb.get('riverCenter114_0')} allBlocked {wb.get('allSamplesBlocked')} bridges {[(b['x'], b['z'], b['blocked'], b['ground']) for b in (wb.get('bridges') or [])]}")
+    # 실제 도보 — 포부르 동쪽 (98,12)에서 강 쪽(동)으로 전진: 물속(기단 -3.5m)에 들어가지 않고 수면 위에서 멈춘다
+    pg.evaluate("() => window.__ARDEN_TELEPORT__(98.0, 12.0, 0)")
+    pg.evaluate("() => window.__ARDEN_LOOK__(-Math.PI / 2, 0.52, 13.5)")
+    pg.keyboard.down('KeyW'); rw = pg.evaluate("() => window.__ARDEN_SIM__(120, 1/30)"); pg.keyboard.up('KeyW')
+    check('3.6.0 외성 강 도보 차단 — (98,12)에서 동쪽으로 4초 전진해도 물속(강바닥 -3.5m) 미진입 · 수면 경계(y ≥ -1.4)에서 정지 · x < 104',
+          rw['x'] < 104.0 and rw['y'] > -1.4 and rw['x'] > 99.0,
+          f"x 98 → {rw['x']} y {rw['y']} (수면 -1.1 · 강바닥 -3.5)")
+    pg.evaluate("() => window.__ARDEN_LOOK__(0.0, 0.52, 13.5)")
     # ── 3.4.0 성벽 순찰로(allure) 석재 계단 4곳 (외성 2 · 내성 2) ──
     s34 = st.get('stage34') or {}
     wsw = s34.get('wallStairs') or {}
@@ -670,6 +761,28 @@ def run_qa(pw, base, out):
     info3 = pg.evaluate("() => window.__ARDEN_INFO__()")
     check('최종 콘솔·페이지 오류 0', len(info3['errors']) == 0 and len(bucket['console']) == 0 and len(bucket['pageerrors']) == 0,
           f"err {len(info3['errors'])} console {len(bucket['console'])} page {len(bucket['pageerrors'])}")
+    # ── 3.6.0 dispose — Set 기반 1회 해제 (B30 geo 10종 2회 dispose 수정 · B31 10종 · Points/공유 재질·텍스처 포함 · 2회 호출 무해) ──
+    disp = pg.evaluate("""() => {
+      const w = window.__ARDEN_WORLD__, T = window.__ARDEN_THREE__;
+      const b30 = [], b31 = [];
+      w.group.traverse((o) => {
+        if (o.isInstancedMesh && o.name && o.name.startsWith('B30_')) b30.push(o.geometry.uuid);
+        if (o.isMesh && o.name && o.name.startsWith('B31_')) b31.push(o.geometry.uuid);
+      });
+      const counts = {}; const orig = T.BufferGeometry.prototype.dispose;
+      T.BufferGeometry.prototype.dispose = function () { counts[this.uuid] = (counts[this.uuid] || 0) + 1; return orig.call(this); };
+      const r1 = w.dispose(); const r2 = w.dispose();
+      T.BufferGeometry.prototype.dispose = orig;
+      const vals = Object.values(counts);
+      return { total: vals.length, max: vals.length ? Math.max(...vals) : 0, dup: vals.filter((v) => v > 1).length,
+        b30: b30.length, b30Once: b30.filter((u) => counts[u] === 1).length, b31: b31.length, b31Once: b31.filter((u) => counts[u] === 1).length,
+        geos: r1 && r1.geometries, mats: r1 && r1.materials, tex: r1 && r1.textures, secondNoop: !!(r2 && r2.alreadyDisposed === true) };
+    }""")
+    check('3.6.0 dispose Set 기반 1회 해제 — 지오메트리 중복 dispose 0 (B30 10/10 · B31 10/10 각 1회) · 재질·텍스처·Points 포함 · 2회 호출 무해',
+          disp.get('max') == 1 and disp.get('dup') == 0 and disp.get('b30') == 10 and disp.get('b30Once') == 10
+          and disp.get('b31') == 10 and disp.get('b31Once') == 10 and (disp.get('mats') or 0) > 0 and (disp.get('tex') or 0) > 0
+          and disp.get('secondNoop') is True,
+          f"geos {disp.get('geos')} mats {disp.get('mats')} tex {disp.get('tex')} max {disp.get('max')} dup {disp.get('dup')} b30 {disp.get('b30Once')}/{disp.get('b30')} b31 {disp.get('b31Once')}/{disp.get('b31')} 2ndNoop {disp.get('secondNoop')}")
     out['qa'] = qa
     out['console'].extend(bucket['console']); out['pageerrors'].extend(bucket['pageerrors'])
     out['requestfailed'].extend(bucket['requestfailed']); out['http_errors'].extend(bucket['http_errors'])
@@ -700,6 +813,55 @@ def run_mobile_qa(pw, base, out):
     out['pageerrors'].extend([f'mobile: {e}' for e in bucket['pageerrors']])
     out['http_errors'].extend([f'mobile: {e}' for e in bucket['http_errors']])
     ctx.close(); br.close()
+
+
+def run_injection_qa(pw, base, out):
+    """3.6.0 주입 QA — ① 분수 GLB 실패 → 절차 폴백이 기단 위로 lift(FX 앵커 정합) ② Batch 30 전부 실패 → degraded 상태."""
+    inj = {'checks': [], 'passed': 0, 'failed': 0}
+    def check(name, ok, detail=''):
+        inj['checks'].append({'name': name, 'ok': bool(ok), 'detail': str(detail)[:260]})
+        inj['passed' if ok else 'failed'] += 1
+        print(('PASS' if ok else 'FAIL'), '[inject]', name, '·', str(detail)[:170], flush=True)
+    br = pw.chromium.launch(executable_path=CHROME, args=ARGS)
+    # ① 분수 GLB 실패 → 절차 폴백 lift(1.12m): 폴백 물판 y=2.52 > 기단 상단 1.57 (기존 y=1.40 매몰)
+    ctx = br.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1, user_agent=DESKTOP_UA)
+    pg = ctx.new_page()
+    pg.route('**/b27-arden-town-fountain.glb', lambda route: route.abort())
+    goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
+    st = pg.evaluate("() => window.__ARDEN_INFO__().stats")
+    s3 = st.get('stage3') or {}
+    fp = (st.get('stage35') or {}).get('fountainPlinth') or {}
+    ff = (st.get('stage36') or {}).get('fountainFallback') or {}
+    discs = fp.get('discs') or [{}]
+    jet = fp.get('jet') or {}
+    floor_y = pg.evaluate("() => { const w = window.__ARDEN_WORLD__; const g = w.group.children.find((o) => o.name === 'ArdenFountainFallback'); return g ? g.position.y : null; }")
+    check('3.6.0 [주입] 분수 GLB 실패 → 절차 폴백 분수 기단 위로 lift 1.12m · 폴백 물판 y 2.52 > 기단 상단 1.57 (기존 1.40 매몰 수정) · FX 앵커(물판·물줄기) 동기화',
+          s3.get('fountainFxAnchor') == 'procedural' and fp.get('fxAnchor') == 'procedural'
+          and fp.get('fallbackLiftM') == 1.12 and abs((floor_y if floor_y is not None else -1) - 1.12) < 0.001
+          and abs((fp.get('topY') or 0) - 1.57) < 0.005
+          and (discs[0].get('y') or 0) > (fp.get('topY') or 99) and abs((discs[0].get('y') or 0) - 2.52) < 0.005
+          and fp.get('fxLowerAbovePlinth') is True and fp.get('fallbackWaterDiscAbovePlinth') is True
+          and ff.get('mode') == 'procedural-fallback' and ff.get('lowerDiscAbovePlinth') is True
+          and abs((jet.get('yLower') or 0) - 2.53) < 0.01 and (jet.get('y') or 0) > (jet.get('yUpper') or 99),
+          f"anchor {s3.get('fountainFxAnchor')} lift {fp.get('fallbackLiftM')} floorY {floor_y} plinthTop {fp.get('topY')} disc0 {discs[0]} jet {jet}")
+    ctx.close()
+    # ② Batch 30 GLB 전부 실패 → degraded (조용한 0기 ready 금지)
+    ctx = br.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1, user_agent=DESKTOP_UA)
+    pg = ctx.new_page()
+    pg.route('**/assets/models/batch30/*.glb', lambda route: route.abort())
+    goto(pg, f'{base}/{PAGE}?manual=1'); wait_ready(pg, 300)
+    info = pg.evaluate("() => window.__ARDEN_INFO__()")
+    st = info['stats']; b30 = (st.get('stage4') or {}).get('batch30') or {}; stt = st.get('status') or {}
+    asb30 = (stt.get('assets') or {}).get('b30') or {}
+    asb31 = (stt.get('assets') or {}).get('b31') or {}
+    check('3.6.0 [주입] Batch 30 로더 전부 실패 → degraded 상태 (ready 유지 · stats.degraded=true · status.state=degraded · b30.degraded=true · 0기 · 충돌 0 · B31 은 정상 10/10)',
+          info['ready'] is True and st.get('degraded') is True and stt.get('state') == 'degraded' and 'batch30:all-failed' in (stt.get('reasons') or [])
+          and b30.get('glbLoaded') == 0 and len(b30.get('glbFailed') or []) == 10 and b30.get('degraded') is True and b30.get('state') == 'degraded'
+          and asb30.get('loaded') == 0 and asb30.get('degraded') is True and (b30.get('colliders') or {}).get('total') == 0
+          and asb31.get('loaded') == 10 and asb31.get('degraded') is False and asb31.get('state') == 'ok' and (st.get('stage5') or {}).get('batch31', {}).get('glbLoaded') == 10,
+          f"ready {info['ready']} degraded {st.get('degraded')} state {stt.get('state')} reasons {stt.get('reasons')} b30 {b30.get('glbLoaded')}/fail {len(b30.get('glbFailed') or [])} state {b30.get('state')} colliders {(b30.get('colliders') or {}).get('total')} b31 {asb31.get('loaded')}")
+    ctx.close(); br.close()
+    out['injection'] = inj
 
 
 def build_before_after():
@@ -892,6 +1054,8 @@ def main():
             run_qa(pw, base, out)
         if not args.no_qa:
             run_mobile_qa(pw, base, out)
+        if not args.no_qa:
+            run_injection_qa(pw, base, out)
     try:
         with open(args.probe, 'w', encoding='utf-8') as f:
             json.dump(out, f, ensure_ascii=False, indent=1)
@@ -902,6 +1066,9 @@ def main():
         print(f"QA {qa['passed']}/{qa['passed'] + qa['failed']} PASS · console {len(out['console'])} pageerrors {len(out['pageerrors'])} http {len(out['http_errors'])}")
     if m:
         print(f"MOBILE QA {m['passed']}/{m['passed'] + m['failed']} PASS")
+    inj = out.get('injection')
+    if inj:
+        print(f"INJECTION QA {inj['passed']}/{inj['passed'] + inj['failed']} PASS")
     srv.shutdown()
 
 
