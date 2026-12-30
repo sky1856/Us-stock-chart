@@ -1,0 +1,2059 @@
+{
+ "schema": "glb-model-catalog/v1",
+ "updated": "2026-12-30T23:55:51+09:00",
+ "root": "medieval-guild",
+ "total_glb": 381,
+ "groups": {
+  "companions": 3,
+  "glb-core": 13,
+  "arch": 3,
+  "arden": 11,
+  "armor": 12,
+  "batch10": 12,
+  "batch11": 13,
+  "batch12": 12,
+  "batch13": 8,
+  "batch14": 12,
+  "batch15": 12,
+  "batch16": 12,
+  "batch17": 12,
+  "batch18": 12,
+  "batch19": 12,
+  "batch20": 12,
+  "batch21": 12,
+  "batch22": 12,
+  "batch23": 12,
+  "batch24": 13,
+  "batch25": 12,
+  "batch30": 10,
+  "batch31": 10,
+  "batch32": 10,
+  "batch33": 10,
+  "batch34": 10,
+  "batch35": 10,
+  "cc0": 6,
+  "models": 6,
+  "consumables": 8,
+  "dungeons": 5,
+  "field": 4,
+  "interior_pack": 14,
+  "mythic": 12,
+  "props": 7,
+  "relics": 3,
+  "test": 7,
+  "weapons": 16,
+  "trex": 1
+ },
+ "batch35_summary": {
+  "count": 10,
+  "normal": 8,
+  "caution": 2,
+  "fail": 0,
+  "total_tris": 14100,
+  "total_bytes": 4806476,
+  "source_zip_sha256": "126fe55a5637afd6937c4076aff3058ef1d2f3825da3ddedb100c96f1482e82d",
+  "preview_sheet": "downloads/glb-pack-batch35-sheet.png"
+ },
+ "models": [
+  {
+   "path": "assets/glb/companions/mint-german-shepherd-dog.glb",
+   "group": "companions",
+   "bytes": 2586012
+  },
+  {
+   "path": "assets/glb/companions/red-shiba-dog.glb",
+   "group": "companions",
+   "bytes": 698452
+  },
+  {
+   "path": "assets/glb/companions/sable-shepherd-dog.glb",
+   "group": "companions",
+   "bytes": 697920
+  },
+  {
+   "path": "assets/glb/merc-flame-mage.glb",
+   "group": "glb-core",
+   "bytes": 1382208
+  },
+  {
+   "path": "assets/glb/merc-healer-priest.glb",
+   "group": "glb-core",
+   "bytes": 1258236
+  },
+  {
+   "path": "assets/glb/merc-longbow-archer.glb",
+   "group": "glb-core",
+   "bytes": 1254104
+  },
+  {
+   "path": "assets/glb/merc-shield-warrior.glb",
+   "group": "glb-core",
+   "bytes": 1414764
+  },
+  {
+   "path": "assets/glb/mount-black-warhorse.glb",
+   "group": "glb-core",
+   "bytes": 1365980
+  },
+  {
+   "path": "assets/glb/mount-heavy-black-barded.glb",
+   "group": "glb-core",
+   "bytes": 1586384
+  },
+  {
+   "path": "assets/glb/mount-heavy-white-barded.glb",
+   "group": "glb-core",
+   "bytes": 1744700
+  },
+  {
+   "path": "assets/glb/mount-old-warhorse.glb",
+   "group": "glb-core",
+   "bytes": 1601440
+  },
+  {
+   "path": "assets/glb/mount-white-warhorse.glb",
+   "group": "glb-core",
+   "bytes": 1522772
+  },
+  {
+   "path": "assets/glb/npc-blacksmith.glb",
+   "group": "glb-core",
+   "bytes": 1230560
+  },
+  {
+   "path": "assets/glb/npc-general-merchant.glb",
+   "group": "glb-core",
+   "bytes": 1198188
+  },
+  {
+   "path": "assets/glb/npc-innkeeper.glb",
+   "group": "glb-core",
+   "bytes": 1280120
+  },
+  {
+   "path": "assets/glb/npc-village-chief.glb",
+   "group": "glb-core",
+   "bytes": 1241752
+  },
+  {
+   "path": "assets/models/arch/arch-curtain-wall-sf3d.glb",
+   "group": "arch",
+   "bytes": 656100
+  },
+  {
+   "path": "assets/models/arch/arch-gatehouse-sf3d.glb",
+   "group": "arch",
+   "bytes": 813344
+  },
+  {
+   "path": "assets/models/arch/arch-round-tower-sf3d.glb",
+   "group": "arch",
+   "bytes": 595780
+  },
+  {
+   "path": "assets/models/arden/b27-arden-barrel-crate-cluster.glb",
+   "group": "arden",
+   "bytes": 198600
+  },
+  {
+   "path": "assets/models/arden/b27-arden-hanging-guild-sign.glb",
+   "group": "arden",
+   "bytes": 139772
+  },
+  {
+   "path": "assets/models/arden/b27-arden-iron-streetlamp.glb",
+   "group": "arden",
+   "bytes": 78540
+  },
+  {
+   "path": "assets/models/arden/b27-arden-market-stall-armorer.glb",
+   "group": "arden",
+   "bytes": 411504
+  },
+  {
+   "path": "assets/models/arden/b27-arden-market-stall-cloth.glb",
+   "group": "arden",
+   "bytes": 363712
+  },
+  {
+   "path": "assets/models/arden/b27-arden-stone-well-roof.glb",
+   "group": "arden",
+   "bytes": 319668
+  },
+  {
+   "path": "assets/models/arden/b27-arden-town-fountain.glb",
+   "group": "arden",
+   "bytes": 366744
+  },
+  {
+   "path": "assets/models/arden/b27-arden-wooden-handcart.glb",
+   "group": "arden",
+   "bytes": 238724
+  },
+  {
+   "path": "assets/models/arden/b27-arden-wooden-jetty-crane.glb",
+   "group": "arden",
+   "bytes": 244412
+  },
+  {
+   "path": "assets/models/arden/b28-arden-dock-rowboat.glb",
+   "group": "arden",
+   "bytes": 200240
+  },
+  {
+   "path": "assets/models/arden/b28-arden-grain-sack-pile.glb",
+   "group": "arden",
+   "bytes": 163860
+  },
+  {
+   "path": "assets/models/armor/eq-chainmail-sf3d.glb",
+   "group": "armor",
+   "bytes": 1515560
+  },
+  {
+   "path": "assets/models/armor/eq-cloak-wool-sf3d.glb",
+   "group": "armor",
+   "bytes": 1580520
+  },
+  {
+   "path": "assets/models/armor/eq-cloth-boots-sf3d.glb",
+   "group": "armor",
+   "bytes": 2069812
+  },
+  {
+   "path": "assets/models/armor/eq-cloth-tunic-sf3d.glb",
+   "group": "armor",
+   "bytes": 1580496
+  },
+  {
+   "path": "assets/models/armor/eq-gauntlets-sf3d.glb",
+   "group": "armor",
+   "bytes": 2014524
+  },
+  {
+   "path": "assets/models/armor/eq-greaves-sf3d.glb",
+   "group": "armor",
+   "bytes": 1623480
+  },
+  {
+   "path": "assets/models/armor/eq-iron-helm-sf3d.glb",
+   "group": "armor",
+   "bytes": 2446708
+  },
+  {
+   "path": "assets/models/armor/eq-knight-greathelm-sf3d.glb",
+   "group": "armor",
+   "bytes": 2487224
+  },
+  {
+   "path": "assets/models/armor/eq-lantern-amulet-sf3d.glb",
+   "group": "armor",
+   "bytes": 1204944
+  },
+  {
+   "path": "assets/models/armor/eq-leather-armor-sf3d.glb",
+   "group": "armor",
+   "bytes": 2397904
+  },
+  {
+   "path": "assets/models/armor/eq-plate-cuirass-sf3d.glb",
+   "group": "armor",
+   "bytes": 2325792
+  },
+  {
+   "path": "assets/models/armor/eq-ruby-ring-sf3d.glb",
+   "group": "armor",
+   "bytes": 1642320
+  },
+  {
+   "path": "assets/models/batch10/b10-amulet-crimson-relic-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1057248
+  },
+  {
+   "path": "assets/models/batch10/b10-amulet-lion-royal-sf3d.glb",
+   "group": "batch10",
+   "bytes": 848804
+  },
+  {
+   "path": "assets/models/batch10/b10-belt-dragon-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1365864
+  },
+  {
+   "path": "assets/models/batch10/b10-belt-iron-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1427040
+  },
+  {
+   "path": "assets/models/batch10/b10-belt-leather-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1535276
+  },
+  {
+   "path": "assets/models/batch10/b10-belt-plate-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1629108
+  },
+  {
+   "path": "assets/models/batch10/b10-ring-emerald-set-sf3d.glb",
+   "group": "batch10",
+   "bytes": 2037864
+  },
+  {
+   "path": "assets/models/batch10/b10-ring-obsidian-unique-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1668900
+  },
+  {
+   "path": "assets/models/batch10/b10-set-cuirass-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1779768
+  },
+  {
+   "path": "assets/models/batch10/b10-set-gauntlets-sf3d.glb",
+   "group": "batch10",
+   "bytes": 2136904
+  },
+  {
+   "path": "assets/models/batch10/b10-set-helm-sf3d.glb",
+   "group": "batch10",
+   "bytes": 1899556
+  },
+  {
+   "path": "assets/models/batch10/b10-set-shield-sf3d.glb",
+   "group": "batch10",
+   "bytes": 992772
+  },
+  {
+   "path": "assets/models/batch11/b11-pants-chain-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1344328
+  },
+  {
+   "path": "assets/models/batch11/b11-pants-cloth-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1273592
+  },
+  {
+   "path": "assets/models/batch11/b11-pants-dragon-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1352272
+  },
+  {
+   "path": "assets/models/batch11/b11-pants-leather-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1266820
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-assassin-dagger-v2-sf3d.glb",
+   "group": "batch11",
+   "bytes": 630208
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-assassin-twin-sf3d.glb",
+   "group": "batch11",
+   "bytes": 938724
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-blood-rapier-sf3d.glb",
+   "group": "batch11",
+   "bytes": 699740
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-bone-bow-sf3d.glb",
+   "group": "batch11",
+   "bytes": 756424
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-frost-blade-sf3d.glb",
+   "group": "batch11",
+   "bytes": 613736
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-lantern-buckler-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1503804
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-paladin-flail-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1387388
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-runic-staff-sf3d.glb",
+   "group": "batch11",
+   "bytes": 737184
+  },
+  {
+   "path": "assets/models/batch11/b11-wpn-thunder-hammer-sf3d.glb",
+   "group": "batch11",
+   "bytes": 1052372
+  },
+  {
+   "path": "assets/models/batch12/b12-boots-dragon-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1715440
+  },
+  {
+   "path": "assets/models/batch12/b12-boots-leather-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1710676
+  },
+  {
+   "path": "assets/models/batch12/b12-cloak-crimson-knight-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1243272
+  },
+  {
+   "path": "assets/models/batch12/b12-cloak-traveler-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1442248
+  },
+  {
+   "path": "assets/models/batch12/b12-cloak-wolf-fur-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1504948
+  },
+  {
+   "path": "assets/models/batch12/b12-gloves-dragon-sf3d.glb",
+   "group": "batch12",
+   "bytes": 2186516
+  },
+  {
+   "path": "assets/models/batch12/b12-gloves-leather-sf3d.glb",
+   "group": "batch12",
+   "bytes": 1674352
+  },
+  {
+   "path": "assets/models/batch12/b12-helm-knight-visor-sf3d.glb",
+   "group": "batch12",
+   "bytes": 2081972
+  },
+  {
+   "path": "assets/models/batch12/b12-helm-leather-hood-sf3d.glb",
+   "group": "batch12",
+   "bytes": 2147944
+  },
+  {
+   "path": "assets/models/batch12/b12-helm-royal-crown-sf3d.glb",
+   "group": "batch12",
+   "bytes": 2528616
+  },
+  {
+   "path": "assets/models/batch12/b12-wpn-elf-scimitar-single-sf3d.glb",
+   "group": "batch12",
+   "bytes": 561000
+  },
+  {
+   "path": "assets/models/batch12/b12-wpn-scimitar-single-sf3d.glb",
+   "group": "batch12",
+   "bytes": 599828
+  },
+  {
+   "path": "assets/models/batch13/b13-tome-apprentice-sf3d.glb",
+   "group": "batch13",
+   "bytes": 1472504
+  },
+  {
+   "path": "assets/models/batch13/b13-tome-crimson-myth-sf3d.glb",
+   "group": "batch13",
+   "bytes": 1486456
+  },
+  {
+   "path": "assets/models/batch13/b13-tome-sapphire-sf3d.glb",
+   "group": "batch13",
+   "bytes": 1531308
+  },
+  {
+   "path": "assets/models/batch13/b13-wand-oak-sf3d.glb",
+   "group": "batch13",
+   "bytes": 605396
+  },
+  {
+   "path": "assets/models/batch13/b13-wand-solar-sf3d.glb",
+   "group": "batch13",
+   "bytes": 1005596
+  },
+  {
+   "path": "assets/models/batch13/b13-wand-void-sf3d.glb",
+   "group": "batch13",
+   "bytes": 592596
+  },
+  {
+   "path": "assets/models/batch13/b13-wpn-ember-dagger-single-sf3d.glb",
+   "group": "batch13",
+   "bytes": 585100
+  },
+  {
+   "path": "assets/models/batch13/b13-wpn-frost-dagger-single-sf3d.glb",
+   "group": "batch13",
+   "bytes": 576504
+  },
+  {
+   "path": "assets/models/batch14/b14-cargo-iron-ingots-sf3d.glb",
+   "group": "batch14",
+   "bytes": 2094708
+  },
+  {
+   "path": "assets/models/batch14/b14-cargo-stone-block-sf3d.glb",
+   "group": "batch14",
+   "bytes": 2405512
+  },
+  {
+   "path": "assets/models/batch14/b14-cargo-timber-sf3d.glb",
+   "group": "batch14",
+   "bytes": 2349572
+  },
+  {
+   "path": "assets/models/batch14/b14-cargo-wheat-sack-sf3d.glb",
+   "group": "batch14",
+   "bytes": 1763256
+  },
+  {
+   "path": "assets/models/batch14/b14-mob-giant-boar-sf3d.glb",
+   "group": "batch14",
+   "bytes": 1811828
+  },
+  {
+   "path": "assets/models/batch14/b14-mob-orc-warrior-sf3d.glb",
+   "group": "batch14",
+   "bytes": 1457596
+  },
+  {
+   "path": "assets/models/batch14/b14-mob-stone-golem-sf3d.glb",
+   "group": "batch14",
+   "bytes": 2148472
+  },
+  {
+   "path": "assets/models/batch14/b14-mob-wraith-knight-sf3d.glb",
+   "group": "batch14",
+   "bytes": 1336032
+  },
+  {
+   "path": "assets/models/batch14/b14-tool-fishing-rod-sf3d.glb",
+   "group": "batch14",
+   "bytes": 498512
+  },
+  {
+   "path": "assets/models/batch14/b14-tool-pickaxe-sf3d.glb",
+   "group": "batch14",
+   "bytes": 663852
+  },
+  {
+   "path": "assets/models/batch14/b14-tool-smith-hammer-sf3d.glb",
+   "group": "batch14",
+   "bytes": 1018752
+  },
+  {
+   "path": "assets/models/batch14/b14-tool-woodaxe-sf3d.glb",
+   "group": "batch14",
+   "bytes": 718048
+  },
+  {
+   "path": "assets/models/batch15/b15-boss-abyss-lich-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1405460
+  },
+  {
+   "path": "assets/models/batch15/b15-boss-bone-dragon-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1493092
+  },
+  {
+   "path": "assets/models/batch15/b15-boss-demon-lord-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1540696
+  },
+  {
+   "path": "assets/models/batch15/b15-boss-fallen-paladin-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1736212
+  },
+  {
+   "path": "assets/models/batch15/b15-mob-bandit-rogue-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1185576
+  },
+  {
+   "path": "assets/models/batch15/b15-mob-blood-bat-sf3d.glb",
+   "group": "batch15",
+   "bytes": 799868
+  },
+  {
+   "path": "assets/models/batch15/b15-mob-dark-slime-sf3d.glb",
+   "group": "batch15",
+   "bytes": 2055948
+  },
+  {
+   "path": "assets/models/batch15/b15-mob-giant-spider-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1536372
+  },
+  {
+   "path": "assets/models/batch15/b15-wpn-aegis-tower-shield-sf3d.glb",
+   "group": "batch15",
+   "bytes": 1199004
+  },
+  {
+   "path": "assets/models/batch15/b15-wpn-archangel-spear-sf3d.glb",
+   "group": "batch15",
+   "bytes": 559932
+  },
+  {
+   "path": "assets/models/batch15/b15-wpn-celestial-bow-sf3d.glb",
+   "group": "batch15",
+   "bytes": 559000
+  },
+  {
+   "path": "assets/models/batch15/b15-wpn-demon-slayer-sf3d.glb",
+   "group": "batch15",
+   "bytes": 657392
+  },
+  {
+   "path": "assets/models/batch16/b16-ani-dark-crow-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1400564
+  },
+  {
+   "path": "assets/models/batch16/b16-ani-forest-deer-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1106472
+  },
+  {
+   "path": "assets/models/batch16/b16-ani-village-dog-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1573144
+  },
+  {
+   "path": "assets/models/batch16/b16-ani-village-sheep-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1527548
+  },
+  {
+   "path": "assets/models/batch16/b16-mob-ash-slime-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1636580
+  },
+  {
+   "path": "assets/models/batch16/b16-npc-alchemist-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1223180
+  },
+  {
+   "path": "assets/models/batch16/b16-npc-castle-guard-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1277076
+  },
+  {
+   "path": "assets/models/batch16/b16-npc-chapel-nun-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1021268
+  },
+  {
+   "path": "assets/models/batch16/b16-npc-port-captain-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1296816
+  },
+  {
+   "path": "assets/models/batch16/b16-prop-open-treasure-chest-sf3d.glb",
+   "group": "batch16",
+   "bytes": 2367892
+  },
+  {
+   "path": "assets/models/batch16/b16-prop-stone-altar-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1741268
+  },
+  {
+   "path": "assets/models/batch16/b16-prop-wall-torch-sconce-sf3d.glb",
+   "group": "batch16",
+   "bytes": 1065648
+  },
+  {
+   "path": "assets/models/batch17/b17-npc-plague-doctor-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1309936
+  },
+  {
+   "path": "assets/models/batch17/b17-npc-royal-knight-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1318744
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-bone-pile-sf3d.glb",
+   "group": "batch17",
+   "bytes": 2093468
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-bookshelf-full-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1677828
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-fireplace-hearth-sf3d.glb",
+   "group": "batch17",
+   "bytes": 2121148
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-iron-candelabra-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1155792
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-oak-tavern-table-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1629944
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-ritual-brazier-sf3d.glb",
+   "group": "batch17",
+   "bytes": 2427472
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-siege-barricade-sf3d.glb",
+   "group": "batch17",
+   "bytes": 2900328
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-stone-sarcophagus-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1663420
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-stone-well-sf3d.glb",
+   "group": "batch17",
+   "bytes": 2458744
+  },
+  {
+   "path": "assets/models/batch17/b17-prop-wooden-bed-sf3d.glb",
+   "group": "batch17",
+   "bytes": 1539092
+  },
+  {
+   "path": "assets/models/batch18/b18-eq-paladin-greatshield-sf3d.glb",
+   "group": "batch18",
+   "bytes": 1010348
+  },
+  {
+   "path": "assets/models/batch18/b18-mob-bone-archer-sf3d.glb",
+   "group": "batch18",
+   "bytes": 1341628
+  },
+  {
+   "path": "assets/models/batch18/b18-mob-gargoyle-sf3d.glb",
+   "group": "batch18",
+   "bytes": 2068552
+  },
+  {
+   "path": "assets/models/batch18/b18-mob-ghoul-sf3d.glb",
+   "group": "batch18",
+   "bytes": 1485892
+  },
+  {
+   "path": "assets/models/batch18/b18-mob-plague-rat-sf3d.glb",
+   "group": "batch18",
+   "bytes": 1650268
+  },
+  {
+   "path": "assets/models/batch18/b18-prop-dock-rowboat-sf3d.glb",
+   "group": "batch18",
+   "bytes": 1356760
+  },
+  {
+   "path": "assets/models/batch18/b18-prop-guild-banner-sf3d.glb",
+   "group": "batch18",
+   "bytes": 919788
+  },
+  {
+   "path": "assets/models/batch18/b18-prop-market-stall-sf3d.glb",
+   "group": "batch18",
+   "bytes": 3441952
+  },
+  {
+   "path": "assets/models/batch18/b18-prop-supply-wagon-sf3d.glb",
+   "group": "batch18",
+   "bytes": 2313156
+  },
+  {
+   "path": "assets/models/batch18/b18-wpn-blood-claymore-sf3d.glb",
+   "group": "batch18",
+   "bytes": 496124
+  },
+  {
+   "path": "assets/models/batch18/b18-wpn-ice-halberd-sf3d.glb",
+   "group": "batch18",
+   "bytes": 655084
+  },
+  {
+   "path": "assets/models/batch18/b18-wpn-silver-crossbow-sf3d.glb",
+   "group": "batch18",
+   "bytes": 914264
+  },
+  {
+   "path": "assets/models/batch19/b19-det-ale-mug-pitcher-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1729136
+  },
+  {
+   "path": "assets/models/batch19/b19-det-ancient-key-ring-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1710508
+  },
+  {
+   "path": "assets/models/batch19/b19-det-brass-compass-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1648880
+  },
+  {
+   "path": "assets/models/batch19/b19-det-bread-cheese-board-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1543508
+  },
+  {
+   "path": "assets/models/batch19/b19-det-herb-bundle-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1735904
+  },
+  {
+   "path": "assets/models/batch19/b19-det-iron-shackles-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1522180
+  },
+  {
+   "path": "assets/models/batch19/b19-det-potion-rack-sf3d.glb",
+   "group": "batch19",
+   "bytes": 2254540
+  },
+  {
+   "path": "assets/models/batch19/b19-det-rope-lantern-kit-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1907208
+  },
+  {
+   "path": "assets/models/batch19/b19-det-royal-crown-cushion-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1821580
+  },
+  {
+   "path": "assets/models/batch19/b19-det-skull-chalice-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1602644
+  },
+  {
+   "path": "assets/models/batch19/b19-det-smith-tongs-hammer-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1293820
+  },
+  {
+   "path": "assets/models/batch19/b19-det-wax-sealed-letter-sf3d.glb",
+   "group": "batch19",
+   "bytes": 1461136
+  },
+  {
+   "path": "assets/models/batch20/b20-ani-wild-bear-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1917624
+  },
+  {
+   "path": "assets/models/batch20/b20-ani-wild-fox-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1398768
+  },
+  {
+   "path": "assets/models/batch20/b20-prop-hitching-post-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1655544
+  },
+  {
+   "path": "assets/models/batch20/b20-prop-ranger-tent-sf3d.glb",
+   "group": "batch20",
+   "bytes": 2294180
+  },
+  {
+   "path": "assets/models/batch20/b20-tack-iron-barding-sf3d.glb",
+   "group": "batch20",
+   "bytes": 2162040
+  },
+  {
+   "path": "assets/models/batch20/b20-tack-knight-saddle-sf3d.glb",
+   "group": "batch20",
+   "bytes": 2735064
+  },
+  {
+   "path": "assets/models/batch20/b20-tack-leather-saddle-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1905108
+  },
+  {
+   "path": "assets/models/batch20/b20-wild-bay-stallion-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1410832
+  },
+  {
+   "path": "assets/models/batch20/b20-wild-black-mustang-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1365276
+  },
+  {
+   "path": "assets/models/batch20/b20-wild-brown-foal-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1271568
+  },
+  {
+   "path": "assets/models/batch20/b20-wild-dappled-horse-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1495352
+  },
+  {
+   "path": "assets/models/batch20/b20-wild-white-mare-sf3d.glb",
+   "group": "batch20",
+   "bytes": 1319544
+  },
+  {
+   "path": "assets/models/batch21/b21-ammo-crossbow-bolt-case-sf3d.glb",
+   "group": "batch21",
+   "bytes": 1501232
+  },
+  {
+   "path": "assets/models/batch21/b21-ammo-fire-arrow-sf3d.glb",
+   "group": "batch21",
+   "bytes": 661404
+  },
+  {
+   "path": "assets/models/batch21/b21-ammo-silver-arrow-sf3d.glb",
+   "group": "batch21",
+   "bytes": 419128
+  },
+  {
+   "path": "assets/models/batch21/b21-ammo-wood-arrow-sf3d.glb",
+   "group": "batch21",
+   "bytes": 457104
+  },
+  {
+   "path": "assets/models/batch21/b21-pouch-belt-lantern-sf3d.glb",
+   "group": "batch21",
+   "bytes": 2323312
+  },
+  {
+   "path": "assets/models/batch21/b21-pouch-potion-belt-sf3d.glb",
+   "group": "batch21",
+   "bytes": 2971572
+  },
+  {
+   "path": "assets/models/batch21/b21-quiver-leather-sf3d.glb",
+   "group": "batch21",
+   "bytes": 1251404
+  },
+  {
+   "path": "assets/models/batch21/b21-quiver-obsidian-fire-sf3d.glb",
+   "group": "batch21",
+   "bytes": 1445912
+  },
+  {
+   "path": "assets/models/batch21/b21-quiver-royal-gold-sf3d.glb",
+   "group": "batch21",
+   "bytes": 1295500
+  },
+  {
+   "path": "assets/models/batch21/b21-scabbard-iron-sf3d.glb",
+   "group": "batch21",
+   "bytes": 824504
+  },
+  {
+   "path": "assets/models/batch21/b21-scabbard-royal-sf3d.glb",
+   "group": "batch21",
+   "bytes": 669016
+  },
+  {
+   "path": "assets/models/batch21/b21-scabbard-twin-dagger-sf3d.glb",
+   "group": "batch21",
+   "bytes": 1234232
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-claw-frost-sf3d.glb",
+   "group": "batch22",
+   "bytes": 1312112
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-claw-iron-sf3d.glb",
+   "group": "batch22",
+   "bytes": 1180164
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-claw-mythic-crimson-sf3d.glb",
+   "group": "batch22",
+   "bytes": 1392588
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-claw-venom-sf3d.glb",
+   "group": "batch22",
+   "bytes": 1437020
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-orb-holy-sun-sf3d.glb",
+   "group": "batch22",
+   "bytes": 3274440
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-orb-inferno-sf3d.glb",
+   "group": "batch22",
+   "bytes": 2701588
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-orb-sapphire-sf3d.glb",
+   "group": "batch22",
+   "bytes": 3904772
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-orb-void-sf3d.glb",
+   "group": "batch22",
+   "bytes": 2479960
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-twinblade-gold-legend-sf3d.glb",
+   "group": "batch22",
+   "bytes": 835720
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-twinblade-iron-sf3d.glb",
+   "group": "batch22",
+   "bytes": 468912
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-twinblade-lightning-sf3d.glb",
+   "group": "batch22",
+   "bytes": 608844
+  },
+  {
+   "path": "assets/models/batch22/b22-wpn-twinblade-shadow-sf3d.glb",
+   "group": "batch22",
+   "bytes": 579636
+  },
+  {
+   "path": "assets/models/batch23/b23-aura-flame-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1851768
+  },
+  {
+   "path": "assets/models/batch23/b23-aura-frost-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1937592
+  },
+  {
+   "path": "assets/models/batch23/b23-aura-holy-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1789216
+  },
+  {
+   "path": "assets/models/batch23/b23-aura-lightning-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1713864
+  },
+  {
+   "path": "assets/models/batch23/b23-aura-venom-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1780760
+  },
+  {
+   "path": "assets/models/batch23/b23-book-archer-forest-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1683436
+  },
+  {
+   "path": "assets/models/batch23/b23-book-legend-gold-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1673020
+  },
+  {
+   "path": "assets/models/batch23/b23-book-mage-sapphire-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1985340
+  },
+  {
+   "path": "assets/models/batch23/b23-book-mythic-crimson-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1769548
+  },
+  {
+   "path": "assets/models/batch23/b23-book-rogue-obsidian-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1775348
+  },
+  {
+   "path": "assets/models/batch23/b23-book-warrior-crimson-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1576064
+  },
+  {
+   "path": "assets/models/batch23/b23-scroll-class-change-sf3d.glb",
+   "group": "batch23",
+   "bytes": 1160972
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-banner-stand-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1056724
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-brazier-tall-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1677220
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-captain-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1536900
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-crossbow-guard-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1372088
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-king-ghost-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1432544
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-royal-crest-seal-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1225132
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-royal-throne-royalblue-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1332308
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-royal-throne-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1744560
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-scholar-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1259796
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-siege-ram-sf3d.glb",
+   "group": "batch24",
+   "bytes": 3844536
+  },
+  {
+   "path": "assets/models/batch24/b24-arden-war-table-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1878656
+  },
+  {
+   "path": "assets/models/batch24/b24-dog-shepherd-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1393364
+  },
+  {
+   "path": "assets/models/batch24/b24-dog-terrier-sf3d.glb",
+   "group": "batch24",
+   "bytes": 1322988
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-canal-mooring-boat-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1336196
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-canal-wooden-bridge-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1554440
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-drawbridge-chain-post-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1965480
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-forge-anvil-hearth-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1660500
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-guild-inn-sign-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1340852
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-market-stall-blue-sf3d.glb",
+   "group": "batch25",
+   "bytes": 3344188
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-market-stall-red-sf3d.glb",
+   "group": "batch25",
+   "bytes": 3833992
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-mercenary-notice-board-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1488888
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-portcullis-sf3d.glb",
+   "group": "batch25",
+   "bytes": 2721644
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-street-lantern-post-sf3d.glb",
+   "group": "batch25",
+   "bytes": 973044
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-waterway-grate-sf3d.glb",
+   "group": "batch25",
+   "bytes": 2907072
+  },
+  {
+   "path": "assets/models/batch25/b25-arden-wooden-cargo-cart-sf3d.glb",
+   "group": "batch25",
+   "bytes": 1794428
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-angel-statue.glb",
+   "group": "batch30",
+   "bytes": 159304
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-courtyard-shrub.glb",
+   "group": "batch30",
+   "bytes": 151536
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-cypress-tree.glb",
+   "group": "batch30",
+   "bytes": 132856
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-flower-planter.glb",
+   "group": "batch30",
+   "bytes": 418744
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-garden-bench.glb",
+   "group": "batch30",
+   "bytes": 160644
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-pine-tree.glb",
+   "group": "batch30",
+   "bytes": 490520
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-royal-oak-tree.glb",
+   "group": "batch30",
+   "bytes": 563932
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-stone-arch-trellis.glb",
+   "group": "batch30",
+   "bytes": 196276
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-trimmed-hedge.glb",
+   "group": "batch30",
+   "bytes": 169432
+  },
+  {
+   "path": "assets/models/batch30/b30-arden-wooden-fence-gate.glb",
+   "group": "batch30",
+   "bytes": 144304
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-bakery-bread-rack.glb",
+   "group": "batch31",
+   "bytes": 493648
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-bulletin-board.glb",
+   "group": "batch31",
+   "bytes": 272040
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-dovecote-birdhouse.glb",
+   "group": "batch31",
+   "bytes": 264492
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-hanging-flower-basket.glb",
+   "group": "batch31",
+   "bytes": 587356
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-hay-bale-stack.glb",
+   "group": "batch31",
+   "bytes": 504760
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-potion-display-shelf.glb",
+   "group": "batch31",
+   "bytes": 407840
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-royal-carriage.glb",
+   "group": "batch31",
+   "bytes": 601412
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-stone-drinking-trough.glb",
+   "group": "batch31",
+   "bytes": 452036
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-weapon-rack-royal.glb",
+   "group": "batch31",
+   "bytes": 331812
+  },
+  {
+   "path": "assets/models/batch31/b31-arden-wooden-wheelbarrow.glb",
+   "group": "batch31",
+   "bytes": 292040
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-brass-balance-scale.glb",
+   "group": "batch32",
+   "bytes": 440704
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-bread-basket-linen.glb",
+   "group": "batch32",
+   "bytes": 491932
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-carved-wall-mirror.glb",
+   "group": "batch32",
+   "bytes": 407752
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-copper-kettle-jug-set.glb",
+   "group": "batch32",
+   "bytes": 413096
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-embroidered-tapestry-banner.glb",
+   "group": "batch32",
+   "bytes": 440168
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-herb-drying-bundle.glb",
+   "group": "batch32",
+   "bytes": 578360
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-leather-coin-strongbox.glb",
+   "group": "batch32",
+   "bytes": 348048
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-oak-wine-cask-stand.glb",
+   "group": "batch32",
+   "bytes": 455308
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-tall-floor-candelabra.glb",
+   "group": "batch32",
+   "bytes": 501736
+  },
+  {
+   "path": "assets/models/batch32/b32-ci-woven-wool-rug.glb",
+   "group": "batch32",
+   "bytes": 450000
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-gilded-armchair.glb",
+   "group": "batch33",
+   "bytes": 512676
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-gold-chandelier-royal.glb",
+   "group": "batch33",
+   "bytes": 632784
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-heraldic-tapestry-blue.glb",
+   "group": "batch33",
+   "bytes": 445916
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-marble-bust-pedestal.glb",
+   "group": "batch33",
+   "bytes": 464516
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-marble-flower-urn.glb",
+   "group": "batch33",
+   "bytes": 561560
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-ornate-floor-brazier.glb",
+   "group": "batch33",
+   "bytes": 460688
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-royal-carpet-runner.glb",
+   "group": "batch33",
+   "bytes": 456528
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-royal-wall-shield.glb",
+   "group": "batch33",
+   "bytes": 427728
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-silver-goblet-tray.glb",
+   "group": "batch33",
+   "bytes": 484992
+  },
+  {
+   "path": "assets/models/batch33/b33-nb-velvet-stanchion-post.glb",
+   "group": "batch33",
+   "bytes": 493120
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-clay-water-jugs.glb",
+   "group": "batch34",
+   "bytes": 279540
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-farming-flail-rake.glb",
+   "group": "batch34",
+   "bytes": 285752
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-hearth-fire-tools.glb",
+   "group": "batch34",
+   "bytes": 489336
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-iron-rushlight-stand.glb",
+   "group": "batch34",
+   "bytes": 245836
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-pewter-cupboard.glb",
+   "group": "batch34",
+   "bytes": 434200
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-straw-bed-pallet.glb",
+   "group": "batch34",
+   "bytes": 293884
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-wooden-bucket-rope.glb",
+   "group": "batch34",
+   "bytes": 443236
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-wooden-form-bench.glb",
+   "group": "batch34",
+   "bytes": 273224
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-wooden-trencher-set.glb",
+   "group": "batch34",
+   "bytes": 252824
+  },
+  {
+   "path": "assets/models/batch34/b34-ps-woven-straw-basket.glb",
+   "group": "batch34",
+   "bytes": 489440
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-alchemy-distiller-still.glb",
+   "group": "batch35",
+   "bytes": 534012,
+   "id": "b35-arden-alchemy-distiller-still",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-alchemy-distiller-still.png",
+   "tris": 1800,
+   "verts": 1898,
+   "texture_px": 512,
+   "pitch_deg": 5.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-blacksmith-quench-trough.glb",
+   "group": "batch35",
+   "bytes": 412284,
+   "id": "b35-arden-blacksmith-quench-trough",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-blacksmith-quench-trough.png",
+   "tris": 1200,
+   "verts": 946,
+   "texture_px": 512,
+   "pitch_deg": 29.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-cathedral-lectern-bible.glb",
+   "group": "batch35",
+   "bytes": 496868,
+   "id": "b35-arden-cathedral-lectern-bible",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-cathedral-lectern-bible.png",
+   "tris": 1400,
+   "verts": 1162,
+   "texture_px": 512,
+   "pitch_deg": 20.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상",
+   "note": "자동 pitch -17.2°(성경면 상향 노멀 왜곡) → 스윕 후 +20° 보정"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-church-baptismal-font.glb",
+   "group": "batch35",
+   "bytes": 398828,
+   "id": "b35-arden-church-baptismal-font",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-church-baptismal-font.png",
+   "tris": 1300,
+   "verts": 1030,
+   "texture_px": 512,
+   "pitch_deg": 24.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "주의",
+   "note": "원화 우측 백색부가 배경과 섞여 소실 → 성반 상단 우측·받침 우측 결손"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-fishing-net-drying-rack.glb",
+   "group": "batch35",
+   "bytes": 603712,
+   "id": "b35-arden-fishing-net-drying-rack",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-fishing-net-drying-rack.png",
+   "tris": 1400,
+   "verts": 1562,
+   "texture_px": 512,
+   "pitch_deg": 5.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "주의",
+   "note": "그물이 구멍 난 얇은 판/천으로 재구성·하단 부유 조각(교차목 틀은 양호)"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-iron-dock-anchor-chain.glb",
+   "group": "batch35",
+   "bytes": 476232,
+   "id": "b35-arden-iron-dock-anchor-chain",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-iron-dock-anchor-chain.png",
+   "tris": 1600,
+   "verts": 1599,
+   "texture_px": 512,
+   "pitch_deg": 1.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-stone-millstone-set.glb",
+   "group": "batch35",
+   "bytes": 487892,
+   "id": "b35-arden-stone-millstone-set",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-stone-millstone-set.png",
+   "tris": 1400,
+   "verts": 1354,
+   "texture_px": 512,
+   "pitch_deg": 23.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-stone-sundial-plinth.glb",
+   "group": "batch35",
+   "bytes": 445476,
+   "id": "b35-arden-stone-sundial-plinth",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-stone-sundial-plinth.png",
+   "tris": 1300,
+   "verts": 1061,
+   "texture_px": 512,
+   "pitch_deg": 25.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상",
+   "note": "근백색 석재 → 키+rembg 합집합 컷아웃으로 문자판·받침 복원"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-wooden-loom.glb",
+   "group": "batch35",
+   "bytes": 496124,
+   "id": "b35-arden-wooden-loom",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-wooden-loom.png",
+   "tris": 1400,
+   "verts": 1662,
+   "texture_px": 512,
+   "pitch_deg": 31.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상",
+   "note": "pitch 31° 수동 보정(자동 17.7° 기울어짐)"
+  },
+  {
+   "path": "assets/models/batch35/b35-arden-wooden-wine-press.glb",
+   "group": "batch35",
+   "bytes": 455048,
+   "id": "b35-arden-wooden-wine-press",
+   "batch": "Batch 35",
+   "source_art": "downloads/dark-salt-art-b35-10/b35-arden-wooden-wine-press.png",
+   "tris": 1300,
+   "verts": 1262,
+   "texture_px": 512,
+   "pitch_deg": 20.0,
+   "normalized": "bottom-center (minY=0, X/Z center=0, max-dim=1.0)",
+   "verdict": "정상"
+  },
+  {
+   "path": "assets/models/cc0/knight.glb",
+   "group": "cc0",
+   "bytes": 3659532
+  },
+  {
+   "path": "assets/models/cc0/skeleton_warrior.glb",
+   "group": "cc0",
+   "bytes": 4863620
+  },
+  {
+   "path": "assets/models/cc0/ual_standard.glb",
+   "group": "cc0",
+   "bytes": 6671104
+  },
+  {
+   "path": "assets/models/cc0/wine_barrel_01.glb",
+   "group": "cc0",
+   "bytes": 922024
+  },
+  {
+   "path": "assets/models/cc0/wooden_crate_01.glb",
+   "group": "cc0",
+   "bytes": 2274892
+  },
+  {
+   "path": "assets/models/cc0/wooden_lantern_01.glb",
+   "group": "cc0",
+   "bytes": 3765136
+  },
+  {
+   "path": "assets/models/choko-goddess.glb",
+   "group": "models",
+   "bytes": 1421300
+  },
+  {
+   "path": "assets/models/consumables/con-elixir-golden-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1417552
+  },
+  {
+   "path": "assets/models/consumables/con-food-bread-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1378712
+  },
+  {
+   "path": "assets/models/consumables/con-food-steak-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1880484
+  },
+  {
+   "path": "assets/models/consumables/con-gold-pouch-sf3d.glb",
+   "group": "consumables",
+   "bytes": 2016308
+  },
+  {
+   "path": "assets/models/consumables/con-hp-potion-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1535304
+  },
+  {
+   "path": "assets/models/consumables/con-mp-potion-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1224336
+  },
+  {
+   "path": "assets/models/consumables/con-skill-book-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1417124
+  },
+  {
+   "path": "assets/models/consumables/con-treasure-chest-sf3d.glb",
+   "group": "consumables",
+   "bytes": 1759272
+  },
+  {
+   "path": "assets/models/dungeons/boss-d1-ashen-fang-sf3d.glb",
+   "group": "dungeons",
+   "bytes": 883284
+  },
+  {
+   "path": "assets/models/dungeons/boss-d2-pickaxe-giant-sf3d.glb",
+   "group": "dungeons",
+   "bytes": 1928000
+  },
+  {
+   "path": "assets/models/dungeons/boss-d3-crypt-warden-sf3d.glb",
+   "group": "dungeons",
+   "bytes": 1708676
+  },
+  {
+   "path": "assets/models/dungeons/mob-d2-cursed-miner-sf3d.glb",
+   "group": "dungeons",
+   "bytes": 1035436
+  },
+  {
+   "path": "assets/models/dungeons/mob-d3-crypt-skeleton-sf3d.glb",
+   "group": "dungeons",
+   "bytes": 1048248
+  },
+  {
+   "path": "assets/models/field/boss-scout-captain-sf3d.glb",
+   "group": "field",
+   "bytes": 1735028
+  },
+  {
+   "path": "assets/models/field/mob-field-rat-sf3d.glb",
+   "group": "field",
+   "bytes": 681864
+  },
+  {
+   "path": "assets/models/field/mob-goblin-sf3d.glb",
+   "group": "field",
+   "bytes": 1031636
+  },
+  {
+   "path": "assets/models/field/mob-young-wolf-sf3d.glb",
+   "group": "field",
+   "bytes": 792700
+  },
+  {
+   "path": "assets/models/goddess-choco-v3-body-sf3d.glb",
+   "group": "models",
+   "bytes": 1735544
+  },
+  {
+   "path": "assets/models/goddess-choco-v3-head-sf3d.glb",
+   "group": "models",
+   "bytes": 1365740
+  },
+  {
+   "path": "assets/models/interior_pack/ci-01-canopy-bed.glb",
+   "group": "interior_pack",
+   "bytes": 432340
+  },
+  {
+   "path": "assets/models/interior_pack/ci-02-comptoir-desk.glb",
+   "group": "interior_pack",
+   "bytes": 428968
+  },
+  {
+   "path": "assets/models/interior_pack/ci-03-oak-chest.glb",
+   "group": "interior_pack",
+   "bytes": 381416
+  },
+  {
+   "path": "assets/models/interior_pack/ci-04-oak-settle-bench.glb",
+   "group": "interior_pack",
+   "bytes": 442544
+  },
+  {
+   "path": "assets/models/interior_pack/ci-05-iron-chandelier.glb",
+   "group": "interior_pack",
+   "bytes": 482604
+  },
+  {
+   "path": "assets/models/interior_pack/ci-06-oak-wardrobe.glb",
+   "group": "interior_pack",
+   "bytes": 330196
+  },
+  {
+   "path": "assets/models/interior_pack/nb-01-stepped-buffet.glb",
+   "group": "interior_pack",
+   "bytes": 474712
+  },
+  {
+   "path": "assets/models/interior_pack/nb-02-noble-canopy-bed.glb",
+   "group": "interior_pack",
+   "bytes": 494300
+  },
+  {
+   "path": "assets/models/interior_pack/nb-03-dormant-banquet-table.glb",
+   "group": "interior_pack",
+   "bytes": 436880
+  },
+  {
+   "path": "assets/models/interior_pack/nb-04-heraldic-fireplace.glb",
+   "group": "interior_pack",
+   "bytes": 424548
+  },
+  {
+   "path": "assets/models/interior_pack/ps-01-open-hearth-cauldron.glb",
+   "group": "interior_pack",
+   "bytes": 451636
+  },
+  {
+   "path": "assets/models/interior_pack/ps-02-grain-ark-chest.glb",
+   "group": "interior_pack",
+   "bytes": 263548
+  },
+  {
+   "path": "assets/models/interior_pack/ps-03-staked-table-stool.glb",
+   "group": "interior_pack",
+   "bytes": 261344
+  },
+  {
+   "path": "assets/models/interior_pack/ps-04-clay-bake-oven.glb",
+   "group": "interior_pack",
+   "bytes": 454644
+  },
+  {
+   "path": "assets/models/mythic/my-crystal-twinblade-sf3d.glb",
+   "group": "mythic",
+   "bytes": 689024
+  },
+  {
+   "path": "assets/models/mythic/my-dragon-helm-sf3d.glb",
+   "group": "mythic",
+   "bytes": 1731156
+  },
+  {
+   "path": "assets/models/mythic/my-dragon-waraxe-sf3d.glb",
+   "group": "mythic",
+   "bytes": 981980
+  },
+  {
+   "path": "assets/models/mythic/my-flame-greatsword-sf3d.glb",
+   "group": "mythic",
+   "bytes": 593692
+  },
+  {
+   "path": "assets/models/mythic/my-gilded-plate-sf3d.glb",
+   "group": "mythic",
+   "bytes": 1909680
+  },
+  {
+   "path": "assets/models/mythic/my-holy-sunblade-sf3d.glb",
+   "group": "mythic",
+   "bytes": 666764
+  },
+  {
+   "path": "assets/models/mythic/my-obsidian-scythe-sf3d.glb",
+   "group": "mythic",
+   "bytes": 647220
+  },
+  {
+   "path": "assets/models/mythic/my-royal-crown-sf3d.glb",
+   "group": "mythic",
+   "bytes": 2692464
+  },
+  {
+   "path": "assets/models/mythic/my-sapphire-signet-sf3d.glb",
+   "group": "mythic",
+   "bytes": 2255776
+  },
+  {
+   "path": "assets/models/mythic/my-seraph-tower-shield-sf3d.glb",
+   "group": "mythic",
+   "bytes": 1513184
+  },
+  {
+   "path": "assets/models/mythic/my-shadow-cloak-sf3d.glb",
+   "group": "mythic",
+   "bytes": 1601320
+  },
+  {
+   "path": "assets/models/mythic/my-solar-relic-sf3d.glb",
+   "group": "mythic",
+   "bytes": 2627664
+  },
+  {
+   "path": "assets/models/princess-arden-tiara-sapphire-sf3d.glb",
+   "group": "models",
+   "bytes": 1396344
+  },
+  {
+   "path": "assets/models/princess-arden-v6-body-sf3d.glb",
+   "group": "models",
+   "bytes": 1441688
+  },
+  {
+   "path": "assets/models/princess-arden-v6-head-sf3d.glb",
+   "group": "models",
+   "bytes": 1327164
+  },
+  {
+   "path": "assets/models/props/campfire-dog-sf3d.glb",
+   "group": "props",
+   "bytes": 1389204
+  },
+  {
+   "path": "assets/models/props/prop-anvil-sf3d.glb",
+   "group": "props",
+   "bytes": 642428
+  },
+  {
+   "path": "assets/models/props/prop-campfire-pot-sf3d.glb",
+   "group": "props",
+   "bytes": 823128
+  },
+  {
+   "path": "assets/models/props/prop-lamp-post-sf3d.glb",
+   "group": "props",
+   "bytes": 733352
+  },
+  {
+   "path": "assets/models/props/prop-signpost-sf3d.glb",
+   "group": "props",
+   "bytes": 572316
+  },
+  {
+   "path": "assets/models/props/prop-weapon-rack-sf3d.glb",
+   "group": "props",
+   "bytes": 793792
+  },
+  {
+   "path": "assets/models/props/prop-wooden-cart-sf3d.glb",
+   "group": "props",
+   "bytes": 848264
+  },
+  {
+   "path": "assets/models/relics/relic-lantern-stage1-sf3d.glb",
+   "group": "relics",
+   "bytes": 1489592
+  },
+  {
+   "path": "assets/models/relics/relic-lantern-stage2-sf3d.glb",
+   "group": "relics",
+   "bytes": 1839868
+  },
+  {
+   "path": "assets/models/relics/relic-lantern-stage3-sf3d.glb",
+   "group": "relics",
+   "bytes": 2396700
+  },
+  {
+   "path": "assets/models/test/goddess-choco-highfantasy-head-sf3d.glb",
+   "group": "test",
+   "bytes": 2706252
+  },
+  {
+   "path": "assets/models/test/goddess-dress-ivory-sf3d.glb",
+   "group": "test",
+   "bytes": 2373984
+  },
+  {
+   "path": "assets/models/test/warrior-apose-rigged-smooth.glb",
+   "group": "test",
+   "bytes": 7707544
+  },
+  {
+   "path": "assets/models/test/warrior-apose-rigged.glb",
+   "group": "test",
+   "bytes": 6939960
+  },
+  {
+   "path": "assets/models/test/warrior-m-head-sf3d.glb",
+   "group": "test",
+   "bytes": 1676984
+  },
+  {
+   "path": "assets/models/test/wpn-longsword-sf3d.glb",
+   "group": "test",
+   "bytes": 444396
+  },
+  {
+   "path": "assets/models/test/wpn-shield-sf3d.glb",
+   "group": "test",
+   "bytes": 811480
+  },
+  {
+   "path": "assets/models/weapons/wpn-battleaxe-sf3d.glb",
+   "group": "weapons",
+   "bytes": 660200
+  },
+  {
+   "path": "assets/models/weapons/wpn-bow-sf3d.glb",
+   "group": "weapons",
+   "bytes": 438892
+  },
+  {
+   "path": "assets/models/weapons/wpn-crossbow-sf3d.glb",
+   "group": "weapons",
+   "bytes": 1028656
+  },
+  {
+   "path": "assets/models/weapons/wpn-dagger-sf3d.glb",
+   "group": "weapons",
+   "bytes": 581656
+  },
+  {
+   "path": "assets/models/weapons/wpn-greatsword-sf3d.glb",
+   "group": "weapons",
+   "bytes": 548384
+  },
+  {
+   "path": "assets/models/weapons/wpn-grimoire-sf3d.glb",
+   "group": "weapons",
+   "bytes": 1783864
+  },
+  {
+   "path": "assets/models/weapons/wpn-halberd-sf3d.glb",
+   "group": "weapons",
+   "bytes": 497736
+  },
+  {
+   "path": "assets/models/weapons/wpn-kite-shield-sf3d.glb",
+   "group": "weapons",
+   "bytes": 819496
+  },
+  {
+   "path": "assets/models/weapons/wpn-longsword-sf3d.glb",
+   "group": "weapons",
+   "bytes": 444396
+  },
+  {
+   "path": "assets/models/weapons/wpn-mace-sf3d.glb",
+   "group": "weapons",
+   "bytes": 623452
+  },
+  {
+   "path": "assets/models/weapons/wpn-shield-sf3d.glb",
+   "group": "weapons",
+   "bytes": 811480
+  },
+  {
+   "path": "assets/models/weapons/wpn-spear-sf3d.glb",
+   "group": "weapons",
+   "bytes": 486180
+  },
+  {
+   "path": "assets/models/weapons/wpn-staff-sf3d.glb",
+   "group": "weapons",
+   "bytes": 604448
+  },
+  {
+   "path": "assets/models/weapons/wpn-wand-sf3d.glb",
+   "group": "weapons",
+   "bytes": 555144
+  },
+  {
+   "path": "assets/models/weapons/wpn-warhammer-sf3d.glb",
+   "group": "weapons",
+   "bytes": 667660
+  },
+  {
+   "path": "assets/models/weapons/wpn-wood-shield-sf3d.glb",
+   "group": "weapons",
+   "bytes": 1428716
+  },
+  {
+   "path": "preview/trex/trex-obsidian-alpha-rigged-v2.glb",
+   "group": "trex",
+   "bytes": 1859548
+  }
+ ]
+}
