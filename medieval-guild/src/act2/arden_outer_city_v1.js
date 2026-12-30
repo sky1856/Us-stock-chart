@@ -116,6 +116,15 @@
      · bottom-center 정규화(바닥 밀착 0.000m) · solid proxy 원형 7기(반경 1.05·0.80·0.48·0.80·0.85·0.86·0.62) · 배치 전 여유 실측(기존 충돌체·POI·B30·B31) · userData.touchupSkip = true · 건물·NPC·분수·도로·통행 차단 0
      · 신규 stats.stage6.batch36 (로드 7/7 · 좌표·rotY·baseSize·bottomGapM·gapM·poiGapM·collider·centerBlocked) · world.b36 / world.b36Props
 
+   3.7.1단계 물·흙길·부두 경계선 스무스화 (사용자 IMG_3651 "물 길 도로 경계선을 선처럼 짜르면 이상함" · notes/darkengine-boundary-smoothing-study.md 표준안 · 2026-12-31 · 모듈 버전 문자열 3.6.0 유지)
+     · ① 흙길↔잔디: addRibbon('dirt') 직사각 테이프 16장(외성 도로 12 + 츠빙거 바퀴자국 4) 전부 제거 → 지형/잔디링 프래그먼트 스플랫(applyGroundSplat · arden-ground-splat-v1)
+       - 선분 캡슐 SDF + smooth-min 필렛(교차로 90° 모서리 → 둥근 곡선) + fbm 요철(0.95/0.42/0.26m) · 흙→자갈→마른 풀 전환 띠 · 수레바퀴 자국(가장자리 평행 띠 · 주기 1.9m) · 부두 앞 흙/자갈 마당(apron 5캡슐)
+       - 기존 tex.dirt.map 256×256 재사용(새 텍스처 0 · 추가 알파 오버드로우 0 · 드로우콜 +0) · 흙 텍스처는 textureVramMB 에 정직 합산
+     · ② 물↔땅: 지형 정점 높이장 125×125 R32F(62.5KB · 지형 메시와 같은 삼각 보간)로 수면 depth(m) 정확 산출 → 소프트 알파 페이드(0.16~0.46m · 기준 0.28m 주변을 노이즈로 폭·임계 변조) · 얕은 청록→깊은 청남 램프(0.02~0.50 / 0.70~2.05m) · 호안 물거품 레이스(0.02~0.44m) · 수면 transparent·depthWrite=false
+       - 지형 셰이더: WATER_Y 위 0~0.68m 젖은 호안(알베도 0.56× · mud 혼합 0.52 · roughness 0.36 하향 · 노이즈 요철) + 물속 진흙 바닥 0.88 혼합
+     · ③ 부두↔물/잔디: 데크·잔교 외곽 SDF 접선 거품(0~0.42m · 노이즈 레이스) + 접선 AO(0~1.25m · 0.36) · 말뚝·데크 하부 젖은 목재(applyWetWoodShader · arden-wet-wood-v1 · 0.40× + 이끼) · 부두 서쪽/물레방아/잔교 가장자리 흙·자갈 apron 으로 직각 절단 완화
+     · 물리 0줄: waterDepth·terrainHeight·blocked(강 통과 차단 · 도개교 5/5)·solid proxy·도개교·NPC·POI·물레방아 위치(102.0,−6.8) 그대로 · stats.stage37.boundarySmooth
+
    구성
      지형   : 도시 대지(+0.45) · 습식 해자(74~84m) · 구불구불 강 12구간 · 절벽 위 내성 대지(+8.5m)
      방어   : 외성벽(r=68 · 기단 경사면 · 총안) + 내성벽(r=50) + 츠빙거(완충 회랑)
@@ -179,6 +188,64 @@ const RIVER = Object.freeze([
   [68, 92, 86, 124, 11.5],
   [86, 124, 108, 164, 12.5]
 ]);
+
+/* ═════════════════════════════════════════════════════════════════════════════
+   1-a. 3.7.1 경계선 스무스 — 흙길 지형 스플랫 기준표 (JS · GLSL 공용 1개 표)
+   · 기존 addRibbon('dirt') 직사각 테이프(지형 위 +0.12m · 90° 직각 모서리 · 칼선)를 전부 제거하고,
+     지형 프래그먼트 셰이더가 월드 좌표 SDF(선분 캡슐 + smooth-min 필렛) + fbm 요철로
+     흙 → 자갈/풀포기 전환 띠를 직접 그린다 (드로우콜 +0 · 추가 알파 패스 0 · 새 텍스처 0).
+   · 교차로 90° 모서리는 smooth-min(k=1.15m) 이 자동으로 둥근 곡선(fillet)으로 합친다.
+   · 같은 표를 buildRoads(리본 제거) · 셰이더(GLSL 배열) · stats(검증 수치) 가 함께 읽는다. */
+const DIRT_ROAD_WIDTH = Object.freeze({
+  high_street: 5.8, east_street: 4.6, west_lane: 3.4, narrow_alley: 2.4, approach: 6.0, gate: 5.6,
+  zwinger_ring: 3.2, bridge: 0, plaza: 0, dock: 0, citadel: 0,
+  faubourg_road: 4.6, country_road: 3.6, mill_hill: 2.8, field_track: 2.6
+});
+function collectDirtRoads() {
+  const nodeById = new Map(D.streetGraph.nodes.map((n) => [n.id, n]));
+  const roads = [];
+  for (const e of D.streetGraph.edges) {
+    if (e.roadClass === 'zwinger_ring') continue;
+    const w = DIRT_ROAD_WIDTH[e.roadClass]; if (!w) continue;
+    const a = nodeById.get(e.from).pos, b = nodeById.get(e.to).pos;
+    const rMid = Math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+    const bothOuter = Math.hypot(a[0], a[1]) > MOAT_OUT + 1 && Math.hypot(b[0], b[1]) > MOAT_OUT + 1;
+    if (rMid > MOAT_IN - 4 && !bothOuter) continue;   // 해자·성문·도개교 구간은 성벽/다리가 담당
+    if (rMid < MOAT_IN - 4) continue;                 // 성안 도로는 포석 리본(addRibbon 'paving') 유지
+    roads.push(Object.freeze({ a: Object.freeze([a[0], a[1]]), b: Object.freeze([b[0], b[1]]), w, kind: 'road' }));
+  }
+  // 바비칸 앞 광장 흙길(forecourt 원형) + 남쪽 가도
+  roads.push(Object.freeze({ a: Object.freeze([-10, 95.5]), b: Object.freeze([10, 95.5]), w: 7.0, kind: 'road' }));
+  roads.push(Object.freeze({ a: Object.freeze([0, 96]), b: Object.freeze([0, 118]), w: 6.4, kind: 'road' }));
+  return roads;
+}
+const DIRT_ROADS = Object.freeze(collectDirtRoads());
+/* 츠빙거 통행로 수레바퀴 자국 4줄 — 기존 addRibbon('dirt') 리본을 지형(잔디 링) 스플랫으로 이관 */
+const DIRT_RUTS = Object.freeze([
+  Object.freeze({ a: Object.freeze([-0.9, 66.2]), b: Object.freeze([-0.9, 52.0]), w: 0.85 }),
+  Object.freeze({ a: Object.freeze([0.9, 66.2]), b: Object.freeze([0.9, 52.0]), w: 0.85 }),
+  Object.freeze({ a: Object.freeze([52.0, -0.78]), b: Object.freeze([66.2, -0.78]), w: 0.75 }),
+  Object.freeze({ a: Object.freeze([52.0, 0.78]), b: Object.freeze([66.2, 0.78]), w: 0.75 })
+]);
+/* 부두 · 물레방아 · 잔교 가장자리에 둘러 칼선 절단을 완화하는 흙/자갈 전환 띠 (캡슐 + 노이즈 페더링) */
+const DIRT_APRONS = Object.freeze([
+  Object.freeze({ a: Object.freeze([99.5, -3.0]), b: Object.freeze([99.5, 3.0]), w: 2.6 }),   // 부두 서쪽 가장자리(99.7) 아래 잔디→흙/자갈
+  Object.freeze({ a: Object.freeze([95.2, -0.9]), b: Object.freeze([99.3, 0.0]), w: 2.3 }),   // 동쪽 가도 ↔ 부두 연결 마당
+  Object.freeze({ a: Object.freeze([99.9, -5.6]), b: Object.freeze([101.2, -7.2]), w: 2.4 }), // 물레방아(102,-6.8) · 부두 남서 모서리
+  Object.freeze({ a: Object.freeze([101.6, 5.4]), b: Object.freeze([101.7, 10.2]), w: 1.9 }), // 크레인 잔교 서쪽 가장자리
+  Object.freeze({ a: Object.freeze([102.0, 4.8]), b: Object.freeze([103.6, 4.8]), w: 1.9 })  // 크레인 잔교 남쪽 가장자리
+]);
+function buildGroundSplatGLSL() {
+  const f = (v) => v.toFixed(2);
+  const segs = (arr) => arr.map((r) => `vec4(${f(r.a[0])},${f(r.a[1])},${f(r.b[0])},${f(r.b[1])})`).join(',');
+  const ws = (arr) => arr.map((r) => f(r.w)).join(',');
+  return {
+    nRoad: DIRT_ROADS.length, nRut: DIRT_RUTS.length, nApron: DIRT_APRONS.length,
+    roadSeg: segs(DIRT_ROADS), roadW: ws(DIRT_ROADS),
+    rutSeg: segs(DIRT_RUTS), rutW: ws(DIRT_RUTS),
+    apronSeg: segs(DIRT_APRONS), apronW: ws(DIRT_APRONS)
+  };
+}
 
 /* ═════════════════════════════════════════════════════════════════════════════
    0. 절차 노이즈 · 결정론 (Math.random 0)
@@ -1804,6 +1871,7 @@ class Batch {
 /* ═════════════════════════════════════════════════════════════════════════════
    4. 물 GLSL 셰이더 — 해자 환상 + 강 12구간 (stylized 청록 · 은은한 잔물결·스페큘러)
    ═════════════════════════════════════════════════════════════════════════════ */
+const TERRAIN_SIZE = 470, TERRAIN_SEG = 124;   // 지형 PlaneGeometry(470m · 124×124) — 물 셰이더 높이장 정합용
 const RIVER_GLSL = RIVER.map((s) => `vec4(${s[0].toFixed(1)},${s[1].toFixed(1)},${s[2].toFixed(1)},${s[3].toFixed(1)})`).join(',');
 const RIVER_R_GLSL = RIVER.map((s) => s[4].toFixed(1)).join(',');
 
@@ -1821,6 +1889,7 @@ void main() {
 const WATER_FRAG = /* glsl */`
 uniform float uTime;
 uniform sampler2D uNoise;
+uniform sampler2D uTerrainH;
 uniform vec3 uSunDir;
 uniform vec3 uSunColor;
 uniform vec3 uShallow;
@@ -1835,6 +1904,11 @@ varying vec3 vWatWorld;
 
 const vec4 RV[12] = vec4[12](${RIVER_GLSL});
 const float RR[12] = float[12](${RIVER_R_GLSL});
+/* 3.7.1: 물–땅 경계 스무스 — 수면 depth = WATER_Y − 지형 높이(높이장, 지형 메시와 같은 삼각 보간) */
+const float W_Y = ${WATER_Y.toFixed(2)};
+const float W_X0 = ${(-TERRAIN_SIZE / 2).toFixed(1)};
+const float W_STEP = ${(TERRAIN_SIZE / TERRAIN_SEG).toFixed(6)};
+const float W_N = ${TERRAIN_SEG.toFixed(1)};
 
 float segDist(vec2 p, vec4 s) {
   vec2 d = s.zw - s.xy;
@@ -1851,48 +1925,86 @@ float watDepth01(vec2 p) {
   }
   return clamp(f, 0.0, 1.0);
 }
+/* 지형 메시(PlaneGeometry SEG×SEG)와 같은 정점 높이장을 같은 삼각 분할로 보간 — 수면–지형 실제 교차선과 정확히 맞는 depth
+   (분할: (iu+iv≤1) → h00,h10,h01 삼각 / 나머지 → h11,h01,h10 삼각) */
+float meshTerrainH(vec2 p) {
+  float u = (p.x - W_X0) / W_STEP, v = (p.y - W_X0) / W_STEP;
+  float fi = clamp(floor(u), 0.0, W_N - 1.0), fj = clamp(floor(v), 0.0, W_N - 1.0);
+  ivec2 ij = ivec2(int(fi), int(fj));
+  float fu = clamp(u - fi, 0.0, 1.0), fv = clamp(v - fj, 0.0, 1.0);
+  float h00 = texelFetch(uTerrainH, ij, 0).r;
+  float h10 = texelFetch(uTerrainH, ij + ivec2(1, 0), 0).r;
+  float h01 = texelFetch(uTerrainH, ij + ivec2(0, 1), 0).r;
+  float h11 = texelFetch(uTerrainH, ij + ivec2(1, 1), 0).r;
+  return (fu + fv <= 1.0) ? (h00 + fu * (h10 - h00) + fv * (h01 - h00)) : (h11 + (1.0 - fu) * (h01 - h11) + (1.0 - fv) * (h10 - h11));
+}
+/* 부두 데크(99.7..112.7 × −3.7..3.7) · 크레인 잔교(101.2..109.6 × 4.2..10.8) 외곽 거리 (0 = 가장자리) */
+float ardenBoxDist(vec2 p, vec2 c, vec2 h) { vec2 d = abs(p - c) - h; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0); }
+
 void main() {
   vec2 p = vWatWorld.xz;
-  float depth = watDepth01(p);
+  float depth01 = watDepth01(p);
+  float depth = W_Y - meshTerrainH(p);           // 수면 아래 실제 깊이(m) — 지형 메시 정합
+  if (depth <= 0.0) discard;                      // 지형 위 = 수면 없음 (지형이 이미 그 픽셀을 덮음)
   vec2 fl = vec2(0.0, 1.0);
   vec3 nA = texture2D(uNoise, vec2(p.x * 0.200, p.y * 0.095) + fl * uTime * 0.050).rgb;
   vec3 nB = texture2D(uNoise, p * 0.42 + vec2(0.50, 0.30) * uTime * 0.040).rgb;
   vec3 nC = texture2D(uNoise, p * 0.85 + fl * uTime * 0.120).rgb;
   vec2 g = (nA.rg * 2.0 - 1.0) * 0.52 + (nB.rg * 2.0 - 1.0) * 0.40 + (nC.rg * 2.0 - 1.0) * 0.20;
-  float rough = mix(0.45, 1.0, depth);
+  float shallowK = smoothstep(0.0, 1.2, depth);
+  float rough = mix(0.32, 1.0, shallowK);
   vec3 N = normalize(vec3(g.x * uWave * rough, 1.0, g.y * uWave * rough));
 
   vec3 V = normalize(cameraPosition - vWatWorld);
   float ndv = clamp(dot(N, V), 0.0, 1.0);
   float fres = pow(1.0 - ndv, 5.0);
 
-  vec3 body = mix(uShallow, uMid, smoothstep(0.02, 0.32, depth));
-  body = mix(body, uDeep, smoothstep(0.34, 0.95, depth));
+  // 얕은 청록 → 중간 청록 → 깊은 청남 (깊이 m 기준)
+  vec3 body = mix(uShallow, uMid, smoothstep(0.02, 0.50, depth));
+  body = mix(body, uDeep, smoothstep(0.70, 2.05, depth));
   body *= 0.88 + 0.20 * nA.b + 0.07 * (nC.b - 0.5);
-  body += uMid * 0.20 * smoothstep(0.55, 0.82, nA.b) * depth;
+  body += uMid * 0.20 * smoothstep(0.55, 0.82, nA.b) * depth01;
+
+  // 부두·잔교 접선 음영(데크 아래 그늘) — 가장자리 0~1.2m
+  float deckD = ardenBoxDist(p, vec2(106.2, 0.0), vec2(6.5, 3.7));
+  float jetD = ardenBoxDist(p, vec2(105.4, 7.5), vec2(4.2, 3.3));
+  float contD = min(deckD, jetD);
+  float aoD = 1.0 - 0.36 * (1.0 - smoothstep(0.0, 1.25, contD + (nB.b - 0.5) * 0.45));
+  body *= aoD;
 
   vec3 R = reflect(-V, N);
   float up = clamp(R.y, 0.0, 1.0);
   vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(up, 0.45)) * 0.9;
   float sunGlow = pow(max(dot(R, uSunDir), 0.0), 5.0);
   sky += uSunColor * sunGlow * 0.14;
-  float fk = clamp(0.03 + 0.97 * fres, 0.0, 0.36);
+  float fk = clamp(0.03 + 0.97 * fres, 0.0, 0.36) * smoothstep(0.0, 0.35, depth);
   vec3 col = mix(body, sky, fk);
 
   vec3 Hh = normalize(uSunDir + V);
   float ndh = max(dot(N, Hh), 0.0);
   float spec = pow(ndh, 220.0) * 0.80 + pow(ndh, 42.0) * 0.05;
   float sparkle = smoothstep(0.80, 0.97, texture2D(uNoise, p * 1.1 + vec2(uTime * 0.042, uTime * 0.018)).a);
-  col += uSunColor * (spec + ndh * ndh * sparkle * 0.18 * rough);
+  col += uSunColor * (spec + ndh * ndh * sparkle * 0.18 * rough) * smoothstep(0.0, 0.25, depth);
 
-  // 호안·기슭 얇은 물거품
-  float band = 1.0 - smoothstep(0.015, 0.17, depth);
+  // ① 호안 물거품 레이스 — 얕은 깊이(0~0.44m)에서만 노이즈로 구멍 뚫린 띠 (fbm 도메인 워핑)
   float fnA = texture2D(uNoise, vec2(p.x * 0.62, p.y * 0.36) + fl * uTime * vec2(0.045, 0.200) + vec2(0.31, 0.17)).b;
   float fnB = texture2D(uNoise, p * 1.55 - fl * uTime * 0.105).a;
-  float foam = smoothstep(0.44, 0.95, band * (0.40 + 1.08 * fnA)) * (0.42 + 0.58 * fnB) * 0.80;
-  col = mix(col, uFoam, clamp(foam, 0.0, 1.0) * 0.55);
+  float shore = 1.0 - smoothstep(0.02, 0.44, depth + (fnA - 0.5) * 0.24);
+  float lace = smoothstep(0.38, 0.92, shore * (0.38 + 1.12 * fnA)) * (0.35 + 0.65 * fnB);
+  // ② 부두 데크·잔교 접선 거품 — 목재 가장자리 0~0.42m, 노이즈로 조각난 레이스 (물 깊이 3cm 이상만)
+  float contBand = 1.0 - smoothstep(0.0, 0.42, contD + (fnB - 0.5) * 0.30);
+  float cf = contBand * smoothstep(0.35, 0.80, fnA * (0.50 + 0.95 * fnB)) * smoothstep(0.03, 0.12, depth);
+  float foam = clamp(lace * 0.58 + cf * 0.55, 0.0, 1.0);
+  col = mix(col, uFoam, foam);
 
-  gl_FragColor = vec4(col, 1.0);
+  // 깊이 기반 소프트 알파 페이드 — 교차선(0m)에서 0 → 깊이 0.18~0.66m(노이즈로 폭·임계 변조)에서 1
+  float fadeN = texture2D(uNoise, p * 0.37 + vec2(0.21, 0.57)).r;
+  float fadeN2 = texture2D(uNoise, p * 0.63 + vec2(0.44, 0.12)).b;
+  float fadeW = 0.16 + 0.30 * fadeN;
+  float depthW = depth + (fadeN2 - 0.5) * 0.14;
+  float alpha = clamp(smoothstep(0.0, fadeW, depthW), 0.0, 1.0) * smoothstep(0.0, 0.06, depth);
+
+  gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -1915,7 +2027,7 @@ function makeWaterNoiseTexture(size = 256) {
   tex.generateMipmaps = true; tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = 2; tex.needsUpdate = true;
   return tex;
 }
-function createWaterMaterial(noiseTex) {
+function createWaterMaterial(noiseTex, heightTex) {
   const uniforms = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(-86, 82, 102).normalize() },
@@ -1929,9 +2041,10 @@ function createWaterMaterial(noiseTex) {
     uWave: { value: 0.26 }
   }]);
   uniforms.uNoise = { value: noiseTex };
+  uniforms.uTerrainH = { value: heightTex };
   const mat = new THREE.ShaderMaterial({
     name: 'ArdenOuterWaterGLSL', uniforms, vertexShader: WATER_VERT, fragmentShader: WATER_FRAG,
-    fog: true, transparent: false, depthWrite: true, side: THREE.FrontSide
+    fog: true, transparent: true, depthWrite: false, side: THREE.FrontSide
   });
   mat.extensions = { derivatives: true };
   return mat;
@@ -1981,14 +2094,156 @@ function buildAtmosphere(scene) {
 /* ═════════════════════════════════════════════════════════════════════════════
    6. 지형 · 물 · 도시 바닥
    ═════════════════════════════════════════════════════════════════════════════ */
+/* ═════════════════════════════════════════════════════════════════════════════
+   6-a. 3.7.1 경계선 스무스 — 지형 프래그먼트 스플랫 셰이더 (지형 · 잔디 링 공용)
+   · ① 흙길: 선분 캡슐 SDF + smooth-min 필렛(교차로 둥근 곡선) + fbm 요철 · 흙→자갈→마른 풀 전환 띠 ·
+        수레바퀴 자국(가장자리와 나란한 다져진 띠) · 부두 앞 흙/자갈 마당(apron) · 츠빙거 바퀴 자국
+   · ② 물가: WATER_Y 위 0~0.62m 젖은 호안(알베도 0.58× · roughness 0.36 하향 · 노이즈 요철) + 물속 진흙 바닥
+   · 새 텍스처 0(기존 tex.dirt.map 을 지형 셰이더에서 샘플) · 드로우콜 +0 · 추가 알파 패스 0 */
+function applyGroundSplat(m, dirtMap) {
+  const g = buildGroundSplatGLSL();
+  m.userData = m.userData || {};
+  m.userData.ardenDirtMap = dirtMap || null;
+  m.userData.ardenExtraTextures = dirtMap ? [dirtMap] : [];
+  m.userData.ardenBoundaryShader = 'arden-ground-splat-v1';
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uArdenDirtMap = { value: dirtMap };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vArdenWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vArdenWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vArdenWPos;
+uniform sampler2D uArdenDirtMap;
+float ardenWetK = 0.0;
+float ardenSegDist(vec2 p, vec4 s) {
+  vec2 d = s.zw - s.xy;
+  float t = clamp(dot(p - s.xy, d) / max(dot(d, d), 1e-4), 0.0, 1.0);
+  return length(p - (s.xy + d * t));
+}
+float ardenSMin(float a, float b, float k) {
+  float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+  return mix(b, a, h) - k * h * (1.0 - h);
+}
+float ardenHash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float ardenVNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = ardenHash21(i), b = ardenHash21(i + vec2(1.0, 0.0)), c = ardenHash21(i + vec2(0.0, 1.0)), d = ardenHash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+const vec4 ARDEN_RD[${g.nRoad}] = vec4[${g.nRoad}](${g.roadSeg});
+const float ARDEN_RW[${g.nRoad}] = float[${g.nRoad}](${g.roadW});
+const vec4 ARDEN_RT[${g.nRut}] = vec4[${g.nRut}](${g.rutSeg});
+const float ARDEN_RTW[${g.nRut}] = float[${g.nRut}](${g.rutW});
+const vec4 ARDEN_AP[${g.nApron}] = vec4[${g.nApron}](${g.apronSeg});
+const float ARDEN_APW[${g.nApron}] = float[${g.nApron}](${g.apronW});
+float ardenRoadSDF(vec2 p) {
+  float d = 1.0e5;
+  for (int i = 0; i < ${g.nRoad}; i++) d = ardenSMin(d, ardenSegDist(p, ARDEN_RD[i]) - ARDEN_RW[i] * 0.5, 1.15);
+  return d;
+}
+float ardenRutSDF(vec2 p) {
+  float d = 1.0e5;
+  for (int i = 0; i < ${g.nRut}; i++) d = ardenSMin(d, ardenSegDist(p, ARDEN_RT[i]) - ARDEN_RTW[i] * 0.5, 0.35);
+  return d;
+}
+float ardenApronSDF(vec2 p) {
+  float d = 1.0e5;
+  for (int i = 0; i < ${g.nApron}; i++) d = ardenSMin(d, ardenSegDist(p, ARDEN_AP[i]) - ARDEN_APW[i] * 0.5, 1.40);
+  return d;
+}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    vec2 ap = vArdenWPos.xz;
+    float ay = vArdenWPos.y;
+    /* ── ① 흙길 스플랫: SDF(smooth-min 필렛) + fbm 요철 — 교차로 90° 모서리를 둥근 곡선으로 ── */
+    float aN1 = ardenVNoise(ap * 0.17 + vec2(3.1, 7.7)) * 0.62 + ardenVNoise(ap * 0.47 + vec2(1.3, 4.9)) * 0.38;
+    float aN2 = ardenVNoise(ap * 1.45 + vec2(9.2, 2.4));
+    float aN3 = ardenVNoise(ap * 3.60 + vec2(5.1, 8.3));
+    float aRD = ardenRoadSDF(ap) + (aN1 - 0.5) * 0.95 + (aN2 - 0.5) * 0.42 + (aN3 - 0.5) * 0.26;   // 음수 = 길 안쪽
+    float aRT = ardenRutSDF(ap) + (aN1 - 0.5) * 0.45 + (aN2 - 0.5) * 0.22;
+    float aRTA = smoothstep(0.42, -0.12, aRT) * 0.86;
+    float aAPT = ardenApronSDF(ap) + (aN1 - 0.5) * 0.95 + (aN2 - 0.5) * 0.45;
+    float aAPA = smoothstep(0.42, -0.30, aAPT) * 0.92;
+    float aDirtA = smoothstep(0.42, -0.28, aRD);
+    float aBelt = (1.0 - smoothstep(-0.25, 1.05, aRD)) * (1.0 - aDirtA);
+    /* 흙 텍스처(5m 타일) — 선형 공간 샘플 (기존 리본 머티리얼 색 승수 0xd8c4a4 계열) */
+    vec3 aDTex = texture2D(uArdenDirtMap, ap * 0.2).rgb;
+    vec3 aDirt = aDTex * vec3(0.76, 0.62, 0.44);
+    aDirt *= 0.88 + 0.24 * ardenVNoise(ap * 0.11 + vec2(2.0, 6.0));
+    /* 수레바퀴 자국 — 가장자리와 나란한 다져진 어두운 띠(간격 1.9m · 노이즈로 흐트러짐) */
+    float aRutBand = sin(aRD * 3.3 + (aN2 - 0.5) * 1.6);
+    float aRut = smoothstep(0.30, 0.90, aRutBand) * aDirtA;
+    aDirt *= 1.0 - 0.18 * aRut;
+    aDirt = mix(aDirt, aDirt * vec3(1.12, 1.06, 0.94), smoothstep(-0.55, 0.15, aRD) * (1.0 - aRut));   // 가장자리 마른 먼지빛
+    vec3 aGrav = mix(vec3(0.115, 0.095, 0.070), aDTex * vec3(0.92, 0.82, 0.66), 0.62);
+    float aPeb = smoothstep(0.50, 0.80, aN2 * 0.55 + aN3 * 0.45);
+    float aGravA = clamp((1.0 - smoothstep(0.0, 0.80, aRD + (aN3 - 0.5) * 0.55)) * (1.0 - aDirtA) * mix(0.25, 1.0, aPeb), 0.0, 1.0);
+    vec3 aGrass = diffuseColor.rgb;
+    aGrass = mix(aGrass, aGrass * vec3(1.10, 1.02, 0.84), aBelt * 0.50);          // 전환띠 잔디는 마른 풀빛
+    vec3 aCol = mix(aGrass, aGrav, aGravA);
+    vec3 aRoadCol = mix(aDirt, aGrav, 0.20);
+    aCol = mix(aCol, aRoadCol, aDirtA);
+    aCol = mix(aCol, mix(aDirt, aGrav, 0.55), aAPA);
+    aCol = mix(aCol, mix(aDirt, aGrav, 0.50), aRTA);
+    diffuseColor.rgb = aCol;
+    /* ── ② 물가 젖은 호안(수면 위 0~0.62m) + 물속 진흙 바닥 ── */
+    float aWN = ardenVNoise(ap * 0.85 + vec2(4.7, 1.9));
+    float aWY = ay + (aWN - 0.5) * 0.24 - (${WATER_Y.toFixed(2)});
+    float aBed = 1.0 - smoothstep(-0.34, 0.02, aWY);
+    float aWet = (1.0 - smoothstep(0.0, 0.68, aWY)) * (1.0 - aBed);
+    vec3 aMud = vec3(0.150, 0.112, 0.072) * (0.80 + 0.40 * aN2);
+    vec3 aWetCol = mix(diffuseColor.rgb * vec3(0.56, 0.53, 0.47), aMud, 0.52);
+    diffuseColor.rgb = mix(diffuseColor.rgb, aWetCol, aWet * 0.90);
+    diffuseColor.rgb = mix(diffuseColor.rgb, aMud, aBed * 0.88);
+    ardenWetK = clamp(aWet * 0.90 + aBed, 0.0, 1.0);
+  }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor = mix(roughnessFactor, 0.36, ardenWetK * 0.85);');
+  };
+  m.customProgramCacheKey = () => 'arden-ground-splat-v1';
+  m.needsUpdate = true;
+  return m;
+}
+
+/* 3.7.1 부두 말뚝 · 데크 하부 — 월드 y 기반 젖은 목재 어둡게 + 이끼 톤 (물에 닿는 하단부 보강) */
+function applyWetWoodShader(m) {
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vArdenWPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vArdenWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vArdenWPos;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+  {
+    float aWY = vArdenWPos.y - (${WATER_Y.toFixed(2)});
+    float aWN = sin(vArdenWPos.x * 1.7 + vArdenWPos.z * 1.3) * sin(vArdenWPos.z * 2.1 - vArdenWPos.x * 0.9);
+    float aWet = 1.0 - smoothstep(-0.10, 0.62 + 0.14 * aWN, aWY);
+    float aAlgae = aWet * smoothstep(0.10, 0.80, 0.5 + 0.5 * aWN);
+    diffuseColor.rgb *= mix(vec3(1.0), vec3(0.40, 0.43, 0.37), aWet);
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.70, 0.86, 0.60), aAlgae * 0.65);
+  }`);
+  };
+  m.customProgramCacheKey = () => 'arden-wet-wood-v1';
+  m.needsUpdate = true;
+  return m;
+}
+
 function buildTerrain(tex) {
-  const SIZE = 470, SEG = 124;
+  const SIZE = TERRAIN_SIZE, SEG = TERRAIN_SEG;
   const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEG, SEG);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, uv = geo.attributes.uv, col = new Float32Array(pos.count * 3);
+  // 3.7.1: 물 셰이더 depth 정합용 정점 높이장 (SEG+1)² — 지형 메시와 같은 정점·같은 삼각 분할 (125×125 R32F = 62.5KB)
+  const HN = SEG + 1, hdata = new Float32Array(HN * HN);
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i), z = pos.getZ(i);
-    pos.setY(i, terrainHeight(x, z));
+    const h = terrainHeight(x, z); hdata[i] = h;
+    pos.setY(i, h);
     uv.setXY(i, x, z);
     const r = Math.hypot(x, z), wd = waterDepth(x, z);
     const dcx = x - CIT_X, dcz = z - CIT_Z, dci = Math.hypot(dcx, dcz);
@@ -2008,14 +2263,20 @@ function buildTerrain(tex) {
     name: 'ArdenOuterTerrain', map: tex.grass.map, bumpMap: tex.grass.bumpMap, bumpScale: 1.0,
     roughness: 1.0, metalness: 0, vertexColors: true, color: 0xffffff
   });
+  /* 3.7.1: 흙길 리본 제거 → 지형 프래그먼트 스플랫(흙길·바퀴자국·부두 마당·젖은 호안). 흙 텍스처는 기존 tex.dirt.map 재사용 */
+  applyGroundSplat(mat, tex.dirt.map);
   const mesh = new THREE.Mesh(geo, mat); mesh.name = 'ArdenOuterTerrain'; mesh.receiveShadow = true; mesh.castShadow = false;
-  return { mesh, mat, tris: Math.round(geo.index.count / 3) };
+  // 물 셰이더용 정점 높이장 (R32F · nearest texelFetch + 수동 삼각 보간 → 필터 확장 불필요)
+  const htex = new THREE.DataTexture(hdata, HN, HN, THREE.RedFormat, THREE.FloatType);
+  htex.name = 'ArdenTerrainHeightField'; htex.magFilter = THREE.NearestFilter; htex.minFilter = THREE.NearestFilter;
+  htex.wrapS = htex.wrapT = THREE.ClampToEdgeWrapping; htex.generateMipmaps = false; htex.needsUpdate = true;
+  return { mesh, mat, htex, heightField: { w: HN, h: HN, bytes: HN * HN * 4 }, tris: Math.round(geo.index.count / 3) };
 }
 
-function buildWater(noiseTex) {
+function buildWater(noiseTex, heightTex) {
   const geo = new THREE.PlaneGeometry(470, 470, 1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mat = createWaterMaterial(noiseTex);
+  const mat = createWaterMaterial(noiseTex, heightTex);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'ArdenOuterWater'; mesh.position.y = WATER_Y; mesh.renderOrder = 2; mesh.receiveShadow = false;
   return { mesh, mat };
@@ -2320,9 +2581,8 @@ function buildZwingerDetail(B, circles, glowSpots, poolSpots, out) {
     P('gold', cylG(0.06, 0.06, 0.03, 8), 0, 1.35, 0.175, Math.PI / 2, 0, 0);
     circles.push({ x, z, r: 0.7 });
   }
-  // ⑥ 바비칸~내성문 통행 흔적 — 남·동 통로에 수레바퀴 자국(흙길 두 줄)
-  for (const sx of [-0.9, 0.9]) addRibbon(B, 'dirt', sx, 66.2, sx, 52.0, 0.85, 0.052, 6, false);
-  for (const sz2 of [-0.78, 0.78]) addRibbon(B, 'dirt', 52.0, sz2, 66.2, sz2, 0.75, 0.052, 6, false);
+  // ⑥ 바비칸~내성문 통행 흔적 — 남·동 통로 수레바퀴 자국 4줄은 3.7.1 부터 addRibbon('dirt') 리본 대신
+  //    지형 스플랫(applyGroundSplat · DIRT_RUTS)이 잔디 링 위에 직접 그린다 (직사각 테이프·칼선 0)
   // 통로 입구 말목 차단봉 (통행을 막지 않게 도로 가장자리만)
   for (const [ax, az, bx, bz] of [[-3.55, 63.0, -3.55, 65.6], [3.55, 63.0, 3.55, 65.6], [63.0, -3.0, 65.6, -3.0], [63.0, 3.0, 65.6, 3.0]]) {
     addLogFence(B, [[ax, az], [bx, bz]], { groundY: () => GZ, h: 0.9, r: 0.09, span: 1.3 });
@@ -2575,11 +2835,9 @@ function buildRoads(B) {
     // 해자·성문·도개교 구간은 성벽/다리가 담당 → 건너뜀
     if (rMid > MOAT_IN - 4 && !(Math.hypot(a[0], a[1]) > MOAT_OUT + 1 && Math.hypot(b[0], b[1]) > MOAT_OUT + 1)) continue;
     if (rMid < MOAT_IN - 4) addRibbon(B, 'paving', a[0], a[1], b[0], b[1], w, 0.045, 4, false);
-    else addRibbon(B, 'dirt', a[0], a[1], b[0], b[1], w, 0.12, 8, true);
+    // 3.7.1: 외성 흙길(파부르)은 리본을 그리지 않는다 — 지형 스플랫(applyGroundSplat · DIRT_ROADS)이 직접 그린다
   }
-  // 바비칸 앞 광장 흙길 (forecourt 원형)
-  addRibbon(B, 'dirt', -10, 95.5, 10, 95.5, 7.0, 0.12, 4, true);
-  addRibbon(B, 'dirt', 0, 96, 0, 118, 6.4, 0.12, 6, true);
+  // 바비칸 앞 광장 흙길 (forecourt 원형) · 남쪽 가도 — 3.7.1 부터 DIRT_ROADS 스플랫(교차로 smooth-min 필렛)
 }
 
 function addLantern(B, x, z, baseY, glowList) {
@@ -4005,7 +4263,7 @@ function buildMaterials(tex, extras = {}) {
     tile: mk('arden_tile', { map: tex.tile.map, bumpMap: tex.tile.bumpMap, bumpScale: 1.6, roughness: 0.84, color: 0xf2dccb }),
     thatch: mk('arden_thatch', { map: tex.thatch.map, bumpMap: tex.thatch.bumpMap, bumpScale: 1.6, roughness: 0.98, color: 0xf0e0b8 }),
     plaster: mk('arden_plaster', { map: tex.plaster.map, bumpMap: tex.plaster.bumpMap, bumpScale: 1.1, roughness: 0.92, color: 0xfbf2de }),
-    wood: mk('arden_wood', { map: tex.wood.map, bumpMap: tex.wood.bumpMap, bumpScale: 1.3, roughness: 0.88, color: 0xe6d1b4 }),
+    wood: applyWetWoodShader(mk('arden_wood', { map: tex.wood.map, bumpMap: tex.wood.bumpMap, bumpScale: 1.3, roughness: 0.88, color: 0xe6d1b4 })),   // 3.7.1: 부두 말뚝·데크 하단 젖은 목재
     // 3.3.1단계: 내성 본관 왕도 대문 전용 다크 오크 — 같은 목재 텍스처에 색 승수만 짙게(새 텍스처 0 · 새 머티리얼 1콜)
     oakDark: mk('arden_oak_dark', { map: tex.wood.map, bumpMap: tex.wood.bumpMap, bumpScale: 1.6, roughness: 0.66, color: 0xecc89c }),
     dark: mk('arden_dark', { color: 0x2c1f14, roughness: 0.9 }),
@@ -4024,7 +4282,7 @@ function buildMaterials(tex, extras = {}) {
     rock: mk('arden_rock', { map: tex.rock.map, bumpMap: tex.rock.bumpMap, bumpScale: 2.1, roughness: 0.98, color: 0xdcd3c4 }),
     // 3.3단계: 내성 성채 둔턱 전용 잔디·흙 혼합 재질 (기존 옹벽 slopeBand 메시가 이것만 입는다)
     mound: applyMoundGrassShader(mk('arden_citadel_mound_grass', { map: tex.mound.map, bumpMap: tex.mound.bumpMap, bumpScale: 1.05, roughness: 1.0, color: 0xffffff })),
-    grassPatch: mk('arden_grass_patch', { map: tex.grass.map, bumpMap: tex.grass.bumpMap, bumpScale: 0.9, roughness: 1.0, color: 0xa8b890 }),
+    grassPatch: applyGroundSplat(mk('arden_grass_patch', { map: tex.grass.map, bumpMap: tex.grass.bumpMap, bumpScale: 0.9, roughness: 1.0, color: 0xa8b890 }), tex.dirt.map),   // 3.7.1: 츠빙거 수레바퀴 자국 스플랫
     wheat: mk('arden_wheat', { map: tex.wheat.map, bumpMap: tex.wheat.bumpMap, bumpScale: 1.2, roughness: 0.92, color: 0xfff0c0 }),
     clothRed: mk('arden_cloth_red', { color: 0x8e2f2a, roughness: 0.95 }),
     clothBlue: mk('arden_cloth_blue', { color: 0x2a4272, roughness: 0.95 }),
@@ -4072,7 +4330,7 @@ export function createArdenOuterCity(opts = {}) {
   /* ② 지형 · 물 · 절벽 기단 */
   const terrain = buildTerrain(tex); group.add(terrain.mesh);
   const waterNoise = makeWaterNoiseTexture(256);
-  const water = buildWater(waterNoise); group.add(water.mesh);
+  const water = buildWater(waterNoise, terrain.htex); group.add(water.mesh);
 
   /* ③ 도시 · 포부르 병합 배치 */
   const B = new Batch(mats, 'ArdenOuterCityMesh');
@@ -4876,6 +5134,13 @@ export function createArdenOuterCity(opts = {}) {
           const img = t.image, w = img ? (img.width || 0) : 0, h = img ? (img.height || 0) : 0;
           if (w && h) { bytes += w * h * 4 * 1.334; count += 1; }
         }
+        // 3.7.1: 셰이더 uniform 전용 텍스처(흙 텍스처 · 물 높이장)도 실제 VRAM 으로 정직하게 합산
+        const ex = (m.userData && m.userData.ardenExtraTextures) || [];
+        for (const t of ex) {
+          if (!t || seen.has(t.uuid)) continue; seen.add(t.uuid);
+          const img = t.image || t.source && t.source.data, w = img ? (img.width || 0) : 0, h = img ? (img.height || 0) : 0;
+          if (w && h) { bytes += w * h * 4 * 1.334; count += 1; }
+        }
       }
     });
     return { textures: count, mb: +(bytes / 1048576).toFixed(1) };
@@ -5146,8 +5411,33 @@ export function createArdenOuterCity(opts = {}) {
         glowPoints: glowSpots.length, lightPools: poolSpots.length, fountainSpray: fountFX.points ? fountFX.points.geometry.attributes.position.count : 0,
         fountainWaterMats: fountFX.mats.length, cityParts: cityGroup.userData.parts, cityTris: cityGroup.userData.tris
       },
-      terrain: { tris: terrain.tris, segments: [124, 124] },
+      terrain: { tris: terrain.tris, segments: [TERRAIN_SEG, TERRAIN_SEG] },
       water: { shader: 'ArdenOuterWaterGLSL', riverSegments: RIVER.length, moat: [MOAT_IN, MOAT_OUT] },
+      /* 3.7.1: 물·흙길·부두 경계선 스무스화 — 적용 기법 · 상수 · 제거된 칼선 리본 수 */
+      stage37: {
+        boundarySmooth: {
+          version: '3.7.1',
+          groundSplat: {
+            shader: 'arden-ground-splat-v1', programKey: (mats.grassPatch.customProgramCacheKey ? mats.grassPatch.customProgramCacheKey() : ''),
+            materials: ['ArdenOuterTerrain', 'arden_grass_patch'], webgl: 'onBeforeCompile GLSL fragment splat',
+            roads: DIRT_ROADS.length, ruts: DIRT_RUTS.length, aprons: DIRT_APRONS.length, segments: DIRT_ROADS.length + DIRT_RUTS.length + DIRT_APRONS.length,
+            ribbonsRemoved: DIRT_ROADS.length + DIRT_RUTS.length, dirtRibbonsLeft: cityGroup.userData.keyCounts.dirt || 0,
+            filletM: 1.15, edgeNoiseM: [0.95, 0.42, 0.26], dirtFeatherM: 0.70, beltM: 1.3,
+            rutStripePeriodM: +(Math.PI * 2 / 3.3).toFixed(2), apronCapsules: DIRT_APRONS.length,
+            texture: { dirt: 'arden_dirt_map 256×256 (재사용)', heightField: terrain.heightField, extraMB: +(terrain.heightField.bytes * 1.334 / 1048576).toFixed(3) }
+          },
+          water: {
+            depthSource: 'ArdenTerrainHeightField 125×125 R32F (지형 메시와 같은 삼각 보간)', heightField: terrain.heightField,
+            softFadeDepthM: [0.16, 0.46], fadeBaseM: 0.16, fadeNoiseAmpM: 0.30, fadeThresholdWarpM: 0.14, shallowColorRampM: [0.02, 0.50], deepColorRampM: [0.70, 2.05],
+            shoreFoamDepthM: [0.02, 0.44], contactFoamM: [0.0, 0.42], contactAO_M: [0.0, 1.25],
+            shallow: '#4fb0a6', mid: '#2b8694', deep: '#19546c', foam: '#d2e6e2', transparent: water.mat.transparent, depthWrite: water.mat.depthWrite,
+            dockRects: [{ c: [106.2, 0.0], h: [6.5, 3.7] }, { c: [105.4, 7.5], h: [4.2, 3.3] }]
+          },
+          wetBank: { shader: 'arden-ground-splat-v1', bandM: [0.0, 0.68], albedoMul: 0.56, mudMix: 0.52, roughnessWet: 0.36, bedMix: 0.88, waterY: WATER_Y },
+          wetWood: { shader: 'arden-wet-wood-v1', material: mats.wood.name, bandM: [-0.10, 0.62], albedoMul: 0.40, algaeTint: [0.70, 0.86, 0.60] },
+          collidersUntouched: true
+        }
+      },
       perf: {
         glbTexSource: glbTexStat.source, glbTexDownscaled: glbTexStat.downscaled,
         glbTexSrcMB: +glbTexStat.srcMB.toFixed(1), glbTexCapMB: +glbTexStat.capMB.toFixed(1),
@@ -5180,7 +5470,7 @@ export function createArdenOuterCity(opts = {}) {
     addMat(water.mat); addMat(pools.mat); addMat(glows.mat);
     for (const m of fountFX.mats) addMat(m); if (fountFX.pmat) addMat(fountFX.pmat);
     for (const k of Object.keys(tex)) for (const slot of ['map', 'bumpMap', 'roughnessMap']) { const t = tex[k] && tex[k][slot]; if (t && t.isTexture) texSet.add(t); }
-    for (const t of [bannerTex, waterNoise, windowAtlas, roseTex, stripeRed, stripeBlue, pools.tex, fountFX.dropTex]) if (t && t.isTexture) texSet.add(t);
+    for (const t of [bannerTex, waterNoise, terrain.htex, windowAtlas, roseTex, stripeRed, stripeBlue, pools.tex, fountFX.dropTex]) if (t && t.isTexture) texSet.add(t);
     for (const g of geos) g.dispose();
     for (const m of matsSet) m.dispose();
     for (const t of texSet) t.dispose();
