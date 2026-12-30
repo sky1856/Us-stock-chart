@@ -757,11 +757,16 @@ section('G. 소스 위생 · 미배선 확인');
   // git 기준 — origin/main 대비 동결 6파일 변경 0줄 (act1.html·act1_combat.js 만 배선 수정 허용 · git 저장소일 때만)
   const probe = spawnSync('git', ['-C', REPO, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
   if (probe.status === 0 && String(probe.stdout).trim() === 'true') {
-    const hasOrigin = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', 'origin/main'], { encoding: 'utf8' }).status === 0;
-    if (hasOrigin) {
-      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', ...UNTOUCHED.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
+    // PR runners have a detached merge checkout. Compare against the exact
+    // base from the event and fail if it wasn't fetched, instead of skipping.
+    const pull = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GITHUB_EVENT_PATH
+      ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request : null;
+    const base = pull?.base.ref === 'main' ? pull.base.sha : 'origin/main';
+    const hasOrigin = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', base], { encoding: 'utf8' }).status === 0;
+    if (hasOrigin || base !== 'origin/main') {
+      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', base, '--', ...UNTOUCHED.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
       const changed = String(diff.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-      check('git diff origin/main — 동결 6파일 0줄 수정', diff.status === 0 && changed.length === 0, changed);
+      check('git diff ' + base + ' — 동결 6파일 0줄 수정', diff.status === 0 && changed.length === 0, changed);
     } else {
       console.log('(참고: origin/main 참조 없음 — git 동결 파일 대조 생략)');
     }
