@@ -1617,8 +1617,16 @@
     var gy = worldHeight(G.x, G.z);
     var grp = new THREE.Group(); grp.name = 'GoddessChocoShrine';
     grp.position.set(G.x, gy, G.z);
-    var auraMat = new THREE.SpriteMaterial({ map: makeGlowTexture(), color: 0xffd89a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
-    var aura = new THREE.Sprite(auraMat); aura.scale.set(G.height * 1.62, G.height * 1.8, 1); aura.position.set(0, G.height * 0.55, 0); aura.renderOrder = 2; aura.visible = false; grp.add(aura); GODDESS.aura = aura;
+    /* 2026-12-31 — IMG_3649 "초코여신 반이 색이 이상"(허리 아래 드레스가 하얗게 과노출) 원인 수정:
+     *  종전에는 카메라를 향한 가산(Additive) 스프라이트가 성소 중심·허리 높이(y=height*0.55)의 평면에 떴다.
+     *   · 스프라이트는 깊이 판정이 '그 평면 한 장' 기준 → 카메라보다 먼 쪽(허리 아래 치마)에는 가산 빛이 그대로 덧씌워져 하얗게 날아갔고,
+     *     카메라에 가까운 상반신은 몸체가 스프라이트를 가려 정상 → "허리 기준으로 딱 잘린 반쪽 과노출"로 보였다.
+     *  → 광휘를 지면에 눕힌 가산 후광(Plane · rotation.x=-π/2)으로 바꾼다. 발밑 지면에서만 은은하게 퍼지고
+     *    치마·몸체는 깊이 판정으로 그대로 가려지므로 모델 위에 덧칠되는 빛 0. (반지 2겹·포인트 라이트는 그대로) */
+    var auraMat = new THREE.MeshBasicMaterial({ map: makeGlowTexture(), color: 0xffd89a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.FrontSide });
+    var aura = new THREE.Mesh(new THREE.PlaneGeometry(G.height * 1.62, G.height * 1.62), auraMat);
+    aura.name = 'GoddessGroundHalo';
+    aura.rotation.x = -Math.PI / 2; aura.position.set(0, 0.022, 0); aura.renderOrder = 2; aura.visible = false; grp.add(aura); GODDESS.aura = aura;
     var ringMat = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.46, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
     var ring = new THREE.Mesh(new THREE.RingGeometry(0.86, 1.06, 48), ringMat); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.035; ring.renderOrder = 2; grp.add(ring); GODDESS.ring = ring;
     var ringMat2 = ringMat.clone(); ringMat2.opacity = 0.24;

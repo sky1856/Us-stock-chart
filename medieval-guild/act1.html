@@ -1101,7 +1101,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 </script>
 <script src="./hair_darkengine.js?v=1"></script>
 <script src="./src/act1/act1_config.js?v=10"></script>
-<script src="./src/act1/act1_world.js?v=15"></script>
+<script src="./src/act1/act1_world.js?v=16"></script>
 <script src="./src/act1/act1_hero_mixamo.js?v=13"></script>
 <!-- #16 — 직업별 Mixamo 모션(궁수·마법사·도적 · 양손 대검 장착 시 대검) 동적 로더 · 의미 이름 번역 · 보폭 동기화 -->
 <script src="./src/act1/act1_class_motion.js?v=3"></script>
@@ -1118,15 +1118,15 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script src="./src/act1/act1_dog_kitchen.js?v=9"></script>
 <!-- #86 1차 — act1_combat.js 안전 분리 모듈(저장·부팅 · 토스트·수령 팝업 · 미니맵) — classic script · act1_combat.js 보다 먼저 로드 -->
 <script src="./src/act1/act1_save_boot.js?v=1"></script>
-<script src="./src/act1/act1_toast_popups.js?v=1"></script>
+<script src="./src/act1/act1_toast_popups.js?v=2"></script>
 <script src="./src/act1/act1_minimap_draw.js?v=1"></script>
 <!-- #86 2차 — act1_combat.js 안전 분리 모듈(구역 트리거 · 여신 스토리) — classic script · act1_combat.js 보다 먼저 로드 -->
 <script src="./src/act1/act1_zone_triggers.js?v=1"></script>
 <script src="./src/act1/act1_goddess_story.js?v=1"></script>
 <!-- #86 3차 — act1_combat.js 안전 분리 모듈(촌장 만남 · 자동 문) — classic script · act1_combat.js 보다 먼저 로드 -->
-<script src="./src/act1/act1_chief_meet.js?v=2"></script>
-<script src="./src/act1/act1_door_auto.js?v=2"></script>
-<script src="./src/act1/act1_combat.js?v=38"></script>
+<script src="./src/act1/act1_chief_meet.js?v=3"></script>
+<script src="./src/act1/act1_door_auto.js?v=3"></script>
+<script src="./src/act1/act1_combat.js?v=39"></script>
 <script>
 /* ═══════════════════════════════════════════════════════════════════════════
  * 가방 가운데 실제 3D 주인공 프리뷰 (2026-12-26) — 임시 막대 인형(SVG) 대체
@@ -1412,7 +1412,7 @@ window.ACT1_HOOKS = window.ACT1_HOOKS || { playFatherFlashback: null, playGoddes
 <script type="module" src="./src/act1/act1_village_growth.js?v=2"></script>
 <!-- 1막 전투 HUD v3(PR #806 act1_hud_v3.js) 실연결 — 버튼·조이스틱 콜백을 act1_combat.js 의 A1 API 로 연결 -->
 <script type="module">
-import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=17';
+import { mountHudV3 } from './src/act1/act1_hud_v3.js?v=18';
 (function () {
   var host = document.getElementById('hud-v3-root') || document.body;
   function call(fn) { var a = window.A1; if (!a || typeof a[fn] !== 'function') return undefined; try { return a[fn].apply(a, Array.prototype.slice.call(arguments, 1)); } catch (e) { return undefined; } }

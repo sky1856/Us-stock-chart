@@ -2056,6 +2056,7 @@ export function mountHudV3(root, callbacks, options) {
   /* ── 조이스틱 (플로팅 · 평소 숨김 · 터치 지점에 떠오름) ── */
   function joyEngage(x, y, id) {
     if (joy.active || !metrics) return false;
+    if (mtLocked()) { MT.blocked++; return false; }
     if (!isFinite(x) || !isFinite(y)) return false;
     var R = metrics.joyBase / 2;
     var vw = window.innerWidth, vh = window.innerHeight;
@@ -2074,6 +2075,7 @@ export function mountHudV3(root, callbacks, options) {
   }
   function joyMove(x, y) {
     if (!joy.active || !metrics) return;
+    if (mtLocked()) return;
     var dx = x - joy.ox, dy = y - joy.oy;
     var d = Math.sqrt(dx * dx + dy * dy), travel = metrics.joyTravel || 30;
     if (d > travel && d > 0) { dx = dx / d * travel; dy = dy / d * travel; }
@@ -2109,9 +2111,50 @@ export function mountHudV3(root, callbacks, options) {
     return !!t.closest('button, a, input, select, textarea, [role="dialog"], #a1Bag, #a1CharWin, #a1MenuPop, #a1Quests, #a1NpcTalk, #a1SkillBookPop, #a1RelicPop, #a1ItemPop, #a1LetterPop, #a1NotePop, #a1OrderPop, #a1Waypoint, #a1ArdenGate, #a1OpenReplay');
   }
   function overlayOpenNow() { return !!(skillsOpen || mapOpen); }
+  /* ── 멀티터치(두 손가락 핀치/클로즈) 가드 — 2026-12-31 실기기 "양손 클로즈하면 왼쪽이 이동버튼이 나옴" ──
+   *  · 활성 포인터/손가락이 2개 이상이 되는 순간 즉시 가상 조이스틱을 숨기고 이동 입력을 0 으로 되돌린다.
+   *  · 한 손가락으로 줄어들어도 모든 손가락이 떼질 때까지( + 뗀 뒤 쿨다운 MT_COOLDOWN_MS) 제스처 락을 유지해
+   *    남은 손가락·합성 마우스로 조이스틱이 다시 끼어들지 않는다. */
+  var MT = { ptr: {}, count: 0, touches: 0, locked: false, lockUntil: 0, interrupts: 0, blocked: 0, lastAt: 0, lastReason: null };
+  var MT_COOLDOWN_MS = 260;
+  function mtNow() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+  function mtInterrupt(reason) {
+    var now = mtNow(), was = joy.active;
+    if (joy.active) { try { joyRelease(); } catch (e) {} }
+    if (!MT.locked || was) MT.interrupts++;
+    MT.locked = true; MT.lockUntil = Math.max(MT.lockUntil, now + MT_COOLDOWN_MS);
+    MT.lastAt = now; MT.lastReason = reason || 'multi';
+  }
+  function mtLocked() {
+    var now = mtNow();
+    if (MT.count >= 2 || MT.touches >= 2) return true;
+    if (!MT.locked) return false;
+    if (MT.count <= 0 && MT.touches <= 0 && now >= MT.lockUntil) { MT.locked = false; return false; }
+    return true;
+  }
+  function mtDown(e) {
+    if (!e || e.pointerType === 'mouse') return;
+    var id = (e.pointerId != null) ? e.pointerId : 't';
+    if (!MT.ptr[id]) { MT.ptr[id] = 1; MT.count++; }
+    if (MT.count >= 2) mtInterrupt('pointerdown:' + MT.count);
+  }
+  function mtUp(e) {
+    if (!e || e.pointerType === 'mouse') return;
+    var id = (e.pointerId != null) ? e.pointerId : 't';
+    if (MT.ptr[id]) { delete MT.ptr[id]; MT.count = Math.max(0, MT.count - 1); }
+    if (MT.count <= 0) { MT.ptr = {}; MT.count = 0; if (MT.locked) MT.lockUntil = Math.max(MT.lockUntil, mtNow() + MT_COOLDOWN_MS); }
+  }
+  function onTouchMulti(e) {
+    var n = (e && e.touches) ? e.touches.length : 0;
+    MT.touches = n;
+    if (n >= 2) mtInterrupt('touch:' + n);
+    else if (n === 0 && MT.locked) MT.lockUntil = Math.max(MT.lockUntil, mtNow() + MT_COOLDOWN_MS);
+  }
   function onPointerDown(e) {
+    mtDown(e);
     if (e.pointerType === 'mouse' && !opt.pointerJoystick) return;
     if (joy.active) return;
+    if (mtLocked()) { MT.blocked++; return; }   /* 두 손가락 핀치 중·직후 — 조이스틱 미개입 */
     if (overlayOpenNow()) return;   /* 스킬창·전체지도 모달 중에는 조이스틱 미개입 */
     var vw = window.innerWidth, vh = window.innerHeight;
     if (e.clientX > vw * (metrics && metrics.desk ? 0.42 : 0.5)) return;
@@ -2140,6 +2183,7 @@ export function mountHudV3(root, callbacks, options) {
     if (e.cancelable) e.preventDefault();
   }
   function onPointerUp(e) {
+    mtUp(e);
     if (!joy.active || e.pointerId !== joy.id) return;
     joyRelease();
   }
@@ -2679,6 +2723,10 @@ export function mountHudV3(root, callbacks, options) {
   window.addEventListener('pointermove', onPointerMove, true);
   window.addEventListener('pointerup', onPointerUp, true);
   window.addEventListener('pointercancel', onPointerUp, true);
+  window.addEventListener('touchstart', onTouchMulti, { capture: true, passive: true });
+  window.addEventListener('touchmove', onTouchMulti, { capture: true, passive: true });
+  window.addEventListener('touchend', onTouchMulti, { capture: true, passive: true });
+  window.addEventListener('touchcancel', onTouchMulti, { capture: true, passive: true });
   window.addEventListener('pointermove', onSwipeMove);
   window.addEventListener('pointerup', onSwipeUp);
   window.addEventListener('pointercancel', onSwipeCancel);
@@ -2944,9 +2992,11 @@ export function mountHudV3(root, callbacks, options) {
         dx: Math.round(joy.dx), dy: Math.round(joy.dy), len: joy.len,
         vec: { x: Math.round(joy.vec.x * 100) / 100, y: Math.round(joy.vec.y * 100) / 100 },
         engages: joy.engages, releases: joy.releases,
-        floating: els.stick.classList.contains('is-on')
+        floating: els.stick.classList.contains('is-on'),
+        touchLocked: mtLocked(), pointers: MT.count, touchPoints: MT.touches, mtInterrupts: MT.interrupts, mtBlocked: MT.blocked, mtLast: MT.lastReason
       };
     },
+    mtState: function () { return { locked: mtLocked(), lockedRaw: MT.locked, pointers: MT.count, touches: MT.touches, interrupts: MT.interrupts, blocked: MT.blocked, cooldownMs: MT_COOLDOWN_MS, lastReason: MT.lastReason, lastAt: Math.round(MT.lastAt) }; },
     joyEngage: joyEngage,
     joyMove: joyMove,
     joyRelease: joyRelease,
@@ -2970,6 +3020,10 @@ export function mountHudV3(root, callbacks, options) {
       window.removeEventListener('pointermove', onPointerMove, true);
       window.removeEventListener('pointerup', onPointerUp, true);
       window.removeEventListener('pointercancel', onPointerUp, true);
+      window.removeEventListener('touchstart', onTouchMulti, true);
+      window.removeEventListener('touchmove', onTouchMulti, true);
+      window.removeEventListener('touchend', onTouchMulti, true);
+      window.removeEventListener('touchcancel', onTouchMulti, true);
       window.removeEventListener('pointermove', onSwipeMove);
       window.removeEventListener('pointerup', onSwipeUp);
       window.removeEventListener('pointercancel', onSwipeCancel);

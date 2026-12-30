@@ -26,7 +26,9 @@
         openLetterPopup = D.openLetterPopup, player = D.player, questProgress = D.questProgress, setInteract = D.setInteract, sfx = D.sfx;
 
     /* ────────── 이하: act1_combat.js 에서 이동한 원문 (기능·수치·문구·타이밍 변경 0) ────────── */
-    var CHIEF_MEET = { active: false, t: 0, dur: 1.15, opened: false, done: false, ran: 0, startedAt: 0, finishedAt: 0, glow: 0, phase: 'idle', line: 0, lineT: 0, lineDone: false, skipped: false, outcome: null, completes: 0, skips: 0, advances: 0, source: null };
+    var CHIEF_MEET = { active: false, t: 0, dur: 1.15, opened: false, done: false, ran: 0, startedAt: 0, finishedAt: 0, glow: 0, phase: 'idle', line: 0, lineT: 0, lineDone: false, skipped: false, outcome: null, completes: 0, skips: 0, advances: 0, source: null,
+      /* 2026-12-31 — 실기기 "촌장집 들어갔는데 클로즈 하다가 끊김 → 건너뜀" 대응 3종 */
+      guardUntil: 0, guardBlocks: 0, dtClamps: 0, dtMax: 0, touchBlocked: 0, talkStartedAt: 0 };
 
     /* ═══════════════════════════════════════════════════════════════════════
      * #80 촌장 만남 — 3D 촌장 .glb 클로즈업 컷신 + 대사창(확정 4문장) + 퀘스트 연동
@@ -71,8 +73,25 @@
         if (root) root.classList.add('is-ready');
       } else if (tx.textContent.length !== n) tx.textContent = full.slice(0, n);
     }
+    /* 2026-12-31 — 진입/대화 시작 직후 0.4s 터치 관통 가드.
+     *  · 손가락이 대사창·건너뛰기 자리에 닿은 채 줌인이 끝나면 그 터치가 그대로 대사 진행/건너뛰기로 관통해
+     *    "클로즈업이 끊기고 곧바로 건너뜀"이 된다 → 줌인('in') 중에는 건너뛰기·진행을 막고,
+     *    대화가 막 시작된 뒤 0.4s 동안도 터치 유래 호출을 무시한다. (QA 명시 호출 src==='qa' 는 예외) */
+    function chiefDlgGuardActive() {
+      if (CHIEF_MEET.phase === 'in') return true;
+      return nowMs() < (CHIEF_MEET.guardUntil || 0);
+    }
+    function chiefDlgGuardBlock(src) {
+      if (src === 'qa') return false;
+      if (!chiefDlgGuardActive()) return false;
+      CHIEF_MEET.guardBlocks = (CHIEF_MEET.guardBlocks || 0) + 1;
+      if (src !== 'key') CHIEF_MEET.touchBlocked = (CHIEF_MEET.touchBlocked || 0) + 1;
+      return true;
+    }
     function chiefDlgAdvance(src) {
-      if (!CHIEF_MEET.active || CHIEF_MEET.phase !== 'talk') return false;
+      if (!CHIEF_MEET.active) return false;
+      if (CHIEF_MEET.phase !== 'talk') { if (CHIEF_MEET.phase === 'in') chiefDlgGuardBlock(src); return false; }
+      if (chiefDlgGuardBlock(src)) return false;
       if (!CHIEF_MEET.lineDone) { CHIEF_MEET.lineDone = true; CHIEF_MEET.lineT = 99; updateChiefDlgText(); return true; }
       if (CHIEF_MEET.line < CHIEF_DLG.lines.length - 1) {
         setChiefDlgLine(CHIEF_MEET.line + 1, false);
@@ -83,8 +102,9 @@
       chiefDlgFinish('complete');
       return true;
     }
-    function chiefDlgSkip() {
+    function chiefDlgSkip(src) {
       if (!CHIEF_MEET.active) return false;
+      if (chiefDlgGuardBlock(src)) return false;
       CHIEF_MEET.skipped = true;
       chiefDlgFinish('skip');
       return true;
@@ -163,6 +183,8 @@
       if (!chiefPrereqMet()) { D.DOOR_AUTO.letterGateBlocks = (D.DOOR_AUTO.letterGateBlocks | 0) + 1; return false; }   /* 유품/q0 선행 */
       CHIEF_MEET.active = true; CHIEF_MEET.t = 0; CHIEF_MEET.opened = false; CHIEF_MEET.ran++; CHIEF_MEET.startedAt = nowMs();
       CHIEF_MEET.phase = 'in'; CHIEF_MEET.line = 0; CHIEF_MEET.lineT = 0; CHIEF_MEET.lineDone = false; CHIEF_MEET.skipped = false; CHIEF_MEET.source = source || 'enter';
+      CHIEF_MEET.guardUntil = nowMs() + 400; CHIEF_MEET.talkStartedAt = 0;
+      CHIEF_MEET.dtClamps = 0; CHIEF_MEET.dtMax = 0;
       if (WORLD.setChiefMeet) WORLD.setChiefMeet(true);
       if (WORLD.setChiefCamOverride) WORLD.setChiefCamOverride(chiefMeetCamOverride);
       document.body.classList.add('a1-chief-cine');
@@ -204,6 +226,12 @@
     }
     function advanceChiefMeet(dt) {
       if (!CHIEF_MEET.active) return;
+      /* 2026-12-31 — dt 클램프: iOS 첫 프레임 셰이더/텍스처 컴파일 스파이크처럼 큰 dt가 들어와도
+       * 1.15s 줌인이 1~2프레임에 날아가지 않게 프레임당 최대 0.05s 만 진행한다. */
+      var rawDt = Number(dt);
+      if (!isFinite(rawDt) || rawDt < 0) rawDt = 0;
+      if (rawDt > 0.05) { CHIEF_MEET.dtClamps = (CHIEF_MEET.dtClamps || 0) + 1; if (rawDt > (CHIEF_MEET.dtMax || 0)) CHIEF_MEET.dtMax = Math.round(rawDt * 1000) / 1000; }
+      dt = Math.min(0.05, rawDt);
       CHIEF_MEET.t += dt;
       var env = Math.sin(Math.min(1, CHIEF_MEET.t / CHIEF_DLG.T_IN) * Math.PI);
       CHIEF_MEET.glow = Math.round(env * 1000) / 1000;
@@ -211,6 +239,8 @@
       if (CHIEF_MEET.phase === 'in') {
         if (CHIEF_MEET.t >= CHIEF_DLG.T_IN) {
           CHIEF_MEET.phase = 'talk'; CHIEF_MEET.t = 0;
+          CHIEF_MEET.talkStartedAt = nowMs();
+          CHIEF_MEET.guardUntil = nowMs() + 400;   /* 대화 시작 직후 0.4s 터치 관통 차단 */
           var root = chiefDlgRoot(); if (root) root.classList.remove('a1-hidden');
           setChiefDlgLine(0, false);
           if (WORLD.setChiefEntryFlare) WORLD.setChiefEntryFlare(1);
@@ -254,13 +284,18 @@
         skipped: !!CHIEF_MEET.skipped, source: CHIEF_MEET.source || null,
         dlgVisible: !!(root && !root.classList.contains('a1-hidden')), ready: !!(root && root.classList.contains('is-ready')),
         cine: document.body.classList.contains('a1-chief-cine'),
-        heroHidden: !!(player.group && player.group.visible === false)
+        heroHidden: !!(player.group && player.group.visible === false),
+        guardActive: chiefDlgGuardActive(), guardRemainMs: Math.max(0, Math.round((CHIEF_MEET.guardUntil || 0) - nowMs())),
+        guardBlocks: CHIEF_MEET.guardBlocks || 0, touchBlocked: CHIEF_MEET.touchBlocked || 0,
+        dtClamps: CHIEF_MEET.dtClamps || 0, dtMax: CHIEF_MEET.dtMax || 0, talkStartedAt: CHIEF_MEET.talkStartedAt || 0
       };
     };
     A1.chiefDlgAdvance = chiefDlgAdvance;
-    A1.chiefDlgSkip = chiefDlgSkip;
+    A1.chiefDlgSkip = function (src) { return chiefDlgSkip(src); };
     A1.chiefDlgLines = CHIEF_DLG.lines.slice();
     A1.chiefDlgSetLine = function (i, instant) { if (!CHIEF_MEET.active) return null; return setChiefDlgLine(i, instant !== false); };
+    /* QA — 루프 밖에서 advanceChiefMeet(dt) 를 직접 몰아 dt 스파이크 클램프를 결정적으로 검증 */
+    A1.qaChiefMeetTick = function (dt) { advanceChiefMeet(dt); return A1.chiefMeetState(); };
 
     /* ── 반환 API — act1_combat.js 가 같은 이름의 별칭으로 받아 원래 호출부를 그대로 유지 ── */
     return {

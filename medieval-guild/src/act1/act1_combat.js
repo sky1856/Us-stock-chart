@@ -2314,10 +2314,24 @@
       chiefMeetCamOverride = CHM.chiefMeetCamOverride, advanceChiefMeet = CHM.advanceChiefMeet;
 
   /* ── #86 3차 — #75 문 자동 출입(페이드 전환 · 재무장 · #88⑤ 차단 · #940 가드) → act1_door_auto.js 분리 (기능·수치·문구 변경 0) ── */
+  /* #80 촌장 첫 만남 — 문 자동 출입의 검은 페이드가 완전히 걷힌 뒤에 클로즈업 줌인을 시작한다(2026-12-31).
+   *  · 종전: enterChiefHouse() 안에서 곧바로 startChiefMeet('enter') → 아직 검은 페이드가 남은 채 줌인이 돌기 시작해 첫 프레임 스파이크와 겹쳤다.
+   *  · 지금: 페이드 중이면 CHIEF_PENDING 에 예약만 해 두고, act1_door_auto 의 페이드 종료 통보(onDoorFadeEnd)에서 시작. */
+  var CHIEF_PENDING = null;
+  function onDoorFadeEnd(kind) {
+    if (kind && kind !== 'chief-in') return;
+    var src = CHIEF_PENDING; CHIEF_PENDING = null;
+    if (!src) return;
+    if (A1.mode !== 'chief' || CHIEF_MEET.active || CHIEF_MEET.done || CHIEF_STATE.letterDone || LETTER_POP.open || !chiefPrereqMet()) return;
+    startChiefMeet(src);
+  }
+  function onDoorAutoAbort() { CHIEF_PENDING = null; }
+  A1.chiefMeetPending = function () { return CHIEF_PENDING; };
   var DRA = window.Act1DoorAuto.create({
     A1: A1, CFG: CFG, CHEST_CINE: CHEST_CINE, FLASH: FLASH, NPC_TALK: NPC_TALK, ORDER_POP: ORDER_POP, S: S, W: W, WAKE: WAKE, dist: dist, el: el,
     enterChiefHouse: enterChiefHouse, exitCabin: exitCabin, exitChiefHouse: exitChiefHouse, hudApi: hudApi, moveVec: moveVec, nowMs: nowMs, player: player,
     reenterCabin: reenterCabin, setTravelFade: setTravelFade, sfx: sfx, zoneTravel: zoneTravel,
+    onDoorFadeEnd: onDoorFadeEnd, onDoorAutoAbort: onDoorAutoAbort,
     get BOOTWAIT() { return BOOTWAIT; }, get CHIEF_MEET() { return CHIEF_MEET; }, get DOOR_PROMPT_KEYS() { return DOOR_PROMPT_KEYS; }, get EXT() { return EXT; },
     get GODDESS_FX() { return GODDESS_FX; }, get INN_DOOR() { return INN_DOOR; }, get INN_EXIT() { return INN_EXIT; }, get JOYSTAT() { return JOYSTAT; },
     get LETTER_POP() { return LETTER_POP; }, get MENU_POP() { return MENU_POP; }, get NOTE_POP() { return NOTE_POP; }, get RELIC_POP() { return RELIC_POP; },
@@ -2344,14 +2358,19 @@
     setZone('chiefHouse', '촌장집', '촌장의 서재 — 벽난로와 아덴 지도가 놓인 방');
     toast(icoSvg('door') + ' 촌장집에 들어섰다');
     sfx('portal');
-    /* #80 촌장님 첫 만남 — 3D 클로즈업 컷신 + 확정 대사창(편지 받기 전 첫 방문에서만 · 유품/q0 선행) */
-    if (!CHIEF_STATE.letterDone && !CHIEF_MEET.done && !LETTER_POP.open && chiefPrereqMet()) startChiefMeet('enter');
+    /* #80 촌장님 첫 만남 — 3D 클로즈업 컷신 + 확정 대사창(편지 받기 전 첫 방문에서만 · 유품/q0 선행)
+     *  2026-12-31 — 자동 문 검은 페이드가 진행 중이면 페이드가 걷힌 뒤(!DOOR_AUTO.fade.active) 시작하도록 예약만 한다 */
+    if (!CHIEF_STATE.letterDone && !CHIEF_MEET.done && !LETTER_POP.open && chiefPrereqMet()) {
+      if (DOOR_AUTO.fade.active) CHIEF_PENDING = 'enter';
+      else startChiefMeet('enter');
+    }
     A1.updateHud();
     autosave('zone');   /* #67 — 마지막 저장 위치(촌장집 안) 갱신 */
     return true;
   }
   function exitChiefHouse(auto) {
     if (A1.mode !== 'chief') return false;
+    CHIEF_PENDING = null;
     if (CHIEF_MEET.active) finishChiefMeet();
     WORLD.exitChiefHouse(player.group);
     if (player.heroRig && player.heroRig.setScene) player.heroRig.setScene(WORLD.scene);
@@ -5325,6 +5344,8 @@
       moveVec: { x: Math.round(moveVec.x * 1000) / 1000, y: Math.round(moveVec.y * 1000) / 1000 },
       deadzone: 0.12, travel: travel, engages: js.engages || 0, releases: js.releases || 0, returns: JOYSTAT.returns,
       floatingClass: !!js.floating, returningClass: false,
+      /* 2026-12-31 — 멀티터치(핀치·클로즈) 가드 상태 */
+      touchLocked: !!js.touchLocked, touchPointers: js.pointers || 0, touchPoints: js.touchPoints || 0, mtInterrupts: js.mtInterrupts || 0, mtBlocked: js.mtBlocked || 0, mtLast: js.mtLast || null,
       rect: r ? { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2), w: Math.round(r.width), left: Math.round(r.left), top: Math.round(r.top) } : null,
       home: home, stick: st ? { left: st.style.left, top: st.style.top } : null
     };

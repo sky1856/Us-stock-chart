@@ -171,6 +171,8 @@
       DOOR_AUTO.arm = true; DOOR_AUTO.rearmAt = null;
       DOOR_AUTO.cd = Math.max(DOOR_AUTO.cd, 0.35);
       setTravelFade(false, 180);
+      /* 2026-12-31 — 페이드 전환 중단(롤백) 시 뒤이어 시작하려던 후속 연출(촌장 첫 만남 등)도 취소 */
+      if (typeof D.onDoorAutoAbort === 'function') { try { D.onDoorAutoAbort(kind, reason); } catch (eAb) {} }
       return true;
     }
     function doorAutoTransition(kind) {
@@ -235,7 +237,12 @@
           if (!ok) { doorAutoAbort(kind, 'transition_failed'); return; }
           setTravelFade(false, 300);
         }
-        if (DOOR_AUTO.fade.t >= DOOR_AUTO.fade.dur + 0.36) { DOOR_AUTO.fade.active = false; DOOR_AUTO.fade.kind = null; DOOR_AUTO.fade.done = false; DOOR_AUTO.fade.gen = 0; }
+        if (DOOR_AUTO.fade.t >= DOOR_AUTO.fade.dur + 0.36) {
+          var endKind = DOOR_AUTO.fade.kind;
+          DOOR_AUTO.fade.active = false; DOOR_AUTO.fade.kind = null; DOOR_AUTO.fade.done = false; DOOR_AUTO.fade.gen = 0;
+          /* 2026-12-31 — 검은 페이드가 완전히 걷힌 순간 통보 → 촌장 첫 만남 클로즈업은 이 순간부터 시작한다 */
+          if (typeof D.onDoorFadeEnd === 'function') { try { D.onDoorFadeEnd(endKind); } catch (eEnd) {} }
+        }
         return;
       }
       if (DOOR_AUTO.cd > 0 || D.EXT.travel.busy || !DOOR_AUTO.arm) return;

@@ -84,13 +84,31 @@
         if (op > 0.05) { var zr = zone.getBoundingClientRect(); if (zr.height > 0) top = Math.max(top, zr.bottom + 2); }
       }
       host.style.top = Math.round(top) + 'px';
-      /* 토스트가 우상단 [📷 2/3] 알약 왼쪽 끝까지 닿으면 그 아래로 살짝 내려겹침 0 */
-      if (d && d.getBoundingClientRect) {
-        var cam = el('a1CamToggle');
-        if (cam) {
-          var r = d.getBoundingClientRect(), cr = cam.getBoundingClientRect();
-          if (cr.width > 1 && r.right > cr.left - 4 && r.left < cr.right) host.style.top = Math.round(Math.max(top, cr.bottom + 3)) + 'px';
+      /* 2026-12-31 — 실기기 IMG_3649 "상단 글자 겹침": 토스트가 좌상단 가호 링·강아지 배지, [📷 2/3] 알약,
+       *  퀘스트 스트립과 겹치거나 바짝 붙던 문제. 토스트의 실제 폭으로 가로 겹침을 판정해,
+       *  겹치는 상단 HUD 요소의 바로 아래(최소 6px 여백)로 내려 앉힌다. */
+      if (!d || !d.getBoundingClientRect || !document.querySelectorAll) return;
+      var gap = 6;
+      var obs = ['#a1HudV3 [data-hv3id="status"]', '#dkBadge', '#hv3Buff', '#a1CamToggle', '#a1HudV3 [data-hv3id="gold"]', '#a1MiniWrap', '#a1QuestToggle', '#a1Minimap'];
+      for (var pass = 0; pass < 4; pass++) {
+        var tr = d.getBoundingClientRect();
+        if (!(tr.width > 1)) return;
+        var moved = false;
+        for (var i = 0; i < obs.length; i++) {
+          var o = document.querySelector(obs[i]);
+          if (!o) continue;
+          if (o.classList && o.classList.contains('dk-hidden')) continue;
+          var cs = null; try { cs = getComputedStyle(o); } catch (e1) { cs = null; }
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || (parseFloat(cs.opacity || '1') || 0) < 0.05)) continue;
+          var r = o.getBoundingClientRect();
+          if (!(r.width > 1 && r.height > 1)) continue;
+          if (r.right <= tr.left - gap || r.left >= tr.right + gap) continue;   /* 가로로 비켜 있으면 무관 */
+          if (r.bottom <= tr.top + 0.5 || r.top >= tr.bottom - 0.5) continue;   /* 이미 위/아래로 떨어져 있으면 무관 */
+          top = Math.max(top, r.bottom + gap);
+          host.style.top = Math.round(top) + 'px';
+          moved = true;
         }
+        if (!moved) break;
       }
     }
     function toast(html) {
