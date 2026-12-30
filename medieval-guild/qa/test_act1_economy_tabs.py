@@ -1,4 +1,4 @@
-"""Run with Python + Playwright. Serve only the two modules on loopback."""
+"""Run with Python + Playwright. Serve the listed game modules on loopback."""
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -15,7 +15,19 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(b"<!doctype html><title>Act1 storage QA</title>")
-        elif self.path in ("/act1_economy_storage.js", "/save_and_respawn.js", "/act1_save_boot.js"):
+        elif self.path in (
+            "/act1_economy_storage.js", "/save_and_respawn.js", "/act1_save_boot.js",
+            "/act1_shared_stash.js", "/act1_job_change.js",
+        ):
+            self.path = "/act1" + self.path
+            super().do_GET()
+        elif self.path in (
+            "/gemini/batch12_v1/job_promotion_tree_v1.mjs",
+            "/gemini/batch12_v1/skill_catalog_65_v1.mjs",
+            "/gemini/batch12_v1/skill_book_rules_v1.mjs",
+            "/gemini/batch12_v1/skill_shop_drop_ledger_v1.mjs",
+            "/gemini/batch12_v1/shared_stash_ledger_v1.mjs",
+        ):
             super().do_GET()
         else:
             self.send_error(404)
@@ -159,7 +171,62 @@ def check_boot_wait(browser, url):
         print("delayed save bridge and refused read preserve journey PASS")
 
 
+def check_gear_reopen(browser, url):
+    # Each page gets a new WeakMap and new module instances. Only persisted
+    # character and stash records can bridge the three pages.
+    def game(context):
+        page = open_tab(context, url)
+        page.add_script_tag(url=url + "act1_save_boot.js")
+        page.evaluate("""async () => {
+          const m = await import('/act1_economy_storage.js');
+          const save = m.createAct1SaveSystem();
+          window.axe = {kind:'gear', id:'u_battleaxe', slot:'weapon', name:'도끼', stats:{atk:12}};
+          window.state = {classId:'warrior', gold:100, level:3, hp:5, mp:1, maxHp:5, maxMp:1,
+            mats:{}, potions:{}, quest:[], subQuest:[], unlocked:{}, backpack:[], equipped:{weapon:null}};
+          window.A1 = {S:state, mode:'indoor', toast(){}, updateHud(){}};
+          const sb = Act1SaveBoot.create({
+            A1, S:state, wired:()=>({save}), EQUIP_SLOT_IDS:['weapon'], GEAR_ITEMS:{},
+            CATALOG_BY_ID:{u_battleaxe:axe}, cloneCatalog:()=>structuredClone(axe),
+            CFG:{MAX_LEVEL:10}, WPS:{discovered:{}, portals:{}}, INDOOR_STATE:{},
+            WORLD:{INDOOR:{}}, CHIEF_STATE:{}, CHIEF_MEET:{}, player:{x:0,z:0,yaw:0},
+            dogKit:()=>null, recalcStats(){}, refreshHeirloomItem(){}, makeEmptyEquipped:()=>({weapon:null}),
+            attachWeapon(){}, syncHeroEquipment(){}, icoSvg:()=>'', toast(){},
+          });
+          if (save.resume().canResume && !sb.initSave()) throw Error('gear restore failed');
+          await import('/act1_job_change.js');
+          window.stash = (await import('/act1_shared_stash.js')).default;
+        }""")
+        return page
+
+    with browser.new_context() as context:
+        first = game(context)
+        result = first.evaluate("""() => {
+          state.equipped.weapon = {...axe, uid:'axe-1', stats:{atk:27}};
+          state.backpack = [{...axe, stats:{atk:42}, opt:[{n:'힘',d:'+8'}]}];
+          const key = stash.listCarried('gear')[0].key;
+          if (!A1.saveNow().ok) throw Error('initial save');
+          const moved = stash.depositBatch([key, key]);
+          const row = stash.state().host.items[0];
+          return {key, moved:moved.moved, duplicates:moved.duplicates, slot:row.uid, uid:row.snapshot.uid};
+        }""")
+        assert (result["moved"], result["duplicates"]) == (1, 1)
+        assert result["key"] == "g:" + result["uid"]
+        first.close()
+        second = game(context)
+        assert second.evaluate("state.backpack.length === 0 && state.equipped.weapon.uid === 'axe-1'")
+        assert second.evaluate("slot => stash.withdrawGear(slot).ok", result["slot"])
+        assert not second.evaluate("slot => stash.withdrawGear(slot).ok", result["slot"])
+        second.close()
+        third = game(context)
+        assert third.evaluate("stash.state().host.items.length") == 0
+        assert third.evaluate("stash.listCarried('gear').map(v => v.key)") == [result["key"]]
+        assert third.evaluate("""[state.equipped.weapon.stats.atk, state.backpack[0].stats.atk,
+            state.backpack[0].opt[0].d, state.backpack[0].uid]""") == [27, 42, "+8", result["uid"]]
+        print("gear UID and attributes across three documents and stash transfer PASS")
+
+
 def check(browser, url):
+    check_gear_reopen(browser, url)
     check_quota(browser, url)
     check_boot_wait(browser, url)
     check_interrupted_trade(browser, url)
@@ -220,7 +287,7 @@ def check(browser, url):
 
 
 if __name__ == "__main__":
-    root = Path(__file__).resolve().parents[1] / "src" / "act1"
+    root = Path(__file__).resolve().parents[1] / "src"
     with ThreadingHTTPServer(("127.0.0.1", 0), partial(Handler, directory=str(root))) as server:
         Thread(target=server.serve_forever, daemon=True).start()
         try:

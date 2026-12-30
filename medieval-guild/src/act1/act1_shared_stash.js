@@ -230,20 +230,40 @@ function restoreJob(job, snap) {
   Object.keys(snap).forEach(function (k) { job[k] = snap[k]; });
 }
 
-/* 장비 객체 UID — 가방의 같은 도감 id 라도 다른 객체면 다른 UID(외부 uid/itemUid 우선, 없으면 객체별 일련번호) */
-const GEAR_UID_WEAK = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
-let GEAR_UID_SEQ = 0;
+// The live game and the stash use the same ID, even for frozen catalog
+// items. Standalone stash consumers can run without the classic boot script.
+const standaloneIds = new WeakMap();
 function ensureGearUid(it) {
   if (!it || typeof it !== 'object') return null;
+  if (win.Act1SaveBoot?.gearUid) return win.Act1SaveBoot.gearUid(it);
   if (typeof it.uid === 'string' && it.uid) return it.uid;
   if (typeof it.itemUid === 'string' && it.itemUid) return it.itemUid;
-  if (GEAR_UID_WEAK) {
-    let v = GEAR_UID_WEAK.get(it);
-    if (!v) { v = 'cg' + (++GEAR_UID_SEQ).toString(36); GEAR_UID_WEAK.set(it, v); }
-    return v;
+  if (!standaloneIds.has(it)) standaloneIds.set(it, 'cg_' + globalThis.crypto.getRandomValues(new Uint32Array(4)).join('-'));
+  return standaloneIds.get(it);
+}
+
+// Stash slot IDs (st_g...) address rows. They must not replace the identity
+// of the gear inside a row or disambiguate a duplicated inventory.
+function gearConflict(S) {
+  const ids = new Set();
+  const rows = new Set();
+  function unique(item) {
+    const id = ensureGearUid(item);
+    if (!id || !id.trim() || ids.has(id) || (item.itemUid && item.itemUid !== id)) return false;
+    ids.add(id);
+    return true;
   }
-  if (typeof it.__stashUid === 'string' && it.__stashUid) return it.__stashUid;
-  try { Object.defineProperty(it, '__stashUid', { value: 'cg' + (++GEAR_UID_SEQ).toString(36), enumerable: false, configurable: true }); return it.__stashUid; } catch (e) { return null; }
+  for (const item of S.backpack) if (!unique(item)) return true;
+  for (const item of Object.values(S.equipped || {})) if (item && !unique(item)) return true;
+  for (const row of SNAP.host.items) {
+    if (rows.has(row.uid)) return true;
+    rows.add(row.uid);
+    if (row.kind === 'gear' && row.snapshot && !unique(row.snapshot)) return true;
+  }
+  return false;
+}
+function duplicateGear() {
+  return { ok: false, error: 'GEAR_UID_CONFLICT', message: '장비 고유번호가 중복되거나 올바르지 않아 이동을 중단했습니다.' };
 }
 function findGearIndexByUid(bp, uid) {
   if (!Array.isArray(bp) || !uid) return -1;
@@ -388,16 +408,17 @@ export function depositGear(indexOrUid) {
   if (!S || !Array.isArray(S.backpack)) return { ok: false, error: 'NO_GAME', message: '가방을 읽지 못했다' };
   /* 숫자 인자는 단일 선택 UI·기존 QA 호환용 인덱스. 일괄 이동은 반드시 UID 문자열로 찾는다 */
   let idx = -1;
-  if (typeof indexOrUid === 'number') idx = indexOrUid | 0;
+  if (Number.isInteger(indexOrUid)) idx = indexOrUid;
   else if (typeof indexOrUid === 'string' && indexOrUid) idx = findGearIndexByUid(S.backpack, indexOrUid);
   const it = idx >= 0 ? S.backpack[idx] : null;
   if (!it) return { ok: false, error: 'ITEM_NOT_FOUND', message: '가방에 없는 장비다' };
   if (totalSlots() >= MAX_SLOTS) return { ok: false, error: 'STASH_FULL', message: '공유 창고 48칸이 가득 찼다' };
+  if (gearConflict(S)) return duplicateGear();
   const before = { snap: clone(SNAP), canon: CANON, bp: S.backpack.slice() };
   const uid = nextHostUid('gear');
   SNAP.host.items.push({
     uid: uid, kind: 'gear', key: String(it.id || ''), name: String(it.name || '장비'),
-    qty: 1, depositedBy: charIdNow(), snapshot: clone(it),
+    qty: 1, depositedBy: charIdNow(), snapshot: { ...clone(it), uid: ensureGearUid(it) },
   });
   S.backpack.splice(idx, 1);
   SNAP.stats.deposits = (SNAP.stats.deposits | 0) + 1;
@@ -417,9 +438,10 @@ export function withdrawGear(uid) {
   const idx = SNAP.host.items.findIndex(function (h) { return h.uid === uid && h.kind === 'gear'; });
   if (idx < 0) return { ok: false, error: 'ITEM_NOT_FOUND', message: '공유 창고에 없는 장비다' };
   const h = SNAP.host.items[idx];
-  if (!h.snapshot || typeof h.snapshot !== 'object') return { ok: false, error: 'SNAPSHOT_MISSING', message: '장비 기록이 손상되었다' };
+  if (!h.snapshot || typeof h.snapshot !== 'object' || h.snapshot.id !== h.key) return { ok: false, error: 'SNAPSHOT_MISSING', message: '장비 기록이 손상되었다' };
+  if (gearConflict(S)) return duplicateGear();
   const before = { snap: clone(SNAP), canon: CANON, bp: S.backpack.slice() };
-  S.backpack.push(clone(h.snapshot));
+  S.backpack.push({ ...clone(h.snapshot), uid: ensureGearUid(h.snapshot) });
   SNAP.host.items.splice(idx, 1);
   SNAP.stats.withdrawals = (SNAP.stats.withdrawals | 0) + 1;
   SNAP.stats.last = { op: 'withdraw_gear', uid: uid, itemId: h.key, at: Date.now() };
@@ -608,7 +630,7 @@ function dedupeRequests(list) {
   }
   return { list: out, duplicates: dup };
 }
-const BATCH_CRITICAL = { STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, RECOVERY_REQUIRED: 1, NO_GAME: 1 };
+const BATCH_CRITICAL = { GEAR_UID_CONFLICT: 1, STASH_FULL: 1, SAVE_FAILED: 1, STASH_SAVE_FAILED: 1, RECOVERY_REQUIRED: 1, NO_GAME: 1 };
 export function depositBatch(keys) {
   loadStash();
   if (BATCH_BUSY) return { ok: false, error: 'BUSY', message: '이미 옮기는 중이다', moved: 0, failed: 0 };

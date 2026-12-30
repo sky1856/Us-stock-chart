@@ -18,6 +18,22 @@
 
   var MODULE_ID = 'act1_save_boot', MODULE_VERSION = '1.0.0';
 
+  // Keep catalog templates and frozen drops immutable. Both the stash and
+  // character serializer must use the same identity before the first save.
+  var gearIds = new WeakMap();
+  function gearUid(item) {
+    if (!item || typeof item !== 'object') return null;
+    if (typeof item.uid === 'string' && item.uid) return item.uid;
+    if (typeof item.itemUid === 'string' && item.itemUid) return item.itemUid;
+    var id = gearIds.get(item);
+    if (!id) {
+      var words = globalThis.crypto.getRandomValues(new Uint32Array(4));
+      id = 'cg_' + Array.from(words, function (x) { return x.toString(16).padStart(8, '0'); }).join('');
+      gearIds.set(item, id);
+    }
+    return id;
+  }
+
   /* D — act1_combat.js 가 create(D) 로 주입하는 의존성 묶음.
    *   · 값/함수: 해당 시점에 이미 준비된 객체·함수 선언(호이스팅) 참조
    *   · getter: act1_combat.js 실행 후반에 초기화되는 기준표(EXT·WPS 등) — 항상 최신 값 조회
@@ -53,14 +69,54 @@
     function itemByIdForSave(id) {
       if (!id) return null;
       if (id === 'heirloom') return heirloomItem();
-      if (GEAR_ITEMS[id]) return GEAR_ITEMS[id];
+      // Legacy ID-only saves may contain more than one copy of starter gear.
+      if (Object.prototype.hasOwnProperty.call(GEAR_ITEMS, id)) return JSON.parse(JSON.stringify(GEAR_ITEMS[id]));
       if (typeof D.CATALOG_BY_ID !== 'undefined' && D.CATALOG_BY_ID[id] && typeof cloneCatalog === 'function') return cloneCatalog(id);
       return null;
     }
+    function copyGear(item) {
+      if (!item) return null;
+      var record = JSON.parse(JSON.stringify(item));
+      record.uid = gearUid(item);
+      return record;
+    }
+
+    // Keep the ID-only fields for older clients. Reject inconsistent instance
+    // records before changing any live stats, quest progress or inventory.
+    function validateGear(records, equipped, backpack) {
+      if (!records || records.v !== 1 || !records.equipped || !equipped ||
+          !Array.isArray(records.backpack) || !Array.isArray(backpack) ||
+          records.backpack.length !== backpack.length ||
+          Object.keys(records.equipped).some(function (slot) { return EQUIP_SLOT_IDS.indexOf(slot) < 0; })) return false;
+      var seen = new Set();
+      function valid(item, id, slot) {
+        if (slot && item === null && id === null) return true;
+        if (!item || typeof id !== 'string' || !id || item.id !== id ||
+            typeof item.uid !== 'string' || !item.uid.trim() || seen.has(item.uid) ||
+            (item.itemUid && item.itemUid !== item.uid) ||
+            EQUIP_SLOT_IDS.indexOf(item.slot) < 0 || (slot && item.slot !== slot)) return false;
+        var template = GEAR_ITEMS && GEAR_ITEMS[id] || D.CATALOG_BY_ID && D.CATALOG_BY_ID[id];
+        if (template && template.slot !== item.slot) return false;
+        if (item.stats != null && (typeof item.stats !== 'object' || Array.isArray(item.stats) ||
+            Object.values(item.stats).some(function (n) { return !Number.isFinite(n); }))) return false;
+        seen.add(item.uid);
+        return true;
+      }
+      return EQUIP_SLOT_IDS.every(function (slot) {
+        return valid(records.equipped[slot], equipped[slot], slot);
+      }) && records.backpack.every(function (item, i) { return valid(item, backpack[i], null); });
+    }
+
     function saveSnapshot() {
       var W = wired();
-      var eq = {};
-      for (var i = 0; i < EQUIP_SLOT_IDS.length; i++) { var k = EQUIP_SLOT_IDS[i], it = S.equipped[k]; eq[k] = it ? (it.id || null) : null; }
+      var eq = {}, gear = { v: 1, equipped: {}, backpack: S.backpack.map(copyGear) };
+      EQUIP_SLOT_IDS.forEach(function (slot) {
+        var item = copyGear(S.equipped[slot]);
+        gear.equipped[slot] = item;
+        eq[slot] = item ? item.id : null;
+      });
+      var pack = gear.backpack.map(function (item) { return item && item.id; });
+      if (!validateGear(gear, eq, pack)) throw Error('invalid_gear_instances');
       return {
         v: 1, savedAt: Date.now(), classId: S.classId, gender: S.gender, heroName: S.heroName,
         level: S.level, exp: S.exp, gold: S.gold, hp: Math.ceil(S.hp), mp: Math.floor(S.mp),
@@ -78,7 +134,7 @@
         q4Accepted: !!S.q4Accepted, q6Accepted: !!S.q6Accepted, pillarNotice: !!S.pillarNotice, act1Done: !!S.act1Done,
         storyClue: S.storyClue || null, skillBooks: (S.skillBooks || []).slice(), bossReward: S.bossReward || null,
         waypoints: { village: !!D.WPS.discovered.village, watchtower: !!D.WPS.discovered.watchtower, ardenOuter: !!D.WPS.ardenOuter },
-        equipped: eq, backpack: S.backpack.map(function (it) { return it && it.id || null; }),
+        equipped: eq, backpack: pack, gearInstances: gear,
         stats: (W && W.stats && W.stats.serialize) ? W.stats.serialize() : null,
         respawn: (W && W.respawn && W.respawn.serialize) ? W.respawn.serialize() : null,
         /* #67 이어하기 — 마지막 저장 위치(존·좌표·방향) + 오두막/촌장집 진행 상태 */
@@ -124,6 +180,11 @@
     function applySavePayload(p) {
       if (!p || p.v !== 1) return false;
       if (p.classId && p.classId !== S.classId) return false;
+      var gear = null;
+      if (p.gearInstances !== undefined) {
+        if (!validateGear(p.gearInstances, p.equipped, p.backpack)) return false;
+        gear = JSON.parse(JSON.stringify(p.gearInstances));
+      }
       var W = wired();
       if (p.level && p.level >= 1 && p.level <= CFG.MAX_LEVEL) S.level = p.level;
       if (Number.isFinite(p.exp)) S.exp = p.exp;
@@ -169,11 +230,14 @@
         if (D.WPS.portals.village) { try { D.WPS.portals.village.setAwake(!!D.WPS.discovered.village, true); } catch (e) {} }
         if (D.WPS.portals.watchtower) { try { D.WPS.portals.watchtower.setAwake(!!D.WPS.discovered.watchtower, true); } catch (e2) {} }
       }
-      if (p.equipped) {
+      if (gear) {
+        S.equipped = gear.equipped;
+        S.backpack = gear.backpack;
+      } else if (p.equipped) {
         S.equipped = makeEmptyEquipped();
         EQUIP_SLOT_IDS.forEach(function (k) { var it = itemByIdForSave(p.equipped[k]); if (it && it.slot === k) S.equipped[k] = it; });
       }
-      if (Array.isArray(p.backpack)) {
+      if (!gear && Array.isArray(p.backpack)) {
         S.backpack = [];
         p.backpack.forEach(function (id) { var it = itemByIdForSave(id); if (it) S.backpack.push(it); });
       }
@@ -197,7 +261,7 @@
       recalcStats();
       S.hp = Math.min(S.maxHp, Math.max(1, Number.isFinite(p.hp) ? p.hp : S.maxHp));
       S.mp = Math.min(S.maxMp, Math.max(0, Number.isFinite(p.mp) ? p.mp : S.maxMp));
-      refreshHeirloomItem();
+      if (!gear) refreshHeirloomItem();
       /* #18·#58·#60 동행 강아지 · 요리 · 비밀상자 복원 (없는 구버전 저장본이면 기존 상태 유지) */
       if (p.dogKitchen) { var dkr = dogKit(); if (dkr && dkr.restore) { try { dkr.restore(p.dogKitchen); } catch (e6) {} } }
       return true;
@@ -473,6 +537,10 @@
         try { resume = wired().save.resume(); } catch (eN) {}
         if (!resume || resume.reason === 'read_failed') return retrySaveBoot('save_unconfirmed');
         var savedHint = resume.canResume ? resume.payload : null;
+        if (savedHint && savedHint.gearInstances !== undefined &&
+            !validateGear(savedHint.gearInstances, savedHint.equipped, savedHint.backpack)) {
+          return retrySaveBoot('invalid_gear_instances');
+        }
         if (BOOT_MODE === 'new') {
           if (savedHint) BOOT_SAVE_META.keptSave = 'existing-save';
           else if (!resume.shouldReset || !clearSaveForNewStart()) return retrySaveBoot('reset_failed');
@@ -745,5 +813,5 @@
     };
   }
 
-  window.Act1SaveBoot = { MODULE_ID: MODULE_ID, MODULE_VERSION: MODULE_VERSION, create: create };
+  window.Act1SaveBoot = { MODULE_ID: MODULE_ID, MODULE_VERSION: MODULE_VERSION, gearUid: gearUid, create: create };
 })();
