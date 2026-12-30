@@ -405,7 +405,8 @@ def gate_part(pg, mobile, tag):
             sv = pg.evaluate("() => { try { const raw = localStorage.getItem('darksalt_act1.auto.save_envelope_v1'); if (!raw) return null; const j = JSON.parse(raw); const p = j.payload || j.data || j; const wp = (p.waypoints || (p.player && p.player.waypoints) || null); return wp; } catch (e) { return 'ERR ' + e.message; } }")
         except Exception as e_v:
             sv = {'err': str(e_v)[:120]}
-        add('[%s] save envelope keeps waypoints.ardenOuter' % tag, isinstance(sv, dict) and sv.get('ardenOuter') is True, sv)
+        add('[%s] DOT P0 — 8/10 관광(preview)은 거점 해금 0 (save envelope waypoints.ardenOuter=false)' % tag,
+            isinstance(sv, dict) and sv.get('ardenOuter') is not True and 'preview=1' in (info.get('url') or ''), {'wp': sv, 'url': info.get('url')})
 
 
 def phase_static():

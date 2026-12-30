@@ -249,7 +249,7 @@ def run_qa(pw, base, out):
     check('좌상단 HUD(순례자 · Lv.26) · 우상단 3버튼(BGM·시점·나가기) · 전투 버튼 0 · 오버플로 0',
           ui['hudRight'] == 3 and ui['exitVisible'] and ui['exitText'] == '아덴성으로 나가기' and ui['combatButtons'] == 0 and ui['scrollW'] <= ui['innerW'] and ui['scrollH'] <= ui['innerH'],
           f"hudRight {ui['hudRight']} exit '{ui['exitText']}' combat {ui['combatButtons']} scroll {ui['scrollW']}x{ui['scrollH']} / {ui['innerW']}x{ui['innerH']} bgm '{ui['bgmLabel']}' cam '{ui['camLabel']}'")
-    check('나가기 버튼 → act2_arden.html 링크', (ui['exitHref'] or '').endswith('act2_arden.html'), f"href {ui['exitHref']}")
+    check('나가기 버튼 → act2_arden.html 링크(귀환 앵커 ?return= 보존)', (ui['exitHref'] or '').split('?')[0].endswith('act2_arden.html') and 'return=' in (ui['exitHref'] or ''), f"href {ui['exitHref']}")
     check('hero 리그 · 클립 로드 (붉은 망토 기사)', info['player']['heroOk'] and info['player']['heroClip'] == 'Idle_Loop' and info['player']['head'],
           f"clip {info['player']['heroClip']} head {info['player']['head']}")
 

@@ -195,8 +195,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=6';
+import { createArdenThroneRoom, estimateTextureVramMB, THRONE_LAYOUT } from './src/act2/arden_throne_room_v1.js?v=7';
 import { createArdenAudio } from './src/act2/arden_audio.js';
+import { readAct1Identity, readHandoff, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
 
 const params = new URLSearchParams(location.search);
 const manual = params.get('manual') === '1';
@@ -209,8 +210,16 @@ const $ = (id) => document.getElementById(id);
 const stage = $('stage'), bootEl = $('boot'), bootBar = $('bootBar'), bootNote = $('bootNote');
 const poiPrompt = $('poiPrompt'), poiName = $('poiName'), dialog = $('dialog'), dlgName = $('dlgName'), dlgText = $('dlgText'), dlgMore = $('dlgMore');
 const zoneBanner = $('zoneBanner'), hintMove = $('hintMove'), btnCam = $('btnCam'), camStateEl = $('camState');
-const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState'), btnExit = $('btnExit');
+const btnBgm = $('btnBgm'), bgmStateEl = $('bgmState'), btnExit = $('btnExit'), lvBadgeEl = $('lvBadge'), heroNameEl = $('heroName');
 const joyZone = $('joyZone'), joyBase = $('joyBase'), joyKnob = $('joyKnob');
+/* DOT 04:30 P0 — Lv.26·순례자 고정값 대신 실제 인계 상태(1막 저장본/인계 캐릭터) · raw URL 대신 귀환 앵커 보존 */
+const handoffNow = readHandoff();
+const identity = (handoffNow && handoffNow.identity) ? handoffNow.identity : readAct1Identity();
+if (lvBadgeEl) lvBadgeEl.textContent = 'Lv.' + identity.level;
+if (heroNameEl) { const sm = heroNameEl.querySelector('small'); heroNameEl.textContent = (identity.heroName || '순례자') + ' '; if (sm) heroNameEl.appendChild(sm); }
+const returnHref = buildReturnHref('keepDoor');
+btnExit.setAttribute('href', returnHref);
+probe.handoff = handoffNow; probe.returnHref = returnHref; probe.identity = { heroName: identity.heroName, level: identity.level }; probe.assetStatus = null; probe.degraded = false; window.ArdenHandoffRead = readHandoff; window.ArdenHandoffGrant = null;
 
 /* ── 렌더러 · 장면 · 카메라 ── */
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -1238,7 +1247,8 @@ window.__THRONE_INFO__ = () => {
   const st = world.getStats();
   const vram = estimateTextureVramMB(scene);
   const ui = {
-    exitHref: btnExit.getAttribute('href'), exitVisible: btnExit.offsetWidth > 0, exitText: btnExit.textContent.trim(),
+    exitHref: btnExit.getAttribute('href'), exitHrefPath: (btnExit.getAttribute('href') || '').split('?')[0], exitVisible: btnExit.offsetWidth > 0, exitText: btnExit.textContent.trim(),
+    lv: lvBadgeEl ? lvBadgeEl.textContent : null, heroName: heroNameEl ? heroNameEl.firstChild.textContent.trim() : null, assetDegraded: !!probe.degraded, assetStatus: probe.assetStatus,
     bgmLabel: btnBgm.textContent.trim(), camLabel: btnCam.textContent.trim(), hudRight: document.querySelectorAll('#hudRight .medalBtn').length,
     joyOn: joyZone.classList.contains('on'), dialogOpen: dialog.classList.contains('show'), poiPromptShown: poiPrompt.classList.contains('show'),
     scrollW: document.documentElement.scrollWidth, scrollH: document.documentElement.scrollHeight, innerW: innerWidth, innerH: innerHeight,
@@ -1297,6 +1307,8 @@ window.__THRONE_HERO__ = () => {
 };
 
 /* ── v3 실측 키 비교 (공주/영웅/근위/왕좌) — 발끝 기준 · 공주는 왕관 제외 높이 ── */
+window.__THRONE_RETRY_ASSETS__ = async () => { const r = await world.retryAssets(); probe.assetStatus = r; probe.degraded = !!(r && r.degraded); return r; };
+window.__THRONE_DISPOSE__ = () => { try { world.dispose(); return true; } catch (e) { return false; } };
 window.__THRONE_HEIGHTS__ = () => {
   const T = THREE; const out = {};
   const bbOf = (o) => { const b = new T.Box3().setFromObject(o); return { minY: +b.min.y.toFixed(3), maxY: +b.max.y.toFixed(3), height: +(b.max.y - b.min.y).toFixed(3), width: +(b.max.x - b.min.x).toFixed(3), depth: +(b.max.z - b.min.z).toFixed(3), centerX: +((b.min.x + b.max.x) / 2).toFixed(3) }; };
@@ -1419,7 +1431,9 @@ window.addEventListener('resize', () => {
 (async () => {
   try {
     bootNote.textContent = '알현실 건축(절차 PBR) + 보유 .glb 배치 중…';
-    await world.ready;
+    const assetStatus = await world.ready;
+    probe.assetStatus = assetStatus || null; probe.degraded = !!(assetStatus && assetStatus.degraded);
+    if (probe.degraded) { bootNote.textContent = '일부 .glb 자산을 불러오지 못해 대체 모델로 표시 중이다'; }
     bootBar.style.width = '82%';
     bootNote.textContent = '순례 기사 · 공주님 조립 중…';
     await loadHero();

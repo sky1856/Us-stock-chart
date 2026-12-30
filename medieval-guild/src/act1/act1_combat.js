@@ -2288,7 +2288,7 @@
    *  기능·수치·UI·문구·타이밍 변경 0. 후초기화·공유 변수(DOOR_AUTO·autosave)는 getter, lastInteractKey 는 getter+setter 로 주입. */
   var CHM = window.Act1ChiefMeet.create({
     A1: A1, CHIEF_STATE: CHIEF_STATE, S: S, WORLD: WORLD, _lerp3: _lerp3, clamp: clamp, el: el, nowMs: nowMs, openLetterPopup: openLetterPopup, player: player,
-    questProgress: questProgress, setInteract: setInteract, sfx: sfx,
+    questProgress: questProgress, setInteract: setInteract, sfx: sfx, toast: toast, icoSvg: icoSvg,
     get DOOR_AUTO() { return DOOR_AUTO; }, get autosave() { return autosave; },
     get lastInteractKey() { return lastInteractKey; }, set lastInteractKey(v) { lastInteractKey = v; }
   });
@@ -9081,16 +9081,54 @@
    *     정찰대장 토벌(quest[8].done) 후에는 성문 개방 대사 + [아덴 외성으로 들어가기 →] — 둘 다 같은 2막 페이지로 간다.
    *   · 대화를 마치면 아덴 외성 이동 포탈 거점이 열려(waypointDiscovered) 마을·망루 「이동 포탈」 창에서도 [이동] 가능.
    * ══════════════════════════════════════════════════════════════════════════ */
-  var ARDEN_GATE = { open: false, mod: null, loading: false, error: null, navigations: 0, lastNav: null, opens: 0, closes: 0 };
+  var ARDEN_GATE = { open: false, mod: null, loading: false, error: null, navigations: 0, lastNav: null, opens: 0, closes: 0,
+    navLock: false, navTimer: 0, previews: 0, journeys: 0, blocked: 0, lastBlocked: null, cancels: 0 };
   function ardenGateSpec() { return (EXT.roadMod && EXT.roadMod.ARDEN_GATE_LINK) || null; }
+  /* 대화 개방 문구(9/10 정찰대장 토벌 후) — 기존 계약 유지 */
   function ardenGateQuestOpen() { return !!(S.quest && S.quest[8] && S.quest[8].done); }
+  /* 실제 여정·거점 해금은 10/10(최종 보고 완료)일 때만 — 8/10·9/10 은 외성 구경(preview) */
+  function ardenGateJourneyOpen() { return !!(S.quest && S.quest[9] && S.quest[9].done) || !!S.act1Done; }
   function ardenGateUrl() { var sp = ardenGateSpec(); return (sp && sp.url) || './act2_arden.html'; }
+  function ardenGateHref(base, mode) {
+    var sep = base.indexOf('?') >= 0 ? '&' : '?';
+    return base + sep + (mode === 'journey' ? 'journey=1' : 'preview=1');
+  }
+  /* DOT 04:30 P0 — 8/10 관광(preview)은 저장·해금 0 / 10/10 + saveNow 성공일 때만 실제 여정 + WPS.ardenOuter 해금.
+   *  · saveNow 실패·throw·부재 → ardenOuter 롤백 + 실제 2막 URL 이동 0 + 안내 토스트
+   *  · 중복 E/클릭 경쟁 → navLock 으로 1회만 접수 */
   function ardenGateNavigate(via) {
-    ARDEN_GATE.navigations++; ARDEN_GATE.lastNav = { via: via || 'gate', url: ardenGateUrl(), at: nowMs() };
-    WPS.ardenOuter = true;                 /* 아덴 외성 거점 열림 → 이동 포탈 창 [이동] */
-    try { if (A1.saveNow) A1.saveNow(); } catch (e) {}
+    if (ARDEN_GATE.navLock) { ARDEN_GATE.cancels++; return false; }
+    var v = via || 'gate';
+    var base = ardenGateUrl();
+    if (v === 'waypoint' && !WPS.ardenOuter) { ARDEN_GATE.blocked++; ARDEN_GATE.lastBlocked = { via: v, reason: 'waypoint_locked', at: nowMs() }; return false; }
+    var journey = ardenGateJourneyOpen();
+    var mode = journey ? 'journey' : 'preview';
+    if (journey) {
+      var prev = !!WPS.ardenOuter;
+      WPS.ardenOuter = true;               /* 저장 스냅샷에 거점 해금 포함 → 저장 성공해야 확정 */
+      var sr = null;
+      try { sr = A1.saveNow ? A1.saveNow() : null; } catch (eSave) { sr = null; }
+      if (!(sr && sr.ok === true)) {
+        if (!prev) WPS.ardenOuter = false;  /* 저장 실패 → 거점 해금 롤백 */
+        ARDEN_GATE.blocked++; ARDEN_GATE.lastBlocked = { via: v, mode: mode, reason: (sr && sr.reason) || 'save_failed', save: sr || null, at: nowMs() };
+        ARDEN_GATE.lastNav = { via: v, url: base, mode: mode, blocked: 'save_failed', at: nowMs() };
+        try { toast(icoSvg('lantern') + ' 저장에 실패해 아덴 외성으로 출발하지 못했다 — 잠시 후 다시 시도해라'); } catch (eT) {}
+        try { A1.updateHud(); } catch (eH) {}
+        return false;
+      }
+      ARDEN_GATE.journeys++;
+    } else {
+      ARDEN_GATE.previews++;              /* 관광 — 저장·거점 해금 0, 별도 preview URL */
+    }
+    var href = ardenGateHref(base, mode);
+    ARDEN_GATE.navLock = true;
+    ARDEN_GATE.navigations++;
+    ARDEN_GATE.lastNav = { via: v, url: base, href: href, mode: mode, preview: mode === 'preview', journey: mode === 'journey', at: nowMs() };
+    if (ARDEN_GATE.open) { try { ardenGateClose(); } catch (eC) {} }
     try { setTravelFade(true, 240); } catch (e2) {}
-    setTimeout(function () { try { location.href = ardenGateUrl(); } catch (e3) {} }, 260);
+    clearTimeout(ARDEN_GATE.navTimer);
+    ARDEN_GATE.navTimer = setTimeout(function () { try { location.href = href; } catch (e3) {} }, 260);
+    setTimeout(function () { ARDEN_GATE.navLock = false; }, 1800);   /* 이동이 막힌 환경(QA 등)에서 잠금이 영구화하지 않게 */
     return true;
   }
   function ardenGateClosedByUi() {
@@ -9130,7 +9168,8 @@
     return {
       open: !!ARDEN_GATE.open, opens: ARDEN_GATE.opens, closes: ARDEN_GATE.closes,
       navigations: ARDEN_GATE.navigations, lastNav: ARDEN_GATE.lastNav, error: ARDEN_GATE.error,
-      questOpen: ardenGateQuestOpen(), waypointUnlocked: !!WPS.ardenOuter, url: ardenGateUrl(),
+      questOpen: ardenGateQuestOpen(), journeyOpen: ardenGateJourneyOpen(), waypointUnlocked: !!WPS.ardenOuter, url: ardenGateUrl(),
+      navLock: !!ARDEN_GATE.navLock, previews: ARDEN_GATE.previews, journeys: ARDEN_GATE.journeys, blocked: ARDEN_GATE.blocked, lastBlocked: ARDEN_GATE.lastBlocked, cancels: ARDEN_GATE.cancels,
       guard: sp && sp.guard ? { x: sp.guard.x, z: sp.guard.z, radius: sp.guard.radius, name: sp.guard.name } : null,
       ui: ARDEN_GATE.mod && ARDEN_GATE.mod.state ? ARDEN_GATE.mod.state() : null
     };

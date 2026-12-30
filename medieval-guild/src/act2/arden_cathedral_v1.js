@@ -1581,7 +1581,12 @@ export function createArdenCathedral(opts = {}) {
   group.add(lanternLight);
   dyn.lights = brazierLights;
 
-  /* ── 3.19 보유 .glb 로드·배치 (석제 제단 · 황금 등불 · 대사제 · 화로 2) ── */
+  /* ── 3.19 보유 .glb 로드·배치 (석제 제단 · 황금 등불 · 대사제 · 화로 2) ──
+   * DOT 04:30 P0 — 필수/선택 자산 dependency · 대체(fallback) · degraded/retry · async 취소/세대 가드:
+   *  · 필수: altar · lantern · brazier(절차 대체 모델 제공) / 선택: priest(실패 시 생략)
+   *  · GLB 실패 시 필수 자산은 절차 대체 모델로 자리를 채우고 degraded=true · ok=false(정상 통과 가장 금지)
+   *  · retryAssets(): 실패한 키만 다시 불러와 대체 모델을 GLB 로 교체(성공 시 degraded 해소)
+   *  · dispose() 뒤에 도착한 늦은 GLB 는 씬에 재부착하지 않고 즉시 정리(async 세대 가드) */
   const GLB = {
     altar: './assets/models/batch16/b16-prop-stone-altar-sf3d.glb',
     lantern: './assets/models/relics/relic-lantern-stage3-sf3d.glb',
@@ -1589,7 +1594,16 @@ export function createArdenCathedral(opts = {}) {
     brazier: './assets/models/batch24/b24-arden-brazier-tall-sf3d.glb'
   };
   const GLB_CAP = { default: 512 };
-  const glbStats = { loaded: {}, failed: {}, texDownscaled: 0, capMB: 0 };
+  const ASSET_DEPS = {
+    altar: { required: true, label: '석제 제단' }, lantern: { required: true, label: '황금 성물 등불' },
+    priest: { required: false, label: '대사제' }, brazier: { required: true, label: '보조 화로' }
+  };
+  const glbStats = { loaded: {}, failed: {}, fallback: {}, missing: {}, texDownscaled: 0, capMB: 0 };
+  let sceneDisposed = false, loadGen = 0, retryCount = 0;
+  const fallbackGroups = {};   /* key → 절차 대체 그룹 배열(재시도 성공 시 제거) */
+  const fallbackTris = {};     /* key → stats.tris 에 더해진 대체 삼각형 */
+  const assetStatus = { ok: false, degraded: false, state: 'pending', loaded: [], failed: {}, fallback: [], missing: [], requiredMissing: [], requiredFallback: [], perAsset: {}, gens: 0, retries: 0, disposed: false, at: 0 };
+  let candlesBuilt = false, brazierFxBuilt = false, lanternPlaced = false;
 
   function capTexture(tex, maxSize) {
     try {
@@ -1670,87 +1684,173 @@ export function createArdenCathedral(opts = {}) {
     stats.tris += merged.attributes.position.count / 3;
     stats.perKey.shadowProxy = Math.round(merged.attributes.position.count / 3);
   };
+  function disposeObjectTree(obj) { try { obj.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } catch (e) { /* noop */ } }
+  function removeGroundChecksFor(key) { for (let i = groundChecks.length - 1; i >= 0; i--) if (groundChecks[i] && groundChecks[i]._key === key) groundChecks.splice(i, 1); }
+  function removeFallbackFor(key) {
+    const arr = fallbackGroups[key]; if (!arr) return;
+    for (const g of arr) { try { propsGroup.remove(g); disposeObjectTree(g); } catch (e) { /* noop */ } }
+    delete fallbackGroups[key];
+    if (fallbackTris[key]) { stats.tris = Math.max(0, stats.tris - fallbackTris[key]); fallbackTris[key] = 0; }
+    removeGroundChecksFor(key);
+  }
+  function registerFallback(key, group, tris) {
+    (fallbackGroups[key] = fallbackGroups[key] || []).push(group);
+    fallbackTris[key] = (fallbackTris[key] || 0) + (tris || 0);
+    stats.tris += (tris || 0);
+  }
 
   const propsGroup = new THREE.Group(); propsGroup.name = 'CathedralPropsGLB'; group.add(propsGroup);
   let altarTopY = ALTAR_PLINTH_TOP + L.altar.height;
   let altarBB = null;
 
-  async function loadProps(onProgress = () => {}) {
-    const loader = new GLTFLoader();
-    const keys = Object.keys(GLB);
-    let done = 0; const res = {};
-    await Promise.all(keys.map(async (k) => {
-      try { const gltf = await loader.loadAsync(GLB[k]); glbStats.loaded[k] = true; res[k] = gltf.scene; }
-      catch (e) { glbStats.failed[k] = String(e && e.message || e).slice(0, 160); }
-      done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
-    }));
+  /* ── 절차 대체 모델 — 실패한 필수 자산의 자리를 실제 높이 그대로 채운다 ── */
+  function buildAltarFallback() {
+    const H = L.altar.height;                 /* 1.22m — GLB 정규화 높이와 동일 */
+    const fb = new Batch('CathedralAltarFallback');
+    fb.add('carved', boxG(2.56, H - 0.16, 1.42), L.altar.x, ALTAR_PLINTH_TOP + (H - 0.16) / 2, L.altar.z);
+    fb.add('carved', boxG(2.78, 0.16, 1.60), L.altar.x, ALTAR_PLINTH_TOP + H - 0.08, L.altar.z);
+    fb.add('gold', boxG(2.40, 0.05, 0.06), L.altar.x, ALTAR_PLINTH_TOP + H - 0.26, L.altar.z + 0.75);
+    const mesh = fb.finalize({ carved: mats.carved, gold: mats.gold }, { shadowKeys: { carved: { cast: true, receive: true }, gold: { cast: false, receive: true } } });
+    mesh.name = 'CathedralAltarFallback'; mesh.userData.fallback = 'altar';
+    propsGroup.add(mesh);
+    registerFallback('altar', mesh, mesh.userData.tris);
+    const bb = new THREE.Box3().setFromObject(mesh);
+    groundChecks.push({ id: 'altar', label: '석제 제단 (대체 모델 · b16-prop-stone-altar 실패)', surfaceY: ALTAR_PLINTH_TOP, obj: mesh, _key: 'altar', fallback: true });
+    return { obj: mesh, bb };
+  }
+  function buildLanternFallback() {
+    const H = L.lantern.height;               /* 0.84m */
+    const x = L.lantern.x, z = L.lantern.z - 0.02, baseY = altarTopY;
+    const fb = new Batch('CathedralLanternFallback');
+    const r = H * 0.225, orbY = baseY + H - r;
+    fb.add('gold', boxG(0.34, H * 0.10, 0.34), x, baseY + H * 0.05, z);
+    fb.add('gold', cylG(0.09, 0.14, H * 0.46, 12), x, baseY + H * 0.10 + H * 0.23, z);
+    fb.add('gold', sphG(r, 12), x, orbY, z);
+    fb.add('wax', sphG(r * 0.45, 10), x, orbY, z);
+    const mesh = fb.finalize({ gold: mats.gold, wax: mats.wax }, { shadowKeys: { gold: { cast: false, receive: true }, wax: { cast: false, receive: false } } });
+    mesh.name = 'CathedralLanternFallback'; mesh.userData.fallback = 'lantern';
+    propsGroup.add(mesh);
+    registerFallback('lantern', mesh, mesh.userData.tris);
+    groundChecks.push({ id: 'lantern', label: '황금 성물 등불 (대체 모델 · relic-lantern-stage3 실패)', surfaceY: +altarTopY.toFixed(4), obj: mesh, _key: 'lantern', fallback: true });
+    return { obj: mesh, height: H };
+  }
+  function buildBrazierFallback(b, idx) {
+    const BH = 2.05;
+    const fb = new Batch('CathedralBrazierFallback' + idx);
+    fb.add('iron', boxG(0.56, 0.08, 0.56), b.x, 0.04, b.z);
+    fb.add('iron', cylG(0.11, 0.20, BH - 0.46, 10), b.x, 0.08 + (BH - 0.46) / 2, b.z);
+    fb.add('iron', cylG(0.40, 0.24, 0.38, 12), b.x, BH - 0.19, b.z);
+    fb.add('coal', cylG(0.32, 0.32, 0.06, 12), b.x, BH - 0.03, b.z);
+    const mesh = fb.finalize({ iron: mats.iron, coal: mats.coal }, { shadowKeys: { iron: { cast: true, receive: true }, coal: { cast: false, receive: false } } });
+    mesh.name = 'CathedralBrazierFallback-' + (b.x < 0 ? 'L' : 'R'); mesh.userData.fallback = 'brazier';
+    propsGroup.add(mesh);
+    registerFallback('brazier', mesh, mesh.userData.tris);
+    groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '보조 화로 ' + (b.x < 0 ? '좌' : '우') + ' (대체 모델 · b24-arden-brazier-tall 실패)', surfaceY: 0, obj: mesh, _key: 'brazier', fallback: true });
+    return { obj: mesh, height: BH };
+  }
 
-    /* ① 석제 제단 (b16-prop-stone-altar) — 단상 소단 위 중앙, 정면 +Z */
-    if (res.altar) {
-      capSceneTextures(res.altar, GLB_CAP.default);
-      const p = normalizeProp(res.altar, { height: L.altar.height, tone: 'pale', xz: L.altar.xz });
+  /* ── 자산별 배치 — GLB 성공/대체 모델 어느 쪽이든 같은 자리에 정확히 같은 높이로 ── */
+  function placeAltarAsset(src) {
+    removeFallbackFor('altar');
+    if (src) {
+      capSceneTextures(src, GLB_CAP.default);
+      const p = normalizeProp(src, { height: L.altar.height, tone: 'pale', xz: L.altar.xz });
       placeProp(p, L.altar.x, ALTAR_PLINTH_TOP, L.altar.z);
       propsGroup.add(p.obj);
       addShadowProxy(L.altar.x, ALTAR_PLINTH_TOP + L.altar.height * 0.5, L.altar.z, 2.35, L.altar.height, 1.05);
-      groundChecks.push({ id: 'altar', label: '석제 제단 (b16-prop-stone-altar)', surfaceY: ALTAR_PLINTH_TOP, obj: p.obj });
       const bb = new THREE.Box3().setFromObject(p.obj);
       altarTopY = bb.max.y; altarBB = bb;
+      groundChecks.push({ id: 'altar', label: '석제 제단 (b16-prop-stone-altar)', surfaceY: ALTAR_PLINTH_TOP, obj: p.obj, _key: 'altar' });
       stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
+      stats.fallbackCount = Math.max(0, (stats.fallbackCount || 0) - 1);
+      return 'glb';
     }
-    /* ② 황금 성물 등불 (relic-lantern-stage3) — 제단 위 중앙, 빛나는 성물 */
-    if (res.lantern) {
-      capSceneTextures(res.lantern, GLB_CAP.default);
-      const p = normalizeProp(res.lantern, { height: L.lantern.height, tone: 'gold' });
+    const f = buildAltarFallback();
+    altarTopY = f.bb.max.y; altarBB = f.bb;
+    stats.fallbackCount = (stats.fallbackCount || 0) + 1;
+    return 'fallback';
+  }
+  function placeLanternAsset(src) {
+    removeFallbackFor('lantern');
+    let obj = null, h = L.lantern.height;
+    if (src) {
+      capSceneTextures(src, GLB_CAP.default);
+      const p = normalizeProp(src, { height: L.lantern.height, tone: 'gold' });
       placeProp(p, L.lantern.x, altarTopY, L.lantern.z - 0.02);
       propsGroup.add(p.obj);
       addShadowProxy(L.lantern.x, altarTopY + L.lantern.height * 0.5, L.lantern.z, 0.5, L.lantern.height, 0.5);
-      groundChecks.push({ id: 'lantern', label: '황금 성물 등불 (relic-lantern-stage3)', surfaceY: +altarTopY.toFixed(4), obj: p.obj });
+      groundChecks.push({ id: 'lantern', label: '황금 성물 등불 (relic-lantern-stage3)', surfaceY: +altarTopY.toFixed(4), obj: p.obj, _key: 'lantern' });
       stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
+      stats.fallbackCount = Math.max(0, (stats.fallbackCount || 0) - 1);
+      obj = p.obj;
+    } else {
+      obj = buildLanternFallback().obj;
+      stats.fallbackCount = (stats.fallbackCount || 0) + 1;
+    }
+    if (!lanternPlaced) {
+      lanternPlaced = true;
       glowPoints.big.push([L.lantern.x, altarTopY + L.lantern.height * 0.52, L.lantern.z + 0.28]);
       lanternLight.position.set(L.lantern.x, altarTopY + L.lantern.height * 0.6 + 0.25, L.lantern.z + 0.55);
-      // 제단 촛대 2구 (등불 좌우 · 절차 금·밀랍·불꽃)
-      if (altarBB) {
-        const acB = new Batch('CathedralAltarCandles');
-        const acz = altarBB.max.z - 0.36, acy = altarTopY, acx0 = (altarBB.min.x + altarBB.max.x) / 2, acw = (altarBB.max.x - altarBB.min.x) * 0.30;
-        for (const sx of [-1, 1]) {
-          const acx = acx0 + sx * acw;
-          acB.add('gold', cylG(0.075, 0.115, 0.05, 10), acx, acy + 0.025, acz);
-          acB.add('gold', cylG(0.035, 0.075, 0.11, 10), acx, acy + 0.105, acz);
-          acB.add('wax', cylG(0.028, 0.032, 0.30, 8), acx, acy + 0.31, acz);
-          for (const a of [0, Math.PI / 2]) acB.add('flame', new THREE.PlaneGeometry(0.13, 0.26), acx, acy + 0.60, acz, 0, a, 0);
-        }
-        const acm = acB.finalize({ gold: mats.gold, wax: mats.wax, flame: mats.flame }, { shadowKeys: { gold: { cast: false, receive: true }, wax: { cast: false, receive: true }, flame: { cast: false, receive: false } } });
-        acm.name = 'CathedralAltarCandles'; acm.traverse((o) => { o.castShadow = false; });
-        group.add(acm); stats.tris += acm.userData.tris;
-        acm.updateMatrixWorld(true);
-        groundChecks.push({ id: 'altar-candles', label: '제단 촛대 2구', surfaceY: +acy.toFixed(4), fixedMinY: +new THREE.Box3().setFromObject(acm).min.y.toFixed(4), fixedMaxY: +new THREE.Box3().setFromObject(acm).max.y.toFixed(4) });
+    } else {
+      lanternLight.position.set(L.lantern.x, altarTopY + L.lantern.height * 0.6 + 0.25, L.lantern.z + 0.55);
+    }
+    /* 제단 촛대 2구 (등불 좌우 · 절차 금·밀랍·불꽃) — 1회만 */
+    if (!candlesBuilt && altarBB) {
+      candlesBuilt = true;
+      const acB = new Batch('CathedralAltarCandles');
+      const acz = altarBB.max.z - 0.36, acy = altarTopY, acx0 = (altarBB.min.x + altarBB.max.x) / 2, acw = (altarBB.max.x - altarBB.min.x) * 0.30;
+      for (const sx of [-1, 1]) {
+        const acx = acx0 + sx * acw;
+        acB.add('gold', cylG(0.075, 0.115, 0.05, 10), acx, acy + 0.025, acz);
+        acB.add('gold', cylG(0.035, 0.075, 0.11, 10), acx, acy + 0.105, acz);
+        acB.add('wax', cylG(0.028, 0.032, 0.30, 8), acx, acy + 0.31, acz);
+        for (const a of [0, Math.PI / 2]) acB.add('flame', new THREE.PlaneGeometry(0.13, 0.26), acx, acy + 0.60, acz, 0, a, 0);
       }
+      const acm = acB.finalize({ gold: mats.gold, wax: mats.wax, flame: mats.flame }, { shadowKeys: { gold: { cast: false, receive: true }, wax: { cast: false, receive: true }, flame: { cast: false, receive: false } } });
+      acm.name = 'CathedralAltarCandles'; acm.traverse((o) => { o.castShadow = false; });
+      group.add(acm); stats.tris += acm.userData.tris;
+      acm.updateMatrixWorld(true);
+      groundChecks.push({ id: 'altar-candles', label: '제단 촛대 2구', surfaceY: +acy.toFixed(4), fixedMinY: +new THREE.Box3().setFromObject(acm).min.y.toFixed(4), fixedMaxY: +new THREE.Box3().setFromObject(acm).max.y.toFixed(4), _key: 'lantern' });
     }
-    /* ③ 대사제 NPC (merc-healer-priest) — 단상 왼쪽, 정면 +Z 살짝 중앙으로 */
-    if (res.priest) {
-      capSceneTextures(res.priest, GLB_CAP.default);
-      const p = normalizeProp(res.priest, { height: L.priest.height, tone: 'slight' });
-      p.obj.rotation.y = Math.PI + L.priest.yaw;
-      placeProp(p, L.priest.x, L.priest.standY, L.priest.z);
-      propsGroup.add(p.obj);
-      addShadowProxy(L.priest.x, L.priest.standY + L.priest.height * 0.5, L.priest.z, 0.72, L.priest.height, 0.55);
-      groundChecks.push({ id: 'priest', label: '대성당 대사제 (merc-healer-priest)', surfaceY: +L.priest.standY.toFixed(3), obj: p.obj });
-      stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
-    }
-    /* ④ 보조 화로 2기 (b24-arden-brazier-tall) — 단상 계단 앞 좌·우 + 절차 불꽃 */
-    if (res.brazier) {
-      capSceneTextures(res.brazier, GLB_CAP.default);
-      const BH = 2.05;
-      const fb = new Batch('CathedralBrazierFx');
+    return src ? 'glb' : 'fallback';
+  }
+  function placePriestAsset(src) {
+    capSceneTextures(src, GLB_CAP.default);
+    const p = normalizeProp(src, { height: L.priest.height, tone: 'slight' });
+    p.obj.rotation.y = Math.PI + L.priest.yaw;
+    placeProp(p, L.priest.x, L.priest.standY, L.priest.z);
+    propsGroup.add(p.obj);
+    addShadowProxy(L.priest.x, L.priest.standY + L.priest.height * 0.5, L.priest.z, 0.72, L.priest.height, 0.55);
+    groundChecks.push({ id: 'priest', label: '대성당 대사제 (merc-healer-priest)', surfaceY: +L.priest.standY.toFixed(3), obj: p.obj, _key: 'priest' });
+    stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
+    return 'glb';
+  }
+  function placeBrazierAsset(src) {
+    const BH = 2.05;
+    removeFallbackFor('brazier');
+    if (src) {
+      capSceneTextures(src, GLB_CAP.default);
       for (const b of L.braziers) {
-        const p = normalizeProp(res.brazier, { height: BH, tone: 'slight' });
+        const p = normalizeProp(src, { height: BH, tone: 'slight' });
         p.obj.rotation.y = Math.PI + (b.x > 0 ? 0.5 : -0.45);
         placeProp(p, b.x, 0, b.z);
         propsGroup.add(p.obj);
         addShadowProxy(b.x, BH * 0.5, b.z, 0.85, BH, 0.85);
-        groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '보조 화로 ' + (b.x < 0 ? '좌' : '우') + ' (b24-arden-brazier-tall)', surfaceY: 0, obj: p.obj });
+        groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '보조 화로 ' + (b.x < 0 ? '좌' : '우') + ' (b24-arden-brazier-tall)', surfaceY: 0, obj: p.obj, _key: 'brazier' });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.braziers += 1;
+      }
+      stats.fallbackCount = Math.max(0, (stats.fallbackCount || 0) - 1);
+    } else {
+      L.braziers.forEach((b, i) => buildBrazierFallback(b, i));
+      stats.braziers += L.braziers.length;
+      stats.fallbackCount = (stats.fallbackCount || 0) + 1;
+    }
+    /* 절차 불꽃 · 글로우 — 1회만 */
+    if (!brazierFxBuilt) {
+      brazierFxBuilt = true;
+      const fb = new Batch('CathedralBrazierFx');
+      for (const b of L.braziers) {
         const topY = BH - 0.34;
         for (const [a, w, h, oy, ox, oz] of [[0, 1.12, 1.24, 0.50, 0, 0], [Math.PI / 2, 1.12, 1.24, 0.50, 0, 0], [0.7, 0.64, 0.86, 0.34, 0.14, 0.09], [1.9, 0.64, 0.88, 0.36, -0.13, -0.08]]) {
           const fg = new THREE.PlaneGeometry(w, h);
@@ -1764,16 +1864,85 @@ export function createArdenCathedral(opts = {}) {
       group.add(fx);
       stats.tris += fx.userData.tris;
     }
-    // 화로 + 등불 빅 글로우 (1 Points 드로우콜)
-    if (glowPoints.big.length) {
+    return src ? 'glb' : 'fallback';
+  }
+
+  function finalizeAssetStatus() {
+    assetStatus.loaded = Object.keys(glbStats.loaded);
+    assetStatus.failed = Object.assign({}, glbStats.failed);
+    assetStatus.fallback = Object.keys(glbStats.fallback);
+    assetStatus.missing = Object.keys(glbStats.missing);
+    const failedCount = Object.keys(assetStatus.failed).length;
+    assetStatus.degraded = failedCount > 0 || assetStatus.fallback.length > 0 || assetStatus.missing.length > 0;
+    assetStatus.requiredMissing = Object.keys(ASSET_DEPS).filter((k) => ASSET_DEPS[k].required && !glbStats.loaded[k] && !glbStats.fallback[k]);
+    assetStatus.requiredFallback = Object.keys(glbStats.fallback).filter((k) => ASSET_DEPS[k].required);
+    assetStatus.ok = failedCount === 0 && assetStatus.requiredMissing.length === 0;   /* 정상 통과 = 전 자산 GLB 성공 */
+    assetStatus.state = assetStatus.ok ? 'full' : (assetStatus.requiredMissing.length ? 'failed' : 'degraded');
+    assetStatus.perAsset = Object.keys(ASSET_DEPS).reduce((o, k) => { o[k] = { required: !!ASSET_DEPS[k].required, status: glbStats.loaded[k] ? 'glb' : (glbStats.fallback[k] ? 'fallback' : (glbStats.missing[k] ? 'missing' : 'pending')) }; return o; }, {});
+    assetStatus.gens = loadGen; assetStatus.retries = retryCount; assetStatus.disposed = sceneDisposed; assetStatus.at = Date.now();
+    stats.glbLoaded = assetStatus.loaded; stats.glbFailed = assetStatus.failed; stats.glbFallback = assetStatus.fallback; stats.glbMissing = assetStatus.missing;
+    stats.assetStatus = assetStatus; stats.degraded = assetStatus.degraded; stats.readyState = assetStatus.state; stats.fallbackCount = stats.fallbackCount || 0;
+    return assetStatus;
+  }
+
+  async function loadProps(onProgress = () => {}, onlyKeys) {
+    if (sceneDisposed) return finalizeAssetStatus();
+    const gen = ++loadGen;
+    const loader = new GLTFLoader();
+    const keys = Array.isArray(onlyKeys) && onlyKeys.length ? onlyKeys : Object.keys(GLB);
+    let done = 0; const res = {};
+    await Promise.all(keys.map(async (k) => {
+      try {
+        const gltf = await loader.loadAsync(GLB[k]);
+        if (sceneDisposed || gen !== loadGen) { try { disposeObjectTree(gltf.scene); } catch (e) { /* noop */ } }
+        else { glbStats.loaded[k] = true; delete glbStats.failed[k]; delete glbStats.fallback[k]; delete glbStats.missing[k]; res[k] = gltf.scene; }
+      } catch (e) {
+        if (!sceneDisposed && gen === loadGen) { delete glbStats.loaded[k]; glbStats.failed[k] = String(e && e.message || e).slice(0, 160); }
+      }
+      done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
+    }));
+    /* async 취소/세대 가드 — 로드 중 dispose 되었거나 새 세대가 시작되면 씬에 붙이지 않는다 */
+    if (sceneDisposed || gen !== loadGen) {
+      for (const k of Object.keys(res)) { try { disposeObjectTree(res[k]); } catch (e) { /* noop */ } }
+      return finalizeAssetStatus();
+    }
+
+    /* ① 석제 제단 — GLB 실패 시 절차 대체(높이 1.22m 동일) */
+    if (res.altar || !glbStats.loaded.altar) {
+      const st = placeAltarAsset(res.altar || null);
+      if (st === 'fallback') { glbStats.fallback.altar = 'procedural-stone-altar'; }
+    }
+    /* ② 황금 성물 등불 — altarTopY 위(실패 시 대체 제단 상면 2.22m) = 높이 일관 */
+    if (res.lantern || !glbStats.loaded.lantern) {
+      const st = placeLanternAsset(res.lantern || null);
+      if (st === 'fallback') { glbStats.fallback.lantern = 'procedural-relic-lantern'; }
+    }
+    /* ③ 대사제 (선택) — 실패 시 생략(missing) */
+    if (res.priest) { placePriestAsset(res.priest); }
+    else if (!glbStats.loaded.priest) { glbStats.missing.priest = true; }
+    /* ④ 보조 화로 2기 — 실패 시 절차 대체(2.05m 동일) + 절차 불꽃 */
+    if (res.brazier || !glbStats.loaded.brazier) {
+      const st = placeBrazierAsset(res.brazier || null);
+      if (st === 'fallback') { glbStats.fallback.brazier = 'procedural-brazier'; }
+    }
+    /* 화로 + 등불 빅 글로우 (1 Points 드로우콜) — 1회만 */
+    if (!glowBigPts && glowPoints.big.length) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(glowPoints.big.flat(), 3));
       const m = new THREE.PointsMaterial({ map: texGlow, color: 0xffb25c, size: 3.4, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
       glowBigPts = new THREE.Points(g, m); glowBigPts.frustumCulled = false; glowBigPts.renderOrder = 5; group.add(glowBigPts); dyn.glowMats.push(m);
     }
     flushProxy();
     stats.glbTexDownscaled = glbStats.texDownscaled; stats.glbTexCapMB = +glbStats.capMB.toFixed(2); stats.glbTexCap = GLB_CAP.default;
-    stats.glbLoaded = Object.keys(glbStats.loaded); stats.glbFailed = glbStats.failed;
-    // 등불 접지 재측정 (제단 top 확정 후) — groundChecks 의 lantern 항목은 이미 실제 altartop 기준
+    return finalizeAssetStatus();
+  }
+
+  /* 실패 자산 재시도 — 대체 모델을 제거하고 GLB 로 교체. 성공 시 degraded 해소 */
+  async function retryAssets(onProgress) {
+    if (sceneDisposed) return finalizeAssetStatus();
+    const failedKeys = Object.keys(GLB).filter((k) => !glbStats.loaded[k]);
+    if (!failedKeys.length) return finalizeAssetStatus();
+    retryCount += 1;
+    return loadProps(onProgress || (() => {}), failedKeys);
   }
 
   /* ── 3.20 POI · 충돌 · 지면 ── */
@@ -1807,6 +1976,7 @@ export function createArdenCathedral(opts = {}) {
   stats.colliders = circles.length + boxes.length;
 
   function blocked(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return true;   /* DOT 04:30 P0 — NaN/Infinity 좌표는 항상 차단 */
     if (x < -(L.aisleOuterX - 0.72) || x > (L.aisleOuterX - 0.72)) return true;
     if (z < L.zBack + 0.85 || z > L.zFront - 0.72) return true;
     if (z < -11.55 && Math.abs(x) > L.wallIn - 0.58) return true;   // 뒷벽 구간: 아케이드 벽(측랑 없음)
@@ -1830,7 +2000,13 @@ export function createArdenCathedral(opts = {}) {
 
   /* ── 3.21 업데이트 ── */
   function update(dt) {
-    timeRef.t += dt;
+    /* DOT 04:30 P0 — 유효 dt/좌표 guard: NaN·Infinity·음수 dt 는 영구 오염(PointsMaterial.opacity NaN)을 막기 위해 무시 */
+    if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) return;
+    if (dt > 0.25) dt = 0.25;
+    if (!Number.isFinite(timeRef.t)) timeRef.t = 0;
+    const t0 = timeRef.t + dt;
+    if (!Number.isFinite(t0)) { timeRef.t = 0; return; }
+    timeRef.t = t0;
     const t = timeRef.t;
     for (const l of dyn.lights) {
       const f = 0.86 + 0.09 * Math.sin(t * l.speed + l.phase) + 0.05 * Math.sin(t * l.speed * 2.3 + l.phase * 1.7);
@@ -1838,14 +2014,22 @@ export function createArdenCathedral(opts = {}) {
     }
     lanternLight.intensity = 16 * (0.93 + 0.05 * Math.sin(t * 4.1) + 0.03 * Math.sin(t * 9.7));
     mats.flame.opacity = 0.90 + 0.07 * Math.sin(t * 11.0) + 0.03 * Math.sin(t * 17.3);
-    for (const m of dyn.glowMats) if (m && m.opacity !== undefined) m.opacity = (m.userData ? m.userData.base : (m.userData = { base: m.opacity }).base) * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
+    for (const m of dyn.glowMats) {
+      if (!m || m.opacity === undefined) continue;
+      /* userData={} truthy / base undefined 반례 수정 — 유한한 base 를 반드시 확보 */
+      if (!m.userData || typeof m.userData !== 'object') m.userData = {};
+      if (!Number.isFinite(m.userData.base)) m.userData.base = Number.isFinite(m.opacity) ? m.opacity : 0.5;
+      const v = m.userData.base * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
+      m.opacity = Number.isFinite(v) ? v : m.userData.base;
+    }
     shaftMat.opacity = 0.15 + 0.02 * Math.sin(t * 0.55);
     bannerWave.value = t;   // v1.2 왕실 깃발 미세 공기 흔들림
     if (dyn.dust) {
       const p = dyn.dust.geometry.attributes.position, base = dyn.dustBase;
       for (let i = 0; i < base.length; i++) {
         const b = base[i]; const s = b[4];
-        p.setXYZ(i, b[0] + Math.sin(t * s + b[3]) * 0.55, b[1] + Math.sin(t * s * 0.6 + b[3] * 1.7) * 0.42, b[2] + Math.cos(t * s * 0.8 + b[3]) * 0.5);
+        const nx = b[0] + Math.sin(t * s + b[3]) * 0.55, ny = b[1] + Math.sin(t * s * 0.6 + b[3] * 1.7) * 0.42, nz = b[2] + Math.cos(t * s * 0.8 + b[3]) * 0.5;
+        if (Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)) p.setXYZ(i, nx, ny, nz);
       }
       p.needsUpdate = true;
     }
@@ -1881,6 +2065,8 @@ export function createArdenCathedral(opts = {}) {
       aisleWindows: stats.aisleWindows, clereWindows: stats.clereWindows, sconces: stats.sconces, braziers: stats.braziers, candelabras: stats.candelabras,
       pews: stats.pews, steps: stats.steps, pois: stats.pois, colliders: stats.colliders,
       glbs: stats.glbs, glbTris: stats.glbTris, glbLoaded: stats.glbLoaded || [], glbFailed: stats.glbFailed || {},
+      glbFallback: stats.glbFallback || [], glbMissing: stats.glbMissing || [], fallbackCount: stats.fallbackCount || 0,
+      assetStatus: stats.assetStatus || assetStatus, degraded: !!stats.degraded, readyState: stats.readyState || assetStatus.state,
       tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
       pilasters: stats.pilasters, dadoPanels: stats.dadoPanels, sconceGlowPools: stats.sconceGlowPools, floorInlay: stats.floorInlay,
       glassHalo: stats.glassHalo, glassPatches: stats.glassPatches,
@@ -1911,6 +2097,9 @@ export function createArdenCathedral(opts = {}) {
     };
   }
   function dispose() {
+    if (sceneDisposed) return;
+    sceneDisposed = true; loadGen += 1;   /* 늦게 도착하는 GLB 는 세대 가드로 재부착 0 */
+    assetStatus.disposed = true;
     group.traverse((o) => { if (o.isMesh) { if (o.geometry) o.geometry.dispose(); } });
     for (const k of Object.keys(mats)) mats[k].dispose && mats[k].dispose();
     for (const t of ownedTextures) t && t.dispose && t.dispose();
@@ -1920,7 +2109,8 @@ export function createArdenCathedral(opts = {}) {
 
   return {
     group, ready, update, blocked, groundHeight, pois, anchors, circles, boxes, mats, sun, hemi, fill,
-    getStats, getGroundContact, getObjectHeights, groundChecks, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
+    getStats, getGroundContact, getObjectHeights, groundChecks, dispose, retryAssets, assetStatus: () => finalizeAssetStatus(), readyState: () => finalizeAssetStatus(),
+    version: MODULE_VERSION, moduleId: MODULE_ID,
     get time() { return timeRef.t; }
   };
 }

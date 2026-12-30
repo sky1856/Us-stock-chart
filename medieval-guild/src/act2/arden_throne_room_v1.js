@@ -2011,14 +2011,25 @@ export function createArdenThroneRoom(opts = {}) {
   //      (벽 0.8m 앞 포인트라이트는 확산광이 과노출을 만들어 제거 — 과노출 0)
   dyn.lights = brazierLights;
 
-  /* ── 3.17 보유 .glb 로드·배치 (화로 2 · 근위 2 · 왕실 인장함) + 다크엔진 절차 왕좌 (v3.6) ── */
+  /* ── 3.17 보유 .glb 로드·배치 (화로 2 · 근위 2 · 왕실 인장함) + 다크엔진 절차 왕좌 (v3.6) ──
+   * DOT 04:30 P0 — 필수/선택 자산 dependency · 절차 대체(fallback) · degraded/retry · async 취소/세대 가드:
+   *  · 필수: brazier(화로 2) · guard(근위 2) — 실패 시 절차 대체 모델로 높이 그대로 채움 / 선택: crest(인장함)
+   *  · 실패 시 ok=false · degraded=true (정상 통과 가장 금지) · retryAssets() 로 실패 키만 재시도·대체 교체
+   *  · dispose() 뒤 도착한 늦은 GLB 는 씬에 재부착하지 않고 즉시 정리 */
   const GLB = {
     brazier: './assets/models/batch24/b24-arden-brazier-tall-sf3d.glb',
     guard: './assets/models/batch16/b16-npc-castle-guard-sf3d.glb',
     crest: './assets/models/batch24/b24-arden-royal-crest-seal-sf3d.glb'
   };
   const GLB_CAP = { default: 512 };   // 텍스처 상한 (VRAM ≤50MB) · v3.6: SF3D 왕좌 GLB 미로드
-  const glbStats = { loaded: {}, failed: {}, texDownscaled: 0, capMB: 0 };
+  const ASSET_DEPS = {
+    brazier: { required: true, label: '화로' }, guard: { required: true, label: '근위 기사' }, crest: { required: false, label: '왕실 인장함' }
+  };
+  const glbStats = { loaded: {}, failed: {}, fallback: {}, missing: {}, texDownscaled: 0, capMB: 0 };
+  let sceneDisposed = false, loadGen = 0, retryCount = 0;
+  const fallbackGroups = {}; const fallbackTris = {};
+  const assetStatus = { ok: false, degraded: false, state: 'pending', loaded: [], failed: {}, fallback: [], missing: [], requiredMissing: [], requiredFallback: [], perAsset: {}, gens: 0, retries: 0, disposed: false, at: 0 };
+  let brazierFxBuilt = false, throneBuilt = false;
 
   function capTexture(tex, maxSize) {
     try {
@@ -2091,7 +2102,6 @@ export function createArdenThroneRoom(opts = {}) {
     let t = 0; root.traverse((o) => { if (o.isMesh && o.geometry) { const g = o.geometry; t += (g.index ? g.index.count : g.attributes.position.count) / 3; } });
     return Math.round(t);
   }
-
   const flushProxy = () => {
     if (!proxyGeos.length) return;
     const merged = mergeGeometries(proxyGeos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
@@ -2101,66 +2111,108 @@ export function createArdenThroneRoom(opts = {}) {
     stats.tris += merged.attributes.position.count / 3;
     stats.perKey.shadowProxy = Math.round(merged.attributes.position.count / 3);
   };
+  function disposeObjectTree(obj) { try { obj.traverse((o) => { if (o.isMesh && o.geometry) o.geometry.dispose(); }); } catch (e) { /* noop */ } }
+  function removeGroundChecksFor(key) { for (let i = groundChecks.length - 1; i >= 0; i--) if (groundChecks[i] && groundChecks[i]._key === key) groundChecks.splice(i, 1); }
+  function removeFallbackFor(key) {
+    const arr = fallbackGroups[key]; if (!arr) return;
+    for (const g of arr) { try { propsGroup.remove(g); disposeObjectTree(g); } catch (e) { /* noop */ } }
+    delete fallbackGroups[key];
+    if (fallbackTris[key]) { stats.tris = Math.max(0, stats.tris - fallbackTris[key]); fallbackTris[key] = 0; }
+    removeGroundChecksFor(key);
+  }
+  function registerFallback(key, group, tris) {
+    (fallbackGroups[key] = fallbackGroups[key] || []).push(group);
+    fallbackTris[key] = (fallbackTris[key] || 0) + (tris || 0);
+    stats.tris += (tris || 0);
+  }
 
   const propsGroup = new THREE.Group(); propsGroup.name = 'ThronePropsGLB'; group.add(propsGroup);
 
-  async function loadProps(onProgress = () => {}) {
-    const loader = new GLTFLoader();
-    const keys = Object.keys(GLB);
-    let done = 0;
-    const res = {};
-    await Promise.all(keys.map(async (k) => {
-      try {
-        const gltf = await loader.loadAsync(GLB[k]);
-        glbStats.loaded[k] = true;
-        res[k] = gltf.scene;
-      } catch (e) {
-        glbStats.failed[k] = String(e && e.message || e).slice(0, 160);
-      }
-      done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
-    }));
+  function buildBrazierFallback(b, idx) {
+    const BH = 2.32;
+    const fb = new Batch('ThroneBrazierFallback' + idx);
+    fb.add('iron', boxG(0.62, 0.09, 0.62), b.x, 0.045, b.z);
+    fb.add('iron', cylG(0.12, 0.22, BH - 0.52, 10), b.x, 0.09 + (BH - 0.52) / 2, b.z);
+    fb.add('iron', cylG(0.46, 0.27, 0.43, 12), b.x, BH - 0.215, b.z);
+    fb.add('coal', cylG(0.36, 0.36, 0.06, 12), b.x, BH - 0.03, b.z);
+    const mesh = fb.finalize({ iron: mats.iron, coal: mats.coal }, { shadowKeys: { iron: { cast: true, receive: true }, coal: { cast: false, receive: false } } });
+    mesh.name = 'ThroneBrazierFallback-' + (b.x < 0 ? 'L' : 'R'); mesh.userData.fallback = 'brazier';
+    propsGroup.add(mesh);
+    registerFallback('brazier', mesh, mesh.userData.tris);
+    groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '화로 ' + (b.x < 0 ? '좌' : '우') + ' (대체 모델 · b24-arden-brazier-tall 실패)', surfaceY: 0, obj: mesh, _key: 'brazier', fallback: true });
+    return mesh;
+  }
+  function buildGuardFallback(gd, i) {
+    const H = 1.82;
+    const fb = new Batch('ThroneGuardFallback' + i);
+    const y0 = DAIS.topY;
+    for (const sx of [-1, 1]) fb.add('iron', boxG(0.20, H * 0.46, 0.24), gd.x + sx * 0.14, y0 + H * 0.23, gd.z);
+    fb.add('iron', boxG(0.58, H * 0.34, 0.30), gd.x, y0 + H * 0.46 + H * 0.17, gd.z);
+    fb.add('gold', boxG(0.60, 0.06, 0.34), gd.x, y0 + H * 0.80, gd.z);
+    fb.add('iron', sphG(0.15, 10), gd.x, y0 + H * 0.92, gd.z);
+    fb.add('iron', cylG(0.035, 0.045, H, 8), gd.x + 0.44, y0 + H * 0.5, gd.z + 0.02);   // 창
+    fb.add('gold', boxG(0.14, 0.22, 0.05), gd.x + 0.44, y0 + H - 0.11, gd.z + 0.02);
+    const mesh = fb.finalize({ iron: mats.iron, gold: mats.gold }, { shadowKeys: { iron: { cast: true, receive: true }, gold: { cast: false, receive: true } } });
+    mesh.name = 'ThroneGuardFallback-' + (i === 0 ? 'L' : 'R'); mesh.userData.fallback = 'guard';
+    propsGroup.add(mesh);
+    registerFallback('guard', mesh, mesh.userData.tris);
+    groundChecks.push({ id: 'guard-' + (i === 0 ? 'L' : 'R'), label: '왕실 근위 기사 ' + (i === 0 ? '좌' : '우') + ' (대체 모델 · b16-npc-castle-guard 실패)', surfaceY: DAIS.topY, obj: mesh, _key: 'guard', fallback: true });
+    return mesh;
+  }
 
+  function buildThroneProcedural() {
+    if (throneBuilt) return;
+    throneBuilt = true;
     /* ① 다크엔진 절차 왕좌 (v3.6 · SF3D GLB 로드 제거) — 좌우 100% 대칭 · x=0 · rotY=0.000° 정면 · 2.28m · 폭 ~1.40m · 깊이 ~1.15m · 바닥 밀착 0.000m */
-    {
-      const throneMesh = buildDarkEngineThrone(mats);
-      const anchor = new THREE.Group(); anchor.name = 'ThroneAnchor';
-      anchor.position.set(L.throne.x, DAIS.topY, L.throne.z); anchor.rotation.set(0, L.throne.rotY, 0);
-      anchor.add(throneMesh); anchor.updateMatrixWorld(true);
-      propsGroup.add(anchor);
-      const tbb = new THREE.Box3().setFromObject(anchor); const tsz = tbb.getSize(new THREE.Vector3());
-      const sym = measureThroneSymmetry(anchor);
-      const vt = mats.throneVelvet, gt = mats.throneGold, it = mats.throneIvory;
-      stats.thronePlacement = {
-        x: L.throne.x, z: L.throne.z, rotY: L.throne.rotY, anchorRotY: +anchor.rotation.y.toFixed(4), anchorRotX: +anchor.rotation.x.toFixed(4), anchorRotZ: +anchor.rotation.z.toFixed(4),
-        height: +tsz.y.toFixed(3), width: +tsz.x.toFixed(3), depth: +tsz.z.toFixed(3), centerX: +((tbb.min.x + tbb.max.x) / 2).toFixed(4),
-        bottomY: +tbb.min.y.toFixed(4), topY: +tbb.max.y.toFixed(4),
-        velvetRoughness: vt.roughness, velvetMetalness: vt.metalness, velvetSheen: vt.sheen, velvetSheenRoughness: vt.sheenRoughness, velvetHasMap: !!vt.map, velvetTexName: vt.map ? vt.map.name : null, velvetColor: 'royal_blue',
-        goldRoughness: gt.roughness, goldMetalness: gt.metalness, stoneRoughness: it.roughness, stoneMetalness: it.metalness,
-        tris: throneMesh.userData.tris, perKey: throneMesh.userData.perKey, symmetry: sym,
-        engine: 'darkengine-procedural', glb: 'darkengine-procedural (SF3D GLB 미로드)'
-      };
-      groundChecks.push({ id: 'throne', label: '왕좌 (다크엔진 절차 · 2.28m · 백석+금장+로열 블루 터프팅 벨벳)', surfaceY: DAIS.topY, obj: anchor });
-      stats.tris += throneMesh.userData.tris;
-      stats.perKey['throneIvory'] = throneMesh.userData.perKey.ivory || 0;
-      stats.perKey['throneGold'] = throneMesh.userData.perKey.gold || 0;
-      stats.perKey['throneVelvet'] = throneMesh.userData.perKey.velvet || 0;
-      stats.throneDarkEngineTris = throneMesh.userData.tris;
-    }
-    /* ② 화로 2기 (b24-arden-brazier-tall-sf3d) + 절차 불꽃·장작·포인트라이트 */
-    if (res.brazier) {
-      capSceneTextures(res.brazier, GLB_CAP.default);
-      const BH = 2.32;
-      const fb = new Batch('ThroneBrazierFx');
+    const throneMesh = buildDarkEngineThrone(mats);
+    const anchor = new THREE.Group(); anchor.name = 'ThroneAnchor';
+    anchor.position.set(L.throne.x, DAIS.topY, L.throne.z); anchor.rotation.set(0, L.throne.rotY, 0);
+    anchor.add(throneMesh); anchor.updateMatrixWorld(true);
+    propsGroup.add(anchor);
+    const tbb = new THREE.Box3().setFromObject(anchor); const tsz = tbb.getSize(new THREE.Vector3());
+    const sym = measureThroneSymmetry(anchor);
+    const vt = mats.throneVelvet, gt = mats.throneGold, it = mats.throneIvory;
+    stats.thronePlacement = {
+      x: L.throne.x, z: L.throne.z, rotY: L.throne.rotY, anchorRotY: +anchor.rotation.y.toFixed(4), anchorRotX: +anchor.rotation.x.toFixed(4), anchorRotZ: +anchor.rotation.z.toFixed(4),
+      height: +tsz.y.toFixed(3), width: +tsz.x.toFixed(3), depth: +tsz.z.toFixed(3), centerX: +((tbb.min.x + tbb.max.x) / 2).toFixed(4),
+      bottomY: +tbb.min.y.toFixed(4), topY: +tbb.max.y.toFixed(4),
+      velvetRoughness: vt.roughness, velvetMetalness: vt.metalness, velvetSheen: vt.sheen, velvetSheenRoughness: vt.sheenRoughness, velvetHasMap: !!vt.map, velvetTexName: vt.map ? vt.map.name : null, velvetColor: 'royal_blue',
+      goldRoughness: gt.roughness, goldMetalness: gt.metalness, stoneRoughness: it.roughness, stoneMetalness: it.metalness,
+      tris: throneMesh.userData.tris, perKey: throneMesh.userData.perKey, symmetry: sym,
+      engine: 'darkengine-procedural', glb: 'darkengine-procedural (SF3D GLB 미로드)'
+    };
+    groundChecks.push({ id: 'throne', label: '왕좌 (다크엔진 절차 · 2.28m · 백석+금장+로열 블루 터프팅 벨벳)', surfaceY: DAIS.topY, obj: anchor, _key: 'throne' });
+    stats.tris += throneMesh.userData.tris;
+    stats.perKey['throneIvory'] = throneMesh.userData.perKey.ivory || 0;
+    stats.perKey['throneGold'] = throneMesh.userData.perKey.gold || 0;
+    stats.perKey['throneVelvet'] = throneMesh.userData.perKey.velvet || 0;
+    stats.throneDarkEngineTris = throneMesh.userData.tris;
+  }
+  function placeBrazierAsset(src) {
+    const BH = 2.32;
+    removeFallbackFor('brazier');
+    if (src) {
+      capSceneTextures(src, GLB_CAP.default);
       for (const b of L.braziers) {
-        const p = normalizeProp(res.brazier, { height: BH, tone: 'slight' });
+        const p = normalizeProp(src, { height: BH, tone: 'slight' });
         p.obj.rotation.y = Math.PI + (b.x > 0 ? 0.5 : -0.45);
         placeProp(p, b.x, 0, b.z);
         propsGroup.add(p.obj);
         addShadowProxy(b.x, BH * 0.5, b.z, 0.95, BH, 0.95);
-        groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '화로 ' + (b.x < 0 ? '좌' : '우') + ' (b24-arden-brazier-tall)', surfaceY: 0, obj: p.obj });
+        groundChecks.push({ id: 'brazier-' + (b.x < 0 ? 'L' : 'R'), label: '화로 ' + (b.x < 0 ? '좌' : '우') + ' (b24-arden-brazier-tall)', surfaceY: 0, obj: p.obj, _key: 'brazier' });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.braziers += 1;
-        // 숯 · 불꽃 크로스 쿼드 · 글로우
+      }
+      stats.fallbackCount = Math.max(0, (stats.fallbackCount || 0) - 1);
+    } else {
+      L.braziers.forEach((b, i) => buildBrazierFallback(b, i));
+      stats.braziers += L.braziers.length;
+      stats.fallbackCount = (stats.fallbackCount || 0) + 1;
+    }
+    if (!brazierFxBuilt) {
+      brazierFxBuilt = true;
+      const fb = new Batch('ThroneBrazierFx');
+      for (const b of L.braziers) {
         const topY = BH - 0.36;
         for (const [a, w, h, oy, ox, oz] of [[0, 1.30, 1.42, 0.56, 0, 0], [Math.PI / 2, 1.30, 1.42, 0.56, 0, 0], [0.7, 0.74, 0.98, 0.38, 0.16, 0.10], [1.9, 0.74, 1.02, 0.40, -0.15, -0.09]]) {
           const fg = new THREE.PlaneGeometry(w, h);
@@ -2172,53 +2224,128 @@ export function createArdenThroneRoom(opts = {}) {
       fx.name = 'ThroneBrazierFlames'; fx.renderOrder = 4;
       fx.traverse((o) => { o.castShadow = false; o.receiveShadow = false; });
       group.add(fx);
-      stats.tris += fx.userData.tris; Object.assign(stats.perKey, { [`brazier:${k => k}`]: 0 });
+      stats.tris += fx.userData.tris;
       if (glowPoints.big.length) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(glowPoints.big.flat(), 3));
         const m = new THREE.PointsMaterial({ map: texGlow, color: 0xffa650, size: 4.4, transparent: true, opacity: 0.58, depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true });
         glowBigPts = new THREE.Points(g, m); glowBigPts.frustumCulled = false; glowBigPts.renderOrder = 5; group.add(glowBigPts); dyn.glowMats.push(m);
       }
     }
-    /* ③ 왕실 근위 기사 2명 (b16-npc-castle-guard-sf3d · 창) — 단상 앞 좌·우 */
-    if (res.guard) {
-      capSceneTextures(res.guard, GLB_CAP.default);
+    return src ? 'glb' : 'fallback';
+  }
+  function placeGuardAsset(src) {
+    removeFallbackFor('guard');
+    if (src) {
+      capSceneTextures(src, GLB_CAP.default);
       for (let i = 0; i < 2; i++) {
         const gd = L.guards[i];
-        const p = normalizeProp(res.guard, { height: 1.82, tone: 'silver' });
+        const p = normalizeProp(src, { height: 1.82, tone: 'silver' });
         p.obj.rotation.y = Math.PI + (i === 0 ? 0.14 : -0.14);   // 정면(+Z)에서 살짝 중앙(공주)으로 모은 자세
         placeProp(p, gd.x, DAIS.topY, gd.z);
         propsGroup.add(p.obj);
         addShadowProxy(gd.x, DAIS.topY + 0.91, gd.z, 0.78, 1.82, 0.62);
         stats.guardHeight = 1.82;
-        groundChecks.push({ id: 'guard-' + (i === 0 ? 'L' : 'R'), label: '왕실 근위 기사 ' + (i === 0 ? '좌' : '우') + ' (b16-npc-castle-guard · 창 포함)', surfaceY: DAIS.topY, obj: p.obj });
+        groundChecks.push({ id: 'guard-' + (i === 0 ? 'L' : 'R'), label: '왕실 근위 기사 ' + (i === 0 ? '좌' : '우') + ' (b16-npc-castle-guard · 창 포함)', surfaceY: DAIS.topY, obj: p.obj, _key: 'guard' });
         stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
         stats.guards += 1;
       }
+      stats.fallbackCount = Math.max(0, (stats.fallbackCount || 0) - 1);
+    } else {
+      for (let i = 0; i < 2; i++) buildGuardFallback(L.guards[i], i);
+      stats.guards += 2; stats.guardHeight = 1.82;
+      stats.fallbackCount = (stats.fallbackCount || 0) + 1;
     }
-    /* ④ 왕실 문장 인장함 (b24-arden-royal-crest-seal-sf3d) — 단상 오른쪽 나무 탁자 위 */
-    if (res.crest) {
-      capSceneTextures(res.crest, GLB_CAP.default);
-      const tx = L.crest.x, tz = L.crest.z, tableH = 0.86;
-      // 탁자 (정적 배치 — 벽돌·나무 재질 재사용, 1드로우콜에 못 넣으므로 소형 그룹)
-      const tB = new Batch('ThroneCrestTable');
-      tB.add('wood', boxG(1.0, 0.10, 0.74), tx, DAIS.topY + tableH - 0.05, tz);
-      for (const sx of [-0.42, 0.42]) for (const sz of [-0.29, 0.29]) tB.add('wood', boxG(0.09, tableH - 0.10, 0.09), tx + sx, DAIS.topY + (tableH - 0.10) / 2, tz + sz);
-      tB.add('velvet', boxG(1.04, 0.03, 0.78), tx, DAIS.topY + tableH + 0.015, tz);
-      tB.add('gold', boxG(1.06, 0.025, 0.80), tx, DAIS.topY + tableH - 0.02, tz);
-      const tbl = tB.finalize({ wood: mats.wood, velvet: mats.velvet, gold: mats.gold }, { shadowKeys: { wood: { cast: true, receive: true }, velvet: { cast: false, receive: true }, gold: { cast: false, receive: true } } });
-      group.add(tbl); stats.tris += tbl.userData.tris;
-      groundChecks.push({ id: 'crest-table', label: '인장함 탁자', surfaceY: DAIS.topY, obj: tbl });
-      const p = normalizeProp(res.crest, { height: 0.52, tone: 'slight' });
-      p.obj.rotation.y = Math.PI - 0.35;
-      placeProp(p, tx, DAIS.topY + tableH + 0.03, tz);
-      propsGroup.add(p.obj);
-      addShadowProxy(tx, DAIS.topY + tableH + 0.26, tz, 0.72, 0.52, 0.55);
-      groundChecks.push({ id: 'crest', label: '왕실 문장 인장함 (b24-arden-royal-crest-seal)', surfaceY: DAIS.topY + tableH + 0.03, obj: p.obj });
-      stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
+    return src ? 'glb' : 'fallback';
+  }
+  function placeCrestAsset(src) {
+    capSceneTextures(src, GLB_CAP.default);
+    const tx = L.crest.x, tz = L.crest.z, tableH = 0.86;
+    // 탁자 (정적 배치 — 벽돌·나무 재질 재사용, 1드로우콜에 못 넣으므로 소형 그룹)
+    const tB = new Batch('ThroneCrestTable');
+    tB.add('wood', boxG(1.0, 0.10, 0.74), tx, DAIS.topY + tableH - 0.05, tz);
+    for (const sx of [-0.42, 0.42]) for (const sz of [-0.29, 0.29]) tB.add('wood', boxG(0.09, tableH - 0.10, 0.09), tx + sx, DAIS.topY + (tableH - 0.10) / 2, tz + sz);
+    tB.add('velvet', boxG(1.04, 0.03, 0.78), tx, DAIS.topY + tableH + 0.015, tz);
+    tB.add('gold', boxG(1.06, 0.025, 0.80), tx, DAIS.topY + tableH - 0.02, tz);
+    const tbl = tB.finalize({ wood: mats.wood, velvet: mats.velvet, gold: mats.gold }, { shadowKeys: { wood: { cast: true, receive: true }, velvet: { cast: false, receive: true }, gold: { cast: false, receive: true } } });
+    group.add(tbl); stats.tris += tbl.userData.tris;
+    groundChecks.push({ id: 'crest-table', label: '인장함 탁자', surfaceY: DAIS.topY, obj: tbl, _key: 'crest' });
+    const p = normalizeProp(src, { height: 0.52, tone: 'slight' });
+    p.obj.rotation.y = Math.PI - 0.35;
+    placeProp(p, tx, DAIS.topY + tableH + 0.03, tz);
+    propsGroup.add(p.obj);
+    addShadowProxy(tx, DAIS.topY + tableH + 0.26, tz, 0.72, 0.52, 0.55);
+    groundChecks.push({ id: 'crest', label: '왕실 문장 인장함 (b24-arden-royal-crest-seal)', surfaceY: DAIS.topY + tableH + 0.03, obj: p.obj, _key: 'crest' });
+    stats.glbs += 1; stats.glbTris += countGlbTris(p.obj);
+    return 'glb';
+  }
+
+  function finalizeAssetStatus() {
+    assetStatus.loaded = Object.keys(glbStats.loaded);
+    assetStatus.failed = Object.assign({}, glbStats.failed);
+    assetStatus.fallback = Object.keys(glbStats.fallback);
+    assetStatus.missing = Object.keys(glbStats.missing);
+    const failedCount = Object.keys(assetStatus.failed).length;
+    assetStatus.degraded = failedCount > 0 || assetStatus.fallback.length > 0 || assetStatus.missing.length > 0;
+    assetStatus.requiredMissing = Object.keys(ASSET_DEPS).filter((k) => ASSET_DEPS[k].required && !glbStats.loaded[k] && !glbStats.fallback[k]);
+    assetStatus.requiredFallback = Object.keys(glbStats.fallback).filter((k) => ASSET_DEPS[k].required);
+    assetStatus.ok = failedCount === 0 && assetStatus.requiredMissing.length === 0;
+    assetStatus.state = assetStatus.ok ? 'full' : (assetStatus.requiredMissing.length ? 'failed' : 'degraded');
+    assetStatus.perAsset = Object.keys(ASSET_DEPS).reduce((o, k) => { o[k] = { required: !!ASSET_DEPS[k].required, status: glbStats.loaded[k] ? 'glb' : (glbStats.fallback[k] ? 'fallback' : (glbStats.missing[k] ? 'missing' : 'pending')) }; return o; }, {});
+    assetStatus.gens = loadGen; assetStatus.retries = retryCount; assetStatus.disposed = sceneDisposed; assetStatus.at = Date.now();
+    stats.glbLoaded = assetStatus.loaded; stats.glbFailed = assetStatus.failed; stats.glbFallback = assetStatus.fallback; stats.glbMissing = assetStatus.missing;
+    stats.assetStatus = assetStatus; stats.degraded = assetStatus.degraded; stats.readyState = assetStatus.state; stats.fallbackCount = stats.fallbackCount || 0;
+    return assetStatus;
+  }
+
+  async function loadProps(onProgress = () => {}, onlyKeys) {
+    if (sceneDisposed) return finalizeAssetStatus();
+    const gen = ++loadGen;
+    const loader = new GLTFLoader();
+    const keys = Array.isArray(onlyKeys) && onlyKeys.length ? onlyKeys : Object.keys(GLB);
+    let done = 0;
+    const res = {};
+    await Promise.all(keys.map(async (k) => {
+      try {
+        const gltf = await loader.loadAsync(GLB[k]);
+        if (sceneDisposed || gen !== loadGen) { try { disposeObjectTree(gltf.scene); } catch (e) { /* noop */ } }
+        else { glbStats.loaded[k] = true; delete glbStats.failed[k]; delete glbStats.fallback[k]; delete glbStats.missing[k]; res[k] = gltf.scene; }
+      } catch (e) {
+        if (!sceneDisposed && gen === loadGen) { delete glbStats.loaded[k]; glbStats.failed[k] = String(e && e.message || e).slice(0, 160); }
+      }
+      done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
+    }));
+    /* async 취소/세대 가드 — 로드 중 dispose 되었거나 새 세대면 부착 0 */
+    if (sceneDisposed || gen !== loadGen) {
+      for (const k of Object.keys(res)) { try { disposeObjectTree(res[k]); } catch (e) { /* noop */ } }
+      return finalizeAssetStatus();
     }
+
+    buildThroneProcedural();
+    /* ② 화로 2기 — 실패 시 절차 대체(2.32m 동일) + 절차 불꽃 */
+    if (res.brazier || !glbStats.loaded.brazier) {
+      const st = placeBrazierAsset(res.brazier || null);
+      if (st === 'fallback') glbStats.fallback.brazier = 'procedural-brazier';
+    }
+    /* ③ 왕실 근위 기사 2명 — 실패 시 절차 대체(1.82m 동일) */
+    if (res.guard || !glbStats.loaded.guard) {
+      const st = placeGuardAsset(res.guard || null);
+      if (st === 'fallback') glbStats.fallback.guard = 'procedural-guard';
+    }
+    /* ④ 왕실 문장 인장함 (선택) — 실패 시 생략(missing) */
+    if (res.crest) { placeCrestAsset(res.crest); }
+    else if (!glbStats.loaded.crest) { glbStats.missing.crest = true; }
     flushProxy();
     stats.glbTexDownscaled = glbStats.texDownscaled; stats.glbTexCapMB = +glbStats.capMB.toFixed(2); stats.glbTexCap = GLB_CAP.default;
-    stats.glbLoaded = Object.keys(glbStats.loaded); stats.glbFailed = glbStats.failed;
+    return finalizeAssetStatus();
+  }
+
+  /* 실패 자산 재시도 — 대체 모델을 제거하고 GLB 로 교체. 성공 시 degraded 해소 */
+  async function retryAssets(onProgress) {
+    if (sceneDisposed) return finalizeAssetStatus();
+    const failedKeys = Object.keys(GLB).filter((k) => !glbStats.loaded[k]);
+    if (!failedKeys.length) return finalizeAssetStatus();
+    retryCount += 1;
+    return loadProps(onProgress || (() => {}), failedKeys);
   }
 
   /* ── 3.18 POI · 충돌 · 지면 ── */
@@ -2254,6 +2381,7 @@ export function createArdenThroneRoom(opts = {}) {
   stats.colliders = circles.length + boxes.length;
 
   function blocked(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return true;   /* DOT 04:30 P0 — NaN/Infinity 좌표는 항상 차단 */
     if (x < -(L.aisleOuterX - 0.72) || x > (L.aisleOuterX - 0.72)) return true;
     if (z < L.zBack + 0.85 || z > L.zFront - 0.72) return true;
     if (z < -15.05 && Math.abs(x) > L.wallIn - 0.58) return true;   // 뒷벽 구간: 아케이드 벽(측랑 없음)
@@ -2277,7 +2405,13 @@ export function createArdenThroneRoom(opts = {}) {
 
   /* ── 3.19 업데이트 (불꽃 일렁임 · 먼지 부유 · 광선 숨쉬기 · 화로 라이트) ── */
   function update(dt) {
-    timeRef.t += dt;
+    /* DOT 04:30 P0 — 유효 dt/좌표 guard: NaN·Infinity·음수 dt 는 영구 오염(PointsMaterial.opacity NaN)을 막기 위해 무시 */
+    if (typeof dt !== 'number' || !Number.isFinite(dt) || dt < 0) return;
+    if (dt > 0.25) dt = 0.25;
+    if (!Number.isFinite(timeRef.t)) timeRef.t = 0;
+    const t0 = timeRef.t + dt;
+    if (!Number.isFinite(t0)) { timeRef.t = 0; return; }
+    timeRef.t = t0;
     const t = timeRef.t;
     // 화로 라이트 플리커
     for (const l of dyn.lights) {
@@ -2286,7 +2420,14 @@ export function createArdenThroneRoom(opts = {}) {
     }
     // 불꽃 재질 미세 맥동
     mats.flame.opacity = 0.90 + 0.07 * Math.sin(t * 11.0) + 0.03 * Math.sin(t * 17.3);
-    for (const m of dyn.glowMats) if (m && m.opacity !== undefined) m.opacity = (m.userData ? m.userData.base : (m.userData = { base: m.opacity }).base) * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
+    for (const m of dyn.glowMats) {
+      if (!m || m.opacity === undefined) continue;
+      /* userData={} truthy / base undefined 반례 수정 — 유한한 base 를 반드시 확보 */
+      if (!m.userData || typeof m.userData !== 'object') m.userData = {};
+      if (!Number.isFinite(m.userData.base)) m.userData.base = Number.isFinite(m.opacity) ? m.opacity : 0.5;
+      const v = m.userData.base * (0.92 + 0.08 * Math.sin(t * 9.0 + 1.3));
+      m.opacity = Number.isFinite(v) ? v : m.userData.base;
+    }
     shaftMat.opacity = 0.074 + 0.012 * Math.sin(t * 0.55);
     bannerWave.value = t;   // v3.7 왕실 깃발 미세 공기 흔들림
     // 먼지 부유
@@ -2294,7 +2435,8 @@ export function createArdenThroneRoom(opts = {}) {
       const p = dyn.dust.geometry.attributes.position, base = dyn.dustBase;
       for (let i = 0; i < base.length; i++) {
         const b = base[i]; const s = b[4];
-        p.setXYZ(i, b[0] + Math.sin(t * s + b[3]) * 0.55, b[1] + Math.sin(t * s * 0.6 + b[3] * 1.7) * 0.42, b[2] + Math.cos(t * s * 0.8 + b[3]) * 0.5);
+        const nx = b[0] + Math.sin(t * s + b[3]) * 0.55, ny = b[1] + Math.sin(t * s * 0.6 + b[3] * 1.7) * 0.42, nz = b[2] + Math.cos(t * s * 0.8 + b[3]) * 0.5;
+        if (Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz)) p.setXYZ(i, nx, ny, nz);
       }
       p.needsUpdate = true;
     }
@@ -2322,6 +2464,8 @@ export function createArdenThroneRoom(opts = {}) {
       columns: stats.columns, arches: stats.arches, banners: stats.banners, windows: stats.windows, sconces: stats.sconces,
       braziers: stats.braziers, guards: stats.guards, steps: stats.steps, pois: stats.pois, colliders: stats.colliders,
       glbs: stats.glbs, glbTris: stats.glbTris, glbLoaded: stats.glbLoaded || [], glbFailed: stats.glbFailed || {},
+      glbFallback: stats.glbFallback || [], glbMissing: stats.glbMissing || [], fallbackCount: stats.fallbackCount || 0,
+      assetStatus: stats.assetStatus || assetStatus, degraded: !!stats.degraded, readyState: stats.readyState || assetStatus.state,
       tris: Math.round(stats.tris), perKey: stats.perKey, aoQuads: stats.aoQuads || 0,
       pilasters: stats.pilasters, niches: stats.niches, dadoPanels: stats.dadoPanels, wallShields: stats.wallShields,
       sconceGlowPools: stats.sconceGlowPools, floorInlay: stats.floorInlay, rainbowPatches: stats.rainbowPatches, sunArchPatches: stats.sunArchPatches,
@@ -2358,6 +2502,9 @@ export function createArdenThroneRoom(opts = {}) {
     };
   }
   function dispose() {
+    if (sceneDisposed) return;
+    sceneDisposed = true; loadGen += 1;   /* 늦게 도착하는 GLB 는 세대 가드로 재부착 0 */
+    assetStatus.disposed = true;
     group.traverse((o) => { if (o.isMesh) { if (o.geometry) o.geometry.dispose(); } });
     for (const k of Object.keys(mats)) mats[k].dispose && mats[k].dispose();
     for (const t of ownedTextures) t && t.dispose && t.dispose();
@@ -2367,7 +2514,8 @@ export function createArdenThroneRoom(opts = {}) {
 
   return {
     group, ready, update, blocked, groundHeight, pois, anchors, circles, boxes, mats, sun, hemi, fill,
-    getStats, getGroundContact, groundChecks, dispose, version: MODULE_VERSION, moduleId: MODULE_ID,
+    getStats, getGroundContact, groundChecks, dispose, retryAssets, assetStatus: () => finalizeAssetStatus(), readyState: () => finalizeAssetStatus(),
+    version: MODULE_VERSION, moduleId: MODULE_ID,
     get time() { return timeRef.t; }
   };
 }
