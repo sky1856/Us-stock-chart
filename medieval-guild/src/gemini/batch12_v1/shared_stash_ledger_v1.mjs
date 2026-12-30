@@ -809,3 +809,20 @@ export function restoreSharedStash(jsonString, rawOptions) {
     requiresHostCas: true,
   });
 }
+
+// Capacity migration is not an inventory transaction. Validate the old
+// snapshot and its authority before binding the new capacity to the exact
+// same items, revision and consumed transaction IDs. The host must still
+// compare the source and commit the candidate.
+export function restoreSharedStash24To48(jsonString, rawOptions) {
+  const restored = restoreSharedStash(jsonString, rawOptions);
+  if (!restored.ok) return restored;
+  if (restored.state.maxSlots !== DEFAULT_MAX_SLOTS) return FAIL('MAX_SLOTS_MISMATCH');
+  const state = freezeState({ ...restored.state, maxSlots: 48 });
+  return Object.freeze({
+    ...restored,
+    previousStateDigest: restored.stateDigest,
+    state,
+    stateDigest: state.stateDigest,
+  });
+}

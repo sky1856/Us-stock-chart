@@ -23,12 +23,12 @@ import {
 import { createVillageScene } from './village_scene.js';
 import { initCharSelect } from './charselect.js';
 import { initOpening } from './opening.js';
-import { createSaveSystem } from '../act1/save_and_respawn.js';
+import { createAct1SaveSystem, resetAct1Journey } from '../act1/act1_economy_storage.js';
 
 const $ = (id) => document.getElementById(id);
 
 /* ── #67 저장 분기 — act1 저장 정본(createSaveSystem, slot 'auto' → darksalt_act1.auto.save_envelope_v1) ── */
-const saveSys = createSaveSystem({ slot: 'auto' });
+const saveSys = createAct1SaveSystem();
 const ACT1_ZONE_LABEL = {
   cabin: '외진 오두막', village: '작은 고향 마을', chief_house: '촌장집', east_field: '동쪽 초보 사냥터',
   inn: '여관 「잿빛 멧돼지」', well_secret: '우물 지하 비밀 수로',
@@ -126,8 +126,10 @@ function readTitleSave() {
 }
 
 function clearAct1Save() {
-  try { saveSys.clear(); } catch (e) { /* noop */ }
+  const cleared = resetAct1Journey();
+  if (!cleared.ok) return false;
   try { localStorage.removeItem('act1_world_router_state_v1'); } catch (e) { /* noop */ }
+  return true;
 }
 
 function refreshTitleSaveUI() {
@@ -184,7 +186,11 @@ function closeConfirmNew() {
 }
 /** 확인 시: 저장 초기화 → 오프닝 트레일러(건너뛰기 포함) → 노을 절벽 직업 선택 → 오두막 침대 기상 */
 function startNewJourney() {
-  clearAct1Save();
+  if (!clearAct1Save()) {
+    closeConfirmNew();
+    showToast('저장 기록을 정리하지 못했습니다. 기존 여정을 보존합니다.');
+    return { saveCleared: false, trailerOpen: false };
+  }
   state.save = null;
   closeConfirmNew();
   refreshTitleSaveUI();

@@ -26,10 +26,11 @@
  * ========================================================================== */
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
+import { act1Storage, ECONOMY_KEYS, saveAct1Economy } from './act1_economy_storage.js';
 
 export const MODULE_ID = 'act1_inn_rumors';
 export const MODULE_VERSION = '1.1.0';
-export const STORAGE_KEY = 'darksalt_act1.inn_rumors_v1';
+export const STORAGE_KEY = ECONOMY_KEYS.shop;
 
 const win = (typeof window !== 'undefined') ? window : {};
 const doc = (typeof document !== 'undefined') ? document : null;
@@ -126,29 +127,20 @@ function sanitize(raw) {
   return st;
 }
 var STATE = freshState();
-function bootModeNow() { var A = a1(); try { return (A && A.saveState) ? (A.saveState().bootMode || null) : null; } catch (e) { return null; } }
-function queryMode() { try { return (new URLSearchParams(win.location.search)).get('mode'); } catch (e) { return null; } }
+win.addEventListener?.('act1-journey-reset', function () { STATE = freshState(); });
 function loadState() {
-  if ((bootModeNow() || queryMode()) === 'new') {
-    STATE = freshState();
-    try { if (win.localStorage) win.localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-    return STATE;
-  }
   try {
-    var raw = win.localStorage ? win.localStorage.getItem(STORAGE_KEY) : null;
+    var raw = act1Storage.getItem(STORAGE_KEY);
     STATE = sanitize(raw ? JSON.parse(raw) : null);
   } catch (e2) { STATE = freshState(); }
   return STATE;
 }
 function saveState() {
   try {
-    var ls = win.localStorage;
-    if (!ls || typeof ls.setItem !== 'function') return false;
     STATE.updatedAt = Date.now();
     var body = JSON.stringify(STATE);
-    ls.setItem(STORAGE_KEY, body);
-    if (typeof ls.getItem === 'function' && ls.getItem(STORAGE_KEY) !== body) return false;   /* 쓰기 확인 실패 = 저장 안 됨 */
-    return true;
+    act1Storage.setItem(STORAGE_KEY, body);
+    return act1Storage.getItem(STORAGE_KEY) === body;
   } catch (e) { return false; }
 }
 
@@ -928,7 +920,7 @@ function buyOffer(key, expect) {
   } else if (o.type === 'gear') {
     var res = null;
     try { res = A.qaGrantCatalog ? A.qaGrantCatalog(o.gearId) : null; } catch (e2) { res = null; }
-    if (!res) {
+    if (!res || (!res.equipped && !res.stored)) {
       /* 지급 실패 → 전체 원상 복구 */
       restoreShopPurchase(S, snapBefore);
       try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e2b) {}
@@ -941,30 +933,19 @@ function buyOffer(key, expect) {
   }
   STATE.shop.day = offers.day; STATE.shop.bought = (STATE.shop.bought | 0) + 1;
   STATE.shop.buyBy[key] = (STATE.shop.buyBy[key] | 0) + 1;
-  /* ② 캐릭터 저장(saveNow) 결과를 먼저 확인 — 실패하면 골드/아이템/재고 확정 없이 롤백 */
-  var charOk = false;
-  try {
-    if (typeof A.saveNow === 'function') { var sr = A.saveNow(); charOk = !!(sr && sr.ok === true); }
-    else charOk = true;
-  } catch (eSave) { charOk = false; }
-  if (!charOk) {
+  var saved = saveAct1Economy(A.economySnapshot, [STORAGE_KEY], function () {
+    return saveState() ? { ok: true } : { ok: false, key: STORAGE_KEY, reason: 'shop_save_failed' };
+  });
+  if (!saved.ok) {
     restoreShopPurchase(S, snapBefore);
-    try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e5) {}
-    SHOP_LAST.fails++; SHOP_LAST.lastAction = 'save-failed:' + key; SHOP_LAST.lastAt = Date.now();
-    toast('떠돌이 상인 — 저장에 실패해 거래를 취소했다');
-    if (SHOP_UI.open) renderShop(true);
-    return { ok: false, reason: 'save-failed', key: key };
-  }
-  /* ③ 상점 상태 저장(saveState)도 확인 — 실패하면 캐릭터 저장까지 원래 스냅샷으로 되돌린다 */
-  if (!saveState()) {
-    restoreShopPurchase(S, snapBefore);
-    try { var sr2 = A.saveNow(); } catch (eSave2) {}
-    try { saveState(); } catch (eS3) {}
     try { if (A.recalcStats) A.recalcStats(); if (A.updateHud) A.updateHud(); } catch (e6) {}
-    SHOP_LAST.fails++; SHOP_LAST.lastAction = 'shop-save-failed:' + key; SHOP_LAST.lastAt = Date.now();
-    toast('떠돌이 상인 — 상점 기록 저장에 실패해 거래를 취소했다');
+    var reason = saved.reason === 'recovery_required' ? 'recovery-required'
+      : saved.key === STORAGE_KEY ? 'shop-save-failed' : 'save-failed';
+    SHOP_LAST.fails++; SHOP_LAST.lastAction = reason + ':' + key; SHOP_LAST.lastAt = Date.now();
+    toast(reason === 'recovery-required' ? '저장 복구가 필요합니다. 재접속한 뒤 다시 확인하십시오.'
+      : '떠돌이 상인 — 저장에 실패해 거래를 취소했다');
     if (SHOP_UI.open) renderShop(true);
-    return { ok: false, reason: 'shop-save-failed', key: key };
+    return { ok: false, reason: reason, key: key };
   }
   SHOP_LAST.buys++; SHOP_LAST.lastAction = 'buy:' + key; SHOP_LAST.lastAt = now;
   sfx('gold');
@@ -1066,23 +1047,13 @@ function onKey(e) {
 /* ═══════════════════════════════════════════════════════════════════════════
    루프 — 상인 표정/호흡 · 이름표 페이드 · 가까울 때 메달 표시
    ═══════════════════════════════════════════════════════════════════════════ */
-var _raf = 0, _lastT = 0, _t = 0, _uiT = 0, _hooked = false, _bootChecked = false;
+var _raf = 0, _lastT = 0, _t = 0, _uiT = 0, _hooked = false;
 function loop(now) {
   _raf = 0;
   if (!win.Act1InnRumors) return;
   try {
     var A = a1();
     if (A && A.booted) {
-      if (!_bootChecked) {
-        _bootChecked = true;
-        /* ?mode=new(새로 시작하기) — 부팅 뒤 BOOT_MODE 확정 시 한 번 더 확인해 초기화 */
-        try {
-          if (bootModeNow() === 'new' && (STATE.listened > 0 || Object.keys(STATE.seen).length > 0 || (STATE.shop && (STATE.shop.bought > 0 || STATE.shop.soldRareDay)))) {
-            STATE = freshState();
-            try { if (win.localStorage) win.localStorage.removeItem(STORAGE_KEY); } catch (e0) {}
-          }
-        } catch (e1) {}
-      }
       if (!_hooked) { _hooked = true; injectCss(); ensureRumorPanel(); ensureShopPanel(); ensureActDom(); }
       if (!M3D.bound) { var tw = townNow(); if (tw) loadMerchant(tw); }
       var dt = Math.min(0.05, Math.max(0.001, (now - _lastT) / 1000));
@@ -1165,7 +1136,7 @@ function info() {
       near: M3D.near, promptOn: M3D.promptOn, dist: Math.round(M3D.dist * 100) / 100, reach: MERCHANT.reach,
       glb: MERCHANT.glb, mats: M3D.mats.length
     },
-    last: Object.assign({}, SHOP_LAST), saved: !!(win.localStorage && win.localStorage.getItem(STORAGE_KEY))
+    last: Object.assign({}, SHOP_LAST), saved: (function () { try { return act1Storage.getItem(STORAGE_KEY) !== null; } catch { return false; } })()
   };
 }
 function shopState() {

@@ -519,7 +519,14 @@ section('F. #9 몬스터 선공/비선공 & 몰림 방지 AI');
   const bal = AI.validateAiBalance();
   check('밸런스 기준표 무결성 — validateAiBalance ok', bal.ok === true, bal.problems);
   check('비선공 = 들쥐 · 잿빛 슬라임', bal.passive.join(',') === 'ash_slime,field_mouse' && AI.isPassive('들쥐') && AI.isPassive('잿빛 슬라임') && AI.isAggressive('들쥐') === false);
-  check('선공 = 어린 늑대 · 떠돌이 고블린 · 정찰대장 · 던전 정예 · 던전 보스', bal.aggressive.join(',') === 'dungeon_boss,dungeon_elite,goblin,scout_captain,young_wolf' && ['어린 늑대', '떠돌이 고블린', '정찰대장', '던전 정예', '던전 보스'].every((n) => AI.isAggressive(n)));
+  const aggressiveRoster = {
+    young_wolf: '어린 늑대', goblin: '떠돌이 고블린', scout_captain: '정찰대장',
+    dungeon_elite: '던전 정예', dungeon_boss: '던전 보스',
+    road_boar: '들멧돼지', road_bandit: '산적 잔당', arden_crossbow_guard: '아덴 석궁병',
+  };
+  check('선공 8종 — 기본 5종과 연결 가도·아덴 3종의 한글 명칭 및 ID',
+    bal.aggressive.join(',') === Object.keys(aggressiveRoster).sort().join(',') &&
+    Object.entries(aggressiveRoster).every(([id, name]) => AI.resolveEnemyType(name) === id && AI.isAggressive(name)));
   check('한글 프로필 이름 100%', AI.getEnemyProfile('들쥐').nameKo === '들쥐' && AI.getEnemyProfile('잿빛 슬라임').nameKo === '잿빛 슬라임' && AI.getEnemyProfile('어린 늑대').nameKo === '어린 늑대' && AI.getEnemyProfile('goblin').nameKo === '떠돌이 고블린' && AI.getEnemyProfile('정찰대장').nameKo === '정찰대장' && AI.getEnemyProfile('dungeon_elite').nameKo === '던전 정예' && AI.getEnemyProfile('dungeon_boss').nameKo === '던전 보스');
   check('별칭 해석 — mouse/rat/wolf/slime/captain/elite/boss', AI.resolveEnemyType('mouse') === 'field_mouse' && AI.resolveEnemyType('wolf') === 'young_wolf' && AI.resolveEnemyType('slime') === 'ash_slime' && AI.resolveEnemyType('정찰대장') === 'scout_captain' && AI.resolveEnemyType('elite') === 'dungeon_elite' && AI.resolveEnemyType('nope') === null);
   let leashOk = true; for (const k of AI.ENEMY_TYPE_ORDER) { const r = AI.getLeashRadius(k); if (!(r >= 12 && r <= 14)) leashOk = false; }
@@ -750,11 +757,16 @@ section('G. 소스 위생 · 미배선 확인');
   // git 기준 — origin/main 대비 동결 6파일 변경 0줄 (act1.html·act1_combat.js 만 배선 수정 허용 · git 저장소일 때만)
   const probe = spawnSync('git', ['-C', REPO, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' });
   if (probe.status === 0 && String(probe.stdout).trim() === 'true') {
-    const hasOrigin = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', 'origin/main'], { encoding: 'utf8' }).status === 0;
-    if (hasOrigin) {
-      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', 'origin/main', '--', ...UNTOUCHED.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
+    // PR runners have a detached merge checkout. Compare against the exact
+    // base from the event and fail if it wasn't fetched, instead of skipping.
+    const pull = process.env.GITHUB_EVENT_NAME === 'pull_request' && process.env.GITHUB_EVENT_PATH
+      ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).pull_request : null;
+    const base = pull?.base.ref === 'main' ? pull.base.sha : 'origin/main';
+    const hasOrigin = spawnSync('git', ['-C', REPO, 'rev-parse', '--verify', base], { encoding: 'utf8' }).status === 0;
+    if (hasOrigin || base !== 'origin/main') {
+      const diff = spawnSync('git', ['-C', REPO, 'diff', '--name-only', base, '--', ...UNTOUCHED.map((f) => 'medieval-guild/' + f)], { encoding: 'utf8' });
       const changed = String(diff.stdout || '').split('\n').map((s) => s.trim()).filter(Boolean);
-      check('git diff origin/main — 동결 6파일 0줄 수정', diff.status === 0 && changed.length === 0, changed);
+      check('git diff ' + base + ' — 동결 6파일 0줄 수정', diff.status === 0 && changed.length === 0, changed);
     } else {
       console.log('(참고: origin/main 참조 없음 — git 동결 파일 대조 생략)');
     }

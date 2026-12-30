@@ -1,0 +1,75 @@
+name: Act 1 economy browser checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/act1/act1_economy_storage.js'
+      - 'medieval-guild/src/act1/save_and_respawn.js'
+      - 'medieval-guild/src/act1/act1_shared_stash.js'
+      - 'medieval-guild/src/gemini/batch12_v1/shared_stash_ledger_v1.mjs'
+      - 'medieval-guild/src/act1/act1_inn_rumors.js'
+      - 'medieval-guild/src/act1/act1_job_change.js'
+      - 'medieval-guild/src/act1/act1_save_boot.js'
+      - 'medieval-guild/src/act1/act1_wired_bridge.js'
+      - 'medieval-guild/src/v2/game_shell.js'
+      - 'medieval-guild/qa/test_act1_core_balance.mjs'
+      - 'medieval-guild/qa/test_act1_economy_*'
+      - '.github/workflows/act1-economy-tabs.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          # Fetch the merge commit and its actual PR base for the frozen-file check.
+          fetch-depth: 2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/act1.html
+            /medieval-guild/index.html
+            /medieval-guild/src/v2/opening.js
+            /medieval-guild/src/act1/act1_config.js
+            /medieval-guild/src/act1/act1_world.js
+            /medieval-guild/src/act1/act1_combat.js
+            /medieval-guild/src/act1/act1_wired_bridge.js
+            /medieval-guild/src/act1/player_stats_speed.js
+            /medieval-guild/src/act1/enemy_ai_balance.js
+            /medieval-guild/src/act1/mount_system.js
+            /medieval-guild/src/act1/act1_economy_storage.js
+            /medieval-guild/src/act1/save_and_respawn.js
+            /medieval-guild/src/act1/act1_shared_stash.js
+            /medieval-guild/src/act1/act1_inn_rumors.js
+            /medieval-guild/src/act1/act1_job_change.js
+            /medieval-guild/src/act1/act1_save_boot.js
+            /medieval-guild/src/gemini/batch12_v1/*.mjs
+            /medieval-guild/src/gemini/batch12_v1/qa/test_batch12.mjs
+            /medieval-guild/vendor/three/three.module.min.js
+            /medieval-guild/vendor/three/addons/loaders/GLTFLoader.js
+            /medieval-guild/vendor/three/addons/utils/BufferGeometryUtils.js
+            /medieval-guild/qa/test_act1_core_balance.mjs
+            /medieval-guild/qa/live_v2_opening_flow.py
+            /medieval-guild/qa/test_unified_entry_flow.py
+            /medieval-guild/qa/test_act1_economy_*
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check core behavior and frozen files
+        run: node medieval-guild/qa/test_act1_core_balance.mjs
+      - name: Check interrupted transactions and ownership
+        working-directory: medieval-guild
+        run: |
+          node qa/test_act1_economy_save_recovery.mjs
+          node --test src/gemini/batch12_v1/qa/test_batch12.mjs
+          node --test qa/test_act1_economy_ownership.mjs qa/test_act1_economy_tabs.mjs qa/test_act1_economy_durable.mjs qa/test_act1_economy_gear.mjs
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/act1"
+          source "$RUNNER_TEMP/act1/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          python medieval-guild/qa/test_act1_economy_tabs.py

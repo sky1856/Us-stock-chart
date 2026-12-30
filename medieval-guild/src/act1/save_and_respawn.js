@@ -57,51 +57,56 @@ export function createSafeStorage(raw, options = {}) {
     try { backend = (typeof globalThis !== 'undefined' && globalThis.localStorage) ? globalThis.localStorage : null; } catch (e) { backend = null; }
   }
   let available = false;
-  let volatile = false;
   let reason = null;
 
   const shaped = !!backend && typeof backend.getItem === 'function' && typeof backend.setItem === 'function' && typeof backend.removeItem === 'function';
-  if (shaped) {
+  function probeWrite() {
+    if (!shaped) { reason = 'no_storage'; return false; }
     try {
       const probe = '__darksalt_save_probe__';
       backend.setItem(probe, '1');
       const got = backend.getItem(probe);
       backend.removeItem(probe);
-      if (got === '1') available = true;
-      else reason = 'probe_failed';
+      available = got === '1';
+      reason = available ? null : 'probe_failed';
     } catch (e) {
       available = false;
       reason = 'storage_denied';
     }
-  } else {
-    reason = 'no_storage';
+    return available;
   }
-  if (!available) {
-    if (memoryFallback) { volatile = true; backend = null; }
-    else backend = null;
-  }
+  // 기본 세션 폴백은 유지한다. 영구 저장이 필요한 경우에는 쓰기가
+  // 막혀도 기존 여정을 읽고 공간이 확보되면 같은 세션에서 다시 쓴다.
+  const volatile = !probeWrite() && memoryFallback;
 
+  function readItem(key) {
+    const k = String(key);
+    if (volatile) return { ok: true, value: memory.get(k) ?? null };
+    if (shaped) {
+      try {
+        const value = backend.getItem(k);
+        return { ok: true, value: typeof value === 'string' ? value : null };
+      } catch (e) { /* 읽기 오류와 실제 빈 슬롯을 구분한다. */ }
+    }
+    return { ok: false, reason: 'read_failed', value: null };
+  }
   return {
     get available() { return available; },
     get volatile() { return volatile; },
     get reason() { return reason; },
-    getItem(key) {
-      const k = String(key);
-      if (volatile) return memory.has(k) ? memory.get(k) : null;
-      if (!backend) return null;
-      try { const v = backend.getItem(k); return typeof v === 'string' ? v : null; } catch (e) { return null; }
-    },
+    readItem,
+    getItem(key) { return readItem(key).value; },
     setItem(key, value) {
       const k = String(key); const str = String(value);
       if (volatile) { memory.set(k, str); return { ok: true, volatile: true }; }
-      if (!backend) return { ok: false, reason: 'no_storage' };
+      if (!available && !probeWrite()) return { ok: false, reason };
       try { backend.setItem(k, str); return { ok: true, volatile: false }; }
       catch (e) { return { ok: false, reason: 'write_failed' }; }
     },
     removeItem(key) {
       const k = String(key);
       if (volatile) { memory.delete(k); return { ok: true, volatile: true }; }
-      if (!backend) return { ok: false, reason: 'no_storage' };
+      if (!available && !probeWrite()) return { ok: false, reason };
       try { backend.removeItem(k); return { ok: true, volatile: false }; } catch (e) { return { ok: false, reason: 'remove_failed' }; }
     }
   };
@@ -239,8 +244,9 @@ export function createSaveSystem(options = {}) {
     const serialized = JSON.stringify(envelope);
 
     // 직전 정상 저장만 백업으로 승격(손상된 메인으로 정상 백업을 덮지 않는다).
-    const prevRaw = storage.getItem(mainKey);
-    if (prevRaw != null && parseEnvelope(prevRaw).ok) storage.setItem(backupKey, prevRaw);
+    const prev = storage.readItem(mainKey);
+    if (!prev.ok) return { ok: false, reason: prev.reason, volatile: storage.volatile };
+    if (prev.value != null && parseEnvelope(prev.value).ok) storage.setItem(backupKey, prev.value);
 
     const w = storage.setItem(mainKey, serialized);
     if (!w.ok) return { ok: false, reason: w.reason || 'write_failed', storageReason: storage.reason, volatile: storage.volatile };
@@ -253,14 +259,17 @@ export function createSaveSystem(options = {}) {
 
   /** 불러오기 — 메인 손상 시 백업 복구, 둘 다 불량이면 초기화 폴백 신호(shouldReset:true). */
   function load() {
-    const mainRaw = storage.getItem(mainKey);
-    const main = parseEnvelope(mainRaw);
+    const unreadable = { ok: false, reason: 'read_failed', shouldReset: false, payload: null, recovered: false, source: null };
+    const primary = storage.readItem(mainKey);
+    if (!primary.ok) return unreadable;
+    const main = parseEnvelope(primary.value);
     if (main.ok) return loadResult(main.envelope, false, 'main', null);
 
-    const backupRaw = storage.getItem(backupKey);
-    const bak = parseEnvelope(backupRaw);
+    const backup = storage.readItem(backupKey);
+    if (!backup.ok) return unreadable;
+    const bak = parseEnvelope(backup.value);
     if (bak.ok) {
-      storage.setItem(mainKey, backupRaw); // 정상 백업을 메인으로 복구
+      storage.setItem(mainKey, backup.value); // 정상 백업을 메인으로 복구
       return loadResult(bak.envelope, true, 'backup', main.reason || 'corrupt');
     }
     let reason = main.reason || bak.reason || 'corrupt';
@@ -275,13 +284,14 @@ export function createSaveSystem(options = {}) {
   /** 이어하기 판정 — 재접속 화면의 「이어하기」 버튼이 그대로 쓴다. */
   function resume() {
     const r = load();
-    return Object.assign({ canResume: r.ok, freshStart: !r.ok }, r, { labelKo: r.ok ? '이어하기' : '새로 시작' });
+    const freshStart = !r.ok && r.shouldReset === true;
+    return Object.assign({ canResume: r.ok, freshStart }, r, { labelKo: r.ok ? '이어하기' : freshStart ? '새로 시작' : '저장 확인 필요' });
   }
 
   /** 손상 데이터 초기화 폴백 — 메인·백업 모두 제거하고 새 시작. */
   function loadOrReset() {
     const r = load();
-    if (r.ok) return r;
+    if (r.ok || !r.shouldReset) return r;
     storage.removeItem(mainKey);
     storage.removeItem(backupKey);
     return {

@@ -22,7 +22,8 @@ import {
 } from './mount_system.js?v=2';
 import * as Stats from './player_stats_speed.js?v=2';
 import * as CombatFormula from './act1_combat_formula.js?v=1';
-import { createSaveSystem, createRespawnSystem, snapshotValuables, verifyNoLoss, DEFAULT_CHECKPOINTS, RESPAWN_RULES } from './save_and_respawn.js';
+import { createRespawnSystem, snapshotValuables, verifyNoLoss, DEFAULT_CHECKPOINTS, RESPAWN_RULES } from './save_and_respawn.js';
+import { createAct1SaveSystem, resetAct1Journey } from './act1_economy_storage.js';
 import * as EnemyAI from './enemy_ai_balance.js';
 import { attachWeaponFX, computeWeaponFXFit, detectWeaponFXType, detectWeaponFXElement, resolveWeaponFXElement, resolveWeaponFXRarity, WEAPONFX_RARITIES, WEAPONFX_ELEMENTS, WEAPONFX_STANDARD, WEAPONFX_TYPE_ORDER, WEAPONFX_ELEMENT_ORDER } from './glb_toolkit_darkengine.js';
 
@@ -77,7 +78,7 @@ const mount = createMountSystem({ modelId: 'old_warhorse' });
 const stats = Stats.createPlayerStats({ level: 1, maxLevel: 10 });
 
 /* ── ⑤ PR #844 — #4 자동 저장·이어하기 · #5 가벼운 사망·부활 ── */
-const save = createSaveSystem({ slot: 'auto' });
+const save = createAct1SaveSystem();
 const respawn = createRespawnSystem({ initialCheckpoint: 'cabin' });
 
 /* ── ⑥ PR #844 — #9 선공/비선공 & 몰림 방지 AI (전투 루프에서 createEnemyAI 로 실사용) ── */
@@ -139,7 +140,7 @@ const weaponFX = {
 
 const API = {
   MODULE_ID, MODULE_VERSION,
-  landscape, ceremony, mount, stats, playerStats, save, respawn, enemyAI, speed, weaponFX, combatFormula: CombatFormula,
+  landscape, ceremony, mount, stats, playerStats, save, resetAct1Journey, respawn, enemyAI, speed, weaponFX, combatFormula: CombatFormula,
   computeMoveSpeed: Stats.computeMoveSpeed,
   computeAttackSpeed: Stats.computeAttackSpeed,
   formatMoveSpeed: Stats.formatMoveSpeed,
