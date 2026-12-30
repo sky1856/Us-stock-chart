@@ -38,7 +38,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRoyalBannerTexture, applyRoyalBannerCloth, ROYAL_HERALDRY_VERSION } from './arden_royal_heraldry.js?v=1';
 
 export const MODULE_ID = 'arden_cathedral_v1';
-export const MODULE_VERSION = '1.2.0';
+export const MODULE_VERSION = '1.3.0';
 
 /* ── 단일 배치 기준표 (QA·충돌·앵커가 같은 표를 읽는다) ── */
 export const CATHEDRAL_LAYOUT = Object.freeze({
@@ -1657,6 +1657,7 @@ export function createArdenCathedral(opts = {}) {
       const ml = Array.isArray(o.material) ? o.material : [o.material];
       for (const m of ml) {
         if (!m) continue; m.envMapIntensity = 0.55;
+        m.userData = m.userData || {}; m.userData.touchupSkip = true;   // v1.1 — 손으로 맞춘 GLB 소성 색감은 DarkEngine 터치업 엔진이 건드리지 않는다
         if (tone === 'pale') { m.color.setRGB(1.22, 1.20, 1.14); m.metalness = Math.min(0.35, (m.metalness || 0) * 0.5); m.roughness = Math.min(0.92, (m.roughness || 0.5) * 1.05 + 0.08); m.envMapIntensity = 0.6; }
         else if (tone === 'gold') { m.color.setRGB(1.18, 1.10, 0.92); m.roughness = Math.min(0.6, (m.roughness || 0.5) * 0.8); m.envMapIntensity = 1.0; m.emissiveMap = m.map; m.emissive = new THREE.Color(0xffb050); m.emissiveIntensity = 0.68; }
         else if (tone === 'slight') { m.color.setRGB(1.12, 1.10, 1.05); m.metalness = Math.min(0.85, (m.metalness || 0) * 0.8); m.envMapIntensity = 0.75; }
