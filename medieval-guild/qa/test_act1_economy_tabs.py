@@ -21,7 +21,7 @@ class Handler(SimpleHTTPRequestHandler):
         ):
             self.path = "/act1" + self.path
             super().do_GET()
-        elif self.path in (
+        elif self.path.split("?", 1)[0] in (
             "/gemini/batch12_v1/job_promotion_tree_v1.mjs",
             "/gemini/batch12_v1/skill_catalog_65_v1.mjs",
             "/gemini/batch12_v1/skill_book_rules_v1.mjs",
@@ -171,7 +171,7 @@ def check_boot_wait(browser, url):
         print("delayed save bridge and refused read preserve journey PASS")
 
 
-def check_gear_reopen(browser, url):
+def check_gear_and_stash(browser, url):
     # Each page gets a new WeakMap and new module instances. Only persisted
     # character and stash records can bridge the three pages.
     def game(context):
@@ -224,9 +224,90 @@ def check_gear_reopen(browser, url):
             state.backpack[0].opt[0].d, state.backpack[0].uid]""") == [27, 42, "+8", result["uid"]]
         print("gear UID and attributes across three documents and stash transfer PASS")
 
+    with browser.new_context() as context:
+        first = game(context)
+        original = first.evaluate("""() => {
+          state.backpack = [{...axe, uid:'safe-axe'}, {...axe, uid:'still-carried'}];
+          if (!stash.depositGear('safe-axe').ok) throw Error('initial deposit');
+          const raw = localStorage.getItem(k.stash);
+          localStorage.setItem(k.stash, raw.slice(0, -1));
+          return raw;
+        }""")
+        first.close()
+        # Observe the module's delayed startup read before calling its API.
+        context.add_init_script("""{
+          const read = Storage.prototype.getItem;
+          window.bootReads = 0;
+          Storage.prototype.getItem = function(key) {
+            if (key === 'darksalt_shared_stash_v1') ++bootReads;
+            return read.call(this, key);
+          };
+        }""")
+        second = game(context)
+        second.wait_for_function("window.bootReads > 0", timeout=5000)
+        assert second.evaluate("localStorage.getItem(k.stash)") == original[:-1]
+        assert second.evaluate("""() => {
+          const before = JSON.stringify([state, localStorage.getItem(k.character),
+            localStorage.getItem(k.backup), localStorage.getItem(k.stash)]);
+          const messages = [];
+          A1.toast = m => messages.push(m);
+          const info = stash.info();
+          return info.readOnly && !info.saved && info.slots.used === null &&
+            !stash.open() && messages.some(m => m.includes('창고')) && !stash.uiState().open &&
+            stash.depositBatch(['g:still-carried']).error === 'STASH_PROTECTED' &&
+            stash.withdrawGear('st_g1').error === 'STASH_PROTECTED' &&
+            !localStorage.getItem(marker) && before === JSON.stringify([state,
+              localStorage.getItem(k.character), localStorage.getItem(k.backup), localStorage.getItem(k.stash)]);
+        }""")
+        # A known valid copy is explicitly restored by this test, never by
+        # guessing the contents of a truncated snapshot in the game.
+        assert second.evaluate("""raw => {
+          localStorage.setItem(k.stash, raw);
+          return stash.reload().saved && stash.open() && stash.uiState().stashRows === 1;
+        }""", original)
+        second.locator('#a1StItems [data-uid="st_g1"]').click()
+        second.locator('#a1StFoot [data-st-act="foot"]').click()
+        assert second.evaluate("stash.uiState().lastAction.ok && stash.slots().used === 0")
+        second.close()
+        third = game(context)
+        assert third.evaluate("state.backpack.map(it => it.uid)") == ["still-carried", "safe-axe"]
+        assert third.evaluate("stash.info().saved && stash.slots().used === 0")
+        print("protected startup, explicit restore, UI withdrawal and reopening PASS")
+
+    with browser.new_context() as context:
+        first = game(context)
+        first.evaluate("""async () => {
+          const l = await import('/gemini/batch12_v1/shared_stash_ledger_v1.mjs');
+          state.mats.rustIron = 8;
+          if (!stash.depositMaterial('rustIron', 3).ok) throw Error('material setup');
+          const raw = JSON.parse(localStorage.getItem(k.stash));
+          const accountId = raw.accountId, characterId = 'char_warrior';
+          let old = l.createSharedStashState({accountId, characterIds:[...stash.CHARACTER_IDS], maxSlots:24}).state;
+          const book = Act1JobChange.catalog()[0].itemId;
+          const binding = n => ({accountId, characterId, expectedRevision:n-1, txId:'stx_' + n});
+          old = l.depositToSharedStash(old, {...binding(1), item:{itemUid:'old',itemId:book,qty:1}}).state;
+          old = l.withdrawFromSharedStash(old, {...binding(2), itemUid:'old'}).state;
+          old = l.depositToSharedStash(old, {...binding(3), item:{itemUid:'keep',itemId:book,qty:1}}).state;
+          raw.maxSlots = 24;
+          raw.txSeq = 3;
+          raw.canon = {json:l.serializeSharedStash(old).json, revision:3, digest:old.stateDigest};
+          localStorage.setItem(k.stash, JSON.stringify(raw));
+        }""")
+        first.close()
+        second = game(context)
+        assert second.evaluate("stash.ledger().consumedTxIds") == ["stx_1", "stx_2", "stx_3"]
+        assert second.evaluate("stash.ledger().maxSlots === 48 && stash.slots().used === 2")
+        assert second.evaluate("stash.withdrawCanonical('keep').txId") == "stx_4"
+        second.close()
+        third = game(context)
+        assert third.evaluate("stash.ledger().consumedTxIds") == ["stx_1", "stx_2", "stx_3", "stx_4"]
+        assert third.evaluate("stash.state().host.items[0].qty === 3 && state.mats.rustIron === 5")
+        assert third.evaluate("Act1JobChange.getState().books.filter(b => b.uid === 'keep').length") == 1
+        print("legacy 24-to-48 expansion with real withdrawal history across documents PASS")
+
 
 def check(browser, url):
-    check_gear_reopen(browser, url)
+    check_gear_and_stash(browser, url)
     check_quota(browser, url)
     check_boot_wait(browser, url)
     check_interrupted_trade(browser, url)
