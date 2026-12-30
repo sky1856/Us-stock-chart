@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""act2_interiors.html — 《다크 솔트》 2막 아덴성 실내 6템플릿 (44종 .glb 전수 배치 1차) 캡처 + QA (2026-12-30).
+"""act2_interiors.html — 《다크 솔트》 2막 아덴성 실내 6템플릿 2차 다듬기(다크엔진 직각·대칭 가구 · 네모난것들은 다크엔진) 캡처 + QA (2026-12-31).
 
   python3 qa/capture_act2_interiors.py                 (medieval-guild 폴더에서: 샷 + QA + 모바일 + 시트)
   python3 qa/capture_act2_interiors.py --qa-only
@@ -7,15 +7,20 @@
   python3 qa/capture_act2_interiors.py --sheet-only
 
 산출(기본 → /workspace/downloads):
-  act2-interiors-peasant.png  · -commoner.png · -shop.png · -inn.png · -guildhall.png · -noble.png   (1440×900 방별 전경)
-  act2-interiors-hero-noble.png · -hero-commoner.png · -hero-peasant.png                              (1600×900 대표 고화질 컷)
+  act2-interiors-peasant.png  · -commoner.png · -shop.png · -inn.png · -guildhall.png · -noble.png   (1440×900 방별 전경 2차)
+  act2-interiors-v2-hero-noble.png · -v2-hero-commoner.png · act2-interiors-hero-peasant.png          (1600×900 대표 고화질 컷)
+  act2-interiors-v2-before-after.png                                                                  (1차 vs 2차 전후 비교 시트 — 귀족 저택·고급 민가 + 6방)
+  act2-interiors-v2-grayscale-check.png                                                               (그레이스케일 가독성 70:20:10 검수 시트)
   act2-interiors-mobile.png                                                                           (844×390 실기기 가로 레이아웃)
   act2-interiors-6rooms-sheet.png                                                                     (6개 방 한 장 요약 시트)
   /workspace/work/interiors_probe.json                                                                (QA 원본 데이터)
 
 검증 항목:
   · 콘솔·pageerror·HTTP 4xx/5xx 0 · 6개 방 탭 전환 + 각 방 ready
-  · 44/44 GLB 유니크 커버리지(전 방문 후 합집합 = 44) · 방별 로드/실패/배치 수
+  · 44/44 에셋 ID 커버리지(전 방문 후 합집합 = 44) — 다크엔진 교체 19종 + .glb 유지 25종 정직 매핑
+  · 방별 다크엔진/GLB 수 · renderSource · glb 실패 0 · 지정 에셋 포함
+  · 다크엔진 교체 가구 100% 직각·수평: axisAligned · |minY − surfaceY| ≤ 0.005m (기울기 0)
+  · 탁자 위 소품 밀착: |minY − tableTopY| ≤ 0.005m (공중 부유 0) — 다크엔진·절차 탁자 상판 실측 기준
   · 전 배치 바닥 밀착 |bbox.min.y − surfaceY| ≤ 0.03m (천장·벽·탁자 위는 부착면 기준)
   · 충돌체 상호 침투 0 (≤0.05m) · blocked(): 자유 지점 false / 충돌체 중심 true / 벽 바깥 true / NaN true
   · 배치 좌표 방 내부 · 상단(Y)이 천장 안 · 성능 예산(콜 ≤120 · 삼각형 ≤300K · VRAM ≤60MB)
@@ -44,9 +49,26 @@ PROBE_JSON = '/workspace/work/interiors_probe.json'
 ROOMS = ['peasant', 'commoner', 'shop', 'inn', 'guildhall', 'noble']
 TAB_LABELS = ['농가', '고급 민가', '상점', '여관', '길드홀', '귀족 저택']
 ROOM_EXPECT = {
-    # room: (unique assets, placements)
+    # room: (unique covered assets, placements)
     'peasant': (14, 14), 'commoner': (10, 10), 'shop': (9, 9), 'inn': (9, 10), 'guildhall': (10, 13), 'noble': (14, 22),
 }
+# 2차: 다크엔진 절차 PBR 교체(직각·사각형 가구/평면) vs .glb 유지(유기·소형 소품)
+ROOM_DE = {'peasant': 5, 'commoner': 5, 'shop': 6, 'inn': 4, 'guildhall': 6, 'noble': 6}
+ROOM_GLB = {'peasant': 9, 'commoner': 5, 'shop': 3, 'inn': 5, 'guildhall': 4, 'noble': 8}
+ROOM_TABLE = {'peasant': 1, 'commoner': 2, 'shop': 1, 'inn': 2, 'guildhall': 2, 'noble': 1}
+ROOM_DE_ITEMS = {'peasant': 5, 'commoner': 5, 'shop': 6, 'inn': 5, 'guildhall': 8, 'noble': 7}   # 배치 점수(중복 포함)
+DE_ASSETS = ['ps-02-grain-ark-chest', 'ps-03-staked-table-stool', 'ci-01-canopy-bed', 'ci-02-comptoir-desk', 'ci-03-oak-chest',
+             'ci-04-oak-settle-bench', 'ci-06-oak-wardrobe', 'nb-01-stepped-buffet', 'nb-02-noble-canopy-bed', 'nb-03-dormant-banquet-table',
+             'nb-04-heraldic-fireplace', 'b32-ci-embroidered-tapestry-banner', 'b32-ci-leather-coin-strongbox', 'b32-ci-woven-wool-rug',
+             'b33-nb-heraldic-tapestry-blue', 'b33-nb-royal-carpet-runner', 'b34-ps-pewter-cupboard', 'b34-ps-straw-bed-pallet',
+             'b34-ps-wooden-form-bench']
+GLB_ASSETS = ['ps-01-open-hearth-cauldron', 'ps-04-clay-bake-oven', 'ci-05-iron-chandelier', 'b32-ci-brass-balance-scale',
+              'b32-ci-bread-basket-linen', 'b32-ci-carved-wall-mirror', 'b32-ci-copper-kettle-jug-set', 'b32-ci-herb-drying-bundle',
+              'b32-ci-oak-wine-cask-stand', 'b32-ci-tall-floor-candelabra', 'b33-nb-gilded-armchair', 'b33-nb-gold-chandelier-royal',
+              'b33-nb-marble-bust-pedestal', 'b33-nb-marble-flower-urn', 'b33-nb-ornate-floor-brazier', 'b33-nb-royal-wall-shield',
+              'b33-nb-silver-goblet-tray', 'b33-nb-velvet-stanchion-post', 'b34-ps-clay-water-jugs', 'b34-ps-farming-flail-rake',
+              'b34-ps-hearth-fire-tools', 'b34-ps-iron-rushlight-stand', 'b34-ps-wooden-bucket-rope', 'b34-ps-wooden-trencher-set',
+              'b34-ps-woven-straw-basket']
 ROOM_REQUIRED = {
     'peasant': ['ps-01-open-hearth-cauldron', 'ps-02-grain-ark-chest', 'ps-03-staked-table-stool', 'ps-04-clay-bake-oven',
                 'b34-ps-clay-water-jugs', 'b34-ps-farming-flail-rake', 'b34-ps-hearth-fire-tools', 'b34-ps-iron-rushlight-stand',
@@ -72,8 +94,9 @@ CAUTION_ASSETS = ['ci-05-iron-chandelier', 'b32-ci-herb-drying-bundle', 'b33-nb-
 ALL_44 = sorted(set(sum(ROOM_REQUIRED.values(), [])))
 
 SHOTS = [(r, 1440, 900, f'act2-interiors-{r}') for r in ROOMS]
-HEROES = [('noble', '연회 탁자', 'act2-interiors-hero-noble'), ('commoner', '침상·장롱', 'act2-interiors-hero-commoner'),
+HEROES = [('noble', '연회 탁자', 'act2-interiors-v2-hero-noble'), ('commoner', '침상·장롱', 'act2-interiors-v2-hero-commoner'),
           ('peasant', '화덕 곁', 'act2-interiors-hero-peasant')]
+BEFORE_DIR = '/workspace/work/interiors_v1_before'
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -148,10 +171,10 @@ def run_shots(pw, base, out):
         info = pg.evaluate("() => window.__INTERIORS_INFO__()")
         st = info['stats']
         out['shots'].append({'id': rid, 'path': path, 'size': [w, h], 'sec': round(time.time() - t0, 1),
-                             'glbLoaded': len(st['glbLoaded']), 'placements': st['placements'],
+                             'covered': len(st['covered']), 'deBuilt': len(st['deBuilt']), 'glbLoaded': len(st['glbLoaded']), 'placements': st['placements'],
                              'errors': info['errors'][:4], 'calls': st['render']['calls'], 'tris': st['tris'],
                              'vram': st['perf']['textureVram']['mb']})
-        print('shot', rid, path, 'glbs', len(st['glbLoaded']), 'placements', st['placements'], 'calls', st['render']['calls'],
+        print('shot', rid, path, 'covered', len(st['covered']), 'de', len(st['deBuilt']), 'glb', len(st['glbLoaded']), 'placements', st['placements'], 'calls', st['render']['calls'],
               'tris', st['render']['triangles'], 'vram', st['perf']['textureVram']['mb'], 'MB', round(time.time() - t0, 1), 's', flush=True)
     for k in ('console', 'pageerrors', 'requestfailed', 'http_errors'):
         out[k].extend([dict(e, shot='shots') if isinstance(e, dict) else f'shots: {e}' for e in bucket[k]])
@@ -215,15 +238,54 @@ def run_qa(pw, base, out):
         inf = pg.evaluate("() => window.__INTERIORS_INFO__()")
         st = inf['stats']; r = st['render']; pf = st['perf']['textureVram']; u = inf['ui']
         exp_u, exp_p = ROOM_EXPECT[rid]
-        loaded = st['glbLoaded']; seen = set(loaded); all_seen |= seen
-        room_data[rid] = {'unique': len(loaded), 'placements': st['placements'], 'glbLoaded': sorted(loaded), 'glbFailed': st['glbFailed'],
+        exp_de, exp_glb = ROOM_DE[rid], ROOM_GLB[rid]
+        covered = st['covered']; de_built = st['deBuilt']; glb_loaded = st['glbLoaded']
+        seen = set(covered); all_seen |= seen
+        lay = st['layout']; gmap = {g['id']: g for g in st['ground']}
+        de_items = [x for x in lay if x.get('renderSource') == 'darkengine']
+        glb_items = [x for x in lay if x.get('renderSource') == 'glb']
+        de_ids = sorted(set(x['asset'] for x in de_items)); glb_ids = sorted(set(x['asset'] for x in glb_items))
+        room_data[rid] = {'unique': len(covered), 'placements': st['placements'], 'covered': sorted(covered), 'glbLoaded': sorted(glb_loaded),
+                          'deBuilt': sorted(de_built), 'glbFailed': st['glbFailed'], 'deTris': st['deTris'],
                           'tris': st['tris'], 'glbTris': st['glbTris'], 'archTris': st['archTris'], 'calls': r['calls'],
                           'renderTris': r['triangles'], 'vram': pf['mb'], 'colliders': st['colliderCount'], 'colliderReport': st['colliderReport'],
-                          'windows': st['windows'], 'beams': st['beams'], 'lights': st['lights'], 'trisBudget': (r['calls'], r['triangles'], pf['mb'])}
-        ok_loaded = (len(loaded) == exp_u and st['placements'] == exp_p and not st['glbFailed']
-                     and set(ROOM_REQUIRED[rid]).issubset(seen))
-        check(f'[{rid}] GLB 로드·배치 — 유니크 {exp_u}종 · {exp_p}점 · 실패 0 · 지정 에셋 포함',
-              ok_loaded, f"unique {len(loaded)} placements {st['placements']} failed {st['glbFailed']} missing {sorted(set(ROOM_REQUIRED[rid]) - seen)}")
+                          'windows': st['windows'], 'beams': st['beams'], 'lights': st['lights'], 'trisBudget': (r['calls'], r['triangles'], pf['mb']),
+                          'deList': st['deList'], 'supportTops': st['supportTops']}
+        ok_loaded = (len(covered) == exp_u and len(de_built) == exp_de and len(glb_loaded) == exp_glb and st['placements'] == exp_p
+                     and not st['glbFailed'] and set(ROOM_REQUIRED[rid]).issubset(seen)
+                     and set(de_ids).issubset(set(DE_ASSETS)) and set(glb_ids).issubset(set(GLB_ASSETS))
+                     and len(de_items) + len(glb_items) == len(lay) and u['deChips'] == exp_de)
+        check(f'[{rid}] 44종 매핑 — 다크엔진 {exp_de}종 + .glb {exp_glb}종 = 커버 {exp_u}종 · {exp_p}점 · glb 실패 0 · 지정 에셋 포함',
+              ok_loaded, f"covered {len(covered)} de {len(de_built)} glb {len(glb_loaded)} placements {st['placements']} failed {st['glbFailed']} deChips {u['deChips']} missing {sorted(set(ROOM_REQUIRED[rid]) - seen)}")
+        # 2차 신규: 다크엔진 교체 가구 100% 직각·수평 (기울기 0 · |minY − surfaceY| ≤ 0.005)
+        de_bad = []
+        for x in de_items:
+            g = gmap.get(x['id'], {})
+            if (not x.get('axisAligned')) or (not x.get('builder')) or abs(g.get('delta', 9)) > 0.005:
+                de_bad.append((x['id'], x.get('axisAligned'), g.get('delta')))
+            elif x['measured'][1] > x['size'][1] + 0.03 or x['measured'][1] < x['size'][1] - 0.45:
+                de_bad.append((x['id'], 'sizeY', x['measured'][1], x['size'][1]))
+        check(f'[{rid}] 다크엔진 교체 가구 수평·수직 정합 — DE {len(de_items)}기 전부 axisAligned · |minY − surfaceY| ≤ 0.005m (기울기 0) · 높이 일치',
+              len(de_items) == ROOM_DE_ITEMS[rid] and not de_bad,
+              f"de {len(de_items)} bad {de_bad[:3]} maxΔ {max([abs(gmap[x['id']]['delta']) for x in de_items], default=0):.4f}")
+        # 2차 신규: 탁자 위 소품 |minY − tableTopY| ≤ 0.005m (공중 부유 0)
+        import math as _m
+        tops = st['supportTops']
+        tbl = [x for x in lay if x.get('mount') == 'table']
+        tbad = []
+        for x in tbl:
+            g = gmap[x['id']]
+            cands = []
+            for t in tops:
+                ry_ = t.get('ry', 0.0); dx = x['x'] - t['x']; dz = x['z'] - t['z']
+                lx = dx * _m.cos(ry_) - dz * _m.sin(ry_); lz = dx * _m.sin(ry_) + dz * _m.cos(ry_)
+                if abs(t['topY'] - x['surfaceY']) <= 0.005 and abs(lx) <= t['hw'] + 0.02 and abs(lz) <= t['hd'] + 0.02:
+                    cands.append(t)
+            if not cands or abs(g['minY'] - cands[0]['topY']) > 0.005:
+                tbad.append((x['id'], x['surfaceY'], g['minY'], [(t['id'], t['topY']) for t in cands][:2]))
+        check(f'[{rid}] 탁자 위 소품 밀착 — table 마운트 {len(tbl)}점 전부 |minY − tableTopY| ≤ 0.005m (공중 부유 0)',
+              len(tbl) == ROOM_TABLE[rid] and not tbad,
+              f"tableProps {len(tbl)} bad {tbad[:3]} tops {[(t['id'], t['topY']) for t in tops][:6]}")
         # 껍데기/조명 기준
         check(f'[{rid}] 방 구조 — 바닥 {st["floorKind"]} · 벽 {st["wallKind"]} · 천장 {st["ceilKind"]} · 창 {st["windows"]} · 들보 {st["beams"]} · 필라스터 {st["pilasters"]} · 방패 {st["shields"]} · 광원 {st["lights"]}',
               st['windows'] >= 1 and st['beams'] >= 3 and st['lights'] >= 2 and st['colliderCount'] >= 5,
@@ -247,7 +309,6 @@ def run_qa(pw, base, out):
               f"maxPen {cr['maxPenetration']} overlaps {cr['overlaps'][:3]} free {blocked_free} wall {blocked_wall} nan {blocked_nan} centerBad {center_bad[:3]}")
         # 좌표 방 내부 + 천장 아래
         bounds_bad = [p for p in st['layout'] if abs(p['x']) > st['roomBounds']['w'] / 2 or abs(p['z']) > st['roomBounds']['d'] / 2]
-        gmap = {g['id']: g for g in gr}
         top_bad = [p for p in st['layout'] if gmap.get(p['id']) and gmap[p['id']]['maxY'] > st['roomBounds']['h'] + 0.06]
         check(f'[{rid}] 배치 유효 좌표 — 전 {len(st["layout"])}점 방 내부(X±{st["roomBounds"]["w"] / 2} · Z±{st["roomBounds"]["d"] / 2}) · 상단 ≤ 천장 {st["roomBounds"]["h"]}m+0.06',
               not bounds_bad and not top_bad, f"boundsBad {[(p['id'], p['x'], p['z']) for p in bounds_bad][:3]} topBad {[(p['id'], gmap.get(p['id'], {}).get('maxY')) for p in top_bad][:3]}")
@@ -258,8 +319,8 @@ def run_qa(pw, base, out):
         # UI 방 표시
         check(f'[{rid}] 탭 활성 · 방 이름 · 카운터({exp_u}종·{exp_p}점·누락 0) · 에셋 칩 {exp_u}개 · 커버리지 표시',
               u['activeTab'] == rid and u['roomKo'] and f'{exp_u}' in u['roomCountText'] and f'{exp_p}' in u['roomCountText']
-              and '누락 0' in u['roomCountText'] and u['chips'] == exp_u and f'{len(all_seen)}' in u['coverageText'],
-              f"active {u['activeTab']} ko '{u['roomKo']}' count '{u['roomCountText']}' chips {u['chips']} cov '{u['coverageText']}'")
+              and '누락 0' in u['roomCountText'] and u['chips'] == exp_u and u['deChips'] == exp_de and f'{len(all_seen)}' in u['coverageText'],
+              f"active {u['activeTab']} ko '{u['roomKo']}' count '{u['roomCountText']}' chips {u['chips']} deChips {u['deChips']} cov '{u['coverageText']}'")
         # 방 전환 dispose
         check(f"[{rid}] 방 전환 dispose — 이전 방 해제 후 씬 자식 1개(현재 방) 유지 · lastDisposed {inf['lastDisposed']}",
               inf['sceneChildren'] == 1 and prev_children == 1,
@@ -267,8 +328,8 @@ def run_qa(pw, base, out):
         prev_children = inf['sceneChildren']
 
     # 44/44 커버리지
-    check('전체 44종 .glb 커버리지 44/44 — 6개 방 합집합 = interior_pack 14 + batch32 10 + batch33 10 + batch34 10',
-          len(all_seen) == 44 and all_seen == set(ALL_44), f"coverage {len(all_seen)}/44 missing {sorted(set(ALL_44) - all_seen)} extra {sorted(all_seen - set(ALL_44))}")
+    check('전체 44종 에셋 ID 커버리지 44/44 — 6개 방 합집합 = interior_pack 14 + batch32 10 + batch33 10 + batch34 10 (다크엔진 19 + .glb 25)',
+          len(all_seen) == 44 and all_seen == set(ALL_44) and set(DE_ASSETS) | set(GLB_ASSETS) == set(ALL_44) and len(set(DE_ASSETS)) == 19 and len(set(GLB_ASSETS)) == 25, f"coverage {len(all_seen)}/44 missing {sorted(set(ALL_44) - all_seen)} extra {sorted(all_seen - set(ALL_44))}")
     fin = pg.evaluate("() => window.__INTERIORS_INFO__()")
     check('누적 커버리지 UI 44/44 · 방문 6/6', fin['coverage']['count'] == 44 and len(fin['visitedRooms']) == 6 and '44' in fin['ui']['coverageText'] and '6/6' in fin['ui']['coverageText'],
           f"coverage {fin['coverage']['count']}/44 visited {fin['visitedRooms']} text '{fin['ui']['coverageText']}'")
@@ -351,9 +412,9 @@ def run_mobile_qa(pw, base, out):
     info2 = pg.evaluate("() => window.__INTERIORS_INFO__()")
     st = info2['stats']; r = st['render']; pf = st['perf']['textureVram']
     check('모바일 탭 터치 전환 — 귀족 저택 로드 14종·22점 · 성능 예산(콜 ≤120 · 삼각형 ≤300K · VRAM ≤60MB) · 오버플로 0 유지',
-          info2['room'] == 'noble' and len(st['glbLoaded']) == 14 and st['placements'] == 22 and not st['glbFailed']
+          info2['room'] == 'noble' and len(st['covered']) == 14 and len(st['deBuilt']) == 6 and len(st['glbLoaded']) == 8 and st['placements'] == 22 and not st['glbFailed']
           and r['calls'] <= 120 and r['triangles'] <= 300000 and pf['mb'] <= 60 and info2['ui']['scrollW'] <= 844 and info2['ui']['scrollH'] <= 390,
-          f"room {info2['room']} glbs {len(st['glbLoaded'])} placements {st['placements']} calls {r['calls']} tris {r['triangles']} vram {pf['mb']}MB scroll {info2['ui']['scrollW']}x{info2['ui']['scrollH']}")
+          f"room {info2['room']} covered {len(st['covered'])} de {len(st['deBuilt'])} glb {len(st['glbLoaded'])} placements {st['placements']} calls {r['calls']} tris {r['triangles']} vram {pf['mb']}MB scroll {info2['ui']['scrollW']}x{info2['ui']['scrollH']}")
     pg.evaluate("() => { const f = document.getElementById('fade'); f.style.transition = 'none'; f.classList.remove('on'); window.__INTERIORS_STEP__(1, 1/30, false); }")
     pg.wait_for_timeout(120)
     pg.screenshot(path=f'{DOWNLOADS}/act2-interiors-mobile.png', timeout=240000)
@@ -425,8 +486,8 @@ def build_sheet(out):
     H = head + (CH + cap) * rows + gap + pad + 26
     sheet = Image.new('RGB', (W, H), (18, 14, 10))
     d = ImageDraw.Draw(sheet)
-    d.text((pad, 18), '아덴성 실내 6템플릿 — 44종 실내 .glb 전수 배치 1차 (실웹GL · 1440×900)', font=f_title, fill=(255, 232, 178))
-    d.text((pad, 58), '다크 솔트 : 꺼져가는 등불의 순례 2막 · 중세 사료 기준 6종 방 템플릿 · act2_interiors.html · 실기기 iPhone FPS·발열 미측정', font=f_sub, fill=(190, 170, 132))
+    d.text((pad, 18), '아덴성 실내 6템플릿 — 2차 다듬기: 네모난것들은 다크엔진(직각·대칭·수평) 19종 + 유기 소품 .glb 25종 (1440×900)', font=f_title, fill=(255, 232, 178))
+    d.text((pad, 58), '다크 솔트 : 꺼져가는 등불의 순례 2막 · 44종 전수 배치 2차 · act2_interiors.html · 실기기 iPhone FPS·발열 미측정', font=f_sub, fill=(190, 170, 132))
     for i, rid in enumerate(ROOMS):
         p = f'{DOWNLOADS}/act2-interiors-{rid}.png'
         if not os.path.exists(p):
@@ -442,6 +503,112 @@ def build_sheet(out):
     outp = f'{DOWNLOADS}/act2-interiors-6rooms-sheet.png'
     sheet.save(outp)
     print('sheet', outp, sheet.size, flush=True)
+    return outp
+
+
+def _font(size, bold=True):
+    from PIL import ImageFont
+    try:
+        return ImageFont.truetype('/workspace/.fonts/NanumGothic-Bold.ttf' if bold else '/workspace/.fonts/NanumGothic-Regular.ttf', size)
+    except Exception:
+        return ImageFont.load_default()
+
+
+def build_before_after(out):
+    """1차(v1 · 기울어진 SF3D) vs 2차(v2 · 다크엔진 직각·대칭 가구) 전후 비교 시트."""
+    try:
+        from PIL import Image, ImageDraw
+    except Exception as e:
+        print('before-after skip:', e); return None
+    before = {r: f'{BEFORE_DIR}/act2-interiors-{r}.png' for r in ROOMS}
+    after = {r: f'{DOWNLOADS}/act2-interiors-{r}.png' for r in ROOMS}
+    if not all(os.path.exists(p) for p in before.values()):
+        print('before-after skip: 1차 기준 이미지 없음', BEFORE_DIR); return None
+    if not all(os.path.exists(p) for p in after.values()):
+        print('before-after skip: 2차 이미지 없음'); return None
+    W = 1820
+    f_t = _font(30); f_h = _font(21); f_s = _font(14); f_b = _font(17)
+    # 큰 전후 쌍: 귀족 저택 · 고급 민가
+    BW, BH = 880, 550
+    top = 96
+    pair_h = BH + 54
+    small_w, small_h = 282, 176
+    total_h = top + pair_h * 2 + 40 + 30 + (small_h + 28) * 2 + 70
+    sheet = Image.new('RGB', (W, total_h), (16, 13, 10))
+    d = ImageDraw.Draw(sheet)
+    d.text((26, 16), '아덴성 실내 6템플릿 — 2차 다듬기 전후 비교 (1차 SF3D 배치 → 2차 다크엔진 직각·대칭 가구)', font=f_t, fill=(255, 232, 178))
+    d.text((26, 58), '박지훈 님 "귀족홀은 물건들이 다 삐뚤어" · "네모난것들은 다크엔진" — 직각·사각형 가구/평면 19종 절차 PBR 교체, 유기·소품 25종 .glb 유지 · 44/44 ID 매핑 유지', font=f_s, fill=(186, 166, 128))
+    y = top
+    for rid, title, sub in [('noble', 'Ⅵ 귀족 저택 — BEFORE / AFTER', '연회 테이블(nb-03) · 4기둥 침대(nb-02) · 계단식 뷔페(nb-01) · 문장 벽난로(nb-04) · 로열 카펫 러너 · 로열 블루 태피스트리 ×2 → 다크엔진'),
+                            ('commoner', 'Ⅱ 고급 민가 — BEFORE / AFTER', '4기둥 캐노피 침대(ci-01) · 장롱(ci-06) · 궤짝(ci-03) · 등받이 벤치(ci-04) · 양모 러그 → 다크엔진')]:
+        d.text((26, y), title, font=f_h, fill=(255, 226, 170))
+        d.text((470, y + 4), sub, font=f_s, fill=(170, 152, 120))
+        y += 32
+        im_b = Image.open(before[rid]).convert('RGB').resize((BW, BH), Image.LANCZOS)
+        im_a = Image.open(after[rid]).convert('RGB').resize((BW, BH), Image.LANCZOS)
+        sheet.paste(im_b, (26, y)); sheet.paste(im_a, (26 + BW + 8, y))
+        d.rectangle([25, y - 1, 26 + BW, y + BH], outline=(120, 110, 96), width=2)
+        d.rectangle([26 + BW + 7, y - 1, 26 + BW + 8 + BW, y + BH], outline=(214, 168, 92), width=3)
+        d.rectangle([26, y, 26 + 92, y + 26], fill=(60, 54, 46)); d.text((34, y + 3), 'BEFORE 1차', font=f_s, fill=(235, 225, 205))
+        d.rectangle([26 + BW + 8, y, 26 + BW + 8 + 96, y + 26], fill=(150, 110, 44)); d.text((26 + BW + 16, y + 3), 'AFTER 2차', font=f_s, fill=(255, 246, 220))
+        y += BH + 14
+    d.text((26, y + 4), '6개 방 전수 — 1차 (위) → 2차 (아래)', font=f_h, fill=(255, 226, 170))
+    y += 36
+    for i, rid in enumerate(ROOMS):
+        x = 26 + i * (small_w + 8)
+        sheet.paste(Image.open(before[rid]).convert('RGB').resize((small_w, small_h), Image.LANCZOS), (x, y))
+        d.text((x + 4, y + small_h + 2), f'{rid} · 1차', font=f_s, fill=(160, 148, 126))
+    y += small_h + 26
+    for i, rid in enumerate(ROOMS):
+        x = 26 + i * (small_w + 8)
+        sheet.paste(Image.open(after[rid]).convert('RGB').resize((small_w, small_h), Image.LANCZOS), (x, y))
+        d.rectangle([x - 1, y - 1, x + small_w, y + small_h], outline=(214, 168, 92), width=2)
+        d.text((x + 4, y + small_h + 2), f'{rid} · 2차', font=f_s, fill=(255, 230, 180))
+    d.text((26, total_h - 30), 'act2-interiors-v2-before-after.png · downloads/act2-interiors-{room}.png (2차) · v2-hero-noble/commoner · 실기기 iPhone FPS·발열 미측정', font=f_s, fill=(140, 124, 98))
+    outp = f'{DOWNLOADS}/act2-interiors-v2-before-after.png'
+    sheet.save(outp)
+    print('before-after', outp, sheet.size, flush=True)
+    return outp
+
+
+def build_grayscale(out):
+    """그레이스케일 가독성(70:20:10 Notan) 검수 시트 — 방별 명도 분포 실측 포함."""
+    try:
+        from PIL import Image, ImageDraw
+        import numpy as np
+    except Exception as e:
+        print('grayscale skip:', e); return None
+    rows = []
+    CW, CH = 580, 362
+    f_t = _font(24); f_s = _font(13); f_r = _font(16)
+    W = 26 * 2 + CW * 3 + 16 * 2
+    H = 84 + (CH + 46) * 2 + 30
+    sheet = Image.new('RGB', (W, H), (14, 12, 10))
+    d = ImageDraw.Draw(sheet)
+    d.text((26, 14), '그레이스케일 가독성 검수 — 2차 (명도 70:20:10 · 과노출 0 확인)', font=f_t, fill=(240, 228, 205))
+    d.text((26, 50), '방별 중앙 영역 실측: 중간톤 70% / 어두운 휴식 15~20% / 밝은 초점 10% · 흰색 포화(mx≥250) 최소 · 초점(화덕·촛불·창)이 배경보다 먼저 읽히는지 눈으로 확인', font=f_s, fill=(170, 156, 130))
+    for i, rid in enumerate(ROOMS):
+        p = f'{DOWNLOADS}/act2-interiors-{rid}.png'
+        if not os.path.exists(p):
+            continue
+        im = Image.open(p).convert('RGB'); arr = np.asarray(im).astype('float32')
+        g = (0.2126 * arr[..., 0] + 0.7152 * arr[..., 1] + 0.0722 * arr[..., 2]).astype('uint8')
+        gim = Image.fromarray(g).convert('RGB').resize((CW, CH), Image.LANCZOS)
+        x = 26 + (i % 3) * (CW + 16); y = 84 + (i // 3) * (CH + 46)
+        sheet.paste(gim, (x, y))
+        d.rectangle([x - 1, y - 1, x + CW, y + CH], outline=(120, 110, 96), width=1)
+        hh, ww = g.shape
+        c = g[int(hh * 0.12):int(hh * 0.88), int(ww * 0.25):int(ww * 0.95)]
+        mid = 100.0 * ((c >= 55) & (c < 170)).mean(); dark = 100.0 * (c < 55).mean(); bright = 100.0 * (c >= 170).mean()
+        sat = 100.0 * (arr.max(axis=2) >= 250).mean()
+        rows.append({'room': rid, 'mid_pct': round(mid, 1), 'dark_pct': round(dark, 1), 'bright_pct': round(bright, 1), 'sat250_pct': round(sat, 2), 'mean': round(float(c.mean()), 1)})
+        d.text((x + 2, y + CH + 4), f'{rid}  중간 {mid:.0f}% · 어두움 {dark:.0f}% · 밝음 {bright:.0f}% · 포화250 {sat:.2f}% · 평균 {c.mean():.0f}', font=f_r, fill=(255, 232, 186))
+    outp = f'{DOWNLOADS}/act2-interiors-v2-grayscale-check.png'
+    sheet.save(outp)
+    out['grayscale'] = rows
+    print('grayscale', outp, sheet.size, flush=True)
+    for r in rows:
+        print('  grayscale', r, flush=True)
     return outp
 
 
@@ -467,8 +634,12 @@ def main():
                 collect_caution(pw, base, out)
     if not args.qa_only and not args.shots_only:
         out['sheet'] = build_sheet(out)
+        out['before_after'] = build_before_after(out)
+        out['grayscale_check'] = build_grayscale(out)
     elif args.shots_only:
         out['sheet'] = build_sheet(out)
+        out['before_after'] = build_before_after(out)
+        out['grayscale_check'] = build_grayscale(out)
     # 요약
     for key in ('qa', 'mobile'):
         if key in out:

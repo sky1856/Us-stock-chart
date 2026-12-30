@@ -184,7 +184,7 @@
 <div id="assetPanel">
   <div class="ap-desc" id="roomDesc"></div>
   <div id="assetChips"></div>
-  <div id="perfNote">중세 사료 기준 6종 방 템플릿 · 실내 .glb 44종 전수 배치 1차 · 실기기 iPhone FPS·발열 미측정</div>
+  <div id="perfNote">중세 사료 기준 6종 방 템플릿 · 44종 전수 배치 2차(직각 가구 19종 다크엔진 절차 PBR · 유기 소품 25종 .glb) · 실기기 iPhone FPS·발열 미측정</div>
 </div>
 
 <div id="hintMove"><b>WASD</b>·터치 이동 · <b>드래그</b> 시점 · <b>휠</b> 거리 · <b>C</b> 시점 프리셋 · <b>1~6</b> 방 전환</div>
@@ -195,7 +195,7 @@
 <div id="boot">
   <div class="b-icon">Dark Salt · Act II</div>
   <div class="b-title">아덴성 실내 6템플릿</div>
-  <div class="b-sub">농가 · 고급 민가 · 상점 · 여관 · 길드홀 · 귀족 저택 — 실내 .glb 44종 전수 배치</div>
+  <div class="b-sub">농가 · 고급 민가 · 상점 · 여관 · 길드홀 · 귀족 저택 — 44종 전수 배치 2차(다크엔진 직각 가구)</div>
   <div class="b-bar"><i id="bootBar"></i></div>
   <div class="b-note" id="bootNote">사료 기준 방 구조(절차 PBR)와 44종 .glb 를 준비하는 중…</div>
 </div>
@@ -204,7 +204,7 @@
 import * as THREE from 'three';
 import {
   createArdenInterior, estimateTextureVramMB, INTERIOR_ROOMS, INTERIOR_ASSETS, ROOM_ORDER, COVERAGE_TOTAL
-} from './src/act2/arden_interiors_v1.js?v=1';
+} from './src/act2/arden_interiors_v1.js?v=2';
 import { readAct1Identity, readHandoff, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
 
 const params = new URLSearchParams(location.search);
@@ -389,7 +389,7 @@ function updateRoomUI() {
   rnAct.textContent = S.act; rnKo.textContent = S.name; rnEn.textContent = S.en; roomDesc.textContent = S.desc;
   tabsEl.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.room === S.id));
   const st = world.getStats();
-  cntUnique.textContent = st.glbLoaded.length; cntInst.textContent = st.placements; cntMiss.textContent = Object.keys(st.glbFailed).length;
+  cntUnique.textContent = (st.covered || st.glbLoaded).length; cntInst.textContent = st.placements; cntMiss.textContent = Object.keys(st.glbFailed).length;
   covNow.textContent = coverageSet.size; covRooms.textContent = visitedRooms.size;
   updateCamLabel();
   // 에셋 칩 (한글 라벨 · 주의 표시)
@@ -399,6 +399,7 @@ function updateRoomUI() {
     const A = INTERIOR_ASSETS[it.asset]; const n = st.layout.filter((x) => x.asset === it.asset).length;
     const el = document.createElement('span'); el.className = 'chip' + (A.caution ? ' caution' : '');
     el.textContent = A.label + (n > 1 ? ' ×' + n : '') + (A.caution ? ' ⚠' : '');
+    if (A.src === 'de') { const sm = document.createElement('small'); sm.textContent = '다크엔진'; el.appendChild(sm); el.title = '다크엔진 절차 PBR(직각·대칭·수평)로 교체'; }
     if (A.caution) el.title = '주의: ' + A.caution;
     assetChips.appendChild(el);
   }
@@ -430,11 +431,11 @@ async function setRoom(roomId, opts2 = {}) {
   scene.background = new THREE.Color(S.bg); renderer.toneMappingExposure = S.exposure;
   // 방문 · 커버리지 누적
   visitedRooms.add(roomId); const st = w.getStats();
-  for (const a of st.glbLoaded) coverageSet.add(a);
+  for (const a of (st.covered || st.glbLoaded)) coverageSet.add(a);
   probe.room = roomId; probe.visitedRooms = Array.from(visitedRooms); probe.coverage = Array.from(coverageSet);
   probe.switchCount += 1; probe.roomReadyAt = Date.now();
   probe.ready = true;
-  roomStatsCache[roomId] = { glbLoaded: st.glbLoaded.slice(), placements: st.placements, tris: st.tris, glbTris: st.glbTris };
+  roomStatsCache[roomId] = { glbLoaded: st.glbLoaded.slice(), deBuilt: (st.deBuilt || []).slice(), covered: (st.covered || []).slice(), placements: st.placements, tris: st.tris, glbTris: st.glbTris, deTris: st.deTris };
   // 카메라 프리셋 0 스냅
   if (opts2.preset !== undefined && S.presets[opts2.preset]) snapToPreset(opts2.preset, true); else snapToPreset(0, true);
   updateRoomUI();
@@ -476,7 +477,7 @@ window.__INTERIORS_INFO__ = () => {
     tabLabels: Array.from(tabsEl.querySelectorAll('.tab .t-name')).map((e) => e.textContent),
     roomTitle: document.getElementById('brandTitle').textContent, roomKo: rnKo.textContent, roomAct: rnAct.textContent, roomEn: rnEn.textContent,
     roomDesc: roomDesc.textContent, roomCountText: document.getElementById('roomCount').textContent, coverageText: document.getElementById('coverage').textContent,
-    chips: assetChips.querySelectorAll('.chip').length, cautionChips: assetChips.querySelectorAll('.chip.caution').length,
+    chips: assetChips.querySelectorAll('.chip').length, cautionChips: assetChips.querySelectorAll('.chip.caution').length, deChips: assetChips.querySelectorAll('.chip small').length,
     exitHref: btnExit.getAttribute('href'), exitText: btnExit.textContent.trim(), exitVisible: btnExit.offsetWidth > 0,
     camLabel: camLabel.textContent, hudRight: document.querySelectorAll('#hudRight .medalBtn').length,
     joyOn: joyZone.classList.contains('on'), joyVisible: joyZone.offsetWidth > 0,
