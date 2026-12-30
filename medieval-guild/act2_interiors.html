@@ -184,7 +184,7 @@
 <div id="assetPanel">
   <div class="ap-desc" id="roomDesc"></div>
   <div id="assetChips"></div>
-  <div id="perfNote">중세 사료 기준 6종 방 템플릿 · 44종 전수 배치 2차(직각 가구 19종 다크엔진 절차 PBR · 유기 소품 25종 .glb) · 실기기 iPhone FPS·발열 미측정</div>
+  <div id="perfNote">중세 사료 기준 6종 방 템플릿 · 44종 전수 배치 2차(직각 가구 19종 다크엔진 절차 PBR · 유기 소품 25종 .glb) · 터치업 엔진 v1.1(PMREM 공유 환경맵 · Warm Key/Cool Fill) · 실기기 iPhone FPS·발열 미측정</div>
 </div>
 
 <div id="hintMove"><b>WASD</b>·터치 이동 · <b>드래그</b> 시점 · <b>휠</b> 거리 · <b>C</b> 시점 프리셋 · <b>1~6</b> 방 전환</div>
@@ -200,18 +200,20 @@
   <div class="b-note" id="bootNote">사료 기준 방 구조(절차 PBR)와 44종 .glb 를 준비하는 중…</div>
 </div>
 
+<script src="./src/shared/darkengine_touchup_v1.js?v=1"></script>
 <script type="module">
 import * as THREE from 'three';
 import {
   createArdenInterior, estimateTextureVramMB, INTERIOR_ROOMS, INTERIOR_ASSETS, ROOM_ORDER, COVERAGE_TOTAL
-} from './src/act2/arden_interiors_v1.js?v=2';
+} from './src/act2/arden_interiors_v1.js?v=3';
 import { readAct1Identity, readHandoff, buildReturnHref } from './src/act2/arden_handoff_state.js?v=1';
 
 const params = new URLSearchParams(location.search);
 const manual = params.get('manual') === '1';
 const probe = {
   ready: false, errors: [], room: null, frames: 0, visitedRooms: [], coverage: [], lastDisposed: false,
-  lastDisposeInfo: null, switchCount: 0, mode: 'game', roomReadyAt: 0
+  lastDisposeInfo: null, switchCount: 0, mode: 'game', roomReadyAt: 0,
+  touchup: null, touchupByRoom: {}
 };
 window.__INTERIORS__ = probe;
 window.addEventListener('error', (e) => probe.errors.push(String(e.message || e.error || e)));
@@ -249,21 +251,22 @@ scene.background = new THREE.Color('#1a130c');
 const camera = new THREE.PerspectiveCamera(56, innerWidth / innerHeight, 0.08, 80);
 window.__INTERIORS_SCENE__ = scene; window.__INTERIORS_RENDERER__ = renderer; window.__INTERIORS_CAMERA__ = camera; window.__INTERIORS_THREE__ = THREE;
 
-/* ── 방별 환경맵(IBL) — 창밖 하늘/실내 반사 ── */
-let envRT = null;
-function buildEnv(topHex, bottomHex) {
-  const W = 256, H = 128, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, topHex); g.addColorStop(0.55, topHex); g.addColorStop(0.56, bottomHex); g.addColorStop(1, bottomHex);
-  x.fillStyle = g; x.fillRect(0, 0, W, H);
-  const rg = x.createRadialGradient(W * 0.3, H * 0.25, 2, W * 0.3, H * 0.25, 46);
-  rg.addColorStop(0, 'rgba(255,246,222,0.95)'); rg.addColorStop(1, 'rgba(255,246,222,0)');
-  x.fillStyle = rg; x.fillRect(0, 0, W, H);
-  const tex = new THREE.CanvasTexture(cv); tex.mapping = THREE.EquirectangularReflectionMapping; tex.colorSpace = THREE.SRGBColorSpace;
-  const pmrem = new THREE.PMREMGenerator(renderer); pmrem.compileEquirectangularShader();
-  const rt = pmrem.fromEquirectangular(tex); tex.dispose(); pmrem.dispose();
-  return rt;
-}
+/* ── 방별 환경맵(IBL · PMREM)은 방 전환 시 DarkEngine 터치업 엔진(src/shared/darkengine_touchup_v1.js v1.1)이
+      프리셋별 256×128 에퀴렉트 1장으로 생성·공유한다(PMREMGenerator 즉시 dispose · 방 전환 시 restore → 이전 RT dispose) ──
+   엔진에 실제 정의된 실내 프리셋 3종을 6개 방 성격에 맞춰 매핑한다:
+     · noble_hall    (귀족 저택 연회 촛불 · AgX · 기본 exposure 0.98 → 실측 후 0.74 오버라이드 · env 0.40) ← noble
+     · cozy_tavern   (민가·여관·길드홀 등불 온광 · AgX · exposure 0.96 · env 0.34) ← commoner · shop · inn · guildhall
+     · peasant_hearth(농가 화덕 렘브란트 톤 · AgX · exposure 0.94 · env 0.28) ← peasant
+   overrides 는 실측(과노출·평균 밝기·그레이스케일 70:20:10) 후 필요한 방에만 최소한으로 둔다. */
+const ROOM_TOUCHUP = {
+  peasant:   { preset: 'peasant_hearth', overrides: {} },
+  commoner:  { preset: 'cozy_tavern',    overrides: {} },
+  shop:      { preset: 'cozy_tavern',    overrides: {} },
+  inn:       { preset: 'cozy_tavern',    overrides: {} },
+  guildhall: { preset: 'cozy_tavern',    overrides: {} },
+  noble:     { preset: 'noble_hall',     overrides: { exposure: 0.74 } }
+};
+let currentTouchup = null;
 
 /* ── 카메라 (부드러운 프리셋 + 자유 이동) ── */
 const cam = { tx: 0, ty: 1.0, tz: 0.0, yaw: 0, pitch: 0.3, dist: 5.0, fov: 56, presetIdx: 0, presetName: '', mode: 'preset' };
@@ -412,23 +415,32 @@ async function setRoom(roomId, opts2 = {}) {
   if (!opts2.noFade) { fadeEl.classList.add('on'); await new Promise((r) => setTimeout(r, opts2.snap ? 30 : 170)); }
   else { fadeEl.classList.remove('on'); }
   if (mySeq !== switchSeq) return null;
-  // 이전 방 해제 (dispose Set 기반 1회)
+  // 이전 방 터치업 원복(재질·라이트·안개·톤매핑·노출·환경맵 RT dispose) → 방 해제
+  if (currentTouchup) { try { currentTouchup.restore(); } catch (e) { /* noop */ } currentTouchup = null; }
   if (world) {
     const prevId = world.roomId, prevGeo = renderer.info.memory.geometries, prevTex = renderer.info.memory.textures;
     world.dispose(); probe.lastDisposed = true;
     probe.lastDisposeInfo = { room: prevId, geometriesBefore: prevGeo, texturesBefore: prevTex, disposed: true };
     world = null;
   }
-  if (envRT) { envRT.dispose(); envRT = null; }
   const S = INTERIOR_ROOMS[roomId];
   bootBar.style.width = '8%'; bootNote.textContent = S.name + ' 구조(절차 PBR)와 .glb ' + new Set(S.placements.map((p) => p.a)).size + '종을 준비하는 중…';
   const w = createArdenInterior(roomId, { onProgress: (p) => { bootBar.style.width = Math.round(8 + p * 82) + '%'; } });
   world = w; scene.add(w.group);
   await w.ready;
   if (mySeq !== switchSeq) { w.dispose(); if (world === w) world = null; return null; }
-  // 환경 · 노출 · 배경
-  envRT = buildEnv(S.envTop, S.envBottom); scene.environment = envRT.texture; scene.environmentIntensity = 0.38;
-  scene.background = new THREE.Color(S.bg); renderer.toneMappingExposure = S.exposure;
+  // 배경 · DarkEngine 터치업 엔진 v1.1 — PMREM 공유 환경맵 · PBR 재질 수치 교정 · Warm Key vs Cool Fill · FogExp2 · AgX/노출
+  scene.background = new THREE.Color(S.bg);
+  try {
+    const tc = ROOM_TOUCHUP[roomId] || ROOM_TOUCHUP.peasant;
+    const tRes = window.DARKENGINE_TOUCHUP.apply({
+      THREE, scene, renderer, preset: tc.preset,
+      applyEnvironment: true, overwriteEnvironment: true, enableFog: true,
+      overrides: tc.overrides || {}
+    });
+    currentTouchup = tRes; window.__INTERIORS_TOUCHUP__ = tRes;
+    probe.touchup = tRes.stats; probe.touchupByRoom[roomId] = tRes.stats;
+  } catch (e) { probe.errors.push('touchup: ' + String(e && e.message || e)); }
   // 방문 · 커버리지 누적
   visitedRooms.add(roomId); const st = w.getStats();
   for (const a of (st.covered || st.glbLoaded)) coverageSet.add(a);
@@ -466,7 +478,7 @@ window.__INTERIORS_BLOCKED__ = (x, z) => (world ? world.blocked(x, z) : true);
 window.__INTERIORS_BLOCKED_STRICT__ = (x, z) => (world ? world.blockedStrict(x, z) : true);
 window.__INTERIORS_COLLIDER_REPORT__ = () => (world ? world.getColliderReport() : null);
 window.__INTERIORS_CAM__ = () => ({ mode: cam.mode, presetIdx: cam.presetIdx, presetName: cam.presetName, tx: +cam.tx.toFixed(2), ty: +cam.ty.toFixed(2), tz: +cam.tz.toFixed(2), yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2), fov: +cam.fov.toFixed(1), pos: camera.position.toArray().map((v) => +v.toFixed(2)) });
-window.__INTERIORS_DISPOSE__ = () => { try { if (world) { world.dispose(); world = null; } return true; } catch (e) { return false; } };
+window.__INTERIORS_DISPOSE__ = () => { try { if (currentTouchup) { currentTouchup.restore(); currentTouchup = null; } if (world) { world.dispose(); world = null; } return true; } catch (e) { return false; } };
 window.__INTERIORS_ORBIT__ = (dx, dy) => { cancelTweenToFree(); cam.yaw -= dx * 0.0046; cam.pitch = Math.max(0.04, Math.min(1.05, cam.pitch + dy * 0.0032)); return { yaw: +cam.yaw.toFixed(3), pitch: +cam.pitch.toFixed(3) }; };
 window.__INTERIORS_INFO__ = () => {
   const st = world ? world.getStats() : null;
@@ -495,6 +507,8 @@ window.__INTERIORS_INFO__ = () => {
     camera: window.__INTERIORS_CAM__(),
     ui,
     stats: st ? Object.assign({}, st, { render, perf: { textureVram: vram } }) : null,
+    touchup: probe.touchup || null,
+    touchupByRoom: probe.touchupByRoom || {},
     roomStatsCache
   };
 };

@@ -1,6 +1,14 @@
 /* ═════════════════════════════════════════════════════════════════════════════
-   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 실내 6템플릿 · 44종 실배치 2차(다크엔진 직각·대칭 가구)
-   src/act2/arden_interiors_v1.js  (2026-12-30 1차 · 2026-12-31 2차 다듬기 · 격리 모듈 · 기존 act1/act2_arden/알현실/대성당 0줄 수정)
+   《다크 솔트 : 꺼져가는 등불의 순례》 2막 — 아덴성 실내 6템플릿 · 44종 실배치 2차(다크엔진 직각·대칭 가구) · 터치업 엔진 v1.1 연동
+   src/act2/arden_interiors_v1.js  (2026-12-30 1차 · 2026-12-31 2차 다듬기 · 2026-12-31 2.1.0 터치업 연동 · 격리 모듈 · 기존 act1/act2_arden/알현실/대성당 0줄 수정)
+
+   2.1.0 + DarkEngine 터치업 엔진 v1.1 (act2_interiors.html 방 전환 시 · src/shared/darkengine_touchup_v1.js v1.1.0 · 2026-12-31)
+     · 방별 프리셋 매핑(act2_interiors.html ROOM_TOUCHUP): peasant→peasant_hearth · commoner/shop/inn/guildhall→cozy_tavern · noble→noble_hall
+       (PMREM 공유 환경맵 256×128 → 336×256 · 생성기 즉시 dispose · 방 전환 시 restore → 이전 RT dispose · FogExp2 · AgX · Warm Key vs Cool Fill)
+     · 재질 userData.pbrKind 명시로 이름 기반 오분류 차단: int_trim_stone('trim'→gold 오분류) → stone_ashlar · int_furniture_oak/de_oak_oil('oak'→oak_raw) → oak_oiled
+       · 대리석(marble) · 회반죽(plaster) · 벨벳(velvet) · 린넨·러그·태피스트리(linen_wool) · 가죽(leather) · 놋쇠(brass) · 철(iron) · 금(gold) · 주석(iron)
+     · .glb 유기 소품 25종(SF3D)은 userData.touchupSkip = true 로 보호 — 손튜닝 색감 불변(알현실·대성당·외성과 동일 규칙)
+     · 다크엔진 절차 가구 19종·탁자 소품 밀착·44/44 ID 매핑·'다크엔진' 배지·배치 좌표·충돌체는 2차 그대로 보존
 
    · 44종 실내 .glb 전수 배치(누락 0):
        interior_pack 14종 (ci-01~06 · nb-01~04 · ps-01~04)
@@ -31,7 +39,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const MODULE_ID = 'arden_interiors_v1';
-export const MODULE_VERSION = '2.0.0';
+export const MODULE_VERSION = '2.1.0';
 export const COVERAGE_TOTAL = 44;
 
 /* ═════════════════════════════════════════════════════════════════════════════
@@ -1485,6 +1493,25 @@ export function createArdenInterior(roomId, opts = {}) {
   mats.fireStone = new THREE.MeshStandardMaterial({ name: 'de_fire_stone', map: (S.wallKind === 'ashlar' ? tex.wall : tex.stone), color: 0xaaa397, roughness: 0.88, metalness: 0.0, envMapIntensity: 0.22 });
   mats.pewter = new THREE.MeshStandardMaterial({ name: 'de_pewter', color: 0xa9aeb2, roughness: 0.42, metalness: 1.0, envMapIntensity: 0.85 });
 
+  /* ── DarkEngine 터치업 엔진 v1.1 연동 — 재질 분류(pbrKind) 명시로 이름 기반 오분류 차단 ──
+     · int_trim_stone 은 이름에 'trim' 이 있어 금장(gold)으로 오분류 → stone_ashlar 명시
+     · int_furniture_oak · de_oak_oil 은 'oak' 로 생 오크(oak_raw, roughness 0.68~0.88)로 분류되어 튜닝값 0.52·clearcoat 0.62 가 깎임 → oak_oiled
+     나머지도 실제 소재 규칙을 명시(대리석·회반죽·벨벳·린넨/러그/태피스트리·가죽·놋쇠·철·금·주석·화덕 석재). */
+  const PBR_KIND = {
+    trimStone: 'stone_ashlar', stone: 'stone_ashlar', fireStone: 'stone_ashlar',
+    oakLight: 'oak_oiled', oakOil: 'oak_oiled',
+    marbleTop: 'marble', floor: S.floorKind === 'marble' ? 'marble' : null,
+    wall: S.wallKind === 'ashlar' ? 'stone_ashlar' : (S.wallKind === 'daub' || S.wallKind === 'plaster' ? 'plaster' : null),
+    ceiling: S.ceilKind === 'plaster' ? 'plaster' : null,
+    linen: 'linen_wool', woolRug: 'linen_wool', royalRug: 'linen_wool', tapestryBlue: 'linen_wool', tapestryBurgundy: 'linen_wool',
+    velvetBlue: 'velvet', velvetBurgundy: 'velvet', velvetGreen: 'velvet',
+    leather: 'leather', brass: 'brass', iron: 'iron', gold: 'gold', pewter: 'iron'
+  };
+  for (const k of Object.keys(PBR_KIND)) {
+    if (!PBR_KIND[k] || !mats[k]) continue;
+    mats[k].userData = Object.assign({}, mats[k].userData || {}, { pbrKind: PBR_KIND[k] });
+  }
+
   const batch = new GeoBatch();
   const hw = S.w / 2, hd = S.d / 2, H = S.h;
 
@@ -2034,6 +2061,12 @@ export function createArdenInterior(roomId, opts = {}) {
         const gltf = await loader.loadAsync(INTERIOR_ASSETS[k].file);
         if (sceneDisposed || gen !== loadGen) { disposeTree(gltf.scene); return; }
         res[k] = gltf.scene; glbCache.set(k, gltf.scene);
+        /* DarkEngine 터치업 엔진 v1.1 — SF3D .glb 유기 소품 25종은 손튜닝 소재 색감이라 터치업에서 보호(알현실·대성당·외성과 동일 규칙) */
+        gltf.scene.traverse((o) => {
+          if (!o.isMesh) return;
+          const ml = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of ml) if (m) { m.userData = m.userData || {}; m.userData.touchupSkip = true; }
+        });
       } catch (e) { failed[k] = String(e && e.message || e).slice(0, 160); }
       done += 1; try { onProgress(done / keys.length); } catch (e) { /* noop */ }
     }));
