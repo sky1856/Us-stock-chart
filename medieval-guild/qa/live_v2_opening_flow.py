@@ -6,7 +6,7 @@
 
 헤드리스 Chromium(SwiftShader WebGL)으로 실제 medieval-guild/index.html 을 띄워 검증한다:
   A. 데스크톱 1280×720 (첫 접속 · localStorage 비어 있음)
-     - 0단계 50초 오프닝 트레일러 자동 재생(무음) · Skip 상시 · 소리 켜기 토글 · 진행 바 · 50.375초 영상 로드
+     - 0단계 영화식 오프닝 트레일러 v3 자동 재생(무음) · Skip 상시 · 소리 켜기 토글 · 진행 바 · 52.00초 1920×1080 영상 로드
      - Skip → 페이드(is-leaving) 로 노을 절벽 1단계로 전환 · localStorage 플래그 저장
      - 1단계 우상단 [🎬 오프닝 다시 보기] · [📢 공지] — 겹침 0 · 다시 보기 재생 → Esc → 1단계 복귀(타이틀 안 튐)
      - 2단계 상세 — 4직업 아버지의 유품 이름·설명란·공통 태그 확정본 일치 · 상세에서는 우상단 버튼 숨김
@@ -331,11 +331,11 @@ def main():
         pl = ensure_playing(pg, 'A')
         pg.wait_for_timeout(700)
         t1 = pg.evaluate(TRAILER_JS)
-        chk('A 트레일러 영상 로드: opening-trailer.mp4 1280×720 · 길이 50.375s · 재생 중(currentTime 전진)', t1['video']['vw'] == 1280 and t1['video']['vh'] == 720 and abs((t1['video']['dur'] or 0) - 50.375) < 0.5 and (not t1['video']['paused']) and t1['video']['ct'] > 0.2 and t1['video']['err'] is None, t1['video'])
+        chk('A 트레일러 영상 로드: opening-trailer.mp4 v3 1920×1080 · 길이 52.00s · 재생 중(currentTime 전진)', t1['video']['vw'] == 1920 and t1['video']['vh'] == 1080 and abs((t1['video']['dur'] or 0) - 52.0) < 0.5 and (not t1['video']['paused']) and t1['video']['ct'] > 0.2 and t1['video']['err'] is None, t1['video'])
         chk('A 무음 자동재생: 시작 muted=true · [🔇 소리 켜기] 버튼 표시 · 안내 문구', t1['video']['muted'] and (not t1['soundHidden']) and t1['soundText'] == '🔇 소리 켜기' and t1['soundPressed'] == 'false' and '무음' in t1['hint'], {'muted': t1['video']['muted'], 'sound': t1['soundText'], 'hint': t1['hint']})
         chk('A Skip 버튼 상시 표시(우상단 · 뷰포트 안 · 클릭 대상 · 높이 ≥ 44px)', (not t1['skipDisp'] == 'none') and t1['skipText'].startswith('Skip') and t1['skipHit'] and t1['skip']['h'] >= 44 and t1['skip']['x'] > 1000 and t1['skip']['y'] < 40, t1['skip'])
         chk('A 진행 바 · 영상 object-fit contain 안 · 페이지 스크롤 0', float(t1['bar'].replace('%', '')) > 0 and t1['scrollW'] <= 1280 and t1['scrollH'] <= 720, {'bar': t1['bar']})
-        chk('A 포스터(검은 화면 대비) · playsinline · 소리 켜기 버튼 우하단 안', t1['video']['poster'] == './assets/video/opening-trailer-poster.webp' and t1['video']['inline'] and t1['soundRect']['r'] <= 1280, t1['video']['poster'])
+        chk('A 포스터(검은 화면 대비) · playsinline · 소리 켜기 버튼 우하단 안', t1['video']['poster'] == './assets/video/opening-trailer-poster.webp?v=3' and t1['video']['inline'] and t1['soundRect']['r'] <= 1280, t1['video']['poster'])
         chk('A: 트레일러 캡처 저장 — v2-opening-trailer-desktop.png', shot(pg, 'v2-opening-trailer-desktop.png'))
 
         # 소리 켜기 토글
