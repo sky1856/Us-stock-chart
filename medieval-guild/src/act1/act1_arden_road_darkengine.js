@@ -862,10 +862,10 @@ const RD_TERRAIN_BLEND_BLOCK = [
   '  float rdPathZ = mix(1.5 + 2.4 * sin(rW.x * 0.043 + 0.4) + 1.1 * sin(rW.x * 0.019 - 0.8), 1.4 + 1.9 * sin(rW.x * 0.04 + 0.6) - 0.012 * rW.x, uRdGate);',
   '  float rdDP = abs(rW.y - rdPathZ);',
   // ① 흙길↔잔디 경계 — 월드 fbm 으로 흔든 경계(칼선 제거)
-  '  float rdDirtK = smoothstep(2.80, 1.50, rdDP + (rN1 - 0.5) * 1.25 + (rN2 - 0.5) * 0.40 + (rNano - 0.5) * 0.20);',
+  '  float rdDirtK = 1.0 - smoothstep(1.50, 2.80, rdDP + (rN1 - 0.5) * 1.25 + (rN2 - 0.5) * 0.40 + (rNano - 0.5) * 0.20);',
   '  rdDirtK = clamp(rdDirtK * (0.78 + rN3 * 0.40), 0.0, 0.95);',
   // ② 도로 안쪽 옅은 마차 바퀴자국 2줄(중심선 ±0.86m)
-  '  float rdRut = smoothstep(0.52, 0.12, abs(rdDP - 0.86 + (rN2 - 0.5) * 0.30)) * (0.45 + 0.55 * rN1);',
+  '  float rdRut = (1.0 - smoothstep(0.12, 0.52, abs(rdDP - 0.86 + (rN2 - 0.5) * 0.30))) * (0.45 + 0.55 * rN1);',
   '  vec3 rdDirt = rdTex * vec3(0.50, 0.34, 0.175);',
   '  rdDirt *= mix(1.0, 0.64, rdRut * rdDirtK);',
   '  vec3 rdCol = mix(rdGrass, rdDirt, rdDirtK);',
@@ -988,9 +988,9 @@ function applyRoadRibbonBlend(ribMat, opts = {}) {
     ];
     if (rut) {
       lines.push(
-        '  float rpRut = smoothstep(0.115, 0.030, abs(abs(vRpUv.x - 0.5) - 0.20)) * (0.45 + 0.55 * rpN2);',
+        '  float rpRut = (1.0 - smoothstep(0.030, 0.115, abs(abs(vRpUv.x - 0.5) - 0.20))) * (0.45 + 0.55 * rpN2);',
         '  diffuseColor.rgb *= mix(1.0, 0.62, rpRut);',
-        '  diffuseColor.rgb *= mix(1.0, 0.86, smoothstep(0.12, 0.0, abs(vRpUv.x - 0.5)));'
+        '  diffuseColor.rgb *= mix(1.0, 0.86, 1.0 - smoothstep(0.0, 0.12, abs(vRpUv.x - 0.5)));'
       );
     }
     lines.push(
@@ -1781,7 +1781,7 @@ function buildMotes(ctx, field, group, count, color) {
     ].join('\n'),
     fragmentShader: [
       'uniform vec3 uColor; varying float vA;',
-      'void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.05, d) * clamp(vA, 0.0, 1.0) * 0.62; gl_FragColor = vec4(uColor, a); }'
+      'void main(){ float d = length(gl_PointCoord - 0.5); float a = (1.0 - smoothstep(0.05, 0.5, d)) * clamp(vA, 0.0, 1.0) * 0.62; gl_FragColor = vec4(uColor, a); }'
     ].join('\n')
   }));
   const pts = new THREE.Points(geo, mat); pts.name = 'RoadMotes:' + field; pts.frustumCulled = false;

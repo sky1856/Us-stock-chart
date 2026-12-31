@@ -2167,10 +2167,10 @@ float ardenApronSDF(vec2 p) {
     float aN3 = ardenVNoise(ap * 3.60 + vec2(5.1, 8.3));
     float aRD = ardenRoadSDF(ap) + (aN1 - 0.5) * 0.95 + (aN2 - 0.5) * 0.42 + (aN3 - 0.5) * 0.26;   // 음수 = 길 안쪽
     float aRT = ardenRutSDF(ap) + (aN1 - 0.5) * 0.45 + (aN2 - 0.5) * 0.22;
-    float aRTA = smoothstep(0.42, -0.12, aRT) * 0.86;
+    float aRTA = (1.0 - smoothstep(-0.12, 0.42, aRT)) * 0.86;
     float aAPT = ardenApronSDF(ap) + (aN1 - 0.5) * 0.95 + (aN2 - 0.5) * 0.45;
-    float aAPA = smoothstep(0.42, -0.30, aAPT) * 0.92;
-    float aDirtA = smoothstep(0.42, -0.28, aRD);
+    float aAPA = (1.0 - smoothstep(-0.30, 0.42, aAPT)) * 0.92;
+    float aDirtA = 1.0 - smoothstep(-0.28, 0.42, aRD);
     float aBelt = (1.0 - smoothstep(-0.25, 1.05, aRD)) * (1.0 - aDirtA);
     /* 흙 텍스처(5m 타일) — 선형 공간 샘플 (기존 리본 머티리얼 색 승수 0xd8c4a4 계열) */
     vec3 aDTex = texture2D(uArdenDirtMap, ap * 0.2).rgb;
@@ -3928,7 +3928,7 @@ void main() {
   float rip2 = sin(r * 37.0 - uTime * 7.3 + a * 3.0) * 0.5 + 0.5;
   float wob = sin(a * 5.0 + uTime * 1.3 + r * 6.0) * 0.5 + 0.5;
   vec3 base = mix(uDeep, uShallow, 0.32 + 0.34 * rip * wob + 0.16 * rip2);
-  float foamC = smoothstep(0.55, 0.06, r) * (0.55 + 0.45 * sin(uTime * 16.0 + r * 40.0));
+  float foamC = (1.0 - smoothstep(0.06, 0.55, r)) * (0.55 + 0.45 * sin(uTime * 16.0 + r * 40.0));
   float foamE = smoothstep(uR - 0.34, uR - 0.05, r) * (0.55 + 0.45 * sin(a * 26.0 + uTime * 3.2));
   float foam = clamp(foamC + foamE, 0.0, 1.0);
   vec2 dir = vLocal / max(r, 0.001);

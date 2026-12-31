@@ -1756,7 +1756,7 @@ function buildSkyAndLights(ctx) {
       '  vec3 sp3 = d * 92.0;',
       '  vec3 cell = floor(sp3);',
       '  float sr = hash31(cell);',
-      '  float star = smoothstep(0.9895, 0.9980, sr) * smoothstep(0.50, 0.06, length(fract(sp3) - 0.5));',
+      '  float star = smoothstep(0.9895, 0.9980, sr) * (1.0 - smoothstep(0.06, 0.50, length(fract(sp3) - 0.5)));',
       '  star *= 0.55 + 0.45 * sin(uTime * 1.3 + sr * 74.0);',
       '  col += vec3(0.82, 0.90, 1.0) * star * night * 1.7 * smoothstep(0.025, 0.10, h);',
       // 보름달 — 북서쪽 낮은 하늘(화면 위쪽 약 8%·가시 고도 ~4.2°) 고정, 밤에만 뜬다
@@ -2449,9 +2449,9 @@ function applyDirtRibbonBlend(mat, opts = {}) {
     ];
     if (rut) {
       lines.push(
-        '  float hpRut = smoothstep(0.115, 0.030, abs(abs(vHpUv.x - 0.5) - 0.20)) * (0.45 + 0.55 * hpN2);',
+        '  float hpRut = (1.0 - smoothstep(0.030, 0.115, abs(abs(vHpUv.x - 0.5) - 0.20))) * (0.45 + 0.55 * hpN2);',
         '  diffuseColor.rgb *= mix(1.0, 0.66, hpRut);',
-        '  diffuseColor.rgb *= mix(1.0, 0.86, smoothstep(0.12, 0.0, abs(vHpUv.x - 0.5)));'
+        '  diffuseColor.rgb *= mix(1.0, 0.86, 1.0 - smoothstep(0.0, 0.12, abs(vHpUv.x - 0.5)));'
       );
     }
     lines.push(
