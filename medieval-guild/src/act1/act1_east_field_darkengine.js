@@ -1178,6 +1178,21 @@ function buildMaterials(T) {
   pbr('timberDark', T.timber, 1.6, { color: 0xb09a80 });
   pbr('beam', T.beam, 1.35, { normalScale: new THREE.Vector2(1.3, 1.3) });
   pbr('log', T.log, 2.0, { normalScale: new THREE.Vector2(1.25, 1.25) });
+  /* 2026-12-31 경계선 스무스 — 개울에 닿는 나무다리 기둥 하단 전용 '젖은 목재'(수면 위 0.42m 만 어둡게·광택). 텍스처 +0. */
+  M.logWet = M.log.clone();
+  M.logWet.name = 'logWet';
+  {
+    const uWetY = { value: -1e3 };
+    M.logWet.userData.wetUniform = uWetY;
+    M.logWet.onBeforeCompile = (sh) => {
+      sh.uniforms.uWetY = uWetY;
+      sh.vertexShader = 'varying float vLwY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vLwY = (modelMatrix * vec4(transformed, 1.0)).y;');
+      sh.fragmentShader = 'uniform float uWetY;\nvarying float vLwY;\n' + sh.fragmentShader
+        .replace('#include <map_fragment>', '#include <map_fragment>\n  float lwWet = 1.0 - smoothstep(0.0, 0.42, vLwY - uWetY);\n  diffuseColor.rgb *= mix(1.0, 0.40, lwWet);')
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor *= mix(1.0, 0.42, lwWet);');
+    };
+    M.logWet.customProgramCacheKey = () => 'eastfieldLogWetV1';
+  }
   pbr('bark', T.bark, 1.4);
   pbr('fur', T.fur, 0.7);
   pbr('banner', T.banner, 1.4, { side: THREE.DoubleSide, normalScale: new THREE.Vector2(1.0, 1.0) });
@@ -2747,6 +2762,13 @@ const TERRAIN_BLEND_BLOCK = [
   '  float trGrit = smoothstep(0.74, 0.92, trNoise(trW * 9.0)) * 0.30 * (0.25 + trDirt) + smoothstep(0.82, 0.96, trNoise(trW * 17.0)) * 0.16;',
   '  trCol = mix(trCol, trDirtCol, trDirt);',
   '  trCol = mix(trCol, vec3(0.34, 0.31, 0.26) * (0.7 + trB * 0.9), trGrit * 0.55);',
+  // 2026-12-31 경계선 스무스(영구 기준점) ① 흙↔잔디 경계 자잘 전환 띠
+  '  float trBand = trDirt * (1.0 - trDirt) * 4.0;',
+  '  float trGravel = smoothstep(0.28, 0.70, trBand * (0.45 + trNano)) * (0.35 + 0.40 * trNano);',
+  '  trCol = mix(trCol, vec3(0.30, 0.275, 0.22) * (0.70 + trB * 1.20), trGravel * 0.50);',
+  // ② 개울 둑 젖은 호안 — 정점 aTrWet(개울 거리)을 픽셀 fbm 으로 흔들어 0~0.6m 물가만 어둡게(명도↓)
+  '  float trShore = smoothstep(0.60, 0.96, vTrWet + (trMid - 0.5) * 0.24 + (trNano - 0.5) * 0.10);',
+  '  trCol = mix(trCol, trCol * vec3(0.50, 0.60, 0.48) + vec3(0.002, 0.004, 0.002), trShore * 0.80);',
   // 3구역 고원 — 마른 풀·재빛 흙으로 더 누렇게
   '  float trCrag = smoothstep(92.0, 103.0, trW.x);',
   '  trCol = mix(trCol, trCol * vec3(1.13, 1.02, 0.78) + vec3(0.012, 0.012, 0.0), trCrag * 0.55);',
@@ -2766,6 +2788,7 @@ function buildTerrain(ctx) {
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position, uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
+  const wets = new Float32Array(pos.count);
   const cx = TERRAIN.centerX, cz = TERRAIN.centerZ;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i) + cx, z = pos.getZ(i) + cz;
@@ -2787,19 +2810,24 @@ function buildTerrain(ctx) {
     // 개울 둑 — 축축한 진흙·짙은 이끼
     const wet = 1 - smoothstep01((distToStream(x, z) - 1.2) / 2.6);
     r = lerp(r, r * 0.56, wet * 0.85); g = lerp(g, g * 0.66, wet * 0.85); b = lerp(b, b * 0.58, wet * 0.85);
+    // 2026-12-31 경계선 스무스 — 개울 둑 젖은 호안 마스크(셰이더가 fbm 으로 흔들어 사용)
+    wets[i] = wet;
     colors[i * 3] = r; colors[i * 3 + 1] = g; colors[i * 3 + 2] = b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aTrWet', new THREE.BufferAttribute(wets, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const terrainMat = ctx.track(ctx.M.grass.clone());
   terrainMat.name = 'terrainBlend';
   terrainMat.userData.tile = 1;
   terrainMat.onBeforeCompile = (sh) => {
-    sh.vertexShader = 'varying vec3 vTrWPos;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vTrWPos = (modelMatrix * vec4(position, 1.0)).xyz;');
-    sh.fragmentShader = 'varying vec3 vTrWPos;\n' + TERRAIN_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', TERRAIN_BLEND_BLOCK);
+    sh.vertexShader = 'varying vec3 vTrWPos;\nvarying float vTrWet;\nattribute float aTrWet;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vTrWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vTrWet = aTrWet;');
+    sh.fragmentShader = 'varying vec3 vTrWPos;\nvarying float vTrWet;\n' + TERRAIN_NOISE_GLSL + sh.fragmentShader
+      .replace('#include <map_fragment>', TERRAIN_BLEND_BLOCK)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor *= mix(1.0, 0.44, trShore);');
   };
-  terrainMat.customProgramCacheKey = () => 'eastfieldTerrainBlend1';
+  terrainMat.customProgramCacheKey = () => 'eastfieldTerrainBlend2';
   const terrain = new THREE.Mesh(geo, terrainMat);
   terrain.name = 'Terrain';
   terrain.receiveShadow = true;
@@ -2807,6 +2835,54 @@ function buildTerrain(ctx) {
   ctx.scene.add(terrain);
   ctx.terrain = terrain;
   ctx.terrainMat = terrainMat;
+}
+
+/* 2026-12-31 경계선 스무스(영구 기준점) — 흙길 리본 직선 칼선 제거(월드 fbm 알파 페더 + 가장자리 자잘 띠 + 바퀴자국).
+ * onBeforeCompile 만 사용 — 드로우콜 +0 · 텍스처 +0. */
+const EF_RIBBON_NOISE_GLSL = `
+float epHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float epNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = epHash(i), b = epHash(i + vec2(1.0, 0.0)), c = epHash(i + vec2(0.0, 1.0)), d = epHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float epFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * epNoise(p); p = p * 2.07 + vec2(5.3, 9.1); a *= 0.5; } return s / 0.875; }
+`;
+const EF_STREAM_NOISE_GLSL = `
+float esHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float esNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = esHash(i), b = esHash(i + vec2(1.0, 0.0)), c = esHash(i + vec2(0.0, 1.0)), d = esHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float esFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * esNoise(p); p = p * 2.07 + vec2(5.3, 9.1); a *= 0.5; } return s / 0.875; }
+`;
+function applyDirtRibbonBlend(mat, opts = {}) {
+  const rut = opts.rut !== false;
+  mat.onBeforeCompile = (sh) => {
+    sh.vertexShader = 'varying vec3 vEpW;\nvarying vec2 vEpUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEpW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vEpUv = uv;');
+    const lines = [
+      '#include <map_fragment>',
+      '  float epEx = min(vEpUv.x, 1.0 - vEpUv.x);',
+      '  float epN1 = epFbm(vEpW.xz * 0.62 + vec2(1.3, 4.7));',
+      '  float epN2 = epFbm(vEpW.xz * 2.35 + vec2(3.7, 1.9));',
+      '  float epN3 = epNoise(vEpW.xz * 11.0);',
+      '  float epEdge = epEx + (epN1 - 0.5) * 0.30 + (epN2 - 0.5) * 0.13;'
+    ];
+    if (rut) {
+      lines.push(
+        '  float epRut = smoothstep(0.115, 0.030, abs(abs(vEpUv.x - 0.5) - 0.20)) * (0.45 + 0.55 * epN2);',
+        '  diffuseColor.rgb *= mix(1.0, 0.66, epRut);',
+        '  diffuseColor.rgb *= mix(1.0, 0.86, smoothstep(0.12, 0.0, abs(vEpUv.x - 0.5)));'
+      );
+    }
+    lines.push(
+      '  float epGravel = smoothstep(0.16, 0.32, epEx) * (1.0 - smoothstep(0.30, 0.46, epEx)) * smoothstep(0.30, 0.80, epN2 + epN3 * 0.35);',
+      '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.16, 1.05) + vec3(0.016, 0.014, 0.010), epGravel * 0.62);',
+      '  float epAlpha = smoothstep(0.0, 0.30, epEdge) * (0.74 + 0.26 * smoothstep(0.16, 0.58, epEdge + (epN1 - 0.5) * 0.22));'
+    );
+    let frag = 'varying vec3 vEpW;\nvarying vec2 vEpUv;\n' + EF_RIBBON_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', lines.join('\n'));
+    frag = frag.replace('#include <alphamap_fragment>', '#include <alphamap_fragment>\n  diffuseColor.a *= epAlpha;');
+    sh.fragmentShader = frag;
+  };
+  mat.customProgramCacheKey = () => (opts.cacheKey || 'eastfieldRibbonBlendV1');
+  return mat;
 }
 
 /** 흙길 리본 — Catmull-Rom 중심선을 폭원으로 쓸어 지형 높이에 붙인다(가장자리 페더 알파) */
@@ -2860,6 +2936,7 @@ function buildPaths(ctx) {
     roughness: 1, metalness: 0, normalScale: new THREE.Vector2(1.1, 1.1)
   }));
   pathMat.name = 'pathDirt';
+  applyDirtRibbonBlend(pathMat, { cacheKey: 'eastfieldPathDirtBlendV1', rut: true });
   ctx.pathMats = [pathMat];
   const group = new THREE.Group();
   group.name = 'Paths';
@@ -2890,6 +2967,40 @@ function buildStream(ctx) {
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1
   }));
   waterMat.name = 'streamWater';
+  /* 2026-12-31 경계선 스무스(영구 기준점) — 1구역 개울 수면: 월드 fbm 으로 흔든 물가 소프트 알파 페드 +
+   * 깊이(중심도) 기반 엷은 청록→깊은 청남 + 물가·나무다리 접선 노이즈 레이스 거품. 드로우콜 +0 · 텍스처 +0. */
+  {
+    const B = TERRAIN.bridge;
+    const efStreamU = {
+      bridge: { value: new THREE.Vector4(B.x, B.z, 1, 0) },
+      dim: { value: new THREE.Vector4(B.len * 0.5 - 0.15, B.width * 0.5 - 0.05, 0, 0) }
+    };
+    waterMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uEfBridge = efStreamU.bridge;
+      sh.uniforms.uEfBridgeDim = efStreamU.dim;
+      sh.vertexShader = 'varying vec2 vEsUv;\nvarying vec3 vEsW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vEsUv = uv;\n  vEsW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      const lines = [
+        '#include <map_fragment>',
+        '  float esEdge = min(vEsUv.x, 1.0 - vEsUv.x) * 2.0;',
+        '  float esN1 = esFbm(vEsW.xz * 0.58 + vec2(2.3, 5.1));',
+        '  float esN2 = esFbm(vEsW.xz * 2.15 + vec2(7.7, 1.3));',
+        '  float esN3 = esNoise(vEsW.xz * 9.5 + vec2(1.1, 0.7));',
+        '  float esEw = esEdge + (esN1 - 0.5) * 0.62 + (esN2 - 0.5) * 0.20;',
+        '  float esDep = smoothstep(0.05, 0.85, clamp(esEw, 0.0, 1.0));',
+        '  diffuseColor.rgb *= mix(vec3(1.30, 1.34, 1.16), vec3(0.62, 0.78, 0.98), esDep);',
+        '  float esLace = (1.0 - smoothstep(0.04, 0.44, esEw)) * smoothstep(0.42, 0.82, esN2 * 0.55 + esN3 * 0.55);',
+        '  vec2 esBd = vEsW.xz - uEfBridge.xy;',
+        '  float esBa = esBd.x * uEfBridge.z + esBd.y * uEfBridge.w;',
+        '  float esBl = -esBd.x * uEfBridge.w + esBd.y * uEfBridge.z;',
+        '  float esSd = max(abs(esBa) - uEfBridgeDim.x, abs(esBl) - uEfBridgeDim.y);',
+        '  float esContact = (1.0 - smoothstep(0.0, 0.48, abs(esSd))) * smoothstep(0.40, 0.78, esN2 * 0.70 + esN3 * 0.50);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.72, 0.70), clamp(esLace * 0.50 + esContact * 0.60, 0.0, 0.85));',
+        '  diffuseColor.a *= smoothstep(-0.03, 0.42, esEw);'
+      ];
+      sh.fragmentShader = 'varying vec2 vEsUv;\nvarying vec3 vEsW;\nuniform vec4 uEfBridge;\nuniform vec4 uEfBridgeDim;\n' + EF_STREAM_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', lines.join('\n'));
+    };
+    waterMat.customProgramCacheKey = () => 'eastFieldStreamBlendV1';
+  }
   ctx.waterMat = waterMat;
   const curve = new THREE.CatmullRomCurve3(STREAM_PTS.map((p) => new THREE.Vector3(p[0], 0, p[1])), false, 'catmullrom', 0.5);
   const len = curve.getLength();
@@ -2904,7 +3015,9 @@ function buildStream(ctx) {
     let tx = p2.x - p0.x, tz = p2.z - p0.z;
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
     const nx = -tz, nz = tx;
-    const w = 1.55 + 0.45 * Math.sin(i * 0.33 + 1.1);
+    // 2026-12-31 경계선 스무스 — 수면 리본을 물리 폭의 1.5배로 넓게 깔고, uv.x 0/1 이 '원래 물가'를 가리키게 해
+    // 가장자리 노이즈 알파 페더가 지오메트리 안에서 0으로 스며 사라지게 한다(직선 칼선 방지)
+    const w = (1.55 + 0.45 * Math.sin(i * 0.33 + 1.1)) * 1.5;
     if (i > 0) acc += Math.hypot(p.x - sampled[i - 1].x, p.z - sampled[i - 1].z);
     const lx = p.x + nx * w, lz = p.z + nz * w, rx = p.x - nx * w, rz = p.z - nz * w;
     const y = Math.max(getTerrainHeight(p.x, p.z) + 0.24, getTerrainHeight(lx, lz) + 0.05, getTerrainHeight(rx, rz) + 0.05);
@@ -2912,7 +3025,7 @@ function buildStream(ctx) {
     positions[k] = lx; positions[k + 1] = y; positions[k + 2] = lz;
     positions[k + 3] = rx; positions[k + 4] = y; positions[k + 5] = rz;
     const ku = (i * 2) * 2;
-    uvs[ku] = 0; uvs[ku + 1] = acc / 3.2; uvs[ku + 2] = 1; uvs[ku + 3] = acc / 3.2;
+    uvs[ku] = -0.25; uvs[ku + 1] = acc / 3.2; uvs[ku + 2] = 1.25; uvs[ku + 3] = acc / 3.2;
     if (i < steps) { const a = i * 2, b = i * 2 + 1, c = (i + 1) * 2, d = (i + 1) * 2 + 1; indices.push(a, c, b, b, c, d); }
   }
   const geo = ctx.track(new THREE.BufferGeometry());
@@ -2933,6 +3046,8 @@ function buildStream(ctx) {
 /** 1구역 개울가 나무다리 — 통나무 난간·널빤지 데크·말뚝 (다층 수형과 같은 둥근 부재) */
 function buildBridge(ctx) {
   const B = LAYOUT.bridge;
+  // 2026-12-31 경계선 스무스 — 수면 높이(개울 중심 지형 + 0.24) 아래 기둥 하단이 젖은 목재로 어둡게
+  if (ctx.M.logWet && ctx.M.logWet.userData.wetUniform) ctx.M.logWet.userData.wetUniform.value = getTerrainHeight(B.x, B.z) + 0.24;
   const grp = new THREE.Group();
   grp.name = 'WoodenBridge';
   const b = createBatch(ctx.M);
@@ -2960,7 +3075,7 @@ function buildBridge(ctx) {
       const gy = getTerrainHeight(px, pz);
       const g = cylGeo(0.12, 0.15, deckY - gy + 1.25, 8);
       place(g, px, gy + (deckY - gy + 1.25) * 0.5 - 0.1, pz);
-      b.add('log', g);
+      b.add('logWet', g);
     }
     // 난간 상·하 통나무
     for (const ry of [1.02, 0.62]) {
