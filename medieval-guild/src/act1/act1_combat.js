@@ -9553,7 +9553,7 @@
     EXT.road.loading = true;
     /* r169 렌더러·컨텍스트를 사냥터 씬과 공유한다(#a1East3D 안 WebGL 컨텍스트 하나) — 먼저 사냥터 씬을 보장 */
     EXT.road.pendingPromise = ensureEastScene().catch(function () { return false; }).then(function () {
-      return import('./act1_arden_road_darkengine.js?v=2');
+      return import('./act1_arden_road_darkengine.js?v=3');
     }).then(function (RM) {
       EXT.roadMod = RM;
       var container = el('a1East3D');
@@ -9611,7 +9611,7 @@
     if (EXT.east.ctl) return Promise.resolve(true);
     if (EXT.east.loading) return EXT.east.pendingPromise;
     EXT.east.loading = true;
-    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=8').then(function (EF) {
+    EXT.east.pendingPromise = import('./act1_east_field_darkengine.js?v=9').then(function (EF) {
       EXT.eastMod = EF;
       var container = el('a1East3D');
       if (!container) throw new Error('no-a1East3D');

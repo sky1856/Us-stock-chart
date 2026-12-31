@@ -2753,9 +2753,9 @@ const TERRAIN_BLEND_BLOCK = [
   '  float trDPath = abs(trW.y - trPZ);',
   '  float trDTower = length(trW - vec2(122.4, -2.4));',
   '  float trDCamp = length(trW - vec2(68.6, -3.4));',
-  '  float trDirt = smoothstep(3.4, 1.1, trDPath + (trMid - 0.5) * 1.9) * 0.82;',
-  '  trDirt = max(trDirt, smoothstep(10.5, 5.8, trDTower + (trMid - 0.5) * 3.2) * 0.92);',
-  '  trDirt = max(trDirt, smoothstep(6.0, 2.6, trDCamp + (trMid - 0.5) * 2.2) * 0.72);',
+  '  float trDirt = (1.0 - smoothstep(1.1, 3.4, trDPath + (trMid - 0.5) * 1.9)) * 0.82;',
+  '  trDirt = max(trDirt, (1.0 - smoothstep(5.8, 10.5, trDTower + (trMid - 0.5) * 3.2)) * 0.92);',
+  '  trDirt = max(trDirt, (1.0 - smoothstep(2.6, 6.0, trDCamp + (trMid - 0.5) * 2.2)) * 0.72);',
   '  trDirt = clamp(trDirt * (0.66 + trNano * 0.8), 0.0, 0.93);',
   '  vec3 trDirtCol = vec3(0.215, 0.160, 0.100) * (0.55 + trB * 1.6);',
   // 잔자갈·균열 점박이
@@ -2867,9 +2867,9 @@ function applyDirtRibbonBlend(mat, opts = {}) {
     ];
     if (rut) {
       lines.push(
-        '  float epRut = smoothstep(0.115, 0.030, abs(abs(vEpUv.x - 0.5) - 0.20)) * (0.45 + 0.55 * epN2);',
+        '  float epRut = (1.0 - smoothstep(0.030, 0.115, abs(abs(vEpUv.x - 0.5) - 0.20))) * (0.45 + 0.55 * epN2);',
         '  diffuseColor.rgb *= mix(1.0, 0.66, epRut);',
-        '  diffuseColor.rgb *= mix(1.0, 0.86, smoothstep(0.12, 0.0, abs(vEpUv.x - 0.5)));'
+        '  diffuseColor.rgb *= mix(1.0, 0.86, 1.0 - smoothstep(0.0, 0.12, abs(vEpUv.x - 0.5)));'
       );
     }
     lines.push(
