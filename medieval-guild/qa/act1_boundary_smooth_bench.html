@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>1막 야외 경계선 스무스화 — 실화면 검증 하네스 (QA 전용)</title>
+<!-- QA 전용 · 본편 act1.html 과 분리된 캡처/계측 하네스.
+     ?zone=village|east_field|sunset_road|gate_hill_road · ?quality=high|low · ?glb=1|0 · ?trees=1|0 · ?rs=0.35 (renderScale) · ?shadows=1|0
+     window.__BS = { ready, error, ctl, renderer, info(), frame(dt), view(v), preset(id), orbit(dx,dy), zoom(f), field(id) } -->
+<script>(function () { var b = document.createElement('base'); b.href = new URL('../', location.href).href; document.head.appendChild(b); })();</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+<style>html,body{margin:0;height:100%;background:#0a0806;overflow:hidden}#host{position:fixed;inset:0}#host canvas{display:block;width:100%;height:100%}</style>
+</head>
+<body>
+<div id="host"></div>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const zone = q.get('zone') || 'village';
+const quality = q.get('quality') === 'low' ? 'low' : 'high';
+const useGlb = q.get('glb') !== '0';
+const useTrees = q.get('trees') !== '0';
+const shadows = q.get('shadows') !== '0';
+const rs = Math.min(1, Math.max(0.25, parseFloat(q.get('rs') || '1')));
+const host = document.getElementById('host');
+const B = window.__BS = { zone, ready: false, error: null, ctl: null, renderer: null, stats: null };
+
+(async () => {
+  if (zone === 'village') {
+    const H = await import('./src/act1/act1_hometown_darkengine.js');
+    const ext = q.get('ext') === '1';
+    const ctl = H.createHometown3D({ container: host, preset: q.get('preset') || 'overview', quality, loadGLB: useGlb, trees: useTrees, reducedMotion: true, manualLoop: true, pixelRatioCap: 1, renderScale: rs, shadows, externalCamera: ext });
+    B.ctl = ctl; B.renderer = ctl.getRenderer();
+    await ctl.ready;
+    B.preset = (id) => ctl.setPreset(id, { instant: true });
+    B.orbit = (dx, dy) => ctl.orbit(dx, dy);
+    B.zoom = (f) => ctl.zoom(f);
+    /* ext=1(외부 카메라 모드)일 때만 — QA 캡처용 자유 시점 */
+    B.look = (px, py, pz, tx, ty, tz, fov) => {
+      const c = ctl.getCamera();
+      c.position.set(px, py, pz); c.lookAt(tx, ty, tz);
+      if (Number.isFinite(+fov)) { c.fov = +fov; c.updateProjectionMatrix(); }
+    };
+    B.frame = (dt) => ctl.update(dt);
+    B.stats = ctl.getStats() || null;
+  } else if (zone === 'east_field') {
+    const EF = await import('./src/act1/act1_east_field_darkengine.js');
+    const ctl = EF.createEastFieldScene({ container: host, preset: q.get('preset') || 'meadow', quality, trees: useTrees, video: false, reducedMotion: true, manualLoop: true, externalCamera: false, shadows, renderScale: rs, pixelRatioCap: 1, loadGLB: useGlb });
+    B.ctl = ctl; B.renderer = ctl.getRenderer();
+    await ctl.ready;
+    B.view = (v) => ctl.setView(v);
+    B.preset = (id) => ctl.setPreset(id);
+    B.frame = (dt) => ctl.update(dt);
+    B.stats = ctl.getStats() || null;
+  } else if (zone === 'sunset_road' || zone === 'gate_hill_road') {
+    const RM = await import('./src/act1/act1_arden_road_darkengine.js');
+    const ctl = RM.createArdenRoadScene({ container: host, field: zone, quality, reducedMotion: true, manualLoop: true, externalCamera: false, shadows, renderScale: rs, pixelRatioCap: 1 });
+    B.ctl = ctl; B.renderer = ctl.getRenderer();
+    await ctl.ready;
+    B.view = (v) => ctl.setView(v);
+    B.field = (id) => ctl.setField(id, { instant: true });
+    B.frame = (dt) => ctl.update(dt);
+    B.stats = ctl.getStats() || null;
+  }
+  B.info = () => {
+    const r = B.renderer; if (!r) return null;
+    const info = r.info;
+    return {
+      calls: info.render.calls, triangles: info.render.triangles, lines: info.render.lines, points: info.render.points,
+      geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs ? info.programs.length : null
+    };
+  };
+  B.ready = true;
+})().catch((e) => { B.error = String((e && e.stack) || e); });
+</script>
+</body>
+</html>

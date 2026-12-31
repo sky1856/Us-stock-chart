@@ -837,6 +837,62 @@ function buildMountainRings(ctx, field, group, palette) {
   group.add(disc);
 }
 
+/* 2026-12-31 경계선 스무스(영구 기준점) — 노을 가도·성문 언덕길 지형용 월드노이즈 블렌딩 GLSL.
+ * 흙길 경계(해석적 pathZ + fbm), 마차 바퀴자국, 잔자갈 전환 띠, 개울 젖은 호안을 픽셀 단위로 스플래트한다. */
+const RD_TERRAIN_NOISE_GLSL = `
+float rdHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float rdNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = rdHash(i), b = rdHash(i + vec2(1.0, 0.0)), c = rdHash(i + vec2(0.0, 1.0)), d = rdHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float rdFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * rdNoise(p); p = p * 2.07 + vec2(5.3, 9.1); a *= 0.5; } return s / 0.875; }
+float rdSS(float e0, float e1, float x){ float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0); return t * t * (3.0 - 2.0 * t); }
+`;
+const RD_TERRAIN_BLEND_BLOCK = [
+  '  vec2 rW = vRdWPos.xz;',
+  '  float rNano = rdFbm(rW * 0.33 + vec2(3.1, 1.7));',
+  '  float rMid = rdFbm(rW * 0.085 + vec2(7.0, 2.0));',
+  '  float rN1 = rdFbm(rW * 0.55 + vec2(1.9, 4.3));',
+  '  float rN2 = rdFbm(rW * 2.10 + vec2(8.2, 2.4));',
+  '  float rN3 = rdNoise(rW * 9.0);',
+  '  float rTexLum = dot(texture2D(map, rW / 7.5).rgb, vec3(0.30, 0.59, 0.11));',
+  // 색 결정은 color_fragment 자리에서 한다: diffuseColor.rgb = 잔디 텍스처 map 결, vColor = 잔디/고원 색 변주
+  '  vec3 rdTex = diffuseColor.rgb;',
+  '  vec3 rdGrass = rdTex * vColor;',
+  // 도로 중심선 z(x) — JS pathZSunset / pathZGateHill 과 같은 식(단일 기준표): 애니메이션 없음
+  '  float rdPathZ = mix(1.5 + 2.4 * sin(rW.x * 0.043 + 0.4) + 1.1 * sin(rW.x * 0.019 - 0.8), 1.4 + 1.9 * sin(rW.x * 0.04 + 0.6) - 0.012 * rW.x, uRdGate);',
+  '  float rdDP = abs(rW.y - rdPathZ);',
+  // ① 흙길↔잔디 경계 — 월드 fbm 으로 흔든 경계(칼선 제거)
+  '  float rdDirtK = smoothstep(2.80, 1.50, rdDP + (rN1 - 0.5) * 1.25 + (rN2 - 0.5) * 0.40 + (rNano - 0.5) * 0.20);',
+  '  rdDirtK = clamp(rdDirtK * (0.78 + rN3 * 0.40), 0.0, 0.95);',
+  // ② 도로 안쪽 옅은 마차 바퀴자국 2줄(중심선 ±0.86m)
+  '  float rdRut = smoothstep(0.52, 0.12, abs(rdDP - 0.86 + (rN2 - 0.5) * 0.30)) * (0.45 + 0.55 * rN1);',
+  '  vec3 rdDirt = rdTex * vec3(0.50, 0.34, 0.175);',
+  '  rdDirt *= mix(1.0, 0.64, rdRut * rdDirtK);',
+  '  vec3 rdCol = mix(rdGrass, rdDirt, rdDirtK);',
+  // ③ 흙↔잔디 경계 자잘/모래 전환 띠
+  '  float rdBand = rdDirtK * (1.0 - rdDirtK) * 4.0;',
+  '  float rdGravel = smoothstep(0.28, 0.70, rdBand * (0.45 + rN3)) * (0.35 + 0.40 * rN3);',
+  '  rdCol = mix(rdCol, rdTex * vec3(0.50, 0.45, 0.36), rdGravel * 0.55);',
+  // ④ 개울 — 물가에서 뻗는 모래 둑(노이즈로 흔든 경계) + 젖은 호안(명도↓)
+  '  float rwSun = 2.6 + rdSS(112.0, 174.0, rW.x) * 5.2;',
+  '  float rwGate = 4.6 + rdSS(60.0, 140.0, rW.x) * 4.4 + rdSS(160.0, 174.0, rW.x) * 5.0;',
+  '  float rdHalf = mix(rwSun, rwGate, uRdGate) * 0.5;',
+  '  float rdD = 1.0e5;',
+  '  for (int i = 0; i < 11; i++) {',
+  '    if (i + 1 >= uRdRiverN) break;',
+  '    vec2 ra = uRdRiver[i], rb = uRdRiver[i + 1];',
+  '    vec2 rab = rb - ra; vec2 raw = rW - ra;',
+  '    float rt = clamp(dot(raw, rab) / max(dot(rab, rab), 1.0e-4), 0.0, 1.0);',
+  '    rdD = min(rdD, length(raw - rab * rt));',
+  '  }',
+  '  float rdEdge = rdD - rdHalf;',
+  '  float rdSandy = 1.0 - smoothstep(-0.1, 1.7, rdEdge + (rN1 - 0.5) * 1.15 + (rN2 - 0.5) * 0.40);',
+  '  rdCol = mix(rdCol, rdTex * vec3(0.44, 0.35, 0.215), rdSandy * 0.82);',
+  '  float rdShore = smoothstep(0.60, 0.96, vRdWet + (rMid - 0.5) * 0.26 + (rNano - 0.5) * 0.10);',
+  '  rdCol = mix(rdCol, rdCol * vec3(0.48, 0.58, 0.46) + vec3(0.002, 0.004, 0.002), rdShore * 0.80);',
+  '  diffuseColor.rgb = rdCol;'
+].join('\n');
+
 function buildTerrain(ctx, field, group) {
   const T = TERRAIN;
   const segX = 128, segZ = 96;
@@ -845,12 +901,11 @@ function buildTerrain(ctx, field, group) {
   const pos = geo.attributes.position;
   const uv = geo.attributes.uv;
   const colors = new Float32Array(pos.count * 3);
+  const wets = new Float32Array(pos.count);
   const cA = new THREE.Color(), cB = new THREE.Color(), cC = new THREE.Color();
   const colGrassA = new THREE.Color(field === 'gate_hill_road' ? 0x8d8a56 : 0x99914f);
   const colGrassB = new THREE.Color(field === 'gate_hill_road' ? 0xa38a54 : 0xbf9354);
   const colGrassC = new THREE.Color(field === 'gate_hill_road' ? 0x6f7a48 : 0x7d8746);
-  const colDirt = new THREE.Color(0xb5986e);
-  const colSand = new THREE.Color(0xa89374);
   const colRock = new THREE.Color(0x8f8676);
   for (let i = 0; i < pos.count; i++) {
     const wx = pos.getX(i) + T.centerX, wz = pos.getZ(i) + T.centerZ;
@@ -862,19 +917,41 @@ function buildTerrain(ctx, field, group) {
     cA.copy(colGrassA).lerp(colGrassB, smoothstep01((n1 - 0.36) / 0.32));
     cA.lerp(colGrassC, smoothstep01((0.44 - n2) / 0.24) * 0.7);
     const dPath = Math.abs(wz - pathZ(field, wx));
-    const dirtK = (1 - smoothstep01((dPath - 1.8) / 2.4));
     const dR = distToRiver(field, wx, wz), rw = riverWidth(field, wx);
-    const bankK = (1 - smoothstep01((dR - rw * 0.34 - 0.6) / 2.4));
-    cA.lerp(colDirt, dirtK * 0.86);
-    cA.lerp(colSand, bankK * 0.72);
+    void dPath;
+    // 2026-12-31 경계선 스무스 — 정점 색은 잔디·고원 변주만 유지하고, 흙길·개울 둑 색은 셰이더
+    // RD_TERRAIN_BLEND_BLOCK(color_fragment 자리)이 월드 노이즈로 픽셀 단위 칠한다(드로우콜 +0 · 텍스처 +0).
     const rockK = smoothstep01((h - 5.2) / 4.2) * 0.6;
     cA.lerp(colRock, rockK);
+    // 개울 둑 젖은 호안 마스크(셰이더가 fbm 으로 흔들어 사용)
+    wets[i] = 1 - smoothstep01((dR - rw * 0.30) / (rw * 0.30 + 0.85));
     colors[i * 3] = cA.r; colors[i * 3 + 1] = cA.g; colors[i * 3 + 2] = cA.b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('aRdWet', new THREE.BufferAttribute(wets, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   const mat = ctx.track(new THREE.MeshStandardMaterial({ map: ctx.T.grass.map, normalMap: ctx.T.grass.normalMap, vertexColors: true, roughness: 0.95, metalness: 0.0 }));
+  mat.name = 'terrainBlend:' + field;
+  /* 경계선 스무스 — 도로·개울 폴리라인을 유니폼으로 넣어 같은 식으로 픽셀 스플래트 */
+  const riverPts = field === 'gate_hill_road' ? GATE_RIVER : SUNSET_STREAM;
+  const rArr = [];
+  for (let i = 0; i < 12; i++) { const p = riverPts[Math.min(i, riverPts.length - 1)]; rArr.push(new THREE.Vector2(p[0], p[1])); }
+  const rdU = {
+    gate: { value: field === 'gate_hill_road' ? 1 : 0 },
+    river: { value: rArr },
+    riverN: { value: riverPts.length }
+  };
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRdGate = rdU.gate;
+    sh.uniforms.uRdRiver = rdU.river;
+    sh.uniforms.uRdRiverN = rdU.riverN;
+    sh.vertexShader = 'varying vec3 vRdWPos;\nvarying float vRdWet;\nattribute float aRdWet;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRdWPos = (modelMatrix * vec4(position, 1.0)).xyz;\n  vRdWet = aRdWet;');
+    sh.fragmentShader = 'varying vec3 vRdWPos;\nvarying float vRdWet;\nuniform float uRdGate;\nuniform int uRdRiverN;\nuniform vec2 uRdRiver[12];\n' + RD_TERRAIN_NOISE_GLSL + sh.fragmentShader
+      .replace('#include <color_fragment>', RD_TERRAIN_BLEND_BLOCK)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n  roughnessFactor *= mix(1.0, 0.42, rdShore);');
+  };
+  mat.customProgramCacheKey = () => 'ardenRoadTerrainBlend2:' + field;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = 'RoadTerrain:' + field; mesh.position.set(T.centerX, 0, T.centerZ);
   mesh.receiveShadow = true;
@@ -882,8 +959,80 @@ function buildTerrain(ctx, field, group) {
   return mesh;
 }
 
+/* 2026-12-31 경계선 스무스 — 도로 리본 직선 칼선 제거: 월드 fbm 알파 페더 + 가장자리 자잘 띠 + (흡길만) 마차 바퀴자국. */
+const RD_RIBBON_NOISE_GLSL = `
+float rpHash(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float rpNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float a = rpHash(i), b = rpHash(i + vec2(1.0, 0.0)), c = rpHash(i + vec2(0.0, 1.0)), d = rpHash(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+float rpFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * rpNoise(p); p = p * 2.07 + vec2(5.3, 9.1); a *= 0.5; } return s / 0.875; }
+`;
+function applyRoadRibbonBlend(ribMat, opts = {}) {
+  const rut = opts.rut !== false;
+  const ribRiver = opts.riverPts || SUNSET_STREAM;
+  const ribU = {
+    river: { value: Array.from({ length: 12 }, (_, i) => { const p = ribRiver[Math.min(i, ribRiver.length - 1)]; return new THREE.Vector2(p[0], p[1]); }) },
+    riverN: { value: ribRiver.length }
+  };
+  ribMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uRdRiver = ribU.river;
+    sh.uniforms.uRdRiverN = ribU.riverN;
+    sh.vertexShader = 'varying vec3 vRpW;\nvarying vec2 vRpUv;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vRpW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vRpUv = uv;');
+    const lines = [
+      '#include <map_fragment>',
+      '  float rpEx = min(vRpUv.x, 1.0 - vRpUv.x);',
+      '  float rpN1 = rpFbm(vRpW.xz * 0.62 + vec2(1.3, 4.7));',
+      '  float rpN2 = rpFbm(vRpW.xz * 2.35 + vec2(3.7, 1.9));',
+      '  float rpN3 = rpNoise(vRpW.xz * 11.0);',
+      '  float rpEdge = rpEx + (rpN1 - 0.5) * 0.30 + (rpN2 - 0.5) * 0.13;'
+    ];
+    if (rut) {
+      lines.push(
+        '  float rpRut = smoothstep(0.115, 0.030, abs(abs(vRpUv.x - 0.5) - 0.20)) * (0.45 + 0.55 * rpN2);',
+        '  diffuseColor.rgb *= mix(1.0, 0.62, rpRut);',
+        '  diffuseColor.rgb *= mix(1.0, 0.86, smoothstep(0.12, 0.0, abs(vRpUv.x - 0.5)));'
+      );
+    }
+    lines.push(
+      '  float rpGravel = smoothstep(0.16, 0.32, rpEx) * (1.0 - smoothstep(0.30, 0.46, rpEx)) * smoothstep(0.30, 0.80, rpN2 + rpN3 * 0.35);',
+      '  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.16, 1.05) + vec3(0.016, 0.014, 0.010), rpGravel * 0.62);',
+      '  float rpAlpha = smoothstep(0.0, 0.30, rpEdge) * (0.74 + 0.26 * smoothstep(0.16, 0.58, rpEdge + (rpN1 - 0.5) * 0.22));'
+    );
+    let frag = 'varying vec3 vRpW;\nvarying vec2 vRpUv;\nuniform int uRdRiverN;\nuniform vec2 uRdRiver[12];\n' + RD_RIBBON_NOISE_GLSL + sh.fragmentShader.replace('#include <map_fragment>', lines.join('\n'));
+    // 물가에 닿는 리본 가장자리는 젖은 둑처럼 어둡게(개울 폴리라인 거리) — 수면 위 노이즈 호안 띠와 같은 경계
+    frag = frag.replace('#include <alphamap_fragment>', [
+      '#include <alphamap_fragment>',
+      '  float rpD = 1.0e5;',
+      '  for (int i = 0; i < 11; i++) {',
+      '    if (i + 1 >= uRdRiverN) break;',
+      '    vec2 ra = uRdRiver[i], rb = uRdRiver[i + 1];',
+      '    vec2 rab = rb - ra; vec2 raw = vRpW.xz - ra;',
+      '    float rt = clamp(dot(raw, rab) / max(dot(rab, rab), 1.0e-4), 0.0, 1.0);',
+      '    rpD = min(rpD, length(raw - rab * rt));',
+      '  }',
+      '  float rpWet = 1.0 - smoothstep(0.0, 3.2, rpD + (rpN1 - 0.5) * 2.0);',
+      '  diffuseColor.rgb *= mix(1.0, 0.55, rpWet * 0.8);',
+      '  diffuseColor.a *= rpAlpha;'
+    ].join('\n'));
+    sh.fragmentShader = frag;
+  };
+  ribMat.customProgramCacheKey = () => (opts.cacheKey || 'ardenRoadRibbonBlendV1');
+  return ribMat;
+}
+
 /** 길 리본 — 중심선을 따라 지형에 붙는 도로 (흙길/판석) */
 function buildPathRibbon(ctx, field, group, mat, width) {
+  // 2026-12-31 경계선 스무스 — 공용 재질(M.dirt/M.cobble)은 그대로 두고 이 리본 전용 클론에만 알파 페더를 얹는다
+  const ribMat = ctx.track(mat.clone());
+  ribMat.name = 'roadRibbonBlend:' + field;
+  ribMat.transparent = true;
+  ribMat.depthWrite = false;
+  ribMat.polygonOffset = true; ribMat.polygonOffsetFactor = -2; ribMat.polygonOffsetUnits = -2;
+  applyRoadRibbonBlend(ribMat, {
+    rut: field !== 'gate_hill_road',
+    riverPts: field === 'gate_hill_road' ? GATE_RIVER : SUNSET_STREAM,
+    cacheKey: 'ardenRoadRibbonBlendV1:' + field
+  });
   const x0 = 1.0, x1 = 173.5, step = 2.0;
   const segs = Math.round((x1 - x0) / step);
   const pos = [], uvs = [], idx = [];
@@ -909,8 +1058,9 @@ function buildPathRibbon(ctx, field, group, mat, width) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mesh = new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(geo, ribMat);
   mesh.name = 'RoadPath:' + field; mesh.receiveShadow = true;
+  mesh.renderOrder = 1;
   group.add(mesh);
   return mesh;
 }
@@ -922,24 +1072,38 @@ const GLSL_WATER_VERT = [
 ].join('\n');
 const GLSL_WATER_FRAG = [
   'uniform float uTime; uniform vec3 uShallow, uDeep, uGlint;',
+  'uniform vec4 uDbg;', // xy=도개교 중심, zw=반폭(x, z) — 접선 거품 영역
   'varying vec2 vUv; varying vec3 vW;',
   'float hash21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
   'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
   '  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));',
   '  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }',
+  'float rFbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(11.7, 5.3); a *= 0.5; } return s / 0.875; }',
   'void main(){',
   '  vec2 uv = vUv;',
   '  float flow = uTime * 0.42;',
   '  float r1 = vnoise(vec2(uv.x * 26.0 - flow, uv.y * 3.2 + sin(uv.x * 6.0 + uTime * 0.5) * 0.3));',
   '  float r2 = vnoise(vec2(uv.x * 52.0 - flow * 1.7, uv.y * 6.5 + 3.1));',
-  '  float edge = smoothstep(0.0, 0.16, uv.y) * smoothstep(1.0, 0.84, uv.y);',
-  '  vec3 col = mix(uShallow, uDeep, smoothstep(0.1, 0.9, uv.y) * 0.72 + (r1 - 0.5) * 0.2);',
+  '  float edge = min(uv.y, 1.0 - uv.y) * 2.0;',          // 0 물가 .. 1 중심
+  // 2026-12-31 경계선 스무스(영구 기준점) — 수면 가장자리를 월드 fbm 으로 흔들어 직선 물가 제거(지형·충돌 무수정)
+  '  float wN1 = rFbm(vW.xz * 0.42 + vec2(3.1, 1.7));',
+  '  float wN2 = rFbm(vW.xz * 1.65 + vec2(8.2, 2.4));',
+  '  float ew = edge + (wN1 - 0.5) * 0.55 + (wN2 - 0.5) * 0.18;',
+  // 깊이(중심도) 기반: 물가 얕은 청록 → 중심 깊은 청남
+  '  float dep = smoothstep(0.04, 0.86, clamp(ew, 0.0, 1.0));',
+  '  vec3 col = mix(uShallow, uDeep, dep * 0.88 + (r1 - 0.5) * 0.12);',
   '  float glint = smoothstep(0.62, 0.86, r1 * 0.62 + r2 * 0.48) * 0.8;',
   '  col = mix(col, uGlint, glint * 0.6);',
-  '  float foam = (1.0 - smoothstep(0.0, 0.09, min(uv.y, 1.0 - uv.y))) * (0.35 + 0.4 * r2);',
-  '  col = mix(col, vec3(0.92, 0.9, 0.82), foam * 0.5);',
+  // 얇은 노이즈 레이스 물거품 — 물가 띠 + 도개교 접선
+  '  float lace = (1.0 - smoothstep(0.05, 0.55, ew)) * smoothstep(0.34, 0.80, wN2 * 0.55 + r2 * 0.55);',
+  '  vec2 db = abs(vW.xz - uDbg.xy) - uDbg.zw;',
+  '  float dsd = max(db.x, db.y);',
+  '  float contact = (1.0 - smoothstep(0.0, 0.9, abs(dsd))) * smoothstep(0.30, 0.72, wN2 * 0.70 + r2 * 0.50);',
+  '  col = mix(col, vec3(0.92, 0.9, 0.82), clamp(lace * 0.55 + contact * 0.70, 0.0, 0.85));',
   '  col = pow(clamp(col, 0.0, 1.0), vec3(0.4545));',
-  '  gl_FragColor = vec4(col, 0.86 * edge + 0.1);',
+  // 소프트 알파 — 물가 노이즈 곡선을 따라 0으로 스밈
+  '  float alpha = smoothstep(-0.04, 0.34, ew) * 0.90 + 0.02;',
+  '  gl_FragColor = vec4(col, alpha);',
   '}'
 ].join('\n');
 
@@ -952,11 +1116,13 @@ function buildRiver(ctx, field, group, opts) {
   for (let i = 0; i <= segs; i++) {
     const x = x0 + (x1 - x0) * (i / segs);
     const zc = riverCenterZ(field, x);
-    const w = riverWidth(field, x);
+    // 2026-12-31 경계선 스무스 — 수면 리본을 물리 폭의 1.6배로 넓게 깔고, uv.y 0/1 이 '원래 물가'를 가리키게 해
+    // 가장자리 노이즈 알파 페더가 지오메트리 안에서 0으로 스며 사라지게 한다(직선 칼선 방지)
+    const w = riverWidth(field, x) * 1.6;
     const wy = waterSurfaceY(field, x);
     for (let s = -1; s <= 1; s += 2) {
       pos.push(x, wy, zc + (w * 0.5) * s);
-      uvs.push(x / 9.0, s < 0 ? 0 : 1);
+      uvs.push(x / 9.0, s < 0 ? -0.3 : 1.3);
     }
     if (i < segs) { const a = i * 2, b = a + 1, c = a + 2, d = a + 3; idx.push(a, c, b, b, c, d); }
   }
@@ -971,7 +1137,11 @@ function buildRiver(ctx, field, group, opts) {
       uTime: { value: 0 },
       uShallow: { value: new THREE.Color(opts.shallow) },
       uDeep: { value: new THREE.Color(opts.deep) },
-      uGlint: { value: new THREE.Color(opts.glint) }
+      uGlint: { value: new THREE.Color(opts.glint) },
+      // 2026-12-31 경계선 스무스 — 운하 도개교(성문 언덕길 전용) 접선 거품 영역. 노을 가도는 먼 좌표로 비활성
+      uDbg: { value: field === 'gate_hill_road'
+        ? new THREE.Vector4(170.2 - 4.6, riverCenterZ(field, 170.2), 1.2, riverWidth(field, 170.2) * 0.8 * 0.5 - 0.1)
+        : new THREE.Vector4(9999, 9999, 0, 0) }
     },
     vertexShader: GLSL_WATER_VERT, fragmentShader: GLSL_WATER_FRAG
   }));
