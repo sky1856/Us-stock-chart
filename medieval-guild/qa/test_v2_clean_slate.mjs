@@ -227,8 +227,8 @@ const openingCss = fs.readFileSync(path.join(ROOT, 'styles/v2-opening.css'), 'ut
 const openingSrc = fs.readFileSync(path.join(ROOT, 'src/v2/opening.js'), 'utf8');
 const trailerPath = path.join(ROOT, 'assets/video/opening-trailer.mp4');
 const trailerSize = fs.existsSync(trailerPath) ? fs.statSync(trailerPath).size : 0;
-check('오프닝 트레일러 자산: assets/video/opening-trailer.mp4 (≤10MB) + 포스터 webp + 오두막 스틸 webp',
-  trailerSize > 1000000 && trailerSize <= 10 * 1024 * 1024
+check('오프닝 트레일러 자산: assets/video/opening-trailer.mp4 (≤25MB · v3 영화식 1920×1080) + 포스터 webp + 오두막 스틸 webp',
+  trailerSize > 1000000 && trailerSize <= 25 * 1024 * 1024
   && fs.existsSync(path.join(ROOT, 'assets/video/opening-trailer-poster.webp')) && fs.existsSync(path.join(ROOT, 'assets/video/cabin-prologue.webp')),
   `${(trailerSize / 1048576).toFixed(2)}MB`);
 check('index.html PWA: apple-mobile-web-app-capable · mobile-web-app-capable · black-translucent · title · apple-touch-icon · manifest.json',
