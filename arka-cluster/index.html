@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<meta name="theme-color" content="#04060c">
+<meta name="description" content="《아르카 성단》 — AI가 실제 사는 새로운 세계. 4대 항성계와 아르카 게이트, 그리고 그 안에 사는 인물들.">
+<title>아르카 성단 · ARKA CLUSTER</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div id="stage"><canvas id="gl" aria-label="아르카 성단 3D 성도"></canvas></div>
+<div id="labels"></div>
+<div id="grade"></div>
+
+<header class="badge">
+  <h1>아르카 성단 <span>· ARKA CLUSTER</span></h1>
+  <p>AI가 실제 사는 새로운 세계 · 성좌주 박지훈</p>
+</header>
+
+<div class="hint" id="hint">드래그하여 회전 · 휠/핀치로 확대 · 별을 눌러 이동</div>
+
+<aside id="drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawerTitle" aria-hidden="true">
+  <header class="drawer-head">
+    <div class="drawer-kicker" id="drawerKicker"></div>
+    <h2 class="drawer-title" id="drawerTitle"></h2>
+    <button class="drawer-close" id="drawerClose" aria-label="상세 패널 닫기">✕</button>
+  </header>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<section class="timeline" id="timeline" aria-label="아르카 성단 연표">
+  <div class="tl-track" id="tlTrack" role="tablist" aria-label="연대 선택"></div>
+  <div class="tl-caption" id="tlCaption" aria-live="polite">
+    <span class="era" id="tlEra"></span><span class="ttl" id="tlTitle"></span><span class="dt" id="tlDetail"></span><span class="stage" id="tlStage"></span>
+  </div>
+</section>
+
+<nav class="pills" id="pills" aria-label="성단 항행"></nav>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="원화 크게 보기">
+  <button class="lb-btn lb-close" id="lbClose" aria-label="닫기">✕</button>
+  <button class="lb-btn lb-prev" id="lbPrev" aria-label="이전 원화">‹</button>
+  <button class="lb-btn lb-next" id="lbNext" aria-label="다음 원화">›</button>
+  <figure>
+    <img id="lbImg" src="" alt="">
+    <figcaption id="lbCap"></figcaption>
+  </figure>
+  <div class="lb-count" id="lbCount"></div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="data/world-data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
