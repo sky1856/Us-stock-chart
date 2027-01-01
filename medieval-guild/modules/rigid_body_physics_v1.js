@@ -1,5 +1,5 @@
 // rigid_body_physics_v1.js — Dark Muse Engine rigid-body pure logic.
-// Version 1.0.0. verified/applied=false: module QA is not host wiring,
+// Version 1.1.0. verified/applied=false: module QA is not host wiring,
 // render, merge, or real-device approval. Host (CHOCO) owns narrowphase
 // contact generation, rendering, and scene integration; this module only
 // integrates state and solves supplied contacts deterministically.
@@ -10,11 +10,11 @@
 // (expectedTick) makes a replayed step/impulse reject instead of applying
 // twice. The digest is a tamper-evident identifier, not authentication.
 export const MODULE_ID = 'rigid_body_physics_v1';
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: VERSION, kind: 'pure', deps: Object.freeze([]) });
 
 export const LIMITS = Object.freeze({
-  maxBodies: 256, maxContacts: 1024, maxDt: 0.05, maxSubstepDt: 1 / 120,
+  maxBodies: 256, maxContacts: 1024, maxPairs: 8192, maxJoints: 256, maxDt: 0.05, maxSubstepDt: 1 / 120,
   maxPosition: 1e6, maxVelocity: 1e4, maxAngularVelocity: 1e3,
   maxMass: 1e6, minMass: 1e-3, maxExtent: 1e3, maxPenetration: 10,
   sleepLinearSpeed: 0.05, sleepAngularSpeed: 0.05, sleepTime: 0.5,
@@ -132,21 +132,36 @@ function quatColumns(q) {
 // World-space inverse inertia applied to a vector: R * diag(invI) * R^T * v.
 function applyInvInertiaWorld(body, v) {
   if (body.invMass === 0) return [0, 0, 0];
+  // Isotropic inertia (spheres): rotation-invariant, skip matrix work.
+  if (body.invInertia[0] === body.invInertia[1] && body.invInertia[1] === body.invInertia[2]) {
+    return scale(v, body.invInertia[0]);
+  }
   const c = quatColumns(body.orientation);
   const local = [dot(c[0], v) * body.invInertia[0], dot(c[1], v) * body.invInertia[1], dot(c[2], v) * body.invInertia[2]];
   return add(add(scale(c[0], local[0]), scale(c[1], local[1])), scale(c[2], local[2]));
 }
 
 function shapeOf(raw) {
-  const s = snap(raw, ['kind', 'radius', 'halfExtents'], ['kind']);
+  const s = snap(raw, ['kind', 'radius', 'halfExtents', 'normal', 'offset'], ['kind']);
   if (!s) return null;
+  if (s.kind === 'plane') {
+    if (!('normal' in s) || !('offset' in s) || 'radius' in s || 'halfExtents' in s) return null;
+    const nRaw = vec(s.normal, 3, 1e6);
+    const offset = num(s.offset, -LIMITS.maxPosition, LIMITS.maxPosition);
+    if (!nRaw || offset === null) return null;
+    const nl = len3(nRaw);
+    if (!(nl > 0.5 && nl < 2)) return null;
+    // Keep exact stored values when already unit (digest roundtrip).
+    const normal = Math.abs(nl - 1) <= 1e-9 ? nRaw : nRaw.map((n) => nz(n / nl));
+    return { kind: 'plane', normal, offset };
+  }
   if (s.kind === 'sphere') {
-    if (!('radius' in s) || 'halfExtents' in s) return null;
+    if (!('radius' in s) || 'halfExtents' in s || 'normal' in s || 'offset' in s) return null;
     const r = num(s.radius, 1e-4, LIMITS.maxExtent);
     return r === null ? null : { kind: 'sphere', radius: r };
   }
   if (s.kind === 'box') {
-    if (!('halfExtents' in s) || 'radius' in s) return null;
+    if (!('halfExtents' in s) || 'radius' in s || 'normal' in s || 'offset' in s) return null;
     const h = vec(s.halfExtents, 3, LIMITS.maxExtent);
     if (!h || h.some((n) => n < 1e-4)) return null;
     return { kind: 'box', halfExtents: h };
@@ -195,6 +210,7 @@ export function createBody(spec) {
     return fail('invalid_body_material');
   }
   if ('sleeping' in s && typeof s.sleeping !== 'boolean') return fail('invalid_sleeping');
+  if (shape.kind === 'plane' && mass !== 0) return fail('plane_must_be_static');
   const isStatic = mass === 0;
   const sleeping = isStatic ? true : s.sleeping === true;
   const inert = inertiaOf(shape, mass);
@@ -243,6 +259,7 @@ function bodyOf(raw) {
   if (mass > 0 && mass < LIMITS.minMass) return null;
   if (typeof b.sleeping !== 'boolean' || typeof b.isStatic !== 'boolean') return null;
   const isStatic = mass === 0;
+  if (shape.kind === 'plane' && !isStatic) return null;
   if (b.isStatic !== isStatic) return null;
   const expectInvMass = isStatic ? 0 : 1 / mass;
   if (Math.abs(invMass - expectInvMass) > 1e-12 * Math.max(1, expectInvMass)) return null;
@@ -271,11 +288,34 @@ function digestOf(tick, bodies) {
   }
   return h.toString(16).padStart(8, '0');
 }
+// Issued states are deep-frozen; reference identity in this WeakMap proves
+// we issued that exact object, so revalidation can skip descriptor work.
+// Any copy/forgery is a different object and takes the full hostile path.
+const issuedStates = new WeakMap();
 function stateOf(tick, bodies) {
-  return deepFreeze({ tick, bodies, digest: digestOf(tick, bodies), verified: false, applied: false });
+  const state = deepFreeze({ tick, bodies, digest: digestOf(tick, bodies), verified: false, applied: false });
+  issuedStates.set(state, { tick, bodies });
+  return state;
+}
+function cloneBodies(bodies) {
+  return bodies.map((b) => ({
+    ...b,
+    shape: b.shape.kind === 'box'
+      ? { kind: 'box', halfExtents: [...b.shape.halfExtents] }
+      : b.shape.kind === 'plane'
+        ? { kind: 'plane', normal: [...b.shape.normal], offset: b.shape.offset }
+        : { kind: 'sphere', radius: b.shape.radius },
+    position: [...b.position], velocity: [...b.velocity],
+    orientation: [...b.orientation], angularVelocity: [...b.angularVelocity],
+    inertia: [...b.inertia], invInertia: [...b.invInertia],
+  }));
 }
 // Fully revalidate a state handed back by the host.
 function validateState(raw) {
+  if (raw && typeof raw === 'object') {
+    const issued = issuedStates.get(raw);
+    if (issued) return issued;
+  }
   const s = snap(raw, STATE_FIELDS, STATE_FIELDS);
   if (!s) return null;
   if (!Number.isSafeInteger(s.tick) || s.tick < 0 || s.tick >= Number.MAX_SAFE_INTEGER) return null;
@@ -382,7 +422,7 @@ function clampBody(body) {
 export function stepWorld(state, input) {
   const v = validateState(state);
   if (!v) return fail('invalid_state');
-  const s = snap(input, ['expectedTick', 'dt', 'gravity', 'contacts', 'iterations'],
+  const s = snap(input, ['expectedTick', 'dt', 'gravity', 'contacts', 'iterations', 'autoContacts', 'joints'],
     ['expectedTick', 'dt']);
   if (!s) return fail('invalid_step_input');
   if (s.expectedTick !== v.tick) return fail('tick_mismatch');
@@ -393,13 +433,25 @@ export function stepWorld(state, input) {
   const iterations = 'iterations' in s ? s.iterations : 8;
   if (!Number.isSafeInteger(iterations) || iterations < 1 || iterations > 64) return fail('invalid_iterations');
 
-  const bodies = JSON.parse(JSON.stringify(v.bodies));
+  const bodies = cloneBodies(v.bodies);
   const byId = new Map(bodies.map((b) => [b.id, b]));
   const rawContacts = 'contacts' in s ? arr(s.contacts, LIMITS.maxContacts, true) : [];
   if (!rawContacts) return fail('invalid_contacts');
+  if ('autoContacts' in s && typeof s.autoContacts !== 'boolean') return fail('invalid_auto_contacts');
+  let allRawContacts = rawContacts;
+  if (s.autoContacts === true) {
+    // Speculative margin from fastest body: catches moderate tunneling
+    // before penetration; capped so resting gaps stay small.
+    const maxSpeed = bodies.reduce((m, b) => Math.max(m, len3(b.velocity)), 0);
+    const margin = Math.min(2, maxSpeed * dt);
+    const generated = generateContactsFrom(bodies, margin);
+    if (!generated) return fail('contact_budget_exceeded');
+    allRawContacts = [...rawContacts, ...generated];
+    if (allRawContacts.length > LIMITS.maxContacts) return fail('contact_budget_exceeded');
+  }
   const contacts = [];
   const contactKeys = new Set();
-  for (const rc of rawContacts) {
+  for (const rc of allRawContacts) {
     const c = contactOf(rc, byId);
     if (!c) return fail('invalid_contact');
     const pair = [c.a, c.b].sort();
@@ -414,11 +466,42 @@ export function stepWorld(state, input) {
     return kx < ky ? -1 : kx > ky ? 1 : 0;
   });
 
+  const rawJoints = 'joints' in s ? arr(s.joints, LIMITS.maxJoints, true) : [];
+  if (!rawJoints) return fail('invalid_joints');
+  const joints = [];
+  const jointKeys = new Set();
+  for (const rj of rawJoints) {
+    const j = snap(rj, ['a', 'b', 'anchorA', 'anchorB', 'restLength'], ['a', 'b', 'restLength']);
+    if (!j || typeof j.a !== 'string' || typeof j.b !== 'string' || j.a === j.b
+      || !byId.has(j.a) || !byId.has(j.b)) return fail('invalid_joint');
+    const anchorA = 'anchorA' in j ? vec(j.anchorA, 3, LIMITS.maxExtent) : [0, 0, 0];
+    const anchorB = 'anchorB' in j ? vec(j.anchorB, 3, LIMITS.maxExtent) : [0, 0, 0];
+    const restLength = num(j.restLength, 0, 1e4);
+    if (!anchorA || !anchorB || restLength === null) return fail('invalid_joint_values');
+    const key = JSON.stringify([[j.a, j.b].sort(), anchorA, anchorB]);
+    if (jointKeys.has(key)) return fail('duplicate_joint');
+    jointKeys.add(key);
+    joints.push({ a: j.a, b: j.b, anchorA, anchorB, restLength });
+  }
+  joints.sort((x, y) => {
+    const kx = JSON.stringify([x.a, x.b, x.anchorA, x.anchorB]);
+    const ky = JSON.stringify([y.a, y.b, y.anchorA, y.anchorB]);
+    return kx < ky ? -1 : kx > ky ? 1 : 0;
+  });
+
   // Wake sleeping bodies touched by a moving awake body or deep overlap.
   for (const c of contacts) {
     for (const [self, other] of [[byId.get(c.a), byId.get(c.b)], [byId.get(c.b), byId.get(c.a)]]) {
       if (self.sleeping && !self.isStatic
         && ((!other.sleeping && len3(other.velocity) > 0.1) || c.penetration > 0.02)) {
+        self.sleeping = false;
+        self.sleepTimer = 0;
+      }
+    }
+  }
+  for (const j of joints) {
+    for (const [self, other] of [[byId.get(j.a), byId.get(j.b)], [byId.get(j.b), byId.get(j.a)]]) {
+      if (self.sleeping && !self.isStatic && !other.sleeping && len3(other.velocity) > 0.1) {
         self.sleeping = false;
         self.sleepTimer = 0;
       }
@@ -500,6 +583,34 @@ export function stepWorld(state, input) {
       }
     }
     totalNormalImpulse += prepared.reduce((sum, p) => sum + p.accNormal, 0);
+    // Distance joints: equality velocity constraint with Baumgarte bias,
+    // solved after contacts each substep (anchors are body-local offsets).
+    for (let it = 0; it < iterations; it++) {
+      for (const j of joints) {
+        const a = byId.get(j.a);
+        const b = byId.get(j.b);
+        if (invMassOf(a) === 0 && invMassOf(b) === 0) continue;
+        const rot = (body, local) => {
+          const c = quatColumns(body.orientation);
+          return add(add(scale(c[0], local[0]), scale(c[1], local[1])), scale(c[2], local[2]));
+        };
+        const ra = rot(a, j.anchorA);
+        const rb = rot(b, j.anchorB);
+        const delta = sub(add(b.position, rb), add(a.position, ra));
+        const dist = len3(delta);
+        if (!(dist > 1e-12)) continue;
+        const axis = delta.map((n) => n / dist);
+        const error = dist - j.restLength;
+        const bias = Math.max(-10, Math.min(10, -0.2 * error / h));
+        const vn = dot(sub(pointVelocity(b, rb), pointVelocity(a, ra)), axis);
+        const k = effInvMass(a, b, ra, rb, axis, invMassOf);
+        if (!(k > 0)) continue;
+        const lambda = (bias - vn) / k;
+        const impulse = scale(axis, lambda);
+        if (!a.sleeping) applyImpulseAt(a, impulse, ra, -1);
+        if (!b.sleeping) applyImpulseAt(b, impulse, rb, 1);
+      }
+    }
     // Integrate positions/orientations.
     for (const b of bodies) {
       if (b.sleeping || b.isStatic) continue;
@@ -562,7 +673,7 @@ export function stepWorld(state, input) {
   const nextState = stateOf(v.tick + 1, bodies);
   return deepFreeze({
     ok: true, state: nextState, events,
-    diagnostics: { substeps, contactCount: contacts.length, totalNormalImpulse: nz(totalNormalImpulse), momentum, kineticEnergy },
+    diagnostics: { substeps, contactCount: contacts.length, jointCount: joints.length, totalNormalImpulse: nz(totalNormalImpulse), momentum, kineticEnergy },
     verified: false, applied: false,
   });
 }
@@ -580,7 +691,7 @@ export function applyImpulse(state, input) {
   const impulse = vec(s.impulse, 3, 1e9);
   const offset = 'pointOffset' in s ? vec(s.pointOffset, 3, LIMITS.maxExtent) : [0, 0, 0];
   if (!impulse || !offset) return fail('invalid_impulse_vector');
-  const bodies = JSON.parse(JSON.stringify(v.bodies));
+  const bodies = cloneBodies(v.bodies);
   const body = bodies.find((b) => b.id === s.bodyId);
   if (!body) return fail('unknown_body');
   if (body.isStatic) return fail('static_body');
@@ -602,6 +713,240 @@ export function renderSnapshot(state) {
       id: b.id, position: [...b.position], orientation: [...b.orientation],
       shape: JSON.parse(JSON.stringify(b.shape)), sleeping: b.sleeping,
     })),
+    verified: false, applied: false,
+  });
+}
+
+// --- Broadphase / narrowphase (host may use these or supply contacts) ---
+function aabbOfBody(b) {
+  if (b.shape.kind === 'plane') {
+    return { id: b.id, min: [-LIMITS.maxPosition, -LIMITS.maxPosition, -LIMITS.maxPosition],
+      max: [LIMITS.maxPosition, LIMITS.maxPosition, LIMITS.maxPosition] };
+  }
+  let half;
+  if (b.shape.kind === 'sphere') {
+    half = [b.shape.radius, b.shape.radius, b.shape.radius];
+  } else {
+    const c = quatColumns(b.orientation);
+    const h = b.shape.halfExtents;
+    half = [0, 1, 2].map((i) => Math.abs(c[0][i]) * h[0] + Math.abs(c[1][i]) * h[1] + Math.abs(c[2][i]) * h[2]);
+  }
+  return {
+    id: b.id,
+    min: b.position.map((n, i) => nz(n - half[i])),
+    max: b.position.map((n, i) => nz(n + half[i])),
+  };
+}
+export function bodyAABBs(state) {
+  const v = validateState(state);
+  if (!v) return fail('invalid_state');
+  return deepFreeze({ ok: true, aabbs: v.bodies.map(aabbOfBody), verified: false, applied: false });
+}
+// Sweep-and-prune on x. Pairs where both bodies sleep (incl. static-static)
+// are skipped. Deterministic sorted output; pair budget is a hard cap.
+function broadphase(bodies, margin) {
+  const items = bodies.map((b) => ({ b, aabb: aabbOfBody(b) }));
+  items.sort((x, y) => (x.aabb.min[0] - y.aabb.min[0]) || (x.b.id < y.b.id ? -1 : 1));
+  const pairs = [];
+  const active = [];
+  for (const item of items) {
+    for (let i = active.length - 1; i >= 0; i--) {
+      if (active[i].aabb.max[0] + margin < item.aabb.min[0]) active.splice(i, 1);
+    }
+    for (const other of active) {
+      if (other.b.sleeping && item.b.sleeping) continue;
+      let overlap = true;
+      for (let axis = 1; axis < 3; axis++) {
+        if (other.aabb.max[axis] + margin < item.aabb.min[axis]
+          || item.aabb.max[axis] + margin < other.aabb.min[axis]) { overlap = false; break; }
+      }
+      if (!overlap) continue;
+      const pair = [other.b, item.b].sort((x, y) => (x.id < y.id ? -1 : 1));
+      pairs.push(pair);
+      if (pairs.length > LIMITS.maxPairs) return null;
+    }
+    active.push(item);
+  }
+  pairs.sort((x, y) => {
+    const kx = `${x[0].id}\0${x[1].id}`;
+    const ky = `${y[0].id}\0${y[1].id}`;
+    return kx < ky ? -1 : kx > ky ? 1 : 0;
+  });
+  return pairs;
+}
+export function broadphasePairs(state, input = {}) {
+  const v = validateState(state);
+  if (!v) return fail('invalid_state');
+  const s = snap(input, ['margin'], []);
+  if (!s) return fail('invalid_broadphase_input');
+  const margin = 'margin' in s ? num(s.margin, 0, 10) : 0;
+  if (margin === null) return fail('invalid_margin');
+  const pairs = broadphase(v.bodies, margin);
+  if (!pairs) return fail('pair_budget_exceeded');
+  return deepFreeze({
+    ok: true, pairs: pairs.map(([a, b]) => [a.id, b.id]),
+    pairCount: pairs.length, verified: false, applied: false,
+  });
+}
+
+function supportRadiusBox(b, dir) {
+  const c = quatColumns(b.orientation);
+  const h = b.shape.halfExtents;
+  return h[0] * Math.abs(dot(dir, c[0])) + h[1] * Math.abs(dot(dir, c[1])) + h[2] * Math.abs(dot(dir, c[2]));
+}
+// One contact (or null) for a pair. Normal points from contact.a to .b.
+// Box-box uses SAT with a single midpoint manifold point (documented
+// approximation; hosts needing multi-point manifolds supply contacts).
+function narrowphase(a, b, margin) {
+  const kinds = `${a.shape.kind}-${b.shape.kind}`;
+  if (kinds === 'plane-plane') return null;
+  if (a.shape.kind === 'plane' || b.shape.kind === 'plane') {
+    const plane = a.shape.kind === 'plane' ? a : b;
+    const other = plane === a ? b : a;
+    const n = plane.shape.normal;
+    const dist = dot(n, other.position) - plane.shape.offset;
+    const radius = other.shape.kind === 'sphere' ? other.shape.radius : supportRadiusBox(other, n);
+    const pen = radius - dist;
+    if (pen < -margin) return null;
+    return {
+      a: plane.id, b: other.id, normal: [...n],
+      penetration: nz(Math.max(0, pen)),
+      point: sub(other.position, scale(n, radius)).map(nz),
+    };
+  }
+  if (kinds === 'sphere-sphere') {
+    const delta = sub(b.position, a.position);
+    const dist = len3(delta);
+    const pen = a.shape.radius + b.shape.radius - dist;
+    if (pen < -margin) return null;
+    const normal = dist > 1e-12 ? delta.map((n) => nz(n / dist)) : [1, 0, 0];
+    return {
+      a: a.id, b: b.id, normal, penetration: nz(Math.max(0, pen)),
+      point: add(a.position, scale(normal, a.shape.radius)).map(nz),
+    };
+  }
+  if (kinds === 'sphere-box' || kinds === 'box-sphere') {
+    const box = a.shape.kind === 'box' ? a : b;
+    const sph = box === a ? b : a;
+    const c = quatColumns(box.orientation);
+    const rel = sub(sph.position, box.position);
+    const local = [dot(c[0], rel), dot(c[1], rel), dot(c[2], rel)];
+    const h = box.shape.halfExtents;
+    const clamped = local.map((n, i) => Math.max(-h[i], Math.min(h[i], n)));
+    const inside = clamped.every((n, i) => n === local[i]);
+    let normalLocal; let pen; let pointLocal;
+    if (inside) {
+      let axis = 0;
+      for (let i = 1; i < 3; i++) if (h[i] - Math.abs(local[i]) < h[axis] - Math.abs(local[axis])) axis = i;
+      const sign = local[axis] >= 0 ? 1 : -1;
+      normalLocal = [0, 0, 0]; normalLocal[axis] = sign;
+      pen = sph.shape.radius + (h[axis] - Math.abs(local[axis]));
+      pointLocal = [...local]; pointLocal[axis] = sign * h[axis];
+    } else {
+      const dLocal = sub(local, clamped);
+      const dist = len3(dLocal);
+      pen = sph.shape.radius - dist;
+      if (pen < -margin) return null;
+      normalLocal = dLocal.map((n) => n / dist);
+      pointLocal = clamped;
+    }
+    const toWorld = (v) => add(add(scale(c[0], v[0]), scale(c[1], v[1])), scale(c[2], v[2]));
+    return {
+      a: box.id, b: sph.id,
+      normal: toWorld(normalLocal).map(nz),
+      penetration: nz(Math.max(0, pen)),
+      point: add(box.position, toWorld(pointLocal)).map(nz),
+    };
+  }
+  // box-box SAT
+  const ca = quatColumns(a.orientation);
+  const cb = quatColumns(b.orientation);
+  const axes = [...ca, ...cb];
+  for (const x of ca) for (const y of cb) {
+    const cr = cross(x, y);
+    const l = len3(cr);
+    if (l > 1e-6) axes.push(cr.map((n) => n / l));
+  }
+  const delta = sub(b.position, a.position);
+  let best = null;
+  for (const axis of axes) {
+    const dist = dot(delta, axis);
+    const overlap = supportRadiusBox(a, axis) + supportRadiusBox(b, axis) - Math.abs(dist);
+    if (overlap < -margin) return null;
+    if (!best || overlap < best.overlap) best = { axis, dist, overlap };
+  }
+  const sign = best.dist >= 0 ? 1 : -1;
+  return {
+    a: a.id, b: b.id,
+    normal: best.axis.map((n) => nz(n * sign)),
+    penetration: nz(Math.max(0, best.overlap)),
+    point: scale(add(a.position, b.position), 0.5).map(nz),
+  };
+}
+function generateContactsFrom(bodies, margin) {
+  const pairs = broadphase(bodies, margin);
+  if (!pairs) return null;
+  const contacts = [];
+  for (const [a, b] of pairs) {
+    const c = narrowphase(a, b, margin);
+    if (c) {
+      contacts.push(c);
+      if (contacts.length > LIMITS.maxContacts) return null;
+    }
+  }
+  return contacts;
+}
+export function generateContacts(state, input = {}) {
+  const v = validateState(state);
+  if (!v) return fail('invalid_state');
+  const s = snap(input, ['margin'], []);
+  if (!s) return fail('invalid_contacts_input');
+  const margin = 'margin' in s ? num(s.margin, 0, 10) : 0;
+  if (margin === null) return fail('invalid_margin');
+  const contacts = generateContactsFrom(v.bodies, margin);
+  if (!contacts) return fail('contact_budget_exceeded');
+  return deepFreeze({ ok: true, contacts, contactCount: contacts.length, verified: false, applied: false });
+}
+
+// Swept sphere vs sphere time of impact in [0, dt], for host CCD against
+// tunneling. Pure query; applying the response stays with the host/step.
+export function sweptSphereTOI(input) {
+  const s = snap(input, ['position', 'velocity', 'radius', 'targetPosition', 'targetVelocity', 'targetRadius', 'dt'],
+    ['position', 'velocity', 'radius', 'targetPosition', 'dt']);
+  if (!s) return fail('invalid_toi_input');
+  const position = vec(s.position, 3, LIMITS.maxPosition);
+  const velocity = vec(s.velocity, 3, LIMITS.maxVelocity);
+  const targetPosition = vec(s.targetPosition, 3, LIMITS.maxPosition);
+  const targetVelocity = 'targetVelocity' in s ? vec(s.targetVelocity, 3, LIMITS.maxVelocity) : [0, 0, 0];
+  const radius = num(s.radius, 0, LIMITS.maxExtent);
+  const targetRadius = 'targetRadius' in s ? num(s.targetRadius, 0, LIMITS.maxExtent) : 0;
+  const dt = num(s.dt, 0, 10);
+  if (!position || !velocity || !targetPosition || !targetVelocity
+    || radius === null || targetRadius === null || dt === null || dt === 0) {
+    return fail('invalid_toi_values');
+  }
+  const rel = sub(position, targetPosition);
+  const vel = sub(velocity, targetVelocity);
+  const rSum = radius + targetRadius;
+  const c = dot(rel, rel) - rSum * rSum;
+  if (c <= 0) {
+    const l = len3(rel);
+    return deepFreeze({ ok: true, hit: true, toi: 0, normal: l > 1e-12 ? rel.map((n) => nz(n / l)) : [1, 0, 0], verified: false, applied: false });
+  }
+  const a = dot(vel, vel);
+  if (!(a > 0)) return deepFreeze({ ok: true, hit: false, toi: null, normal: null, verified: false, applied: false });
+  const bq = 2 * dot(rel, vel);
+  const disc = bq * bq - 4 * a * c;
+  if (disc < 0) return deepFreeze({ ok: true, hit: false, toi: null, normal: null, verified: false, applied: false });
+  const toi = (-bq - Math.sqrt(disc)) / (2 * a);
+  if (!(toi >= 0 && toi <= dt)) {
+    return deepFreeze({ ok: true, hit: false, toi: null, normal: null, verified: false, applied: false });
+  }
+  const at = add(rel, scale(vel, toi));
+  const l = len3(at);
+  return deepFreeze({
+    ok: true, hit: true, toi: nz(toi),
+    normal: l > 1e-12 ? at.map((n) => nz(n / l)) : [1, 0, 0],
     verified: false, applied: false,
   });
 }

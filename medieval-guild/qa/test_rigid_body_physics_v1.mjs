@@ -1,8 +1,9 @@
-// QA for rigid_body_physics_v1 v1.0.0 — pure logic only.
+// QA for rigid_body_physics_v1 v1.1.0 — pure logic only.
 import assert from 'node:assert/strict';
 import {
   VERSION, BLOCK_META, createBody, createWorld, stepWorld, applyImpulse,
-  renderSnapshot, checkState,
+  renderSnapshot, checkState, bodyAABBs, broadphasePairs, generateContacts,
+  sweptSphereTOI,
 } from '../modules/rigid_body_physics_v1.js';
 
 let passed = 0;
@@ -23,7 +24,7 @@ function world(bodies) {
 const body = (state, id) => state.bodies.find((b) => b.id === id);
 
 t('version/meta', () => {
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.1.0');
   assert.equal(BLOCK_META.id, 'rigid_body_physics_v1');
   assert.equal(BLOCK_META.kind, 'pure');
 });
@@ -356,6 +357,170 @@ t('unsorted forged state rejected even with recomputed digest shape', () => {
   const forged = JSON.parse(JSON.stringify(s));
   forged.bodies.reverse();
   assert.equal(checkState(forged).ok, false);
+});
+
+// --- v1.1.0 commercial hardening ---
+const plane = (id = 'ground', extra = {}) => ({
+  id, shape: { kind: 'plane', normal: [0, 1, 0], offset: 0 },
+  position: [0, 0, 0], mass: 0, friction: 1, ...extra,
+});
+t('plane must be static; dynamic plane rejected', () => {
+  assert.equal(createBody(plane('g', { mass: 1 })).ok, false);
+  assert.equal(createBody(plane()).ok, true);
+  assert.equal(createBody({ id: 'g', shape: { kind: 'plane', normal: [0, 0, 0], offset: 0 }, position: [0,0,0], mass: 0 }).ok, false);
+});
+t('AABB sphere/box/plane', () => {
+  const s = world([plane(), sphere('a', { position: [1, 2, 3] }),
+    { id: 'b', shape: { kind: 'box', halfExtents: [1, 2, 3] }, position: [0, 0, 0], mass: 1 }]);
+  const r = bodyAABBs(s);
+  assert.equal(r.ok, true);
+  const a = r.aabbs.find((x) => x.id === 'a');
+  assert.deepEqual(a.min, [0.5, 1.5, 2.5]);
+  const b = r.aabbs.find((x) => x.id === 'b');
+  assert.deepEqual(b.max, [1, 2, 3]);
+});
+t('broadphase near/far/static-static/margin', () => {
+  const s = world([sphere('a'), sphere('b', { position: [0.9, 0, 0] }),
+    sphere('c', { position: [4, 0, 0] }), floor('f1'), floor('f2', { position: [0, 0.4, 0] })]);
+  const r = broadphasePairs(s);
+  assert.equal(r.ok, true);
+  assert.ok(r.pairs.some(([x, y]) => x === 'a' && y === 'b'));
+  assert.ok(!r.pairs.some(([x, y]) => (x === 'a' && y === 'c') || (x === 'b' && y === 'c')));
+  assert.ok(!r.pairs.some(([x, y]) => x === 'f1' && y === 'f2'));
+  const m = broadphasePairs(s, { margin: 5 });
+  assert.ok(m.pairCount > r.pairCount);
+  assert.equal(broadphasePairs(s, { margin: -1 }).ok, false);
+});
+t('narrowphase sphere-sphere / sphere-plane / box-plane', () => {
+  const s = world([plane(), sphere('a', { position: [0, 0.4, 0] }),
+    sphere('b', { position: [0.8, 0.4, 0] }),
+    { id: 'box', shape: { kind: 'box', halfExtents: [0.5, 0.5, 0.5] }, position: [5, 0.4, 0], mass: 1 }]);
+  const r = generateContacts(s);
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const kinds = r.contacts.map((c) => `${c.a}-${c.b}`).sort();
+  assert.ok(kinds.includes('ground-a') && kinds.includes('a-b') && kinds.includes('ground-box'), kinds.join(','));
+  const ga = r.contacts.find((c) => c.a === 'ground' && c.b === 'a');
+  assert.ok(near(ga.penetration, 0.1, 1e-9));
+  assert.deepEqual(ga.normal, [0, 1, 0]);
+});
+t('narrowphase sphere-box outside and inside', () => {
+  const box = { id: 'box', shape: { kind: 'box', halfExtents: [1, 1, 1] }, position: [0, 0, 0], mass: 0 };
+  const out = generateContacts(world([box, sphere('a', { position: [1.4, 0, 0] })]));
+  assert.equal(out.contactCount, 1);
+  assert.ok(near(out.contacts[0].penetration, 0.1, 1e-9));
+  assert.deepEqual(out.contacts[0].normal, [1, 0, 0]);
+  const inside = generateContacts(world([box, sphere('a', { position: [0.9, 0, 0] })]));
+  assert.equal(inside.contactCount, 1);
+  assert.ok(inside.contacts[0].penetration > 0.5);
+});
+t('narrowphase box-box SAT hit and miss', () => {
+  const mk = (x) => ({ id: x === 0 ? 'a' : 'b', shape: { kind: 'box', halfExtents: [0.5, 0.5, 0.5] }, position: [x, 0, 0], mass: 1 });
+  const hit = generateContacts(world([mk(0), mk(0.9)]));
+  assert.equal(hit.contactCount, 1);
+  assert.ok(near(hit.contacts[0].penetration, 0.1, 1e-9));
+  assert.deepEqual(hit.contacts[0].normal, [1, 0, 0]);
+  const miss = generateContacts(world([mk(0), mk(1.1)]));
+  assert.equal(miss.contactCount, 0);
+});
+t('autoContacts: sphere rests and sleeps on plane', () => {
+  let state = world([plane(), sphere('a', { position: [0, 0.6, 0], friction: 0.5 })]);
+  for (let i = 0; i < 240; i++) {
+    const r = stepWorld(state, { expectedTick: state.tick, dt: 1 / 60, autoContacts: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    state = r.state;
+  }
+  const a = body(state, 'a');
+  assert.ok(a.position[1] > 0.4 && a.position[1] < 0.6, `y=${a.position[1]}`);
+  assert.equal(a.sleeping, true);
+});
+t('autoContacts: box stack of 3 stays standing', () => {
+  const box = (id, y) => ({ id, shape: { kind: 'box', halfExtents: [0.5, 0.5, 0.5] }, position: [0, y, 0], mass: 1, friction: 0.8 });
+  let state = world([plane(), box('b1', 0.5), box('b2', 1.5), box('b3', 2.5)]);
+  for (let i = 0; i < 180; i++) {
+    state = stepWorld(state, { expectedTick: state.tick, dt: 1 / 60, autoContacts: true }).state;
+  }
+  assert.ok(body(state, 'b1').position[1] > 0.3 && body(state, 'b1').position[1] < 0.7);
+  assert.ok(body(state, 'b3').position[1] > 2.1 && body(state, 'b3').position[1] < 2.8,
+    `b3 y=${body(state, 'b3').position[1]}`);
+  assert.ok(Math.abs(body(state, 'b3').position[0]) < 0.3);
+});
+t('distance joint holds length under gravity', () => {
+  let state = world([
+    { id: 'anchor', shape: { kind: 'sphere', radius: 0.1 }, position: [0, 5, 0], mass: 0 },
+    sphere('a', { position: [1, 5, 0] }),
+  ]);
+  for (let i = 0; i < 120; i++) {
+    const r = stepWorld(state, {
+      expectedTick: state.tick, dt: 1 / 60,
+      joints: [{ a: 'anchor', b: 'a', restLength: 1 }],
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    state = r.state;
+  }
+  const a = body(state, 'a');
+  const dist = Math.hypot(a.position[0], a.position[1] - 5, a.position[2]);
+  assert.ok(Math.abs(dist - 1) < 0.05, `dist=${dist}`);
+  assert.ok(a.position[1] < 5); // swung down like a pendulum
+});
+t('joint validation: duplicate/unknown/bad restLength', () => {
+  const s = world([sphere('a'), sphere('b', { position: [1, 0, 0] })]);
+  const j = { a: 'a', b: 'b', restLength: 1 };
+  assert.equal(stepWorld(s, { expectedTick: 0, dt: 0.01, joints: [j, { ...j }] }).ok, false);
+  assert.equal(stepWorld(s, { expectedTick: 0, dt: 0.01, joints: [{ ...j, b: 'nope' }] }).ok, false);
+  assert.equal(stepWorld(s, { expectedTick: 0, dt: 0.01, joints: [{ ...j, restLength: -1 }] }).ok, false);
+});
+t('swept TOI catches tunneling sphere', () => {
+  const r = sweptSphereTOI({
+    position: [0, 0, 0], velocity: [100, 0, 0], radius: 0.5,
+    targetPosition: [5, 0, 0], targetRadius: 0.5, dt: 0.1,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(r.hit, true);
+  assert.ok(near(r.toi, 0.04, 1e-9));
+  assert.deepEqual(r.normal, [-1, 0, 0]);
+  const miss = sweptSphereTOI({
+    position: [0, 5, 0], velocity: [100, 0, 0], radius: 0.5,
+    targetPosition: [5, 0, 0], targetRadius: 0.5, dt: 0.1,
+  });
+  assert.equal(miss.hit, false);
+  assert.equal(sweptSphereTOI({ position: [0,0,0], velocity: [1,0,0], radius: NaN, targetPosition: [5,0,0], dt: 0.1 }).ok, false);
+});
+t('mass ratio 1000:1 momentum conserved, energy not gained (inelastic)', () => {
+  const s = world([
+    sphere('heavy', { position: [-0.5, 0, 0], velocity: [1, 0, 0], mass: 1000, restitution: 0, friction: 0 }),
+    sphere('light', { position: [0.5, 0, 0], velocity: [0, 0, 0], mass: 1, restitution: 0, friction: 0 }),
+  ]);
+  const ke0 = 0.5 * 1000;
+  const r = stepWorld(s, {
+    expectedTick: 0, dt: 0.001, gravity: [0, 0, 0],
+    contacts: [{ a: 'heavy', b: 'light', normal: [1, 0, 0], penetration: 0, point: [0, 0, 0] }],
+  });
+  assert.ok(near(r.diagnostics.momentum[0], 1000, 1e-6));
+  assert.ok(r.diagnostics.kineticEnergy <= ke0 + 1e-9);
+  assert.ok(body(r.state, 'light').velocity[0] > 0.9);
+});
+t('friction at contact point spins sliding sphere', () => {
+  const s = world([plane(), sphere('a', { position: [0, 0.5, 0], velocity: [2, -2, 0], friction: 1, restitution: 0 })]);
+  const r = stepWorld(s, {
+    expectedTick: 0, dt: 0.001, gravity: [0, 0, 0],
+    contacts: [{ a: 'ground', b: 'a', normal: [0, 1, 0], penetration: 0, point: [0, 0, 0] }],
+  });
+  assert.ok(body(r.state, 'a').angularVelocity[2] < 0, 'rolling spin');
+  assert.ok(body(r.state, 'a').velocity[0] < 2);
+});
+t('performance budget: 128 bodies broadphase+auto step bounded', () => {
+  const bodies = [plane()];
+  for (let i = 0; i < 127; i++) {
+    bodies.push(sphere(`s${i}`, { position: [(i % 12) * 1.2, 0.5 + Math.floor(i / 12) * 1.2, 0] }));
+  }
+  const s = world(bodies);
+  const t0 = performance.now();
+  let state = s;
+  for (let i = 0; i < 10; i++) {
+    state = stepWorld(state, { expectedTick: state.tick, dt: 1 / 60, autoContacts: true }).state;
+  }
+  const ms = performance.now() - t0;
+  assert.ok(ms < 500, `10 steps took ${ms}ms`);
 });
 
 console.log(`rigid_body_physics_v1 QA ${passed}/${passed} PASS`);
