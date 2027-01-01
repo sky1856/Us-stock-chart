@@ -470,7 +470,7 @@ void main(){
   #include <colorspace_fragment>
 }`;
 function mountRelief(e,patch,layout){
-  const topo=createTileMeshPlan(patch,planTerrainLOD);
+  const topo=createTileMeshPlan(patch,planTerrainLOD,layout);
   const g=new T.BufferGeometry();
   g.setAttribute('position',new T.BufferAttribute(patch.points,3));
   const buffer=new T.BufferAttribute(topo.indices,1).setUsage(T.DynamicDrawUsage);

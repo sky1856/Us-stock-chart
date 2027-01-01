@@ -106,10 +106,29 @@ export function buildLandingPatch(seed){
   return Object.freeze({points,tiles:Object.freeze(tiles),width,extent,spacing,segments,ground,seed});
 }
 
-export function createTileMeshPlan(patch,planTerrainLOD){
+// A fixed foundation must not separate from its terrain when the camera moves.
+// Keep one extra fine cell around each lot: a stitch can retriangulate the
+// outermost row of a fine tile, including the corner beside a coarser pair.
+function foundationTiles(patch,layout){
+  const fixed=new Set();
+  if(!layout)return fixed;
+  const across=(patch.width-1)/patch.segments;
+  const size=patch.segments*patch.spacing;
+  const column=(x,origin)=>max(0,min(across-1,floor((x-origin)/size)));
+  for(const b of layout.buildings){
+    if(b.type!=='house')continue;
+    const margin=b.r+patch.spacing;
+    const left=column(b.x-margin,patch.points[0]),right=column(b.x+margin,patch.points[0]);
+    const top=column(b.z-margin,patch.points[2]),bottom=column(b.z+margin,patch.points[2]);
+    for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++)fixed.add(j*across+i);
+  }
+  return fixed;
+}
+export function createTileMeshPlan(patch,planTerrainLOD,layout){
   check(typeof planTerrainLOD==='function','edge planner');
   const indices=new Uint16Array(side*side*6);
   const templates=new Map(),previous=new Map();
+  const fixed=foundationTiles(patch,layout),referenceOnly=Object.freeze([0]);
   let last='',count=0,rewrites=0;
   // Caller supplies conservative view depth and visibility for the current camera.
   function update(measure,viewportHeight,fovY,targetPixels){
@@ -117,8 +136,8 @@ export function createTileMeshPlan(patch,planTerrainLOD){
     for(const tile of patch.tiles){
       const depth=measure(tile);
       if(depth===null)continue;
-      const t={x:tile.x,y:tile.y,errors:tile.errors,distance:depth};
-      const key=t.y*tilesAcross+t.x;
+      const key=tile.y*tilesAcross+tile.x;
+      const t={x:tile.x,y:tile.y,errors:fixed.has(key)?referenceOnly:tile.errors,distance:depth};
       if(previous.has(key))t.previousLevel=previous.get(key);
       tiles.push(t);
     }

@@ -263,3 +263,57 @@ test('invalid patch queries and unsupported edge constraints fail closed',()=>{
   assert.ok(Number.isFinite(p.ground(1600,1488)));
   assert.throws(()=>createTileMeshPlan(p,null));
 });
+
+// Index emitted triangles by cell, then intersect a vertical line in the XZ plane.
+function renderedHeight(patch,index){
+  const cells=new Map(),span=patch.width-1;
+  for(let k=0;k<index.length;k+=3){
+    const a=index[k],b=index[k+1],c=index[k+2];
+    const ax=a%patch.width,az=Math.floor(a/patch.width),bx=b%patch.width,bz=Math.floor(b/patch.width),
+      cx=c%patch.width,cz=Math.floor(c/patch.width);
+    const det=(bz-cz)*(ax-cx)+(cx-bx)*(az-cz);
+    for(let j=Math.min(az,bz,cz);j<Math.max(az,bz,cz);j++){
+      for(let i=Math.min(ax,bx,cx);i<Math.max(ax,bx,cx);i++){
+        const key=j*span+i;
+        if(!cells.has(key))cells.set(key,[]);
+        cells.get(key).push({a,b,c,ax,az,bx,bz,cx,cz,det});
+      }
+    }
+  }
+  const height=id=>patch.points[3*id+1];
+  return (x,z)=>{
+    x=(x-patch.points[0])/patch.spacing;
+    z=(z-patch.points[2])/patch.spacing;
+    for(const {a,b,c,ax,az,bx,bz,cx,cz,det} of cells.get(Math.floor(z)*span+Math.floor(x))||[]){
+      const u=((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/det;
+      const v=((cz-az)*(x-cx)+(ax-cx)*(z-cz))/det;
+      if(Math.min(u,v,1-u-v)>-1e-8)return u*height(a)+v*height(b)+(1-u-v)*height(c);
+    }
+    throw Error('missing lot triangle');
+  };
+}
+
+test('even coarse views retain the actual footing meshes at every outer-town centre and corner',()=>{
+  let samples=0;
+  for(const seed of seeds){
+    const patch=buildLandingPatch(seed),layout=planDistricts(patch);
+    const m=createTileMeshPlan(patch,planTerrainLOD,layout);
+    // Drive unprotected tiles to the coarsest level, including stitches at town edges.
+    const far=m.update(()=>1e6,844,.68,28);
+    assert.ok(far.triangles<far.full&&far.tiles.some(t=>t.level===3));
+    const index=m.indices.subarray(0,far.count);
+    checkTopology(index,patch.width);
+    const actual=renderedHeight(patch,index);
+    for(const b of layout.buildings){
+      if(b.type!=='house')continue;
+      const r=b.r;
+      for(const [dx,dz] of [[0,0],[-r,-r],[-r,r],[r,-r],[r,r]]){
+        const x=b.x+dx,z=b.z+dz,y=actual(x,z);
+        assert.ok(Math.abs(y-patch.ground(x,z))<1e-6);
+        assert.ok(y>WATER_Y);
+        samples++;
+      }
+    }
+  }
+  console.log('Foundation samples',samples);
+});
