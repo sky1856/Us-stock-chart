@@ -7,9 +7,9 @@ Stacked on DOT-reviewed planetary-flight branch bf0181df. No main changes.
 | A02 | Bounded directional/rotation input, power/release stop, earliest terrain and host collision hit | M02 read-only sweep must cover hull volume; preview uses a synthetic gate |
 | A03 | #1028 walker and #364 two-segment solver, CHOCO grounded signals, slip and penetration checks | Live model signals, rendering, yaw-to-track transform |
 | A04 | 17 m ship and 1.78/1.65 m pilots, floor/clearance/return and reused cockpit camera | Host supplies hatch clearance and camera raycast; preview synthetic |
-| A05 | Route ribbon mesh and identical collision triangles, conservative foundation overlap | M01 actual routes, intersection unions, terrain cut/fill and building sweep |
-| A06 | Configurable 0–4 material lookup, ceramic/metal/rubber/emission/silk, low-quality fallback | M05 actual mask mapping; renderer PBR/texture/shader hookup |
-| A07 | #365 pinned chain solver, host upload, armor segment interference rejection, idempotent disposal | Chain root pin only; multi-pin garment mesh, actual model/gpu buffer hookup |
+| A05 | Route ribbon mesh, level-junction gap fill, shared collision triangles, conservative foundation overlap | M01 actual routes, intersection unions, terrain cut/fill and building sweep |
+| A06 | Configurable 0–4 lookup and owned Three.js PBR material adapter, low-quality fallback | M05 actual mask mapping; renderer PBR/texture/shader hookup |
+| A07 | #365 pinned chain solver, host upload, armor segment interference rejection, hide unsafe geometry, idempotent disposal | Chain root pin only; multi-pin garment mesh, actual model/gpu buffer hookup |
 | A08 | Movement snapshot v2, route revision, v1 legacy migration, deterministic replay/cancel | Local gameplay restore; host authority and persistent storage |
 | A09 | Distance hysteresis, visual bone-update cadence, shadows, outline policy and exposure | M06 quality requests and actual skeleton/shadow renderer |
 | A10 | #1029 world-stream stage integration, movement/boarding/save/restore/dispose, independent WebGL preview | Real game assets, MUSE host integration, real GPU/phone profiling |
