@@ -3,7 +3,7 @@
 // degradation planning, and evidence binding. No rendering, no host access:
 // every result is an unverified candidate (verified/applied stay false)
 // until a real host measures, applies, and confirms on device.
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 export const MODULE_ID = 'performance_budget_v1';
 
 const TIERS = Object.freeze(['ultra', 'high', 'medium', 'low', 'minimal']);
@@ -67,18 +67,26 @@ function digestOf(str) { // FNV-1a 64-bit-ish (two 32-bit lanes), tamper-evidenc
   return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
 }
 function canonical(ev) {
-  return [MODULE_ID, VERSION, ev.evidenceId, ev.sceneId, ev.revision, ev.tier,
-    ev.source, ev.sampleCount, ev.windowMs,
+  return [MODULE_ID, VERSION, ev.evidenceId, ev.sceneId, ev.generation, ev.revision, ev.tier,
+    ev.source, ev.sampleCount, ev.windowMs, ev.windowStartMs, ev.windowEndMs,
     ...METRICS.map(m => ev.measurements[m] === undefined ? 'missing' : String(ev.measurements[m]))].join('|');
 }
 
 function parseEvidence(raw) {
-  const ev = snapshot(raw, ['evidenceId', 'sceneId', 'revision', 'tier', 'source',
-    'sampleCount', 'windowMs', 'measurements', 'verified', 'applied']);
+  const ev = snapshot(raw, ['evidenceId', 'sceneId', 'generation', 'revision', 'tier', 'source',
+    'sampleCount', 'windowMs', 'windowStartMs', 'windowEndMs', 'measurements', 'verified', 'applied']);
   if (!ev) return null;
   // Self-claimed verified/applied are claims, never proof: reject true claims.
   if (ev.verified === true || ev.applied === true) return null;
   if (!validId(ev.evidenceId) || !validId(ev.sceneId)) return null;
+  if (!Number.isSafeInteger(ev.generation) || ev.generation < 0 || ev.generation > MAX_REVISION) return null;
+  // Measurement window identity is mandatory: an omitted window is unknown
+  // evidence, never a window that can join a streak. Duration must agree
+  // with the stated bounds so a window cannot be relabelled after the fact.
+  for (const k of ['windowStartMs', 'windowEndMs'])
+    if (typeof ev[k] !== 'number' || !Number.isFinite(ev[k]) || ev[k] < 0 || ev[k] > 86400000) return null;
+  if (ev.windowEndMs <= ev.windowStartMs) return null;
+  if (Math.abs(ev.windowMs - (ev.windowEndMs - ev.windowStartMs)) > 1) return null;
   if (!Number.isSafeInteger(ev.revision) || ev.revision < 0 || ev.revision > MAX_REVISION) return null;
   if (!TIERS.includes(ev.tier)) return null;
   if (ev.source !== 'host-measured' && ev.source !== 'estimate') return null;
@@ -106,7 +114,9 @@ export function evaluateBudget(raw) {
   }
   const digest = digestOf(canonical(ev));
   const base = { ok: true, module: MODULE_ID, version: VERSION, evidenceId: ev.evidenceId,
-    sceneId: ev.sceneId, revision: ev.revision, tier: ev.tier, source: ev.source,
+    sceneId: ev.sceneId, generation: ev.generation, revision: ev.revision, tier: ev.tier, source: ev.source,
+    sampleCount: ev.sampleCount, windowMs: ev.windowMs,
+    windowStartMs: ev.windowStartMs, windowEndMs: ev.windowEndMs,
     budget: { ...budget }, ratios, missing, over, digest, verified: false, applied: false };
   // Unknown / insufficient evidence holds; it never passes.
   if (missing.length) return deepFreeze({ ...base, status: 'hold-unknown', plan: null });
@@ -153,11 +163,14 @@ function pickFields(value, keys) { // descriptor-only pick; extra keys ignored, 
   } catch { return null; }
 }
 export function bindEvidence(rawCandidate, rawHost) {
-  const cand = pickFields(rawCandidate, ['evidenceId', 'sceneId', 'revision', 'tier', 'digest', 'status']);
-  const host = snapshot(rawHost, ['evidenceId', 'sceneId', 'revision', 'tier', 'digest', 'authority']);
+  const cand = pickFields(rawCandidate, ['evidenceId', 'sceneId', 'generation', 'revision', 'tier',
+    'windowStartMs', 'windowEndMs', 'digest', 'status']);
+  const host = snapshot(rawHost, ['evidenceId', 'sceneId', 'generation', 'revision', 'tier',
+    'windowStartMs', 'windowEndMs', 'digest', 'authority']);
   if (!cand || !host) return fail('invalid-binding-input');
   if (host.authority !== 'host-ledger') return fail('untrusted-authority');
-  for (const k of ['evidenceId', 'sceneId', 'revision', 'tier', 'digest']) {
+  for (const k of ['evidenceId', 'sceneId', 'generation', 'revision', 'tier',
+    'windowStartMs', 'windowEndMs', 'digest']) {
     if (cand[k] === undefined || host[k] === undefined || cand[k] !== host[k])
       return fail('evidence-mismatch');
   }
@@ -246,33 +259,82 @@ export function summarizeSeries(raw) {
       if (!d || !('value' in d)) return fail('invalid-series'); // holes/getters rejected
       rows.push(d.value);
     }
-    let prevRevision = -1; const counts = {}; const worst = {};
+    let prevRevision = -1, prevWindowEnd = null, bound = null;
+    const counts = {}; const worst = {};
     for (const row of rows) {
       const r = evaluateBudget(row);
       if (!r.ok) return fail('invalid-series-row');
       if (r.revision <= prevRevision) return fail('series-revision-order');
-      prevRevision = r.revision;
+      // One series, one decision scope: mixing scenes, generations or tiers
+      // (or overlapping windows) would let unrelated measurements confirm
+      // each other, so the whole series fails instead of summarising.
+      if (!bound) bound = { sceneId: r.sceneId, generation: r.generation, tier: r.tier };
+      else if (r.sceneId !== bound.sceneId || r.generation !== bound.generation || r.tier !== bound.tier)
+        return fail('series-binding-mismatch');
+      if (prevWindowEnd !== null && r.windowStartMs < prevWindowEnd)
+        return fail('series-window-overlap');
+      prevRevision = r.revision; prevWindowEnd = r.windowEndMs;
       counts[r.status] = (counts[r.status] || 0) + 1;
       for (const k of METRICS) if (r.ratios[k] !== undefined)
         worst[k] = Math.max(worst[k] ?? 0, r.ratios[k]);
     }
     return deepFreeze({ ok: true, count: rows.length, counts, worstRatios: worst,
+      sceneId: bound.sceneId, generation: bound.generation, tier: bound.tier,
       lastRevision: prevRevision, verified: false, applied: false });
   } catch { return fail('invalid-series'); }
 }
 
 // Hysteresis tier controller: downgrade only after `downAfter` consecutive
 // over-budget evaluations, upgrade only after `upAfter` consecutive passes
-// with headroom (all ratios <=0.7). Holds/estimates reset neither counter
-// toward a change; they break consecutiveness. Prevents tier flapping.
+// with headroom (all ratios <=0.7). Every observation that counts toward a
+// streak must bind to the SAME decision scope: the controller's sceneId,
+// generation, current applied tier, and a contiguous measurement window
+// (next window starts at/after the previous end, gap no larger than the
+// window itself). Evidence from another scene/generation/tier, or a stale
+// or overlapping window, resets the streak and never counts — two ultra
+// measurements from scenes a/b cannot promote a low controller.
+// A reached threshold only creates a pending decision; the current tier
+// does NOT change until the host acknowledges actual application with an
+// acknowledgement bound to that exact decision (acknowledgeApplied).
+// While a decision is pending, observations accumulate nothing. The ack is
+// a host claim: verified/applied stay false in-module.
 export function createTierController(raw) {
-  const c = snapshot(raw ?? {}, ['tier', 'downAfter', 'upAfter']);
+  const c = snapshot(raw ?? {}, ['tier', 'sceneId', 'generation', 'downAfter', 'upAfter']);
   if (!c) return fail('invalid-controller-config');
   const tier0 = c.tier ?? 'high', downAfter = c.downAfter ?? 3, upAfter = c.upAfter ?? 10;
-  if (!TIERS.includes(tier0) || !Number.isSafeInteger(downAfter) || downAfter < 1 || downAfter > 100 ||
+  if (!TIERS.includes(tier0) || !validId(c.sceneId) ||
+      !Number.isSafeInteger(c.generation) || c.generation < 0 || c.generation > MAX_REVISION ||
+      !Number.isSafeInteger(downAfter) || downAfter < 1 || downAfter > 100 ||
       !Number.isSafeInteger(upAfter) || upAfter < 1 || upAfter > 1000) return fail('invalid-controller-config');
-  let tier = tier0, overStreak = 0, headroomStreak = 0, disposed = false, busy = false;
+  let appliedTier = tier0, sceneId = c.sceneId, generation = c.generation;
+  let overStreak = 0, headroomStreak = 0, disposed = false, busy = false;
+  let pending = null, lastWindowEnd = null, streakStart = null;
   const ledger = createPerformanceBudget();
+  const resetStreaks = () => { overStreak = 0; headroomStreak = 0; streakStart = null; };
+  const view = extra => deepFreeze({ ok: true, tier: appliedTier, appliedTier,
+    sceneId, generation, overStreak, headroomStreak,
+    pending: pending ? { ...pending } : null, verified: false, applied: false, ...extra });
+  function makeDecision(direction, toTier, r) {
+    const tuple = [MODULE_ID, VERSION, 'tier-decision', sceneId, generation,
+      appliedTier, toTier, direction, streakStart.evidenceId, streakStart.revision,
+      streakStart.windowStartMs, r.evidenceId, r.revision, r.windowEndMs, r.digest].join('|');
+    return Object.freeze({ decisionId: digestOf(tuple), direction, sceneId, generation,
+      fromTier: appliedTier, toTier, firstEvidenceId: streakStart.evidenceId,
+      firstRevision: streakStart.revision, windowStartMs: streakStart.windowStartMs,
+      lastEvidenceId: r.evidenceId, lastRevision: r.revision, windowEndMs: r.windowEndMs,
+      evidenceDigest: r.digest, status: 'pending-host-apply', verified: false, applied: false });
+  }
+  // Shared ack/cancel binding: every scope field must be present and equal
+  // the pending decision; an omitted field is a mismatch, never a skip.
+  function checkDecisionClaim(rawClaim) {
+    const a = snapshot(rawClaim, ['decisionId', 'sceneId', 'generation', 'fromTier', 'toTier', 'authority']);
+    if (!a) return 'invalid-acknowledgement';
+    if (!pending) return 'no-pending-decision';
+    if (a.authority !== 'host-applied') return 'untrusted-authority';
+    for (const k of ['decisionId', 'sceneId', 'generation', 'fromTier', 'toTier'])
+      if (a[k] === undefined || a[k] !== pending[k]) return 'acknowledgement-mismatch';
+    return null;
+  }
   const api = {
     observe(rawEv) {
       if (disposed) return fail('disposed');
@@ -281,27 +343,91 @@ export function createTierController(raw) {
       let r;
       try { r = ledger.evaluate(rawEv); } finally { busy = false; }
       if (!r.ok) return r;
-      if (r.replay) return deepFreeze({ ok: true, status: 'replay-no-change', tier,
-        overStreak, headroomStreak, verified: false, applied: false });
-      let action = 'keep';
+      if (r.replay) return view({ status: 'replay-no-change', action: 'keep',
+        digest: r.digest, revision: r.revision });
+      const bound = r.sceneId === sceneId && r.generation === generation && r.tier === appliedTier;
+      if (!bound) {
+        resetStreaks(); // window floor never rewinds on mismatched evidence
+        return view({ status: 'hold-binding-mismatch', action: 'keep', plan: null,
+          observed: { sceneId: r.sceneId, generation: r.generation, tier: r.tier },
+          digest: r.digest, revision: r.revision });
+      }
+      if (lastWindowEnd !== null &&
+          (r.windowStartMs < lastWindowEnd || r.windowStartMs - lastWindowEnd > r.windowMs)) {
+        resetStreaks(); lastWindowEnd = r.windowEndMs;
+        return view({ status: 'hold-window-discontinuity', action: 'keep', plan: null,
+          digest: r.digest, revision: r.revision });
+      }
+      lastWindowEnd = r.windowEndMs;
+      if (pending) return view({ status: 'hold-pending-apply', action: 'keep', plan: null,
+        digest: r.digest, revision: r.revision });
+      let action = 'keep', plan = null;
       if (r.status === 'over-budget') {
+        if (overStreak === 0) streakStart = r;
         overStreak++; headroomStreak = 0;
-        if (overStreak >= downAfter && TIERS.indexOf(tier) < TIERS.length - 1) {
-          tier = TIERS[Math.max(TIERS.indexOf(tier) + 1, TIERS.indexOf(r.plan.targetTier))];
-          overStreak = 0; action = 'downgrade-plan';
+        if (overStreak >= downAfter && TIERS.indexOf(appliedTier) < TIERS.length - 1) {
+          const toTier = TIERS[Math.max(TIERS.indexOf(appliedTier) + 1, TIERS.indexOf(r.plan.targetTier))];
+          pending = makeDecision('downgrade', toTier, r);
+          plan = r.plan; action = 'downgrade-plan'; resetStreaks();
         }
       } else if (r.status === 'pass' && METRICS.every(k => r.ratios[k] <= 0.7)) {
+        if (headroomStreak === 0) streakStart = r;
         headroomStreak++; overStreak = 0;
-        if (headroomStreak >= upAfter && TIERS.indexOf(tier) > 0) {
-          tier = TIERS[TIERS.indexOf(tier) - 1]; headroomStreak = 0; action = 'upgrade-plan';
+        if (headroomStreak >= upAfter && TIERS.indexOf(appliedTier) > 0) {
+          const toTier = TIERS[TIERS.indexOf(appliedTier) - 1];
+          pending = makeDecision('upgrade', toTier, r);
+          plan = deepFreeze({ fromTier: appliedTier, targetTier: toTier, steps: [],
+            requiresHostApply: true, verified: false, applied: false });
+          action = 'upgrade-plan'; resetStreaks();
         }
-      } else { overStreak = 0; headroomStreak = 0; }
-      return deepFreeze({ ok: true, status: r.status, action, tier, overStreak,
-        headroomStreak, plan: action === 'keep' ? null : (r.plan ?? null),
-        digest: r.digest, revision: r.revision, verified: false, applied: false });
+      } else resetStreaks();
+      return view({ status: r.status, action, plan, digest: r.digest, revision: r.revision });
     },
-    state() { return deepFreeze({ ok: true, tier, overStreak, headroomStreak,
-      downAfter, upAfter, verified: false, applied: false }); },
+    // Host acknowledgement that the pending tier was actually applied.
+    // Only this moves the current tier, exactly once per decision.
+    acknowledgeApplied(rawAck) {
+      if (disposed) return fail('disposed');
+      if (busy) return fail('reentry');
+      busy = true;
+      let err;
+      try { err = checkDecisionClaim(rawAck); } finally { busy = false; }
+      if (err) return fail(err);
+      const done = pending;
+      appliedTier = done.toTier; pending = null; resetStreaks();
+      lastWindowEnd = Math.max(lastWindowEnd ?? 0, done.windowEndMs); // post-apply windows follow the decision window
+      return view({ status: 'apply-acknowledged', decisionId: done.decisionId,
+        acknowledgement: 'host-claimed' });
+    },
+    // Host reports the pending plan could not be applied: clear it without
+    // moving the tier, so the controller is never stuck behind a dead plan.
+    cancelPending(rawClaim) {
+      if (disposed) return fail('disposed');
+      if (busy) return fail('reentry');
+      busy = true;
+      let err;
+      try { err = checkDecisionClaim(rawClaim); } finally { busy = false; }
+      if (err) return fail(err);
+      const done = pending;
+      pending = null; resetStreaks(); lastWindowEnd = Math.max(lastWindowEnd ?? 0, done.windowEndMs);
+      return view({ status: 'pending-cancelled', decisionId: done.decisionId });
+    },
+    // Scene (re)load: bind to a strictly newer generation. The tier itself
+    // cannot change here — only an applied acknowledgement moves it.
+    resetForScene(rawReset) {
+      if (disposed) return fail('disposed');
+      if (busy) return fail('reentry');
+      busy = true;
+      let a;
+      try { a = snapshot(rawReset, ['sceneId', 'generation']); } finally { busy = false; }
+      if (!a || !validId(a.sceneId) || !Number.isSafeInteger(a.generation) ||
+          a.generation < 0 || a.generation > MAX_REVISION) return fail('invalid-scene-reset');
+      if (pending) return fail('pending-decision-open');
+      if (a.generation <= generation) return fail('generation-regression');
+      sceneId = a.sceneId; generation = a.generation;
+      resetStreaks(); lastWindowEnd = null;
+      return view({ status: 'scene-rebound' });
+    },
+    state() { return view({ downAfter, upAfter }); },
     dispose() { disposed = true; ledger.dispose();
       return deepFreeze({ ok: true, status: 'disposed' }); },
   };
