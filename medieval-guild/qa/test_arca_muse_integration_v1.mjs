@@ -6,7 +6,9 @@ import {createQualityHost,createMemoryHost,createStellarContinuity,runSessionChe
 import {buildArcaRoads,createArcaSurface} from '../src/shared/darkengine_arca_surface_v1.js';
 import {createResourceRegistry,createMediaBindings} from '../modules/arca_muse_browser_host_v1.js';
 import {buildLandingPatch} from '../src/shared/darkengine_surface_v1.js';
-import {createArcaMotion} from '../src/shared/darkengine_arca_motion_v1.js';
+import {createArcaMotion,createHangarScale} from '../src/shared/darkengine_arca_motion_v1.js';
+import {createArcaIntegration} from '../src/shared/darkengine_arca_integration_v1.js';
+import {createWorldStream} from '../src/shared/darkengine_world_stream_v1.js';
 import * as physics from '../../inputs/muse/1030/medieval-guild/modules/rigid_body_physics_v1.js';
 import * as load from '../../inputs/muse/1016/medieval-guild/modules/asset_load_contract_v1.js';
 import * as gate from '../../inputs/muse/1022/medieval-guild/modules/catalog_caution_gate_v1.js';
@@ -90,7 +92,7 @@ test('M08 historical seek separate from publication, tampered day/records reject
  assert(!h.restore({...s,day:720}));const bad=structuredClone(s);bad.state.rigs[0].owner='forged';assert(!h.restore(bad));
  assert(!h.publish(sample,1));assert(h.publish(sample,2));assert(!h.restore(s));
 });
-test('M09 repeated open/cancel/restore and short-duration evidence stays HOLD',async()=>{
+test('M09 repeated scene opens and short-duration evidence stays HOLD',async()=>{
  const f=sceneFixture();const req={sceneId:'scene',catalog,assets:[{id:'required',kind:'required'}]};let t=0;
  const ops=Array.from({length:30},()=>async()=>{const r=await f.scene.open(req);return r.ok;});
  const r=await runSessionCheck({core:stability,host:{capture:()=>({tMs:t+=10,frameMs:12,memoryMb:100,resources:f.live.size})},operations:ops});
@@ -115,3 +117,16 @@ test('M10 actual media event binding, cleanup and mixer readback via EventTarget
 test('M10 early skip held and permitted skip cleanup',async()=>{const f=videoFixture();f.host.playback=async(_,signal)=>new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('abort')),{once:true}));const v=createVideoHost({core:video,host:f.host}),p=v.play(request());await new Promise(r=>setImmediate(r));assert(!v.skip());f.setT(10000);assert(v.skip());assert.equal((await p).outcome,'skipped');assert(f.log.includes('undo:input'));});
 
 test('M01 real #1029 161x161 patch route, not only fixture',()=>{const patch=buildLandingPatch(121),g=buildRouteNetwork({siteId:'site',patch,sites:[{id:'port',x:1060,z:-1332},{id:'city',x:1080,z:-1332}],width:8});assert.equal(g.isolated.length,0);assert.equal(g.edges.length,1);assert(buildArcaRoads(g).decks.length>0);});
+
+test('M09 repeated real A10 walk/save/restore/layer changes and replay cancellation',async()=>{
+ const surface=createArcaSurface(patch()),motion=createArcaMotion({surface,sweep:()=>null,position:[20,20],routeRevision:'r1'}),hangar=createHangarScale({floorAt:(x,z)=>surface.sample(x,z)?.y,clearance:()=>true});
+ let live=0,t=0;
+ const stream=createWorldStream({world:{definition:{planets:[{id:'p',system:'s'}]},at:()=>({systems:[{id:'s',owner:'f'}]})},sites:[{id:'a',planet:'p',radius:6371000,longitude:0,latitude:0}],revision:'r1',
+ createStreamCoordinator:({load})=>({request:load,cancel(){},close(){},snapshot:()=>({})}),load:async({state,own})=>{live++;own(()=>live--);return {layer:state.layer};}});
+ const app=createArcaIntegration({stream,motion,hangar,site:'a'});
+ for(const l of ['cluster','planet','city','ground'])assert(await app.go(l));const initial=app.save();
+ const operations=Array.from({length:30},()=>async()=>{app.step(.1,{forward:1});assert(await app.restore(initial));assert.deepEqual(motion.snapshot().position,initial.motion.position);const replay=motion.replay([{dt:.1,input:{forward:1}},{dt:.1,input:{forward:1}}],{cancel:i=>i===1});assert(!replay.ok);assert.deepEqual(motion.snapshot().position,initial.motion.position);assert(await app.go('hangar'));assert(await app.go('ground'));assert.equal(live,1);return true;});
+ const r=await runSessionCheck({core:stability,host:{capture:()=>({tMs:++t*20,frameMs:12,memoryMb:100,resources:live})},operations});
+ assert.equal(r.failures.length,0);assert.equal(r.report.verdict,'insufficient_evidence');assert.equal(app.dispose().errors,0);assert.equal(live,0);
+});
+test('M09 cancelled long-session runner stops dispatching work',async()=>{const signal=new AbortController(),ops=[async()=>{signal.abort();return true;},async()=>{throw Error('should not execute');}];let t=0;const r=await runSessionCheck({core:stability,host:{capture:()=>({tMs:++t,frameMs:12,memoryMb:100,resources:1})},operations:ops,signal:signal.signal});assert(r.cancelled);assert.equal(r.failures.length,0);assert.equal(r.samples.length,2);assert(!r.ok);});
