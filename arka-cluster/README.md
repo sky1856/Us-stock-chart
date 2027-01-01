@@ -16,9 +16,9 @@
 | `styles.css` | 박물관급 글래스 UI · 모바일 바텀시트 · 기체 도감/인물 도감/세계관 카드 · 신의 버튼 레일/캡슐 · 각성 오버레이 · 연대기 카드 · 시네마틱 피니싱 |
 | `app.js` | Three.js 씬(4대 항성계 · 아르카 게이트 · 항행 항로 · **은하수 띠 + 다층 별 필드**), 카메라 리그, 신의 버튼 5종, UI 렌더링 |
 | `shaders/planet-shaders.js` | **DarkEngine Core 3D 셰이더** — 행성 4계층 절차 PBR(대륙·바다 스페큘러·구름·대기 림·고리 그림자·밤 도시 불빛) · 항성 플라즈마/프레넬 림/아나모픽 플레어 · 고리 동심원/카시니 간극 · 게이트 시머/성진 입자 |
-| `hangar/hangar.js` · `hangar/hangar.css` | **아우렐리온 격납고(Hangar Bay 01)** — 1호기 실물 `.glb`(v4.3 해치 절단본) + 대검 v4.1 + 콕핏 v2 + 천문 광배(베벨 아치·헤어라인 동심 링 6겹·오라 0.14) + 2톤 실크 날개천 + 아이언맨식 파츠 조립/분해 슬라이더 · 흉부 해치 좌우 2분할 슬라이드 개방 · 순차 조립 재생 · 파츠 토글 · 배경 원화 3종 |
-| `models/*.glb` | 격납고 로드용 경량 모델 — `golden_shadow_body_v4_3_hatch_sliced.glb`(7.71 MiB · `--preset high`) · `golden_shadow_sword_v4_1.glb`(4.94 MiB) · `golden_shadow_cockpit_v2.glb`(1.51 MiB) + 압축 리포트 JSON |
-| `art/aurelion/{palace,city,landscape}.webp` | MUSE 아우렐리온 행성 원화 3종(1400px · q80 경량) — 격납고 베이 도어 너머 배경 파노라마 |
+| `hangar/hangar.js` · `hangar/hangar.css` | **격납고 v2(멀티 베이)** — ① 아우렐리온 지하 원형 왕실 사일로(천창 God-rays · 2단 캣워크 · 유압 정비 암 4대 IK) + 1호기 〈황금의 그림자〉 v4.3(해치 절단본·대검 v4.1·콕핏 v2 머티리얼 병합·광배·2톤 실크) · ② 셀레네 빙하 대리석 수면 도크(거울 수면 평면 반사 · 아치 리브 10기 · 슬릿 빛 빔 · 레일 암 2대) + 2호기 〈백은의 새벽〉 v4.3(해치 절단본·절차 초승달 광배·은청 실크 베일 7페탈·새벽의 장창) + 파츠 조립/분해 슬라이더 · 해치 2분할 슬라이드 · 순차 조립 9.8s · 파츠 토글 · 배경 4종(아우렐리온) |
+| `models/*.glb` · `models/unit2_*` | 격납고 로드용 경량 모델 — 1호기: `golden_shadow_body_v4_3_hatch_sliced.glb`(7.71 MiB · `--preset high`) · `golden_shadow_sword_v4_1.glb`(4.94 MiB) · `golden_shadow_cockpit_v2.glb`(1.51 MiB) / 2호기: `unit2_silver_dawn_body_v4_3_hatch_sliced_compressed.glb`(8.25 MiB · 165,880 tri) · `unit2_halo_{shapes.json,tex.png,glow.png}` + 압축 리포트 JSON |
+| `art/aurelion/{palace,city,landscape}.webp` | MUSE 아우렐리온 행성 원화 3종(1400px · q80 경량) — 사일로 후면 곡면 배경 스크린(cover 크롭 + DOF 블러 + 비네트) |
 | `vendor/GLTFLoader.js` | Three.js r147 GLTFLoader (EXT_texture_webp · KHR_mesh_quantization · KHR_materials_emissive_strength 네이티브) |
 | `laws/system-architecture.md` | **시스템 아키텍처 문서** — DarkEngine Core 렌더 예산(3광원·FBO 0·transmission 0), 셰이더 계층, 아스트롤라베 UI, QA API, 최신 커밋 |
 | `physics/orbital-engine.js` | **물리엔진 1단계** — 케플러 타원 궤도(`dθ/dt = h/r²`) · 게이트 위상 맥박 동기 · 시간의 호흡(⏸·1×·5×·30×) · 성진 관성 패럴랙스 · 항로 우물 가속 |
@@ -132,18 +132,17 @@
 - **스타일**: 다크엔진 옵시디언 글래스 + 이중 L-브래킷(`.de-panel`) · `#1039 정본 PASS` 출처 표기.
 - **검증**: `scripts/check_invariants.py` 167/167 PASS · `verifyKepler()` 12/12 PASS · `livingVerify()` PASS · 콘솔 error/warning 0 · `ctxLost` 0.
 
-## 아우렐리온 격납고 — 1호기 〈황금의 그림자〉 파츠 조립 (2027-01-02)
+## 격납고 v2 — 행성별 정본 건축 2종 (2027-01-02 · `7273cf96`)
 
-- **진입 흐름**: 성단 화면에서 `아우렐리온` 선택 → 드로어 상단 `◈ 행성 진입 — 격납고 1호기 〈황금의 그림자〉` 또는 드로어 닫힘 시 하단 중앙 `◈ 행성 진입 · 격납고` 버튼 → 카메라가 아우렐리온 궤도로 급강하 → 대기권 글로우(`#descentFx`) 통과 → 격납고(`AURELION · HANGAR BAY 01`)로 전환. `← 성단으로 복귀`(또는 `Esc`) 시 진입 직전 카메라 각도·거리·배속을 그대로 복원한다(격납고 체류 중에는 성단 시간이 멈춰 있다가 같은 배속으로 재개).
-- **실물 모델**: `models/golden_shadow_body_v4_3_hatch_sliced.glb` (v4.3 금박 문장 데칼 + 해치 절단본, `compress_glb.py --preset high` 21.6 → **7.71 MiB** · 166,797 tris) · `models/golden_shadow_sword_v4_1.glb` (4.94 MiB, 오른손 소켓 수직 `tilt 0°` · `yaw −14°` · `scale 0.50`) · `models/golden_shadow_cockpit_v2.glb` (1.51 MiB · 48,338 tris, 해치 개방 `open > 0.02`에서 v1 좌석 6메시 대신 표시 · identity 배치). **모델 핫스왑은 `hangar/hangar.js` 상단 `CONFIG.BODY/SWORD/COCKPIT` 3줄만 교체.**
-- **천문 광배**: 3D 베벨 아치(R 2.42 m · ±170° 두께 프로파일) + 4성 맹글 + **헤어라인 동심 링 6겹** + 소프트 오라 `0.14`(가산, Σ 0.46). **2톤 실크 날개천**: 5겹 오간자 페탈, 정면 = 펄 아이보리 / 뒷면 = 허니골드, Verlet 1회 정착 + 실시간 바람 셰이더(transmission 0 · 알파 상한 0.84).
-- **파츠 조립 시스템 (`notes/arka-hangar-assembly-spec.md`)**:
-  - `분해 ↔ 조립` 슬라이더 0→100% — 몸체 중앙 · 대검 우측 외곽 · 광배 후상방 · 베일 후방 · **흉부 해치 좌우 2분할 슬라이드 개방**(`hatch_door_L/R.position.x = ±1.06 m · easeInOut`). 100%에서 콕핏 v2·유압 레일이 드러난다.
-  - `◇ 흉부 해치 열기 / 닫기` 독립 토글(0% 조립 상태에서도 해치만 이징 개폐, 슬라이더 조작 시 슬라이더가 다시 주도).
-  - `▶ 순차 조립 재생` — 9.8 s 아이언맨 도킹 시퀀스(① 몸체 착지 → ② 흉부 해치 밀폐 → ③ 천문 광배 점등 → ④ 실크 베일 펼침 → ⑤ 오른손 대검 장착). 재생 중 버튼은 `■ 조립 중지`.
-  - 파츠별 ON/OFF 칩 7종(몸체 · 흉부 해치 · 유압 레일 · 콕핏 · 대검 · 광배 · 실크 베일) · 3D 파츠 탭 선택 시 해당 파츠 하이라이트 + 도면/재질/치수 카드(`#hgInfo`).
-  - 배경 전환: `격납고(기본) / 궁전 / 도시 / 풍경` — 기본은 어두운 흑요석 성단 역광 + 은은한 골드 림라이트 + 미세 샴페인 성진(원화 없음 · 1호기 실루엣이 주인공). 원화(`art/aurelion/*.webp` · MUSE 아우렐리온 12장 중 3장)를 고를 때만 베이 도어(R 16.6 m) 너머에 밝기 ~0.40 · 소프트 DOF 블러 · radial 비네트로 깊게 눌러 깔린다.
-- **렌더 예산**: 격납고 씬도 실광원 2개(Directional + Ambient) + PMREM 스튜디오 환경맵 1개, 추가 FBO 0 · `transmission` 0. 격납고 정지 화면은 성단 씬을 그리지 않는다(한 렌더러 · 한 씬만 프레임).
-- **QA API**: `__arka.enterHangar()` · `__arka.exitHangar()` · `__arka.hangar()` / `window.ARKA_HANGAR.setExplode(v,{immediate})` · `setHatch(bool)` · `toggleHatch()` · `playSequence()` / `stopSequence()` · `setPart(id,on)` · `togglePart(id)` · `selectPart(id)` · `setBackdrop(id)` · `setView({theta,pitch,dist,ty})` · `resetView()` · `stats()`.
-- **검증**: `check_invariants.py` 167/167 PASS · `verifyKepler()` 12/12 · `livingVerify()` PASS · 콘솔 error/warning 0 · `ctxLost 0` · 격납고 데스크톱 1440×900 · 모바일 390×844 HUD 중첩/이탈 0. 라이브 캡처 `downloads/arka-hangar-live-{entry,assembled,exploded,mobile}.png`.
-- **한계**: 실제 iPhone Safari FPS·발열·로드 시간 미측정(헤드리스 SwiftShader). v4.3 baseColor 3072² 텍스처로 VRAM 추정이 커진 만큼(압축 리포트 62 MiB) 실기기 발열이 나오면 `--preset max`(1024 다운스케일)로 교체 여지가 있다. 실크 베일은 Verlet 1회 정착 + 셰이더 바람이며 실시간 CPU Verlet·자기 충돌은 없다. 광배 오라는 +Z 평면 가산이라 정측면(±60°)에서는 얇게 보인다.
+- **진입 흐름**: 성단 화면에서 `① 아우렐리온` 선택 → `◈ 행성 진입 — 격납고 1호기 〈황금의 그림자〉` / `② 셀레네` 선택 → `◈ 행성 진입 — 격납고 2호기 〈백은의 새벽〉` (드로어 상단 인라인 CTA + 드로어 닫힘 하단 중앙 CTA 둘 다 베이별 문구·테마 전환) → 카메라가 대상 행성 궤도로 급강하 → 대기권 글로우(아우렐리온 금빛 / 셀레네 빙청 `#descentFx.selene`) → 격납고. `← 성단으로 복귀`(또는 `Esc`) 시 진입 직전 카메라 각도·거리·배속을 완전 복원(격납고 체류 중 성단 시간 정지).
+- **① 아우렐리온 · 지하 원형 왕실 사일로** (`AURELION · UNDERGROUND ROYAL SILO`): R 46 m · H 29 m 원통 다크 콘크리트·리브 48 + 황동 트림 12 · 2단 원형 철제 정비 캣워크(y 9.4 / 18.8 · 난간·작업등) · 원호 계단 4기 · 상단 원형 천창(R 13.2 · 하늘 디스크 · 황금빛 사선 God-rays 3기) · 옅은 바닥 미스트 · **거대 유압 정비 암 4대**(하단 좌우 + 상단 좌우 행거 · 2링크 IK). 탑재: 1호기 v4.3 해치 절단본 + 대검 v4.1 + 콕핏 v2(**머티리얼별 병합 364→18 메시**) + 천문 광배(헤어라인 6겹·오라 0.14) + 2톤 실크 날개천. 배경 4종(`격납고` 기본 = 흑요석 성단 역광 / `궁전`·`도시`·`풍경` = `art/aurelion/*.webp` 후면 곡면 스크린).
+- **② 셀레네 · 빙하 대리석 수면 도크** (`SELENE · GLACIAL MARBLE WATER DOCK`): 직사각 슬레이트 거울 수면 + **저비용 평면 반사 RT(320×180 · 3프레임 주기) + Fresnel 셰이더**(transmission 0) · 중앙 백금 드라이독(상단 y 0 · 뱃머리 챔퍼 · 도킹 클램프 6) · 곡선 은빛 아치 리브 10기 · 프로스트 대리석 벽면 + 수평 밴드 3단 · 슬릿 천창 9기 + 달빛 볼류메트릭 빔 4기 · 수변 산책로·난간 · **벽면 레일형 유압 암 2대**(수평 캐리지 이동 + 2링크 IK). 탑재: **2호기 〈백은의 새벽〉 v4.3** `models/unit2_silver_dawn_body_v4_3_hatch_sliced_compressed.glb`(8.25 MiB · 165,880 tri — 원본 22.42 MiB `compress_glb.py --preset high`) + 절차 초승달 천문 광배(압출 47,986 tri · 천문 도식 0.34 · 별 피니얼 5 · 오라 0.14) + 은청 2톤 실크 베일 7페탈(아이스 헴 자수) + 절차 새벽의 장창(04-lance.png 실측 대체본 · 17.9 m).
+- **파츠 조립 시스템 (`notes/arka-hangar-assembly-spec.md`)**: 두 베이 동일 조작.
+  - `분해 ↔ 조립` 슬라이더 0→100% — 몸체 중앙 · 대검/장창 외곽 · 광배 후상방 · 베일 후방 · **흉부 해치 좌우 2분할 슬라이드 개방**(`hatch_door_L/R.position.x = ±1.06 m · easeInOut`). 100%에서 콕핏·유압 레일·앰버 홀로그램 노출.
+  - `◇ 흉부 해치 열기 / 닫기` 독립 토글 · `▶ 순차 조립 재생` 9.8 s(① 몸체 착지 → ② 해치 밀폐 → ③ 광배 점등 → ④ 베일 펼침 → ⑤ 대검/장창 장착) · 파츠 ON/OFF 칩 7종(2호기 `장창` 라벨) · 3D 파츠 탭 선택 카드.
+  - **정비 암 연동**: 시퀀스 구간과 `explode` 값에 따라 암이 **실제 파츠 월드 좌표**를 2링크 IK 로 추적(아우렐리온: 해치→광배→베일→대검 / 셀레네: 좌 암 해치→광배, 우 암 베일→장창 + 레일 캐리지 z 이동).
+- **성능 패스**: 콕핏 v2 367 정적 메시 → 머티리얼별 병합 **18 메시**. 1호기 조립 188 calls · 375,779 tri · 100% 분해+해치 개방 **203 calls · 418,053 tri · ctxLost 0**(기존 549 calls). 셀레네 조립 119 calls · 247,804 tri · 분해 137 calls · 257,324 tri · ctxLost 0(모바일 93 calls · 246,184 tri).
+- **렌더 예산**: 실광원 2개(Directional + Ambient) + PMREM 스튜디오 환경맵 1개(베이별 웜/쿨) · `transmission` 0. 셀레네 베이 활성 중에만 320×180 반사 RT 1개(3프레임 주기). 한 렌더러 · 한 씬만 프레임.
+- **QA API**: `__arka.enterHangar(bay?) · exitHangar() · hangar()` / `window.ARKA_HANGAR.enter('aurelion'|'selene') · setExplode(v,{immediate}) · setHatch(bool) · playSequence() · stopSequence() · seekSequence(t, pause) · setPart(id,on) · selectPart(id) · setBackdrop(id) · setView({theta,pitch,dist,ty}) · resetView() · stats() · debugNodes() · dbg()`.
+- **검증**: `check_invariants.py` 167/167 PASS · `verifyKepler()` 12/12 · `livingVerify()` PASS · 로컬 헤드리스 1440×900 / 390×844 HUD 중첩·이탈 0 · 콘솔 오류 0. 캡처 `downloads/arka-silo-aurelion-{desktop,exploded,sequence,mobile}.png` · `downloads/arka-dock-selene-{desktop,exploded,mobile}.png`.
+- **한계**: 실제 iPhone Safari FPS·발열·로드 시간 미측정(헤드리스 Chromium + SwiftShader). 셀레네 수면 반사는 저해상 RT·3프레임 주기·리플 왜곡의 근사 평면 반사. 2호기 장창은 절차 3D 대체본, 천문 도식은 2D 캔버스, 베일은 씬 절차물, 콕핏은 해치 절단본 내장 기본 2인승. SwiftShader 1440×900 반복 스크린샷 캡처 중 간헐적 컨텍스트 손실이 관찰됐으나(해치 개방 측정·캡처 시 ctxLost 0) 복구 리스너로 재업로드 구현.
