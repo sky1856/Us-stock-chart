@@ -22,7 +22,7 @@ header{border-bottom:1px solid var(--rule)}
 .brand{gap:12px;color:var(--gold);font:600 13px Georgia,serif;letter-spacing:.16em}
 .brand span{color:#f3f2ee}.brand small{border-left:1px solid var(--rule);padding-left:16px;margin-left:5px;letter-spacing:.04em;font:500 14px var(--font)}
 .tools{gap:10px}.tools button{border:1px solid var(--rule);font-size:13px}
-.tools span{margin-right:6px;color:var(--muted);font-size:12px}
+.tools #mode{margin-right:6px;color:var(--muted);font-size:12px}
 main{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(326px,26vw,402px)}
 .map{isolation:isolate;overflow:hidden;position:relative;background:#050a13}
 .map>canvas,#targets{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
@@ -80,7 +80,7 @@ footer{border-top:1px solid var(--rule);padding-bottom:max(0px,env(safe-area-ins
 @media(max-height:760px) and (min-width:861px){#app{grid-template-rows:56px 1fr 87px}#hero{height:121px}.panel{padding:12px 20px}.metric{margin:10px 0}nav button{min-height:42px}.maphead{top:18px}}
 @media(max-width:860px){
 #app{height:auto;display:flex;flex-direction:column;min-height:100dvh}
-header{padding:0 15px;min-height:58px;gap:5px}.brand{font-size:11px;gap:5px}.brand svg{width:28px}.brand small,.tools span{display:none}
+header{padding:0 15px;min-height:58px;gap:5px}.brand{font-size:11px;gap:5px}.brand svg{width:28px}.brand small,.tools #mode{display:none}
 .tools{gap:6px}.tools button{font-size:12px;min-height:34px;padding:0 9px}
 main{display:contents}.map{order:1;height:clamp(390px,53dvh,650px)}aside{order:3;overflow:visible;border:0}
 footer{order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:12px 15px;border-bottom:1px solid var(--rule)}
@@ -117,7 +117,7 @@ dialog::backdrop{background:#030a15b8;backdrop-filter:blur(5px)}
  <div class="tools"><span id="mode">시연 데이터</span>
  <button id="edit">세계 편집</button>
  <button id="save"><svg width="14" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M8 1v9m-4-4 4 4 4-4M1 10v4h14v-4"/></svg>내보내기</button>
- <button id="load"><svg width="15" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M1 13V3h5l2 2h7v8z"/></svg>불러오기</button>
+ <button id="load" aria-busy="false"><svg width="15" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M1 13V3h5l2 2h7v8z"/></svg><span id="loadLabel">불러오기</span></button>
  <input id="file" type="file" accept=".json,application/json" hidden></div>
 </header>
 <main>
@@ -157,6 +157,7 @@ dialog::backdrop{background:#030a15b8;backdrop-filter:blur(5px)}
 <dialog id="editor" aria-labelledby="editorHeading">
  <form id="editForm">
   <div class="between"><h2 id="editorHeading">세계 편집</h2><button type="button" id="undo">직전 변경 취소</button></div>
+  <p id="interrupted" class="note" role="status" hidden>세계 편집을 열어 진행 중인 파일 불러오기를 취소했습니다.</p>
   <label>추가할 항목<select id="kind"></select></label>
   <div id="fields"></div>
   <p class="note" id="editHelp"></p>
@@ -541,16 +542,40 @@ $('save').onclick=()=>{
   a.href=url;a.download=sampleActive?'arca-stellar-world.json':'stellar-world.json';a.click();
   setTimeout(()=>URL.revokeObjectURL(url),2000);
 };
+// File.text() is asynchronous and cannot be aborted. Only the latest selected
+// file may install a world, display a failure or release its own busy state.
+// Opening the editor revokes the pending read even before a draft is submitted.
+let pendingRead=null;
+function setRead(ticket){
+  pendingRead=ticket;
+  $('load').setAttribute('aria-busy',String(!!ticket));
+  put('loadLabel',ticket?'읽는 중…':'불러오기');
+}
 $('load').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   const f=e.target.files[0];e.target.value='';
-  if(!f)return;
-  $('load').disabled=true;
+  if(!f||$('editor').open)return;
+  const ticket={};
+  setRead(ticket);
   try{
     if(f.size>4*1024*1024)throw new Error('파일 크기 제한은 4 MiB입니다.');
-    const previous=capture();install(JSON.parse(await f.text()));remember(previous);panel(false);tell('새 세계를 불러왔습니다.');
-  }catch(error){tell('불러오기 실패 · '+String(error.message).slice(0,110));}
-  finally{$('load').disabled=false;}
+    const text=await f.text();
+    if(pendingRead!==ticket)return;
+    const candidate=createStellarWorld(JSON.parse(text));
+    // Date, camera, tab and selection may change while reading. Snapshot the
+    // live view only now, immediately before the synchronous replacement.
+    const previous=capture();
+    try{
+      install(candidate.definition,false,candidate);
+      panel(false);
+    }catch(error){restore(previous);throw error;}
+    remember(previous);
+    tell('새 세계를 불러왔습니다.');
+  }catch(error){
+    if(pendingRead===ticket)tell('불러오기 실패 · '+String(error.message).slice(0,110));
+  }finally{
+    if(pendingRead===ticket)setRead(null);
+  }
 };
 
 // Editor transactions operate on independent definitions. Keep a bounded undo
@@ -646,6 +671,8 @@ function editorFields(){
   }
 }
 $('edit').onclick=()=>{
+  $('interrupted').hidden=!pendingRead;
+  if(pendingRead)setRead(null);
   const kinds=[['system','항성계 추가'],['control','영유권 변경']];
   if(def.lanes.length)kinds.push(['passage','항로 봉쇄·해제']);
   if(def.factions.length>1)kinds.push(['treaty','세력 관계']);

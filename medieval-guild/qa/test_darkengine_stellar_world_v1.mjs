@@ -128,6 +128,23 @@ test('changing ownership during a journey is evaluated at each transition',()=>{
   assert.equal(w.at(0,'arcadia').lanes[0].status,'unsafe');
 });
 
+test('a docked vessel may wait through a hostile takeover, but cannot depart during it',()=>{
+  const w=make(d=>{
+    d.lanes=[{...d.lanes[0],blocked:true,period:1,window:1}];
+    d.events=[
+      change(1,pact('war'),{type:'control',system:'vesper',owner:'republic'}),
+      change(2,close(false)),
+      change(6,{type:'control',system:'vesper',owner:'arcadia'})
+    ];
+  });
+  const route=w.plan('vesper','iris',0,'arcadia');
+  assert.equal(route.wait,6);
+  assert.equal(route.legs[0].leave,6);
+  assert.equal(route.arrive,9);
+  assert.equal(w.transit('gate',2,'arcadia'),6);
+  assert.equal(w.transit('gate',2,null),2);
+});
+
 test('independent day-by-day oracle matches the event solver on generated networks',()=>{
   let n=8037, checked=0;
   const rand=max=>((n=(Math.imul(n,1664525)+1013904223)>>>0)%max);

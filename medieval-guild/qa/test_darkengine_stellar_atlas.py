@@ -189,6 +189,107 @@ def check(browser, url, mobile):
             assert text('power') == '0'
         click('edit')
         click('undo')
+    # Keep the real file input and its change handler. Resolve reads explicitly
+    # so a fast machine exercises the same completion orders without sleeps.
+    load(raw)
+    page.wait_for_function("document.querySelectorAll('.star').length===7")
+    page.evaluate("""()=>{
+        const read=File.prototype.text, input=document.getElementById('file');
+        const handle=input.onchange, jobs=new Map();
+        File.prototype.text=function(){
+            if(!this.name.startsWith('slow-'))return read.call(this);
+            return new Promise((resolve,reject)=>{
+                jobs.set(this.name, {resolve:()=>resolve(read.call(this)),reject});
+            });
+        };
+        input.onchange=e=>{
+            const name=input.files[0]?.name;
+            const done=handle(e);
+            if(jobs.has(name))jobs.get(name).done=done;
+            return done;
+        };
+        window.finishRead=async ([name,ok])=>{
+            const job=jobs.get(name);
+            if(!job)throw Error('missing read '+name);
+            if(ok)job.resolve();
+            else job.reject(new Error('delayed read failure'));
+            await job.done;
+            jobs.delete(name);
+            return jobs.size;
+        };
+    }""")
+
+    def slow(key):
+        page.locator('#file').set_input_files({
+            'name':'slow-'+key+'.json','mimeType':'application/json',
+            'buffer':json.dumps({**raw,'name':key}).encode()})
+        assert page.locator('#load').get_attribute('aria-busy') == 'true'
+        assert page.locator('#load').is_enabled()
+
+    def finish(key, ok=True, busy=False):
+        remaining = page.evaluate('args=>window.finishRead(args)', ['slow-'+key+'.json',ok])
+        assert page.locator('#load').get_attribute('aria-busy') == str(busy).lower()
+        return remaining
+
+    def undo():
+        click('edit')
+        assert page.locator('#undo').is_enabled()
+        click('undo')
+
+    for ok in [True, False]:
+        slow('pending-edit')
+        click('edit')
+        assert page.locator('#interrupted').is_visible()
+        fill('newName','편집 보존')
+        click('apply')
+        msg = text('notice')
+        assert finish('pending-edit',ok) == 0
+        assert text('notice') == msg and text('focus') == '편집 보존'
+        assert page.locator('.star').count() == 8
+        slow('pending-undo')
+        undo()
+        msg = text('notice')
+        assert finish('pending-undo',ok) == 0
+        assert text('notice') == msg and text('world') == raw['name']
+        assert page.locator('.star').count() == 7
+
+    slow('pending-form')
+    click('edit')
+    fill('newName','작성 중인 초안')
+    assert finish('pending-form') == 0
+    assert page.locator('#newName').input_value() == '작성 중인 초안'
+    assert text('world') == raw['name']
+    click('cancel')
+    slow('earlier')
+    slow('late-error')
+    slow('latest')
+    msg = text('notice')
+    assert finish('late-error',False,True) == 2
+    assert text('notice') == msg
+    # Change the view without editing the document. Undo must use this view.
+    select('to','rill')
+    page.locator('#when').fill('91')
+    click('rigTab')
+    select('rig','silver')
+    assert finish('latest') == 1
+    assert text('world') == 'latest'
+    assert finish('earlier') == 0 and text('world') == 'latest'
+    undo()
+    assert text('world') == raw['name']
+    assert page.locator('#to').input_value() == 'rill'
+    assert page.locator('#when').input_value() == '91'
+    assert page.locator('#rig').input_value() == 'silver'
+    assert page.locator('#rigTab').get_attribute('aria-pressed') == 'true'
+    slow('stale-success')
+    slow('active-error')
+    assert finish('active-error',False) == 1
+    assert '실패' in text('notice')
+    assert finish('stale-success') == 0
+    assert '실패' in text('notice') and text('world') == raw['name']
+    # No rejected read added an undo entry. We are back at the authored world.
+    undo()
+    assert page.locator('.star').count() == 8
+    print('PASS', title, 'delayed read vs edit, draft, undo, superseded files and commit-time view')
     assert not errors, errors
     if mobile:
         assert not requests, requests

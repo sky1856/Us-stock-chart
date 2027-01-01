@@ -240,8 +240,10 @@ export function createStellarWorld(input) {
     checkFaction(faction);
     return departure(ref(lanes,laneId),dayNumber(start),faction);
   }
-  // FIFO earliest arrival with waiting at safe ports. A null faction denotes
-  // neutral traffic, still subject to every physical blockade and launch window.
+  // Docked traffic may wait even through hostile changes of port ownership.
+  // Access is checked only from departure through arrival, inclusive. This
+  // free waiting preserves FIFO. Neutral traffic still observes blockades
+  // and launch windows.
   function plan(from,to,start,faction=null) {
     ref(systems,from); ref(systems,to); dayNumber(start); checkFaction(faction);
     const arrival=new Map([[from,start]]), previous=new Map(), done=new Set();
