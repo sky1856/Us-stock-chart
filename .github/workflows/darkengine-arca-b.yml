@@ -1,0 +1,28 @@
+name: DarkEngine Arca B ASTRA QA
+on:
+  push:
+    branches: ['astra/arca-engine-batch-b-v1']
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_arca_bccd_v1.js'
+      - 'medieval-guild/src/shared/darkengine_arca_coordinates_v1.js'
+      - 'medieval-guild/src/shared/darkengine_arca_layers_v1.js'
+      - 'medieval-guild/src/shared/darkengine_arca_bvh_v1.js'
+      - 'medieval-guild/src/shared/darkengine_arca_mesh_cloth_v1.js'
+      - 'medieval-guild/src/shared/darkengine_arca_surface_v1.js'
+      - 'medieval-guild/qa/test_darkengine_arca_b_v1.mjs'
+      - '.github/workflows/darkengine-arca-b.yml'
+permissions:
+  contents: read
+jobs:
+  software-regression:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test medieval-guild/qa/test_darkengine_arca_b_v1.mjs
