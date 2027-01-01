@@ -3,7 +3,7 @@
 > 새 원화·3D `.glb`·로직 문서가 추가될 때마다 이 파일 하나만 보면 바로 찾을 수 있도록 유지합니다.
 
 ## 1. 라이브 & 핵심 문서
-- **라이브 웹 (`우주 테라리움`)**: `https://sky1856.github.io/Us-stock-chart/arka-cluster/` *(최신 `69a4c93a`)*
+- **라이브 웹 (`우주 테라리움`)**: `https://sky1856.github.io/Us-stock-chart/arka-cluster/` *(최신 `abdfc1b0` — 아우렐리온 격납고)*
 - **아키텍처·로직 정본**: `laws/system-architecture.md`
 - **3대 법칙 · 연대기 · 리빙 월드**: `laws/` · `chronicles/timeline.md`
 - **인물 관계망 · 부하 12직위**: `characters/relationships.md`
@@ -30,3 +30,9 @@
 - **GLB Refiner v4/v4.1**: `tools/darkengine-glb-refiner/refine_glb.py`
 - **거대 기체 모션 리타게터**: `tools/darkengine-giant-retargeter/`
 - **런타임 브리지(4층 실크 오간자)**: `tools/darkengine-runtime-bridge/`
+
+## 5. 아우렐리온 격납고 (2027-01-02 · `abdfc1b0`)
+- **진입**: 성단 → `아우렐리온` → `◈ 행성 진입 — 격납고 1호기` (드로어 상단 · 하단 CTA) → 대기권 글로우 → `AURELION · HANGAR BAY 01` · `← 성단으로 복귀` 시 카메라·배속 복원.
+- **1호기**: v4.3 해치 절단본 7.71 MiB + 대검 v4.1 4.94 MiB + 콕핏 v2 1.51 MiB(해치 개방 `open>0.02`에서 v1 좌석 대신) + 천문 광배(헤어라인 동심 링 6겹 · 오라 0.14) + 2톤 실크 날개천(펄 아이보리/허니골드).
+- **조작**: 분해↔조립 슬라이더 · 흉부 해치 2분할 슬라이드 토글(1안) · 순차 조립 9.8s · 파츠 ON/OFF 7종 · 파츠 탭 선택 카드 · 배경 `격납고(기본)/궁전/도시/풍경`.
+- **검증**: `check_invariants` 167/167 · `verifyKepler` 12/12 · `livingVerify` PASS · 라이브 캡처 `downloads/arka-hangar-live-{entry,assembled,exploded,mobile}.png`.
