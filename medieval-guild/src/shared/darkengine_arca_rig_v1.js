@@ -47,10 +47,20 @@ export function arcaMaterial(maskId,{quality='high',viewCos=1,table=DEFAULTS,bas
  return freeze({name:source.name,id:missing?0:maskId,fallback:missing,base:freeze(base),metalness,roughness,opacity:source.opacity,emissive:source.emissive,
   fresnel:quality==='low'?.04:fresnel,clearcoat:quality==='high'&&source.name==='ceramic'?.65:0,transmission:quality==='high'&&source.name==='silk'?.25:0});
 }
+// Optional renderer adapter; creates and owns exactly one material instance.
+export function createArcaRenderMaterial(THREE,maskId,options={}){
+ const d=arcaMaterial(maskId,options),Material=options.quality==='low'?THREE?.MeshStandardMaterial:(THREE?.MeshPhysicalMaterial??THREE?.MeshStandardMaterial);
+ check(typeof Material==='function'&&typeof THREE?.Color==='function','renderer material adapter');
+ const color=new THREE.Color().setRGB(...d.base),emissive=new THREE.Color().setRGB(...(d.emissive>0?d.base:[0,0,0]));
+ const params={color,emissive,emissiveIntensity:d.emissive,roughness:d.roughness,metalness:d.metalness,opacity:d.opacity,transparent:d.opacity<1,depthWrite:d.opacity===1};
+ if(Material===THREE.MeshPhysicalMaterial){params.clearcoat=d.clearcoat;params.transmission=d.transmission;}
+ const material=new Material(params);let disposed=false;
+ return freeze({material,descriptor:d,dispose(){if(disposed)return false;disposed=true;material.dispose();return true;}});
+}
 // Reuse #365 simulation. One anchor is authoritative; optional pinned rows are
 // validated at import, and armor penetrations with no feasible solve reject the pose.
-export function createArcaVeil({core,segments=4,segmentLength=.17,pinWeights,release=()=>{},upload=()=>{}}={}){
- check(Number.isInteger(segments)&&segments>=3&&segments<=5&&F(segmentLength)&&segmentLength>0&&Array.isArray(pinWeights)&&pinWeights.length===segments+1&&pinWeights[0]===1&&pinWeights.slice(1).every(x=>x===0)&&typeof core?.createClothSimV49==='function'&&typeof core?.stepClothSimV49==='function'&&typeof core?.resetClothSimV49==='function'&&typeof release==='function'&&typeof upload==='function','veil config');
+export function createArcaVeil({core,segments=4,segmentLength=.17,pinWeights,release=()=>{},upload=()=>{},setVisible=()=>{}}={}){
+ check(Number.isInteger(segments)&&segments>=3&&segments<=5&&F(segmentLength)&&segmentLength>0&&Array.isArray(pinWeights)&&pinWeights.length===segments+1&&pinWeights[0]===1&&pinWeights.slice(1).every(x=>x===0)&&typeof core?.createClothSimV49==='function'&&typeof core?.stepClothSimV49==='function'&&typeof core?.resetClothSimV49==='function'&&typeof release==='function'&&typeof upload==='function'&&typeof setVisible==='function','veil config');
  const sim=core.createClothSimV49({segments,segmentLength,bodyRadius:0,maxDt:.05});
  let disposed=false,last=null;
  function advance(dt,{anchor,quaternion=[0,0,0,1],wind=[0,0,0],groundY=null,armor=[]}={}){
@@ -65,10 +75,10 @@ export function createArcaVeil({core,segments=4,segmentLength=.17,pinWeights,rel
   const collides=(a,b,s)=>{const d=sub(b,a),den=dot(d,d),t=den?clamp(dot(sub(s.center,a),d)/den,0,1):0;return norm(sub(a.map((x,i)=>x+d[i]*t),s.center))<s.radius-1e-6;};
   const unsafe=!rows.every(p=>vec(p,3))||norm(sub(rows[0],anchor))>1e-4||rows.slice(1).some((p,i)=>Math.abs(norm(sub(p,rows[i]))-segmentLength)>1e-4||(groundY!==null&&p[1]<groundY-1e-4)||armor.some(s=>collides(rows[i],p,s)));
   function rollback(){sim.pos.set(backup.pos);sim.prev.set(backup.prev);sim.lastJoint.set(backup.lastJoint);sim.time=backup.time;sim.initialized=backup.initialized;Object.assign(sim.stats,backup.stats);}
-  if(unsafe){rollback();return freeze({ok:false,reason:'interference',positions:last});}
-  const next=freeze(rows.map(freeze));try{upload(next);}catch(e){rollback();throw e;}last=next;return freeze({ok:true,positions:last,stats:freeze({...sim.stats})});
+  if(unsafe){rollback();setVisible(false);return freeze({ok:false,reason:'interference',positions:null,visible:false});}
+  const next=freeze(rows.map(freeze));try{upload(next);setVisible(true);}catch(e){rollback();setVisible(false);throw e;}last=next;return freeze({ok:true,positions:last,visible:true,stats:freeze({...sim.stats})});
  }
- return freeze({advance,dispose(){if(disposed)return false;disposed=true;last=null;release();return true;},get disposed(){return disposed;}});
+ return freeze({advance,dispose(){if(disposed)return false;disposed=true;last=null;try{setVisible(false);}finally{release();}return true;},get disposed(){return disposed;}});
 }
 // A09 rendering policy only. The authoritative pose is not modified or skipped.
 export function createArcaRigLod({near=45,far=120,hysteresis=.15}={}){
