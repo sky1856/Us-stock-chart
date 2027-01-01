@@ -54,7 +54,7 @@ small{font-size:12px;color:var(--sub)}
 .metric small{color:#c6d2d8}
 .metric div+div{border-left:1px solid var(--line);padding-left:22px}
 button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--amber)}
-button{min-height:40px;justify-content:center;gap:7px;font-size:13px;border:1px solid var(--line);border-radius:7px;background:#1b2933;transition:background-color .16s}
+button{min-height:40px;justify-content:center;gap:7px;font-size:13px;border:1px solid var(--line);border-radius:7px;background:#1b2933;transition:border-color .16s}
 button:hover:not(:disabled){background:#2a3e49}
 button:disabled{opacity:.4;cursor:default}
 button[aria-pressed=true],button[aria-pressed=true]:hover{color:#151919;background:var(--amber);font-weight:700;border-color:var(--amber)}
@@ -120,6 +120,9 @@ aside{border-left:0;border-top:1px solid var(--line);padding:18px 18px max(20px,
  <div class="block"><div class="row"><label for="speed">보행 속도</label><span class="output" id="rate">1.0×</span></div><input id="speed" type="range" min="0.4" max="1.6" value="1" step=".1"></div>
  <div class="block"><span class="label">시험 지형</span><div class="grid"><button data-track="flat">평지</button><button data-track="ramp">경사로</button><button data-track="stairs">계단</button></div></div>
  <div class="block"><span class="label">기체 표시</span><div class="grid two"><button data-shell="on">장갑 장착</button><button data-shell="off">관절 점검</button></div></div>
+ <div class="block"><div class="row"><span class="label">보행 자세</span><small id="savedAt" role="status">임시 저장</small></div>
+  <div class="grid two"><button id="storePose">자세 저장</button><button id="restorePose" disabled>자세 복원</button></div>
+ </div>
  <div class="block line">
   <div class="row"><label for="condition">성단 연표 상태</label><span id="power"></span></div>
   <select id="condition">
@@ -132,7 +135,7 @@ aside{border-left:0;border-top:1px solid var(--line);padding:18px 18px max(20px,
   <div class="status" id="hint"></div>
  </div>
  <div class="row"><span class="label">무릎 굽힘각</span><span id="knees"></span></div>
- <footer>시연용 기체와 연표입니다. 지형을 바꾸면 출발점으로 돌아갑니다.</footer>
+ <footer>지형을 바꾸면 출발점으로 돌아갑니다. 지형이나 편성을 바꾸면 저장한 자세가 지워집니다.</footer>
 </aside>
 </div>
 <script type="module">
@@ -228,7 +231,7 @@ function block(mat,x,y,z,w,h,d,rot=0){
 }
 function arc(mat,r,t,start=0,length=2*Math.PI){
   const g=owned(new T.RingGeometry(r-t,r,144,1,start,length));
-  const mesh=new T.Mesh(g,mat);mesh.position.set(0,5.4,-7.2);scene.add(mesh);
+  const mesh=new T.Mesh(g,mat);mesh.position.set(0,5.4,mat===panel?-7.24:-7.2);scene.add(mesh);
 }
 arc(panel,6.7,.44);arc(dim,6.88,.027);arc(dim,6.05,.044);
 for(let i=0;i<6;i++)arc(i===1||i===4?amber:strip,6.48,.067,i*Math.PI/3+.12,.61);
@@ -285,6 +288,9 @@ function view(){
   camera.aspect=w/h;
   const extent=Math.max(mobile.matches?13.7:12.58,9.2/camera.aspect);
   const r=extent/(2*Math.tan(camera.fov*Math.PI/360))*zoom;
+  // The orbit extends past the side and front walls. Keep a viewing window
+  // around the machine even at the furthest mobile zoom.
+  camera.near=Math.max(.22,r-7.6);
   camera.position.set(r*Math.sin(yaw)*Math.cos(pitch),5.09+r*Math.sin(pitch),r*Math.cos(yaw)*Math.cos(pitch));
   camera.lookAt(0,5.09,0);
   camera.setViewOffset(w,h,mobile.matches?0:-w*.038,0,w,h);
@@ -304,6 +310,7 @@ function showStatus(){
   const text=s.fault?'구동 중단':paused?'일시 정지':({walking:'보행 중',idle:'대기 중',braking:'정지 중',offline:'구동 차단'})[s.mode];
   put('state',text);
   $('state').style.color=s.fault||s.mode==='offline'?'#ffb19d':paused?'var(--amber)':'';
+  $('storePose').disabled=!!s.fault;
   put('power',+(100*s.power).toFixed(1)+'%');
   $('output').value=s.power*100;
   if(s.mode==='idle'&&requested==='single')requested='stand';
@@ -324,8 +331,12 @@ function buttons(){
     '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2h4v12H3zM10 2h4v12h-4z" fill="currentColor"/></svg>';
   dirty=true;showStatus();
 }
+let saved=null;
+function forgetPose(){
+  saved=null;$('restorePose').disabled=true;put('savedAt','임시 저장');
+}
 function replaceTrack(kind,action){
-  terrain=kind;terrainFn=trackHeight(kind);walker?.dispose();
+  forgetPose();terrain=kind;terrainFn=trackHeight(kind);walker?.dispose();
   walker=createWalker({heightAt:terrainFn,rig:example(condition),speed:+$('speed').value});
   requested=walker.status.power?action:'stand';
   if(requested==='walk')walker.command('walk');
@@ -356,8 +367,20 @@ for(const btn of document.querySelectorAll('[data-track]'))btn.onclick=()=>{
 for(const btn of document.querySelectorAll('[data-angle]'))btn.onclick=()=>{yaw=+btn.dataset.angle;pitch=.063;zoom=1;view();};
 $('speed').oninput=e=>{walker.setSpeed(+e.target.value);put('rate',(+e.target.value).toFixed(1)+'×');};
 $('condition').onchange=e=>{
-  condition=+e.target.value;
+  forgetPose();condition=+e.target.value;
   if(!walker.setRig(example(condition))){requested='stand';paused=false;}
+  buttons();
+};
+$('storePose').onclick=()=>{
+  saved={data:walker.save(),requested};
+  $('restorePose').disabled=false;
+  put('savedAt',walker.pose.z.toFixed(1)+' m 지점 저장됨');
+};
+$('restorePose').onclick=()=>{
+  if(!saved)return;
+  walker.restore(saved.data);
+  requested=saved.requested;paused=true;
+  $('speed').value=saved.data.speed;put('rate',saved.data.speed.toFixed(1)+'×');
   buttons();
 };
 $('pause').onclick=()=>{paused=!paused;buttons();};

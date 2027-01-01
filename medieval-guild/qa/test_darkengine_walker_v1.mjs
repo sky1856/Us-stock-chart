@@ -179,3 +179,63 @@ test('pinned #364 solver and #1026 world remain compatible',{skip:!root},async()
   assert.ok(w.setRig(status(720)));assert.equal(w.status.mode,'idle');
   assert.equal(w.status.fault,null);
 });
+
+test('JSON restores a committed stride, double support and sub-tick time on each track',()=>{
+  for(const kind of ['flat','ramp','stairs'])for(const n of [0,1,11,63,120,125,190,241,450]){
+    const heightAt=trackHeight(kind),a=createWalker({heightAt}),b=createWalker({heightAt});
+    a.command('walk');run(a,n);a.update(.00125);a.setSpeed(.74);
+    const snapshot=JSON.parse(JSON.stringify(a.save()));
+    assert.deepEqual(b.restore(snapshot),a.pose);
+    assert.deepEqual(b.status,a.status);
+    run(b,400);run(a,400);
+    assert.deepEqual(b.pose,a.pose);assert.deepEqual(b.save(),a.save());
+    assert.equal(b.status.fault,null);
+  }
+});
+test('restore never replaces host power, accepts a braking stride and rejects invalid samples atomically',()=>{
+  const a=createWalker({rig});
+  a.command('walk');run(a,70);
+  const saved=a.save();
+  const changed=createWalker({rig,heightAt:trackHeight('stairs')});
+  const initial=changed.pose;
+  assert.throws(()=>changed.restore(saved),/terrain changed/);
+  assert.equal(changed.pose,initial);
+  const badSnapshots=[
+    {...saved,version:2},{...saved,phase:.01},{...saved,progress:NaN},
+    {...saved,step:{...saved.step,rate:-1}},{...saved,step:null},
+    {...saved,feet:[saved.feet[0],{...saved.feet[1],z:22}]},
+    {...saved,step:{...saved.step,to:{...saved.step.to,z:4.4}}}
+  ];
+  for(const invalid of badSnapshots){
+    assert.throws(()=>a.restore(invalid));assert.deepEqual(a.save(),saved);
+  }
+  a.setRig(null);
+  const b=createWalker({rig:null});
+  assert.throws(()=>b.restore(saved),/incompatible drive/);
+  b.restore(JSON.parse(JSON.stringify(a.save())));
+  run(b,500);run(a,500);
+  assert.deepEqual(b.save(),a.save());
+  assert.equal(b.status.mode,'offline');assert.equal(b.pose.support,'both');
+  b.dispose();assert.throws(()=>b.restore(saved));assert.throws(()=>b.save());
+});
+test('data-driven joint channels enforce stops and mirror arm motion without changing leg IK',()=>{
+  const scene=new T.Scene(),w=createWalker();
+  const opts=motion=>({THREE:T,scene,motion});
+  for(const bad of [{badName:{}},{headYaw:{bias:NaN}},{headYaw:{min:-5}},
+    {chestRoll:{max:-.01}},{shoulderPitch:{mirror:true}},{headPitch:{min:.1,max:-.1}}])
+    assert.throws(()=>createWalkerRig(opts(bad)));
+  assert.equal(scene.children.length,0);
+  const def={chestRoll:{weight:2,min:-.04,max:.03},shoulderPitch:{stride:3},headYaw:{bias:.2,stride:0}};
+  const m=createWalkerRig(opts(def));
+  def.chestRoll.max=1;
+  const part=name=>m.root.getObjectByName(name);
+  assert.equal(Object.keys(m.profile).length,12);
+  w.command('walk');run(w,80);
+  const p=w.pose;
+  m.apply(p);close(part('Chest').rotation.z,.03);close(part('Helmet').rotation.y,.2);
+  close(part('Arm 1').rotation.x,.53);close(part('Arm -1').rotation.x,-.42);
+  close(part('Arm 1').rotation.z,-part('Arm -1').rotation.z);
+  close(m.links[0].shin.position.y,-p.legs[0].armor.trim);
+  run(w,125);m.apply(w.pose);close(part('Chest').rotation.z,-.04);
+  m.dispose();
+});

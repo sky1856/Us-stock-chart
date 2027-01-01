@@ -96,6 +96,12 @@ function leg(hip,foot,planted,solver){
     foot:Object.freeze(foot),planted,roll,upper,lower,bend,armor,error});
 }
 function pose(feet,step,u,solver){
+  // Use the same canonical double-support pose on landing and on reload.
+  if(step&&u>=1){
+    const parked=feet.slice();
+    parked[step.side]=step.to;
+    return pose(parked,null,0,solver);
+  }
   const v=step?u:0;
   const f=feet.slice();
   const side=step?.side;
@@ -197,8 +203,58 @@ export function createWalker({heightAt=flat,solveTwoBoneIK=null,rig=undefined,sp
     }
     return current;
   }
+  // Save track coordinates and the committed stride, never bone matrices or
+  // a replacement power supply. On load the host's terrain and crew prevail.
+  function save(){
+    check(!stopped&&!fault,'inactive drive');
+    return Object.freeze({version:1,request,next,progress,accum,steps,elapsed,peakError,minGap,power,speed,
+      feet:Object.freeze([...feet]),phase:current.phase,
+      step:step?Object.freeze({...step}):null});
+  }
+  function restore(data){
+    check(!stopped&&data?.version===1&&power===data.power,'incompatible drive');
+    const finite=(v,min,max)=>Number.isFinite(v)&&v>=min&&v<=max;
+    check(['hold','walk','single','stand'].includes(data.request)&&
+      (power||['hold','stand'].includes(data.request))&&
+      (data.next===0||data.next===1)&&Number.isSafeInteger(data.steps)&&data.steps>=0&&
+      finite(data.speed,.2,2)&&finite(data.progress,0,1)&&finite(data.accum,0,tick)&&
+      finite(data.elapsed,0,1e10)&&finite(data.minGap,C.minGap-1e-8,5)&&finite(data.peakError,0,1e-6),
+      'invalid snapshot');
+    function rebuild(footholdData,index){
+      check(footholdData&&finite(footholdData.z,0,1e7)&&
+        Math.abs(footholdData.z/C.stride-Math.round(footholdData.z/C.stride))<1e-6,'foot coordinate');
+      const f=foothold(heightAt,(index?1:-1)*C.stance,footholdData.z);
+      check(['x','y','pitch'].every(k=>footholdData[k]===f[k]),'terrain changed');
+      return f;
+    }
+    check(Array.isArray(data.feet)&&data.feet.length===2,'feet');
+    const start=[rebuild(data.feet[0],0),rebuild(data.feet[1],1)];
+    const lead=start[1-data.next].z,delta=lead-start[data.next].z;
+    const aligned=Math.abs(delta)<1e-6;
+    check(aligned||Math.abs(delta-C.stride)<1e-6,'stride mismatch');
+    let active=null;
+    if(data.step!==null){
+      const item=data.step;
+      check(item?.side===data.next&&finite(item.rate,.08,2)&&data.request!=='hold'&&
+        data.progress>0&&data.progress<1&&data.phase===data.progress,'active stride');
+      const to=rebuild(item.to,data.next);
+      const closing=Math.abs(to.z-lead)<1e-6;
+      check((closing?!aligned:Math.abs(to.z-lead-C.stride)<1e-6)&&
+        Math.abs(to.y-start[1-data.next].y)<=.45&&item.start===(closing||aligned),'target');
+      active={side:data.next,rate:item.rate,start:item.start,to};
+      for(let i=0;i<=32;i++)validate(pose(start,active,i/32,solveTwoBoneIK));
+    }else check(data.progress===0&&data.phase===0,'rest phase');
+    const nextPose=validate(pose(start,active,data.progress,solveTwoBoneIK));
+    // Install only after all future samples, contacts and limits pass.
+    current=nextPose;
+    feet=start;step=active;progress=data.progress;accum=data.accum;next=data.next;
+    request=data.request;speed=data.speed;steps=data.steps;elapsed=data.elapsed;
+    peakError=data.peakError;minGap=data.minGap;fault=null;
+    for(let i=0;i<2;i++)air[i]=!current.legs[i].planted;
+    return current;
+  }
   return Object.freeze({
-    update,command,
+    update,command,save,restore,
     setSpeed(value){
       if(stopped)return false;
       check(Number.isFinite(value)&&value>=.2&&value<=2,'speed');

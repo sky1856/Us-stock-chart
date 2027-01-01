@@ -54,18 +54,34 @@ def viewer(browser, url, mobile):
     page.wait_for_function('!!window.__WALKER_QA__')
     click = lambda sel: page.locator(sel).click()
 
-    def advance(n=0):
-        info = page.evaluate("""n=>{
+    def advance(n=0, verify_model=False):
+        info = page.evaluate("""([n,verify])=>{
             const q=window.__WALKER_QA__,s=q.advance(n),r=q.renderer,p=q.walker.pose;
             const gl=r.getContext(), x=Math.floor(gl.drawingBufferWidth/2),y=Math.floor(gl.drawingBufferHeight/2);
             const data=new Uint8Array(96*96*4);
             gl.readPixels(x-48,y-48,96,96,gl.RGBA,gl.UNSIGNED_BYTE,data);
             let low=256,high=-1;
             for(let i=0;i<data.length;i+=4){low=Math.min(low,data[i]);high=Math.max(high,data[i]);}
-            return {...s,z:p.z,support:p.support,visible:r.info.render.calls,contrast:high-low,
+            let changed=0;
+            if(verify){
+                // Draw-call counts alone cannot catch a hangar wall hiding the walker.
+                const blank=new Uint8Array(data.length);
+                q.model.root.visible=false;
+                r.render(q.scene,q.camera);
+                gl.readPixels(x-48,y-48,96,96,gl.RGBA,gl.UNSIGNED_BYTE,blank);
+                q.model.root.visible=true;
+                r.render(q.scene,q.camera);
+                for(let i=0;i<data.length;i+=4){
+                    const diff=Math.abs(data[i]-blank[i])+Math.abs(data[i+1]-blank[i+1])+Math.abs(data[i+2]-blank[i+2]);
+                    if(diff>18)changed++;
+                }
+            }
+            return {...s,z:p.z,support:p.support,changed,visible:r.info.render.calls,contrast:high-low,
                 camera:q.camera.position.toArray(),stats:q.model.stats,memory:{...r.info.memory},
                 paused:q.paused,error:gl.getError()};
-        }""", n)
+        }""", [n, verify_model])
+        if verify_model:
+            assert info['changed'] > 1350, info
         assert info['error'] == 0 and info['visible'] > 0 and not info['fault'] and not errors, (info, errors)
         return info
 
@@ -73,22 +89,30 @@ def viewer(browser, url, mobile):
         page.evaluate('window.scrollTo(0,0)')
         page.screenshot(path=OUT / (name+'-'+title+'.png'), full_page=True)
 
-    main = advance(153)
+    main = advance(153, True)
     shot('walk')
     assert main['contrast'] > 20 and main['steps'] >= 1, main
     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-    click('#pause')
+    click('#storePose')
+    assert advance(46)['z'] > main['z']
+    click('#restorePose')
     paused = advance(150)
-    assert paused['paused'] and paused['z'] == main['z']
+    assert paused['paused'] and paused['z'] == main['z'] and paused['elapsed'] == main['elapsed']
+    click('#pause')
+    assert advance(35)['z'] > main['z']
+    click('#pause')
+    assert advance(1)['paused']
     click('[data-angle="1.571"]')
-    assert advance()['camera'] != main['camera']
+    side = advance(verify_model=True)
+    assert side['camera'] != main['camera']
+    shot('side')
     click('[data-shell="off"]')
-    diag = advance()
+    diag = advance(verify_model=True)
     shot('joints')
     assert main['visible'] > diag['visible']
     click('[data-shell="on"]')
     click('[data-angle="0"]')
-    advance()
+    front=advance(verify_model=True)
     shot('front')
     click('[data-action="stand"]')
     assert advance(480)['mode'] == 'idle'
@@ -101,10 +125,13 @@ def viewer(browser, url, mobile):
     click('[data-angle=".48"]')
     for track in ['ramp','stairs']:
         click('[data-track="'+track+'"]')
-        gait = advance(248)
+        assert page.locator('#restorePose').is_disabled()
+        gait = advance(248, True)
         assert gait['steps'] >= 2
         shot(track)
+    click('#storePose')
     page.locator('#condition').select_option('120')
+    assert page.locator('#restorePose').is_disabled()
     damaged = advance(60)
     assert abs(damaged['power']-.643)<1e-6
     page.locator('#condition').select_option('360')
@@ -115,14 +142,22 @@ def viewer(browser, url, mobile):
     assert advance()['mode'] == 'idle'
     click('#reset')
     assert advance(50)['steps'] == 0
-    for i in range(3):
+    click('#pause')
+    # Three lazily uploads newly visible meshes. Compare the same camera and pose
+    # after one full cycle, including the diagnostics and wall segments.
+    def cycle():
         click('[data-shell="off"]')
-        advance(12)
+        inner = advance(12)
         click('[data-shell="on"]')
-        final = advance(12)
-    assert final['memory'] == main['memory'] or (
-        final['memory']['geometries'] == main['memory']['geometries']+2 and
-        final['memory']['textures'] == main['memory']['textures']), (main, final)
+        outer = advance(12)
+        assert inner['paused'] and inner['z'] == outer['z']
+        return [inner['memory'], outer['memory']]
+
+    warm = cycle()
+    for _ in range(4):
+        current = cycle()
+        assert warm == current, (warm, current)
+    print('Stable', name, warm, 'camera pixels', main['changed'], front['changed'], side['changed'])
     assert page.evaluate("""()=>{
         const q=window.__WALKER_QA__;q.dispose();q.dispose();
         return q.walker.status.disposed && q.model.root.parent===null;
@@ -131,8 +166,9 @@ def viewer(browser, url, mobile):
     if mobile:
         assert not requests, requests
     page.close()
-    print('PASS', name, 'WebGL, controls, single step, loss of power, recovery and disposal', main['stats'])
+    print('PASS', name, 'WebGL, controls, restore, single step, loss of power, recovery and disposal', main['stats'])
     return {'size':[w,h], 'main':main, 'inspect':diag, 'offlineState':parked,
+            'front':front, 'side':side, 'stableMemory':warm,
             'errors':errors, 'httpRequests': len(requests)}
 
 

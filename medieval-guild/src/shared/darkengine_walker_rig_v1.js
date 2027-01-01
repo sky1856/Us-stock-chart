@@ -5,7 +5,50 @@ const gold=0xe1a34d, edge=0xffd88b, brass=0x9b632c, white=0xe8e1ce;
 const ink=0x17212c, iron=0x354454, black=0x0b111b, silver=0x8498a6, neon=0x5ff8f1;
 const pi=Math.PI, axis=[0,0,pi/2], front=[pi/2,0,0];
 
-export function createWalkerRig({THREE:T,scene}={}) {
+// Upper-body channels in radians. Each row specifies the neutral pose, stride
+// gain, load-transfer gain, mechanical stops and optional bilateral mirroring.
+const channel=(bias,stride,weight,min,max,mirror=false)=>
+  Object.freeze({bias,stride,weight,min,max,mirror});
+export const WALKER_JOINTS=Object.freeze({
+  pelvisPitch:channel(.018,0,0,-.05,.09),
+  pelvisYaw:channel(0,.128,0,-.09,.09),
+  chestPitch:channel(.055,0,0,-.06,.12),
+  chestYaw:channel(0,-.41,0,-.23,.23),
+  chestRoll:channel(0,0,-.079,-.105,.105),
+  headPitch:channel(-.045,0,0,-.21,.18),
+  headYaw:channel(0,.274,0,-.39,.39),
+  headRoll:channel(0,0,.065,-.13,.13),
+  shoulderPitch:channel(.095,-.69,0,-.42,.53),
+  shoulderRoll:channel(.143,0,0,.115,.3,true),
+  elbowPitch:channel(-.36,-.146,0,-.86,-.16),
+  elbowRoll:channel(-.071,0,0,-.105,.01,true)
+});
+
+function motionProfile(overrides){
+  if(!overrides||typeof overrides!=='object'||Array.isArray(overrides))throw TypeError('joint profile');
+  const profile={...WALKER_JOINTS};
+  for(const [name,edits] of Object.entries(overrides)){
+    if(!Object.hasOwn(profile,name)||!edits||typeof edits!=='object'||Array.isArray(edits))
+      throw TypeError('unknown joint '+name);
+    const stop=WALKER_JOINTS[name];
+    for(const [key,value] of Object.entries(edits)){
+      if(!['min','max','bias','stride','weight'].includes(key)||!Number.isFinite(value)||Math.abs(value)>4)
+        throw TypeError('invalid joint field '+name+'.'+key);
+    }
+    const c={...stop,...edits};
+    if(c.min<stop.min||c.max>stop.max||c.bias<c.min||c.bias>c.max)
+      throw RangeError('joint travel '+name);
+    profile[name]=Object.freeze(c);
+  }
+  return Object.freeze(profile);
+}
+function angle(c,pose,side=1){
+  const a=c.bias+(c.stride*pose.stride+c.weight*pose.weight)*(c.mirror?1:side);
+  return Math.max(c.min,Math.min(c.max,a))*(c.mirror?side:1);
+}
+
+export function createWalkerRig({THREE:T,scene,motion={}}={}) {
+  const profile=motionProfile(motion);
   if(!T?.BufferGeometry||!scene?.isScene)throw new TypeError('Three scene required');
   const root=new T.Group();root.name='DarkEngine.Walker';
   const batches=new Map(), shells=[], links=[], resources=new Set(), highlights=[];
@@ -203,14 +246,14 @@ export function createWalkerRig({THREE:T,scene}={}) {
   // mechanical pose never depends on camera position or display frame rate.
   function apply(p,groundY=0){
     if(disposed)return false;
-    const {x,y,z,legs,weight,stride}=p;
+    const {x,y,z,legs}=p, j=profile;
     pelvis.position.set(x,y-groundY,0);
-    pelvis.rotation.set(.018,stride*.128,0);
-    torso.rotation.set(.055,-stride*.41,-weight*.079);
-    head.rotation.set(-.045,stride*.274,weight*.065);
+    pelvis.rotation.set(angle(j.pelvisPitch,p),angle(j.pelvisYaw,p),0);
+    torso.rotation.set(angle(j.chestPitch,p),angle(j.chestYaw,p),angle(j.chestRoll,p));
+    head.rotation.set(angle(j.headPitch,p),angle(j.headYaw,p),angle(j.headRoll,p));
     for(const {s,arm,fore} of arms){
-      arm.rotation.set(-s*stride*.69+.095,0,s*.143);
-      fore.rotation.set(-.36-s*stride*.146,0,-s*.071);
+      arm.rotation.set(angle(j.shoulderPitch,p,s),0,angle(j.shoulderRoll,p,s));
+      fore.rotation.set(angle(j.elbowPitch,p,s),0,angle(j.elbowRoll,p,s));
     }
     for(let i=0;i<2;i++){
       const a=legs[i],{upper,lower,sole,thigh,shin,cap}=links[i],m=a.armor.trim;
@@ -248,6 +291,6 @@ export function createWalkerRig({THREE:T,scene}={}) {
     for(const item of resources)item.dispose();
     resources.clear();disposed=true;return true;
   }
-  return Object.freeze({root,apply,inspect,dispose,links:Object.freeze(links),
+  return Object.freeze({root,apply,inspect,dispose,profile,links:Object.freeze(links),
     stats:Object.freeze({batches:meshes.length,triangles:meshes.reduce((n,m)=>n+m.geometry.attributes.position.count/3,0)})});
 }
