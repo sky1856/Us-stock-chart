@@ -62,10 +62,10 @@
       keyArtCaption: '황금 운해 수도 아르카디아 — 흑요석 성채와 운해',
       gallery: [
         { src: 'art/worlds/arcadia-capital.webp', cap: '아르카디아 · 황금 운해 수도' },
-        { src: 'art/machines/golden-shadow-couture.webp', cap: '정본 기준 컷 — 〈황금의 그림자〉 도자기·실크 베일' },
-        { src: 'art/machines/golden-shadow-archive-sheet.webp', cap: '〈황금의 그림자〉 설정화 도감 보드 — 구조·문장·5색 팔레트' },
-        { src: 'art/characters/kairos-serena-v2.webp', cap: '카이로스 · 세레나 (신력 452)' },
-        { src: 'art/machines/imperial-guard-couture.webp', cap: '〈황혼 근위 기사기〉(가칭) — 아르카디아 의장 근위대' }
+        { src: 'art/canon/machines/unit-1/front.webp', cap: '1호기 〈황금의 그림자〉 정본 3뷰 · 01 정면 (#1039 PASS)' },
+        { src: 'art/canon/machines/unit-1/sheet.webp', cap: '1호기 〈황금의 그림자〉 정본 파츠 분리 시트 — 정면·측면·후면·대검·광배·베일 (#1039 PASS)' },
+        { src: 'art/canon/characters/kairos/front.webp', cap: '카이로스 정본 3뷰 · 01 정면 (#1039 PASS)' },
+        { src: 'art/canon/machines/unit-3/front.webp', cap: '3호기 〈진홍 수호기〉 정본 3뷰 · 01 정면 (#1039 PASS)' }
       ],
       scene: {
         pos: [-17.9, 5.5, 5.6],
@@ -94,9 +94,9 @@
       keyArtCaption: '새벽 공화국 — 설산 궤도 항구와 궤도 엘리베이터',
       gallery: [
         { src: 'art/worlds/dawn-republic.webp', cap: '새벽 공화국 · 설산 궤도 항구' },
-        { src: 'art/characters/dawn-rival-duo-v2.webp', cap: '루시안 · 루미아 — 〈백은의 새벽〉 공명 조합' },
-        { src: 'art/machines/silver-dawn-couture.webp', cap: '〈백은의 새벽〉 통일 화보 — 펄 화이트 · 브러시드 실버 · Dawn Lance' },
-        { src: 'art/machines/silver-dawn-archive-sheet.webp', cap: '〈백은의 새벽〉 설정화 도감 보드 — 구조·문장·5색 팔레트' }
+        { src: 'art/canon/characters/lucian/front.webp', cap: '루시안 정본 3뷰 · 01 정면 (#1039 PASS)' },
+        { src: 'art/canon/machines/unit-2/front.webp', cap: '2호기 〈백은의 새벽〉 정본 3뷰 · 01 정면 (#1039 PASS)' },
+        { src: 'art/canon/machines/unit-2/sheet.webp', cap: '2호기 〈백은의 새벽〉 정본 파츠 분리 시트 — 정면·측면·후면·장창·광배 (#1039 PASS)' }
       ],
       scene: {
         pos: [11.8, 6.8, -12.3],
@@ -124,7 +124,7 @@
       keyArt: 'art/atlas/cluster-keyvisual.webp',
       keyArtCaption: '성단 원화 — 기체와 왕도가 겹쳐진 아르카 성단의 인상',
       gallery: [
-        { src: 'art/machines/carcados-artisan-couture.webp', cap: '〈청옥의 공방기사기〉(가칭) — 파티나 틸 · 웜 코퍼 · 아스트롤라베 폴암' },
+        { src: 'art/canon/machines/unit-4/front.webp', cap: '4호기 〈카르카도스 공방기〉 정본 3뷰 · 01 정면 (#1039 PASS)' },
         { src: 'art/atlas/star-map.webp', cap: '성단 성도 — 두 개의 대형 항성계와 궤도' }
       ],
       scene: {
@@ -153,7 +153,7 @@
       keyArt: 'art/atlas/star-map.webp',
       keyArtCaption: '성단 성도 — 궤도와 봉쇄 항로의 기록',
       gallery: [
-        { src: 'art/machines/idra-archivist-couture.webp', cap: '〈자수정의 기록자〉(가칭) — 옵시디언 · 담자수정 · 이중 성좌 링' },
+        { src: 'art/canon/machines/unit-5/front.webp', cap: '5호기 〈이드라 기록자〉 정본 3뷰 · 01 정면 (#1039 PASS)' },
         { src: 'art/atlas/star-map.webp', cap: '성단 성도 — 두 개의 대형 항성계' }
       ],
       scene: {
@@ -191,6 +191,38 @@
       ],
       slotNote: 'loyalty 0.94 — 한 번 서약한 대상에게 무너지지 않는 충실도. curiosity 0.68 — 기체의 잔향과 진실을 조심스레 파고드는 수준. resonanceBias amber_duty — 책임과 의무의 앰버 공명으로 기체 출력을 깨우는 편향.',
       art: 'art/characters/kairos-serena-v2.webp',
+      canonArt: {
+        "ref": "#1039 정본 3뷰 PASS",
+        "parts": [
+          {
+            "key": "front",
+            "no": "01",
+            "label": "정면",
+            "src": "art/canon/characters/kairos/front.webp",
+            "caption": "카이로스 정본 3뷰 · 01 정면 (#1039 PASS)"
+          },
+          {
+            "key": "side",
+            "no": "02",
+            "label": "측면",
+            "src": "art/canon/characters/kairos/side.webp",
+            "caption": "카이로스 정본 3뷰 · 02 측면 (#1039 PASS)"
+          },
+          {
+            "key": "back",
+            "no": "03",
+            "label": "후면",
+            "src": "art/canon/characters/kairos/back.webp",
+            "caption": "카이로스 정본 3뷰 · 03 후면 (#1039 PASS)"
+          }
+        ],
+        "sheet": {
+          "no": "S",
+          "label": "3뷰 시트",
+          "src": "art/canon/characters/kairos/sheet.webp",
+          "caption": "카이로스 정본 3뷰 시트 — 정면·측면·후면 (#1039 PASS)"
+        }
+      },
       slot: museSlot('kairos', 'quiet_guardian', 0.94, 0.68, 'amber_duty')
     },
     {
@@ -213,6 +245,38 @@
       ],
       slotNote: 'loyalty 0.92 — 자기 선택을 끝까지 지키는 충실도. curiosity 0.86 — 기체의 잔향과 타인의 마음을 깊이 듣는 호기심. resonanceBias amber_echo — 잔향에 공명하는 앰버 편향.',
       art: 'art/characters/kairos-serena-v2.webp',
+      canonArt: {
+        "ref": "#1039 정본 3뷰 PASS",
+        "parts": [
+          {
+            "key": "front",
+            "no": "01",
+            "label": "정면",
+            "src": "art/canon/characters/serena/front.webp",
+            "caption": "세레나 정본 3뷰 · 01 정면 (#1039 PASS)"
+          },
+          {
+            "key": "side",
+            "no": "02",
+            "label": "측면",
+            "src": "art/canon/characters/serena/side.webp",
+            "caption": "세레나 정본 3뷰 · 02 측면 (#1039 PASS)"
+          },
+          {
+            "key": "back",
+            "no": "03",
+            "label": "후면",
+            "src": "art/canon/characters/serena/back.webp",
+            "caption": "세레나 정본 3뷰 · 03 후면 (#1039 PASS)"
+          }
+        ],
+        "sheet": {
+          "no": "S",
+          "label": "3뷰 시트",
+          "src": "art/canon/characters/serena/sheet.webp",
+          "caption": "세레나 정본 3뷰 시트 — 정면·측면·후면 (#1039 PASS)"
+        }
+      },
       slot: museSlot('serena', 'serene_listener', 0.92, 0.86, 'amber_echo')
     },
     {
@@ -234,6 +298,38 @@
       ],
       slotNote: 'loyalty 0.88 — 절차와 동료를 향한 단단한 충실도. curiosity 0.74 — 검증 가능한 영역을 향한 실무적 호기심. resonanceBias cyan_edge — 날카로운 절제의 시안 공명.',
       art: 'art/characters/dawn-rival-duo-v2.webp',
+      canonArt: {
+        "ref": "#1039 정본 3뷰 PASS",
+        "parts": [
+          {
+            "key": "front",
+            "no": "01",
+            "label": "정면",
+            "src": "art/canon/characters/lucian/front.webp",
+            "caption": "루시안 정본 3뷰 · 01 정면 (#1039 PASS)"
+          },
+          {
+            "key": "side",
+            "no": "02",
+            "label": "측면",
+            "src": "art/canon/characters/lucian/side.webp",
+            "caption": "루시안 정본 3뷰 · 02 측면 (#1039 PASS)"
+          },
+          {
+            "key": "back",
+            "no": "03",
+            "label": "후면",
+            "src": "art/canon/characters/lucian/back.webp",
+            "caption": "루시안 정본 3뷰 · 03 후면 (#1039 PASS)"
+          }
+        ],
+        "sheet": {
+          "no": "S",
+          "label": "3뷰 시트",
+          "src": "art/canon/characters/lucian/sheet.webp",
+          "caption": "루시안 정본 3뷰 시트 — 정면·측면·후면 (#1039 PASS)"
+        }
+      },
       slot: museSlot('lucian', 'sharp_vanguard', 0.88, 0.74, 'cyan_edge')
     },
     {
@@ -255,6 +351,38 @@
       ],
       slotNote: 'loyalty 0.90 — 조용히 자리를 지키는 충실도. curiosity 0.80 — 관측과 기록을 향한 호기심. resonanceBias silver_dawn — 새벽의 실버 공명 편향.',
       art: 'art/characters/dawn-rival-duo-v2.webp',
+      canonArt: {
+        "ref": "#1039 정본 3뷰 PASS",
+        "parts": [
+          {
+            "key": "front",
+            "no": "01",
+            "label": "정면",
+            "src": "art/canon/characters/lumia/front.webp",
+            "caption": "루미아 정본 3뷰 · 01 정면 (#1039 PASS)"
+          },
+          {
+            "key": "side",
+            "no": "02",
+            "label": "측면",
+            "src": "art/canon/characters/lumia/side.webp",
+            "caption": "루미아 정본 3뷰 · 02 측면 (#1039 PASS)"
+          },
+          {
+            "key": "back",
+            "no": "03",
+            "label": "후면",
+            "src": "art/canon/characters/lumia/back.webp",
+            "caption": "루미아 정본 3뷰 · 03 후면 (#1039 PASS)"
+          }
+        ],
+        "sheet": {
+          "no": "S",
+          "label": "3뷰 시트",
+          "src": "art/canon/characters/lumia/sheet.webp",
+          "caption": "루미아 정본 3뷰 시트 — 정면·측면·후면 (#1039 PASS)"
+        }
+      },
       slot: museSlot('lumia', 'pragmatic_grace', 0.90, 0.80, 'silver_dawn')
     },
     {
@@ -266,11 +394,11 @@
       detail: '"하늘을 떠받치는 건 신화가 아니라 맞물린 관절과 궤도 법칙이다." 어떤 복잡한 세계도 무너지지 않는 구조로 구현한다. (이름 미확정)',
       temperament: '과묵한 구조주의자. 감탄이나 비난보다 먼저 관절의 하중과 궤도의 법칙을 계산한다. 이름과 과거사는 **미확정 초안**이다.',
       creed: '“하늘을 떠받치는 건 신화가 아니라 맞물린 관절과 궤도 법칙이다.”',
-      past: '변경 자유 봉건령의 관측소 기체 공방을 이끄는 장인. 변경 수호기(가칭)의 설계를 맡았다. (이름·과거사 미확정 · 정본 확정 시 새 사건으로 갱신)',
-      machineBond: '〈청옥의 공방기사기〉(가칭)의 설계자로 추정되는 공방장. 기체 고유명·전담 조종사는 미확정.',
+      past: '변경 자유 봉건령의 관측소 기체 공방을 이끄는 장인. 변경 수호기의 설계를 맡았다. (이름·과거사 미확정 · 정본 확정 시 새 사건으로 갱신)',
+      machineBond: '〈카르카도스 공방기〉의 설계자로 추정되는 공방장. 전담 조종사는 미확정.',
       machineId: 'carcados-artisan', partnerId: null,
       relations: [
-        { withId: 'carcados-artisan', label: '기체 설계 · 공방장 (가칭)', note: '변경 수호기의 관절·궤도 설계 담당.' },
+        { withId: 'carcados-artisan', label: '기체 설계 · 공방장', note: '변경 수호기의 관절·궤도 설계 담당.' },
         { withId: 'route_keeper', label: '관측소 협업', note: '항로 관측 데이터를 설계에 반영한다.' },
         { withId: 'carcados', label: '변경 자유 봉건령 · 기체 공방', note: '중립 · 실증주의 진영.' }
       ],
@@ -288,7 +416,7 @@
       temperament: '차분한 관측자. 소문이나 짐작을 보고하지 않고, 오직 수치와 근거만을 남긴다. 이름과 과거사는 **미확정 초안**이다.',
       creed: '“관측되지 않은 항로는 존재하지 않는다. 수치와 근거로만 보고한다.”',
       past: '카르카도스 항로 관측 돔에서 성단 항로와 봉쇄 항로를 관측·기록한다. (이름·과거사 미확정)',
-      machineBond: '변경 수호기(가칭)의 시험 항로 관측을 지원한다. 전담 조종사 여부는 미확정.',
+      machineBond: '변경 수호기의 시험 항로 관측을 지원한다. 전담 조종사 여부는 미확정.',
       machineId: null, partnerId: null,
       relations: [
         { withId: 'forge_master', label: '관측소 협업', note: '항로 데이터를 공방 설계에 전달한다.' },
@@ -308,10 +436,10 @@
       temperament: '냉철한 진위 심판관. 누구의 기록이든 모순을 단번에 잡아내고, 타협하지 않는다. 이름과 과거사는 **미확정 초안**이다.',
       creed: '“검증되지 않은 전설은 기록의 틈을 무너뜨린다. 실제 역사와 이야기를 분리하라.”',
       past: '심연 기록소의 아르카 게이트 기록관. 거짓된 기록과 모순을 걸러 내고 실제 역사와 전해지는 이야기의 경계를 수호한다. (이름·과거사 미확정)',
-      machineBond: '〈자수정의 기록자〉(가칭)를 단독 관할하는 것으로 추정된다. 전담 조종사·별의 신부 조합은 미확정.',
+      machineBond: '〈이드라 기록자〉를 단독 관할하는 것으로 추정된다. 전담 조종사·별의 신부 조합은 미확정.',
       machineId: 'idra-archivist', partnerId: null,
       relations: [
-        { withId: 'idra-archivist', label: '단독 관할 (가칭)', note: '아르카 게이트 기록 검증 임무.' },
+        { withId: 'idra-archivist', label: '단독 관할', note: '아르카 게이트 기록 검증 임무.' },
         { withId: 'idra', label: '이드라 항성계 · 심연 기록소', note: '아르카 게이트 관할 · 진위 검증 영역.' }
       ],
       slotNote: 'loyalty 0.93 — 기록과 진위 원칙에 대한 흔들림 없는 충실도. curiosity 0.82 — 반례를 찾는 호기심. resonanceBias amethyst_void — 심연의 자수정 공명 편향.',
@@ -321,177 +449,758 @@
   ];
 
   var MACHINES = [
-    {
-      id: 'golden-shadow', canonStatus: 'canon', badge: '정본 확정',
-      nameKo: '〈황금의 그림자〉', nameEn: 'Golden Shadow',
-      systemId: 'aurelion', faction: '황혼 왕국 아르카디아 (40년 침묵 후 각성)',
-      klass: '초제국 유물 수복형 그림자 기사',
-      effectiveEra: '신력 452년 (현재 본편)', sourceRef: 'machines/golden-shadow.md · 정본 확정',
-      height: '19.0m', output: '단독 최대 30% 이하 → 자발적 서약 공명 각성 시 최대 출력(100%)',
-      armament: '대검(大劍) · 부유 일식 광배 · 반투명 실크 베일 방막',
-      material: '얇은 도자기 장갑(샴페인 골드 필리그리) · 진주 아이보리 내판 · 반투명 실크 베일',
-      environment: '황혼 운해 수도 아르카디아 · 흑요석 성채와 운해 상공',
-      motif: '일식 광배 · 겹쳐진 도자기 라미나 · 샴페인 골드 세공 · 하이힐 사바톤 · 흐르는 베일',
-      contract: '카이로스 + 세레나 (자발적 서약 · 신뢰 공명)',
-      look: '얇은 도자기 · 샴페인 골드 · 실크 베일 · 부유 일식 광배 · 하이힐 정밀 구조',
-      note: '세레나의 감정 온도에 따라 흉부 앰버 맥박과 실크 베일의 빛 결이 변한다. 단독 기사 최대 출력 30% 이하 → 자발적 서약 공명으로 최대 출력 각성. 19m 거인 안의 흉부 파일럿 콕핏과 목 뒤 공명 시트에서 1.78m 조종사·1.65m 별의 신부가 2인승으로 탑승한다.',
-      pilotIds: ['kairos'], partnerId: 'serena', relationIds: ['kairos', 'serena', 'aurelion', 'silver-dawn'],
-      palette: [
-        { name: '샴페인 골드', hex: '#e8c47a' }, { name: '진주 아이보리', hex: '#f4e6c2' },
-        { name: '앰버 광', hex: '#ffb25c' }, { name: '황혼 네이비', hex: '#241d33' }, { name: '세피아 먹', hex: '#6b5440' }
-      ],
-      boarding: {
-        crew: '2인 (조종사 1 + 공명 파트너 1)',
-        pilotSeat: '흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석',
-        partnerSeat: '목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 앰버 신경 공명 커넥터',
-        hatch: '전면 흉갑 도자기 패널 좌우 슬라이드 개방 → 외부 보딩 브리지·사다리 연결',
-        suspension: '발목·무릎·허리 3단 충격 흡수 서스펜션 · 전방 크레센트 캐노피 + 광학 센서 어레이',
-        scale: '19.0m : 1.78m ≈ 10.7 : 1 (1.65m ≈ 11.5 : 1)'
+  {
+    "id": "golden-shadow",
+    "unit": 1,
+    "unitLabel": "1호기",
+    "canonStatus": "canon",
+    "badge": "정본 확정",
+    "nameKo": "〈황금의 그림자〉",
+    "nameEn": "Golden Shadow",
+    "systemId": "aurelion",
+    "faction": "황혼 왕국 아르카디아 (40년 침묵 후 각성)",
+    "klass": "초제국 유물 수복형 그림자 기사",
+    "effectiveEra": "신력 452년 (현재 본편)",
+    "sourceRef": "machines/golden-shadow.md · 정본 확정 · #1039 정본 원화 PASS",
+    "artRef": "#1039 정본 PASS · unit-1",
+    "height": "19.0m",
+    "output": "단독 최대 30% 이하 → 자발적 서약 공명 각성 시 최대 출력(100%)",
+    "armament": "대검(大劍) · 부유 일식 광배 · 반투명 실크 베일 방막",
+    "material": "얇은 도자기 장갑(샴페인 골드 필리그리) · 진주 아이보리 내판 · 반투명 실크 베일",
+    "environment": "황혼 운해 수도 아르카디아 · 흑요석 성채와 운해 상공",
+    "motif": "일식 광배 · 겹쳐진 도자기 라미나 · 샴페인 골드 세공 · 하이힐 사바톤 · 흐르는 베일",
+    "contract": "카이로스 + 세레나 (자발적 서약 · 신뢰 공명)",
+    "look": "얇은 도자기 · 샴페인 골드 · 실크 베일 · 부유 일식 광배 · 하이힐 정밀 구조",
+    "note": "세레나의 감정 온도에 따라 흉부 앰버 맥박과 실크 베일의 빛 결이 변한다. 단독 기사 최대 출력 30% 이하 → 자발적 서약 공명으로 최대 출력 각성. 19m 거인 안의 흉부 파일럿 콕핏과 목 뒤 공명 시트에서 1.78m 조종사·1.65m 별의 신부가 2인승으로 탑승한다.",
+    "pilotIds": [
+      "kairos"
+    ],
+    "partnerId": "serena",
+    "relationIds": [
+      "kairos",
+      "serena",
+      "aurelion",
+      "silver-dawn"
+    ],
+    "palette": [
+      {
+        "name": "샴페인 골드",
+        "hex": "#e8c47a"
       },
-      plates: [
-        { type: '화보', label: '통일 화보 컷', src: 'art/machines/golden-shadow-couture.webp', caption: '아우렐리온 〈황금의 그림자〉 — 도자기·실크 베일·일식 광배 (정본 기준 컷)' },
-        { type: '설정화', label: '설정화 도감 보드', src: 'art/machines/golden-shadow-archive-sheet.webp', caption: '〈황금의 그림자〉 설정화 도감 보드 — 정면/후면·투구 단면·하이힐 사바톤·대검·문장·5색 팔레트' },
-        { type: '스케일 비교', label: '5기체 스케일 비교', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비' },
-        { type: '단면도', label: '조종석·탑승 구조 단면', src: 'art/machines/arka-cockpit-cutaway-sheet.webp', caption: '조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지' }
-      ]
+      {
+        "name": "진주 아이보리",
+        "hex": "#f4e6c2"
+      },
+      {
+        "name": "앰버 광",
+        "hex": "#ffb25c"
+      },
+      {
+        "name": "황혼 네이비",
+        "hex": "#241d33"
+      },
+      {
+        "name": "세피아 먹",
+        "hex": "#6b5440"
+      }
+    ],
+    "boarding": {
+      "crew": "2인 (조종사 1 + 공명 파트너 1)",
+      "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석",
+      "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 앰버 신경 공명 커넥터",
+      "hatch": "전면 흉갑 도자기 패널 좌우 슬라이드 개방 → 외부 보딩 브리지·사다리 연결",
+      "suspension": "발목·무릎·허리 3단 충격 흡수 서스펜션 · 전방 크레센트 캐노피 + 광학 센서 어레이",
+      "scale": "19.0m : 1.78m ≈ 10.7 : 1 (1.65m ≈ 11.5 : 1)"
     },
-    {
-      id: 'silver-dawn', canonStatus: 'canon', badge: '정본 확정',
-      nameKo: '〈백은의 새벽〉', nameEn: 'Silver Dawn',
-      systemId: 'selene', faction: '새벽 공화국 · 백은기사단 상징 기체',
-      klass: '실용·정밀 공학 재해석형 그림자 기사',
-      effectiveEra: '신력 452년 (현재 본편)', sourceRef: 'machines/silver-dawn.md · MUSE #8281677467 정본',
-      height: '18.5m', output: '단독 최대 30% 이하 → 루시안·루미아 자발적 서약 공명 각성 시 최대 출력(100%)',
-      armament: '장창형 성검 Dawn Lance(새벽의 장창) · 초승달 광배 · 은청색 실크 베일 방막',
-      material: '펄 화이트 도자기 장갑 · 브러시드 실버 세공 · 아이스 시안 필리그리 · 반투명 은청색 실크 베일',
-      environment: '설산 궤도 항구 수도 · 수직 궤도 엘리베이터 · 고고도 관측 링 상공',
-      motif: '초승달 크레스트 · 새벽별 문장 · 장창형 성검 · 브러시드 실버 · 설원의 수직 첨탑',
-      contract: '루시안 + 루미아 (자발적 서약 · 신뢰 공명)',
-      look: '펄 화이트 · 브러시드 실버 · 아이스 시안 필리그리 · 장창형 성검(Dawn Lance) · 은청색 실크 베일',
-      note: '〈황금의 그림자〉와 거울상 대칭을 이루는 숙명의 라이벌. 카이로스·세레나 ↔ 루시안·루미아의 대칭 구도. 흉부 파일럿 콕핏(약 1.95m×2.35m)과 목 뒤 공명 시트가 아이스 시안 신경 커넥터로 연결된다.',
-      pilotIds: ['lucian'], partnerId: 'lumia', relationIds: ['lucian', 'lumia', 'selene', 'golden-shadow'],
-      palette: [
-        { name: '펄 화이트', hex: '#f2f8fc' }, { name: '브러시드 실버', hex: '#b9c6d3' },
-        { name: '아이스 시안', hex: '#8fd2ee' }, { name: '설원 슬레이트', hex: '#5f7d92' }, { name: '세피아 먹', hex: '#5c6a78' }
-      ],
-      boarding: {
-        crew: '2인 (조종사 1 + 공명 파트너 1)',
-        pilotSeat: '흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.95m · 길이 약 2.35m · 1.78m 조종사 좌석',
-        partnerSeat: '목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 아이스 시안 신경 공명 커넥터',
-        hatch: '흉갑 도자기 패널 상하 분할 슬라이드 개방 → 외부 보딩 브리지 연결',
-        suspension: '발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 반투명 캐노피 + 고고도 관측 센서 어레이',
-        scale: '18.5m : 1.78m ≈ 10.4 : 1 (1.65m ≈ 11.2 : 1)'
-      },
-      plates: [
-        { type: '화보', label: '통일 화보 컷', src: 'art/machines/silver-dawn-couture.webp', caption: '셀레네 〈백은의 새벽〉 — 브러시드 실버·아이스 시안 필리그리·Dawn Lance·설산 궤도 엘리베이터' },
-        { type: '설정화', label: '설정화 도감 보드', src: 'art/machines/silver-dawn-archive-sheet.webp', caption: '〈백은의 새벽〉 설정화 도감 보드 — 정면/후면·투구 단면·하이힐 사바톤·장창·문장·5색 팔레트' },
-        { type: '스케일 비교', label: '5기체 스케일 비교', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비' },
-        { type: '단면도', label: '조종석·탑승 구조 단면', src: 'art/machines/arka-cockpit-cutaway-sheet.webp', caption: '조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지' }
-      ]
+    "structure": {
+      "shell": "종이처럼 얇은 도자기 라미나가 겹겹이 물고기 비늘처럼 맞물린다. 이음매는 리벳이 아니라 머리카락 같은 세공 홈(seam groove)으로만 표시한다.",
+      "joint": "목·어깨·허리·무릎·발목에 노출된 미세 관절 링과 얇은 유압 실린더, 케이블·텐던 다발. 발목은 하이힐 사바톤 축을 따라 회전하며 굽(heel spike)은 착지 충격을 분산하는 보조 지지 구조다.",
+      "frame": "치마형 장갑과 실크 베일 아래 다층 하부 프레임과 균형추가 숨어 있어 긴 다리와 좁은 허리의 무게중심을 잡아 준다.",
+      "cockpit": "흉부 도자기 외장을 열면 약 2.4m 길이의 파일럿 콕핏이 드러난다. 전방 반투명 크레센트 캐노피 뒤로 시야 센서 어레이가 있고, 목 뒤 공명 시트의 별의 신부가 신경 공명 커넥터로 조종사와 이어진다. 발목·무릎·허리에는 3단 충격 흡수 서스펜션이 배치된다.",
+      "temper": "세레나의 감정 온도에 따라 흉부 앰버 맥박과 실크 베일의 빛 결이 변한다."
     },
-    {
-      id: 'imperial-guard', canonStatus: 'draft', badge: '가칭 초안',
-      nameKo: '〈황혼 근위 기사기〉', nameEn: 'Twilight Guard',
-      systemId: 'aurelion', faction: '황혼 왕국 아르카디아 · 의장 근위대 (가칭)',
-      klass: '의장 근위 기사기 (가칭 초안)',
-      effectiveEra: '신력 452년 · 의장 근위대 (가칭 초안)', sourceRef: 'machines/imperial-guard.md · 가칭 초안',
-      height: '17.4m (가칭 초안)', output: '미확정 — 법칙 01(단독 30% 이하 · 자발적 서약 공명 각성) 적용 예정, 수치 미확정',
-      armament: '쌍날 의장 창(Ceremonial Glaive) · 월계 광배',
-      material: '아이보리 펄 도자기 장갑 · 앤티크 브라스 필리그리 · 스모크드 네이비 반투명 실크 베일',
-      environment: '아르카디아 성채 교각 · 황혼 구름대 의장 행렬',
-      motif: '월계관 광배 · 왕관 크레스트 · 앤티크 브라스 · 쌍날 의장 창 · 스모크드 네이비 베일',
-      contract: '미확정 — 전담 조종사·별의 신부 조합 미지정 (가칭 초안)',
-      look: '아이보리 펄 · 앤티크 브라스 · 스모크드 네이비 베일 · 쌍날 의장 창 · 월계 광배',
-      note: '황혼 왕국 아르카디아 의장 근위대의 기체(가칭). 〈황금의 그림자〉보다 격식 있는 어깨·흉부 라인이 특징이다. 기체 고유명·문장 명칭·전담 조종사·최종 출력은 모두 미확정이며, 확정 전까지 가칭 배지를 고정 표기한다.',
-      pilotIds: [], partnerId: null, relationIds: ['aurelion', 'golden-shadow'],
-      palette: [
-        { name: '아이보리 펄', hex: '#f0e9da' }, { name: '앤티크 브라스', hex: '#b08d57' },
-        { name: '스모크드 네이비', hex: '#3a4358' }, { name: '황혼 골드', hex: '#d8b06a' }, { name: '세피아 먹', hex: '#6d5c44' }
-      ],
-      boarding: {
-        crew: '2인 (조종사 1 + 공명 파트너 1 · 가칭 초안)',
-        pilotSeat: '흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.9m · 길이 약 2.3m · 1.78m 조종사 좌석 (가칭 초안)',
-        partnerSeat: '목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 황동 신경 공명 커넥터 (가칭 초안)',
-        hatch: '흉갑 도자기 패널 좌우 슬라이드 개방 → 의장 교각 보딩 브리지 연결',
-        suspension: '발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 캐노피 + 광학 센서 어레이',
-        scale: '17.4m : 1.78m ≈ 9.8 : 1 (1.65m ≈ 10.5 : 1)'
+    "parts": [
+      {
+        "key": "front",
+        "no": "01",
+        "label": "정면",
+        "kind": "정면",
+        "src": "art/canon/machines/unit-1/front.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 01 정면 — 베일·광배·대검을 분리한 맨몸 A-포즈"
       },
-      plates: [
-        { type: '화보', label: '통일 화보 컷', src: 'art/machines/imperial-guard-couture.webp', caption: '아우렐리온 〈황혼 근위 기사기〉(가칭) — 아이보리 펄·앤티크 브라스·쌍날 의장 창' },
-        { type: '설정화', label: '설정화 도감 보드', src: 'art/machines/imperial-guard-archive-sheet.webp', caption: '〈황혼 근위 기사기〉 설정화 도감 보드 — 정면/후면·투구 단면·하이힐 사바톤·의장 창·문장·5색 팔레트' },
-        { type: '스케일 비교', label: '5기체 스케일 비교', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비' },
-        { type: '단면도', label: '조종석·탑승 구조 단면', src: 'art/machines/arka-cockpit-cutaway-sheet.webp', caption: '조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지' }
-      ]
+      {
+        "key": "side",
+        "no": "02",
+        "label": "측면",
+        "kind": "측면",
+        "src": "art/canon/machines/unit-1/side.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 02 측면 — 맨몸 측면 — 도자기 라미나·하이힐 사바톤"
+      },
+      {
+        "key": "back",
+        "no": "03",
+        "label": "후면",
+        "kind": "후면",
+        "src": "art/canon/machines/unit-1/back.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 03 후면 — 맨몸 후면 — 겹친 도자기 라미나·하부 프레임"
+      },
+      {
+        "key": "weapon",
+        "no": "04",
+        "label": "대검",
+        "kind": "무기",
+        "src": "art/canon/machines/unit-1/weapon.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 04 대검 — 대검(大劍) 단독"
+      },
+      {
+        "key": "halo",
+        "no": "05",
+        "label": "일식 광배",
+        "kind": "광배",
+        "src": "art/canon/machines/unit-1/halo.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 05 일식 광배 — 부유 일식 광배 단독"
+      },
+      {
+        "key": "veil",
+        "no": "06",
+        "label": "실크 베일",
+        "kind": "베일",
+        "src": "art/canon/machines/unit-1/veil.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 06 실크 베일 — 반투명 실크 베일 단독"
+      }
+    ],
+    "sheet": {
+      "no": "S",
+      "label": "분리 시트",
+      "kind": "시트",
+      "src": "art/canon/machines/unit-1/sheet.webp",
+      "caption": "1호기 〈황금의 그림자〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
     },
-    {
-      id: 'carcados-artisan', canonStatus: 'draft', badge: '가칭 초안',
-      nameKo: '〈청옥의 공방기사기〉', nameEn: 'Carcados Artisan Frame',
-      systemId: 'carcados', faction: '변경 자유 봉건령 · 자유 공방 변경 수호기 (가칭)',
-      klass: '변경 수호 기사기 (가칭 초안)',
-      effectiveEra: '신력 452년 · 변경 관측소 공방 (가칭 초안)', sourceRef: 'machines/carcados-artisan.md · 가칭 초안',
-      height: '16.2m (가칭 초안)', output: '미확정 — 법칙 01 적용 예정, 관절 부하·궤도 법칙 기준 수치 미확정',
-      armament: '천체의(아스트롤라베) 폴암 · 코퍼 아밀러리 링 · 관측 계측 기어',
-      material: '파티나 틸 도자기 장갑 · 슬레이트 내판 · 웜 코퍼 필리그리 · 반투명 청록 실크 베일',
-      environment: '부유 공방 교각 · 항로 관측 돔 · 성간 안개 항로',
-      motif: '아스트롤라베 아밀러리 링 · 관측 돔 · 파티나 틸 · 웜 코퍼 · 도르래 다리',
-      contract: '미확정 — 변경 공방 장인의 시험기, 전담 조종사·별의 신부 조합 미지정 (가칭 초안)',
-      look: '파티나 틸 · 슬레이트 · 웜 코퍼 필리그리 · 천체의(아스트롤라베) 폴암 · 청록 실크 베일',
-      note: '카르카도스 변경 자유 봉건령의 기체 공방이 설계한 변경 수호기(가칭). 5기체 중 가장 작지만 어깨·허리 관절의 가동 범위가 가장 넓으며, 둥근 아밀러리 링이 겹겹이 돈 천체의 폴암을 든다. "하늘을 떠받치는 건 신화가 아니라 맞물린 관절과 궤도 법칙이다."',
-      pilotIds: [], partnerId: null, relationIds: ['carcados', 'forge_master', 'route_keeper'],
-      palette: [
-        { name: '파티나 틸', hex: '#5ea8b4' }, { name: '슬레이트', hex: '#7f9aa3' },
-        { name: '웜 코퍼', hex: '#c98a5b' }, { name: '페일 셀라돈', hex: '#a9ccd4' }, { name: '딥 틸 슬레이트', hex: '#2f4a50' }
-      ],
-      boarding: {
-        crew: '2인 (조종사 1 + 공명 파트너 1 · 가칭 초안)',
-        pilotSeat: '흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.85m · 길이 약 2.2m · 1.78m 조종사 좌석 (가칭 초안)',
-        partnerSeat: '목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 코퍼 신경 공명 커넥터 (가칭 초안)',
-        hatch: '흉갑 도자기 패널 좌우 슬라이드 개방 → 공방 교각 보딩 브리지 연결',
-        suspension: '발목·무릎·허리 다축 유압 서스펜션 · 전방 캐노피 + 관측 센서 어레이',
-        scale: '16.2m : 1.78m ≈ 9.1 : 1 (1.65m ≈ 9.8 : 1)'
+    "plates": [
+      {
+        "type": "정본 정면",
+        "label": "정본 3뷰 정면",
+        "src": "art/canon/machines/unit-1/front.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 3뷰 · 01 정면 — 베일·광배·대검을 분리한 맨몸 A-포즈"
       },
-      plates: [
-        { type: '화보', label: '통일 화보 컷', src: 'art/machines/carcados-artisan-couture.webp', caption: '카르카도스 〈청옥의 공방기사기〉(가칭) — 파티나 틸·웜 코퍼 필리그리·아스트롤라베 폴암' },
-        { type: '설정화', label: '설정화 도감 보드', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 수록 — 별도 개별 설정화 보드는 추후 제작' },
-        { type: '스케일 비교', label: '5기체 스케일 비교', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비' },
-        { type: '단면도', label: '조종석·탑승 구조 단면', src: 'art/machines/arka-cockpit-cutaway-sheet.webp', caption: '조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지' }
-      ]
+      {
+        "type": "분리 시트",
+        "label": "정본 파츠 분리 시트",
+        "src": "art/canon/machines/unit-1/sheet.webp",
+        "caption": "1호기 〈황금의 그림자〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+      },
+      {
+        "type": "스케일 비교",
+        "label": "5기체 스케일 비교",
+        "src": "art/machines/arka-fleet-scale-sheet.webp",
+        "caption": "5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비"
+      },
+      {
+        "type": "단면도",
+        "label": "조종석·탑승 구조 단면",
+        "src": "art/machines/arka-cockpit-cutaway-sheet.webp",
+        "caption": "조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지"
+      }
+    ]
+  },
+  {
+    "id": "silver-dawn",
+    "unit": 2,
+    "unitLabel": "2호기",
+    "canonStatus": "canon",
+    "badge": "정본 확정",
+    "nameKo": "〈백은의 새벽〉",
+    "nameEn": "Silver Dawn",
+    "systemId": "selene",
+    "faction": "새벽 공화국 · 백은기사단 상징 기체",
+    "klass": "실용·정밀 공학 재해석형 그림자 기사",
+    "effectiveEra": "신력 452년 (현재 본편)",
+    "sourceRef": "machines/silver-dawn.md · MUSE #8281677467 정본 · #1039 정본 원화 PASS",
+    "artRef": "#1039 정본 PASS · unit-2",
+    "height": "18.5m",
+    "output": "단독 최대 30% 이하 → 루시안·루미아 자발적 서약 공명 각성 시 최대 출력(100%)",
+    "armament": "장창형 성검 Dawn Lance(새벽의 장창) · 초승달 광배 · 은청색 실크 베일 방막",
+    "material": "펄 화이트 도자기 장갑 · 브러시드 실버 세공 · 아이스 시안 필리그리 · 반투명 은청색 실크 베일",
+    "environment": "설산 궤도 항구 수도 · 수직 궤도 엘리베이터 · 고고도 관측 링 상공",
+    "motif": "초승달 크레스트 · 새벽별 문장 · 장창형 성검 · 브러시드 실버 · 설원의 수직 첨탑",
+    "contract": "루시안 + 루미아 (자발적 서약 · 신뢰 공명)",
+    "look": "펄 화이트 · 브러시드 실버 · 아이스 시안 필리그리 · 장창형 성검(Dawn Lance) · 은청색 실크 베일",
+    "note": "〈황금의 그림자〉와 거울상 대칭을 이루는 숙명의 라이벌. 카이로스·세레나 ↔ 루시안·루미아의 대칭 구도. 흉부 파일럿 콕핏(약 1.95m×2.35m)과 목 뒤 공명 시트가 아이스 시안 신경 커넥터로 연결된다.",
+    "pilotIds": [
+      "lucian"
+    ],
+    "partnerId": "lumia",
+    "relationIds": [
+      "lucian",
+      "lumia",
+      "selene",
+      "golden-shadow"
+    ],
+    "palette": [
+      {
+        "name": "펄 화이트",
+        "hex": "#f2f8fc"
+      },
+      {
+        "name": "브러시드 실버",
+        "hex": "#b9c6d3"
+      },
+      {
+        "name": "아이스 시안",
+        "hex": "#8fd2ee"
+      },
+      {
+        "name": "설원 슬레이트",
+        "hex": "#5f7d92"
+      },
+      {
+        "name": "세피아 먹",
+        "hex": "#5c6a78"
+      }
+    ],
+    "boarding": {
+      "crew": "2인 (조종사 1 + 공명 파트너 1)",
+      "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.95m · 길이 약 2.35m · 1.78m 조종사 좌석",
+      "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 아이스 시안 신경 공명 커넥터",
+      "hatch": "흉갑 도자기 패널 상하 분할 슬라이드 개방 → 외부 보딩 브리지 연결",
+      "suspension": "발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 반투명 캐노피 + 고고도 관측 센서 어레이",
+      "scale": "18.5m : 1.78m ≈ 10.4 : 1 (1.65m ≈ 11.2 : 1)"
     },
-    {
-      id: 'idra-archivist', canonStatus: 'draft', badge: '가칭 초안',
-      nameKo: '〈자수정의 기록자〉', nameEn: 'Amethyst Archivist',
-      systemId: 'idra', faction: '심연 기록소 · 아르카 게이트 관할 (가칭)',
-      klass: '심연 기록소 수호기 (가칭 초안)',
-      effectiveEra: '신력 452년 · 심연 기록소 (가칭 초안)', sourceRef: 'machines/idra-archivist.md · 가칭 초안',
-      height: '18.8m (가칭 초안)', output: '미확정 — 법칙 01 적용 예정, 기록 검증용 저출력 운용 예상(수치 미확정)',
-      armament: '육각 봉인 결정 장창 · 등 뒤 이중 부유 성좌 링',
-      material: '스모크드 옵시디언 도자기 장갑 · 페일 아이보리 내판 · 담자수정 반투명 실크 베일',
-      environment: '부유 거울 성소 · 아르카 게이트 관문 · 심연 안개 장막 성운',
-      motif: '이중 성좌 링 · 육각 봉인 문장 · 거울 성소 · 자수정 · 옵시디언 도자기',
-      contract: '미확정 — 아르카 게이트 기록관 단독 관할(가칭 초안), 별의 신부 조합 미지정',
-      look: '스모크드 옵시디언 · 페일 아이보리 · 담자수정 베일 · 이중 부유 성좌 링 · 육각 봉인 결정 장창',
-      note: '아르카 게이트를 지키는 심연 기록소의 수호기(가칭). 등 뒤 이중 부유 성좌 링이 천천히 돌고, 손에는 육각 봉인 결정이 달린 가느다란 기록 장창이 들려 있다. 부유 거울 성소는 기록의 진위를 비추는 거울이다.',
-      pilotIds: [], partnerId: null, relationIds: ['idra', 'gate_archivist'],
-      palette: [
-        { name: '스모크드 옵시디언', hex: '#4b4658' }, { name: '페일 아이보리', hex: '#e6dfd0' },
-        { name: '자수정', hex: '#9b7cc4' }, { name: '담자수정', hex: '#c9b7e2' }, { name: '심연 암청', hex: '#221d33' }
-      ],
-      boarding: {
-        crew: '2인 (조종사 1 + 공명 파트너 1 · 가칭 초안)',
-        pilotSeat: '흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석 (가칭 초안)',
-        partnerSeat: '목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 자수정 신경 공명 커넥터 · 등 뒤 성좌 링과 연결 (가칭 초안)',
-        hatch: '흉갑 도자기 패널 좌우 슬라이드 개방 → 거울 성소 보딩 브리지 연결',
-        suspension: '발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 캐노피 + 광학 센서 어레이',
-        scale: '18.8m : 1.78m ≈ 10.6 : 1 (1.65m ≈ 11.4 : 1)'
+    "structure": {
+      "shell": "펄 화이트 도자기 라미나가 브러시드 실버 테두리와 아이스 시안 필리그리로 이어진다. 〈황금의 그림자〉와 실루엣은 거울상이지만, 이음매는 더 얇고 절제된 공학적 홈으로 처리된다.",
+      "joint": "목·어깨·허리·무릎·발목의 미세 관절 링과 유압 실린더, 케이블·텐던 다발이 노출된다. 하이힐 사바톤의 발목 축에는 관측용 미세 가속도 센서가 함께 들어간다.",
+      "frame": "치마형 장갑 아래 다층 프레임과 균형추가 자리한다. 정본 완성 세트 기준 별도 실크 베일·케이프는 분리되어 있다.",
+      "cockpit": "흉부 패널이 상하로 갈라져 열리는 파일럿 콕핏. 전방 캐노피는 고고도 관측 링과 동기화되는 시야 센서 어레이를 품고, 목 뒤 공명 시트의 별의 신부가 아이스 시안 신경 커넥터로 조종사와 이어진다.",
+      "temper": "〈황금의 그림자〉와 거울상 대칭. 카이로스·세레나 ↔ 루시안·루미아."
+    },
+    "parts": [
+      {
+        "key": "front",
+        "no": "01",
+        "label": "정면",
+        "kind": "정면",
+        "src": "art/canon/machines/unit-2/front.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 01 정면 — 무광배 맨몸 A-포즈"
       },
-      plates: [
-        { type: '화보', label: '통일 화보 컷', src: 'art/machines/idra-archivist-couture.webp', caption: '이드라 〈자수정의 기록자〉(가칭) — 스모크드 옵시디언·담자수정 베일·이중 성좌 링' },
-        { type: '설정화', label: '설정화 도감 보드', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 수록 — 별도 개별 설정화 보드는 추후 제작' },
-        { type: '스케일 비교', label: '5기체 스케일 비교', src: 'art/machines/arka-fleet-scale-sheet.webp', caption: '5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비' },
-        { type: '단면도', label: '조종석·탑승 구조 단면', src: 'art/machines/arka-cockpit-cutaway-sheet.webp', caption: '조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지' }
-      ]
-    }
-  ];
+      {
+        "key": "side",
+        "no": "02",
+        "label": "측면",
+        "kind": "측면",
+        "src": "art/canon/machines/unit-2/side.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 02 측면 — 맨몸 측면 — 펄 화이트·브러시드 실버"
+      },
+      {
+        "key": "back",
+        "no": "03",
+        "label": "후면",
+        "kind": "후면",
+        "src": "art/canon/machines/unit-2/back.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 03 후면 — 맨몸 후면 — 은빛 장갑 스커트"
+      },
+      {
+        "key": "weapon",
+        "no": "04",
+        "label": "장창",
+        "kind": "무기",
+        "src": "art/canon/machines/unit-2/weapon.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 04 장창 — 장창형 성검 Dawn Lance 단독"
+      },
+      {
+        "key": "halo",
+        "no": "05",
+        "label": "초승달 광배",
+        "kind": "광배",
+        "src": "art/canon/machines/unit-2/halo.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 05 초승달 광배 — 이중 초승달 광배 단독"
+      }
+    ],
+    "sheet": {
+      "no": "S",
+      "label": "분리 시트",
+      "kind": "시트",
+      "src": "art/canon/machines/unit-2/sheet.webp",
+      "caption": "2호기 〈백은의 새벽〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+    },
+    "plates": [
+      {
+        "type": "정본 정면",
+        "label": "정본 3뷰 정면",
+        "src": "art/canon/machines/unit-2/front.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 3뷰 · 01 정면 — 무광배 맨몸 A-포즈"
+      },
+      {
+        "type": "분리 시트",
+        "label": "정본 파츠 분리 시트",
+        "src": "art/canon/machines/unit-2/sheet.webp",
+        "caption": "2호기 〈백은의 새벽〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+      },
+      {
+        "type": "스케일 비교",
+        "label": "5기체 스케일 비교",
+        "src": "art/machines/arka-fleet-scale-sheet.webp",
+        "caption": "5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비"
+      },
+      {
+        "type": "단면도",
+        "label": "조종석·탑승 구조 단면",
+        "src": "art/machines/arka-cockpit-cutaway-sheet.webp",
+        "caption": "조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지"
+      }
+    ]
+  },
+  {
+    "id": "imperial-guard",
+    "unit": 3,
+    "unitLabel": "3호기",
+    "canonStatus": "draft",
+    "badge": "정본 원화 PASS · 설정 미확정",
+    "nameKo": "〈진홍 수호기〉",
+    "nameEn": "Crimson Guardian",
+    "systemId": "aurelion",
+    "faction": "황혼 왕국 아르카디아 (전담 조종사 · 별의 신부 미확정)",
+    "klass": "수호 기사기 (세부 설정 미확정)",
+    "effectiveEra": "신력 452년 · 정본 원화 확정 (설정 문서 갱신 대기)",
+    "sourceRef": "정본 원화 #1039 PASS · 머신 슬롯 구 초안 문서(machines/imperial-guard.md) 갱신 대기",
+    "artRef": "#1039 정본 PASS · unit-3",
+    "height": "미확정 — 정본 제원 재확정 대기",
+    "output": "미확정 — 세계 법칙 01(단독 30% 이하 · 자발적 서약 공명 각성) 적용 예정, 수치 미확정",
+    "armament": "대검 · 십자 광배 · 진홍 벨벳 망토 (정본 분리 시트 기준)",
+    "material": "아이보리·샴페인 골드 도자기 장갑 · 진홍 크레스트 · 진홍 벨벳 망토 (정본 시트 기준)",
+    "environment": "미확정 — 정본 설정 문서 갱신 대기",
+    "motif": "십자 광배 · 진홍 크레스트 · 대검 · 진홍 벨벳 망토 (정본 시트 기준)",
+    "contract": "미확정 — 전담 조종사·별의 신부 조합 미지정",
+    "look": "아이보리·샴페인 골드 도자기 갑주 · 진홍 크레스트 · 대검 · 십자 광배 · 진홍 벨벳 망토",
+    "note": "정본 원화 #1039 PASS로 6파츠 분리 세트(정면·측면·후면·대검·십자 광배·진홍 망토)가 확정됐다. 전담 조종사·별의 신부·전고·최종 출력 등 서사 설정 수치는 정본 문서 갱신 대기이며, 확정 전까지 지어내지 않고 미확정으로 표기한다.",
+    "pilotIds": [],
+    "partnerId": null,
+    "relationIds": [
+      "aurelion",
+      "golden-shadow"
+    ],
+    "palette": [
+      {
+        "name": "진홍 크림슨",
+        "hex": "#a11824"
+      },
+      {
+        "name": "아이보리 세라믹",
+        "hex": "#f0e0c8"
+      },
+      {
+        "name": "샴페인 도금",
+        "hex": "#b29a7d"
+      },
+      {
+        "name": "진홍 벨벳",
+        "hex": "#761024"
+      },
+      {
+        "name": "앤티크 골드",
+        "hex": "#d2bda4"
+      }
+    ],
+    "boarding": {
+      "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+      "pilotSeat": "흉부 중앙 파일럿 콕핏 — 공통 레이아웃 기준 흉강 내 폭 약 1.85~2.0m · 길이 약 2.2~2.4m · 1.78m 조종사 좌석 (개별 실측 미확정)",
+      "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 신경 공명 커넥터 (개별 사양 미확정)",
+      "hatch": "전면 흉갑 도자기 패널 슬라이드 개방 → 외부 보딩 브리지 연결 (공통 2인승 레이아웃)",
+      "suspension": "발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 캐노피 + 광학 센서 어레이 (공통 레이아웃)",
+      "scale": "미확정 — 전고 미확정 (공통 비율 9.1 : 1 ~ 10.7 : 1 범위)"
+    },
+    "structure": {
+      "shell": "아이보리·샴페인 골드 도자기 라미나 위로 진홍 크레스트(어깨·흉부)가 얹힌다. 진홍 벨벳 망토는 독립 파츠(06)로 분리되며, 등 뒤 대검(04)·십자 광배(05)도 각각 단독 레이어로 분리된다.",
+      "joint": "상세 관절 해부 메모는 정본 설정 문서 갱신 대기 — 01~03 맨몸 3뷰에서 도자기 라미나·하이힐 사바톤 구조는 확인된다.",
+      "frame": "상세 내부 프레임 메모는 정본 설정 문서 갱신 대기.",
+      "cockpit": "흉부 파일럿 콕핏 + 목 뒤 공명 시트의 2인승 공통 레이아웃. (개별 배치·콘솔 사양 미확정)",
+      "temper": "명명 상태 — 정본 원화 기준 기체명 〈진홍 수호기〉 확정, 전담 조종사·별의 신부·최종 출력은 미확정."
+    },
+    "parts": [
+      {
+        "key": "front",
+        "no": "01",
+        "label": "정면",
+        "kind": "정면",
+        "src": "art/canon/machines/unit-3/front.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 01 정면 — 무망토·무검·무광배 맨몸 A-포즈"
+      },
+      {
+        "key": "side",
+        "no": "02",
+        "label": "측면",
+        "kind": "측면",
+        "src": "art/canon/machines/unit-3/side.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 02 측면 — 맨몸 측면 — 아이보리·샴페인 골드 도자기 갑주"
+      },
+      {
+        "key": "back",
+        "no": "03",
+        "label": "후면",
+        "kind": "후면",
+        "src": "art/canon/machines/unit-3/back.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 03 후면 — 맨몸 후면 — 진홍 크레스트"
+      },
+      {
+        "key": "weapon",
+        "no": "04",
+        "label": "대검",
+        "kind": "무기",
+        "src": "art/canon/machines/unit-3/weapon.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 04 대검 — 대검 단독"
+      },
+      {
+        "key": "halo",
+        "no": "05",
+        "label": "십자 광배",
+        "kind": "광배",
+        "src": "art/canon/machines/unit-3/halo.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 05 십자 광배 — 십자 광배 단독"
+      },
+      {
+        "key": "cloak",
+        "no": "06",
+        "label": "진홍 망토",
+        "kind": "망토",
+        "src": "art/canon/machines/unit-3/cloak.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 06 진홍 망토 — 진홍 벨벳 망토 단독"
+      }
+    ],
+    "sheet": {
+      "no": "S",
+      "label": "분리 시트",
+      "kind": "시트",
+      "src": "art/canon/machines/unit-3/sheet.webp",
+      "caption": "3호기 〈진홍 수호기〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+    },
+    "plates": [
+      {
+        "type": "정본 정면",
+        "label": "정본 3뷰 정면",
+        "src": "art/canon/machines/unit-3/front.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 3뷰 · 01 정면 — 무망토·무검·무광배 맨몸 A-포즈"
+      },
+      {
+        "type": "분리 시트",
+        "label": "정본 파츠 분리 시트",
+        "src": "art/canon/machines/unit-3/sheet.webp",
+        "caption": "3호기 〈진홍 수호기〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+      },
+      {
+        "type": "스케일 비교",
+        "label": "5기체 스케일 비교",
+        "src": "art/machines/arka-fleet-scale-sheet.webp",
+        "caption": "5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비"
+      },
+      {
+        "type": "단면도",
+        "label": "조종석·탑승 구조 단면",
+        "src": "art/machines/arka-cockpit-cutaway-sheet.webp",
+        "caption": "조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지"
+      }
+    ]
+  },
+  {
+    "id": "carcados-artisan",
+    "unit": 4,
+    "unitLabel": "4호기",
+    "canonStatus": "draft",
+    "badge": "정본 원화 PASS · 설정 미확정",
+    "nameKo": "〈카르카도스 공방기〉",
+    "nameEn": "Carcados Artisan Frame",
+    "systemId": "carcados",
+    "faction": "변경 자유 봉건령 · 자유 공방 (전담 조종사 · 별의 신부 미확정)",
+    "klass": "변경 공방 수호 기사기 (세부 설정 미확정)",
+    "effectiveEra": "신력 452년 · 변경 관측소 공방 (정본 원화 확정)",
+    "sourceRef": "machines/carcados-artisan.md · #1039 정본 원화 PASS",
+    "artRef": "#1039 정본 PASS · unit-4",
+    "height": "16.2m (공방 도감 기준)",
+    "output": "미확정 — 세계 법칙 01 적용 예정, 관절 부하·궤도 법칙 기준 수치 미확정",
+    "armament": "타공 대검 · 아스트롤라베 광배 · 청록 망토 (정본 분리 시트 기준)",
+    "material": "파티나 틸 도자기 장갑 · 슬레이트 내판 · 웜 코퍼 필리그리 · 반투명 청록 실크 베일",
+    "environment": "부유 공방 교각 · 항로 관측 돔 · 성간 안개 항로",
+    "motif": "아스트롤라베 아밀러리 링 · 관측 돔 · 파티나 틸 · 웜 코퍼 · 도르래 다리",
+    "contract": "미확정 — 변경 공방 장인의 시험기, 전담 조종사·별의 신부 조합 미지정",
+    "look": "파티나 틸 · 슬레이트 · 웜 코퍼 필리그리 · 타공 대검 · 아스트롤라베 광배 · 청록 망토",
+    "note": "카르카도스 변경 자유 봉건령의 기체 공방이 설계한 변경 수호기. 5기체 중 가장 작지만 어깨·허리 관절의 가동 범위가 가장 넓으며, 아스트롤라베 광배와 타공 대검이 분리된다. \"하늘을 떠받치는 건 신화가 아니라 맞물린 관절과 궤도 법칙이다.\"",
+    "pilotIds": [],
+    "partnerId": null,
+    "relationIds": [
+      "carcados",
+      "forge_master",
+      "route_keeper"
+    ],
+    "palette": [
+      {
+        "name": "파티나 틸",
+        "hex": "#5ea8b4"
+      },
+      {
+        "name": "슬레이트",
+        "hex": "#7f9aa3"
+      },
+      {
+        "name": "웜 코퍼",
+        "hex": "#c98a5b"
+      },
+      {
+        "name": "페일 셀라돈",
+        "hex": "#a9ccd4"
+      },
+      {
+        "name": "딥 틸 슬레이트",
+        "hex": "#2f4a50"
+      }
+    ],
+    "boarding": {
+      "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+      "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.85m · 길이 약 2.2m · 1.78m 조종사 좌석",
+      "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 코퍼 신경 공명 커넥터",
+      "hatch": "흉갑 도자기 패널 좌우 슬라이드 개방 → 공방 교각 보딩 브리지 연결",
+      "suspension": "발목·무릎·허리 다축 유압 서스펜션 · 전방 캐노피 + 관측 센서 어레이",
+      "scale": "16.2m : 1.78m ≈ 9.1 : 1 (1.65m ≈ 9.8 : 1)"
+    },
+    "structure": {
+      "shell": "파티나 틸 도자기 라미나와 슬레이트 장갑이 겹치고, 이음매마다 웜 코퍼 세공이 감긴다. 5기체 중 가장 작지만 어깨·허리 관절의 가동 범위가 가장 넓다.",
+      "joint": "공방 특유의 노출식 관절 링크와 다축 유압 실린더 — 맞물린 관절과 궤도 법칙을 그대로 보여 준다. 하이힐 사바톤 발목 축에는 수평계와 각도계가 붙어 있다.",
+      "frame": "청록 실크 베일 아래 다층 프레임과 공방식 균형추. 견고한 변경 작업용 케이블이 허리·무릎을 따라 흐른다.",
+      "cockpit": "흉부 파일럿 콕핏 + 목 뒤 공명 시트의 2인승 공통 레이아웃. (세부 사양 미확정)",
+      "temper": "명명 상태 — 정본 원화 기준 기체명 〈카르카도스 공방기〉 확정, 전담 조종사·최종 출력은 미확정."
+    },
+    "parts": [
+      {
+        "key": "front",
+        "no": "01",
+        "label": "정면",
+        "kind": "정면",
+        "src": "art/canon/machines/unit-4/front.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 01 정면 — 맨몸 A-포즈 — 파티나 틸 도자기·웜 코퍼"
+      },
+      {
+        "key": "side",
+        "no": "02",
+        "label": "측면",
+        "kind": "측면",
+        "src": "art/canon/machines/unit-4/side.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 02 측면 — 맨몸 측면 — 노출식 공방 관절"
+      },
+      {
+        "key": "back",
+        "no": "03",
+        "label": "후면",
+        "kind": "후면",
+        "src": "art/canon/machines/unit-4/back.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 03 후면 — 맨몸 후면 — 슬레이트 장갑·공방 균형추"
+      },
+      {
+        "key": "weapon",
+        "no": "04",
+        "label": "대검",
+        "kind": "무기",
+        "src": "art/canon/machines/unit-4/weapon.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 04 대검 — 타공 대검 단독"
+      },
+      {
+        "key": "halo",
+        "no": "05",
+        "label": "아스트롤라베 광배",
+        "kind": "광배",
+        "src": "art/canon/machines/unit-4/halo.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 05 아스트롤라베 광배 — 아스트롤라베 아밀러리 광배 단독"
+      },
+      {
+        "key": "cloak",
+        "no": "06",
+        "label": "망토",
+        "kind": "망토",
+        "src": "art/canon/machines/unit-4/cloak.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 06 망토 — 청록·코퍼 망토 단독"
+      }
+    ],
+    "sheet": {
+      "no": "S",
+      "label": "분리 시트",
+      "kind": "시트",
+      "src": "art/canon/machines/unit-4/sheet.webp",
+      "caption": "4호기 〈카르카도스 공방기〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+    },
+    "plates": [
+      {
+        "type": "정본 정면",
+        "label": "정본 3뷰 정면",
+        "src": "art/canon/machines/unit-4/front.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 3뷰 · 01 정면 — 맨몸 A-포즈 — 파티나 틸 도자기·웜 코퍼"
+      },
+      {
+        "type": "분리 시트",
+        "label": "정본 파츠 분리 시트",
+        "src": "art/canon/machines/unit-4/sheet.webp",
+        "caption": "4호기 〈카르카도스 공방기〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+      },
+      {
+        "type": "스케일 비교",
+        "label": "5기체 스케일 비교",
+        "src": "art/machines/arka-fleet-scale-sheet.webp",
+        "caption": "5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비"
+      },
+      {
+        "type": "단면도",
+        "label": "조종석·탑승 구조 단면",
+        "src": "art/machines/arka-cockpit-cutaway-sheet.webp",
+        "caption": "조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지"
+      }
+    ]
+  },
+  {
+    "id": "idra-archivist",
+    "unit": 5,
+    "unitLabel": "5호기",
+    "canonStatus": "draft",
+    "badge": "정본 원화 PASS · 설정 미확정",
+    "nameKo": "〈이드라 기록자〉",
+    "nameEn": "Idra Archivist",
+    "systemId": "idra",
+    "faction": "심연 기록소 · 아르카 게이트 관할 (전담 조종사 · 별의 신부 미확정)",
+    "klass": "심연 기록소 기록자 기사기 (세부 설정 미확정)",
+    "effectiveEra": "신력 452년 · 심연 기록소 (정본 원화 확정)",
+    "sourceRef": "machines/idra-archivist.md · #1039 정본 원화 PASS",
+    "artRef": "#1039 정본 PASS · unit-5",
+    "height": "18.8m (기록소 도감 기준)",
+    "output": "미확정 — 세계 법칙 01 적용 예정, 기록 검증용 저출력 운용 예상(수치 미확정)",
+    "armament": "오르간 · 3중 성좌 링 · 보라 베일 망토 (정본 분리 시트 기준)",
+    "material": "스모크드 옵시디언 도자기 장갑 · 페일 아이보리 내판 · 담자수정 반투명 실크 베일",
+    "environment": "부유 거울 성소 · 아르카 게이트 관문 · 심연 안개 장막 성운",
+    "motif": "3중 성좌 링 · 오르간 · 거울 성소 · 담자수정 · 옵시디언 도자기",
+    "contract": "미확정 — 아르카 게이트 기록관 단독 관할, 별의 신부 조합 미지정",
+    "look": "스모크드 옵시디언 · 페일 아이보리 · 담자수정 베일 · 3중 성좌 링 · 오르간 · 보라 베일 망토",
+    "note": "아르카 게이트를 지키는 심연 기록소의 기록자 기체. 무베일 본체 3뷰·오르간·3중 링·보라 베일 망토가 각각 분리된 정본 세트(#1039 PASS)로 확정됐다. 부유 거울 성소는 기록의 진위를 비추는 거울이다.",
+    "pilotIds": [],
+    "partnerId": null,
+    "relationIds": [
+      "idra",
+      "gate_archivist"
+    ],
+    "palette": [
+      {
+        "name": "스모크드 옵시디언",
+        "hex": "#4b4658"
+      },
+      {
+        "name": "페일 아이보리",
+        "hex": "#e6dfd0"
+      },
+      {
+        "name": "자수정",
+        "hex": "#9b7cc4"
+      },
+      {
+        "name": "담자수정",
+        "hex": "#c9b7e2"
+      },
+      {
+        "name": "심연 암청",
+        "hex": "#221d33"
+      }
+    ],
+    "boarding": {
+      "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+      "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석",
+      "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 자수정 신경 공명 커넥터 · 등 뒤 성좌 링과 연결",
+      "hatch": "흉갑 도자기 패널 좌우 슬라이드 개방 → 거울 성소 보딩 브리지 연결",
+      "suspension": "발목·무릎·허리 다단 충격 흡수 서스펜션 · 전방 캐노피 + 광학 센서 어레이",
+      "scale": "18.8m : 1.78m ≈ 10.6 : 1 (1.65m ≈ 11.4 : 1)"
+    },
+    "structure": {
+      "shell": "스모크드 옵시디언·페일 아이보리 도자기 본체에 담자수정 베일이 잉크처럼 흐른다. 보라 베일 망토(06)·3중 링(05)·오르간(04)이 각각 독립 파츠로 분리된다.",
+      "joint": "상세 관절 해부 메모는 정본 설정 문서 갱신 대기 — 무베일 본체 3뷰에서 도자기 라미나·하이힐 사바톤 구조는 확인된다.",
+      "frame": "담자수정 베일과 보라 베일 망토 아래 다층 프레임, 등 뒤 3중 성좌 링의 부유 장치가 자리한다.",
+      "cockpit": "흉부 파일럿 콕핏 + 목 뒤 공명 시트의 2인승 공통 레이아웃. (세부 사양 미확정)",
+      "temper": "명명 상태 — 정본 원화 기준 기체명 〈이드라 기록자〉 확정, 전담 조종사·별의 신부·최종 출력은 미확정."
+    },
+    "parts": [
+      {
+        "key": "front",
+        "no": "01",
+        "label": "정면",
+        "kind": "정면",
+        "src": "art/canon/machines/unit-5/front.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 01 정면 — 무베일·무후드·무광배 본체 A-포즈"
+      },
+      {
+        "key": "side",
+        "no": "02",
+        "label": "측면",
+        "kind": "측면",
+        "src": "art/canon/machines/unit-5/side.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 02 측면 — 본체 측면 — 옵시디언·담자수정"
+      },
+      {
+        "key": "back",
+        "no": "03",
+        "label": "후면",
+        "kind": "후면",
+        "src": "art/canon/machines/unit-5/back.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 03 후면 — 본체 후면 — 등 뒤 링 소켓"
+      },
+      {
+        "key": "weapon",
+        "no": "04",
+        "label": "오르간",
+        "kind": "무기",
+        "src": "art/canon/machines/unit-5/weapon.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 04 오르간 — 보랏빛 부유 오르간 단독"
+      },
+      {
+        "key": "halo",
+        "no": "05",
+        "label": "3중 링",
+        "kind": "광배",
+        "src": "art/canon/machines/unit-5/halo.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 05 3중 링 — 3중 성좌 링 단독"
+      },
+      {
+        "key": "cloak",
+        "no": "06",
+        "label": "베일 망토",
+        "kind": "망토",
+        "src": "art/canon/machines/unit-5/cloak.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 06 베일 망토 — 보라 베일 망토 단독"
+      }
+    ],
+    "sheet": {
+      "no": "S",
+      "label": "분리 시트",
+      "kind": "시트",
+      "src": "art/canon/machines/unit-5/sheet.webp",
+      "caption": "5호기 〈이드라 기록자〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+    },
+    "plates": [
+      {
+        "type": "정본 정면",
+        "label": "정본 3뷰 정면",
+        "src": "art/canon/machines/unit-5/front.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 3뷰 · 01 정면 — 무베일·무후드·무광배 본체 A-포즈"
+      },
+      {
+        "type": "분리 시트",
+        "label": "정본 파츠 분리 시트",
+        "src": "art/canon/machines/unit-5/sheet.webp",
+        "caption": "5호기 〈이드라 기록자〉 정본 파츠 분리 시트 — 정면·측면·후면·무기·광배·망토/베일 전 파츠 · #1039 정본 PASS"
+      },
+      {
+        "type": "스케일 비교",
+        "label": "5기체 스케일 비교",
+        "src": "art/machines/arka-fleet-scale-sheet.webp",
+        "caption": "5기체 실루엣·전고 스케일 비교 도감 — 1.78m 인간 대비"
+      },
+      {
+        "type": "단면도",
+        "label": "조종석·탑승 구조 단면",
+        "src": "art/machines/arka-cockpit-cutaway-sheet.webp",
+        "caption": "조종석·탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트 · 보딩 브리지"
+      }
+    ]
+  }
+];
 
   /* ── 인물·관계도 (양방향 기록 · characters/relationships.md) ── */
   var RELATIONS = {

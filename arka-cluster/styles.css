@@ -879,3 +879,132 @@ body.closeup .badge, body.closeup .hint, body.closeup #labels, body.closeup #tim
   .tl-track::before { opacity: .55; }
   .god-btn:hover { transform: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════════
+ * 정본 원화 교체 패스 (#1039 정본 PASS) · 2027-01-02
+ * 기체 도감 파츠 뷰어 · 인물 3뷰 · 2인승 탑승 구조 — 다크엔진 옵시디언 글래스
+ * ══════════════════════════════════════════════════════════════════ */
+.m-badge.wait { color: #d9cdb4; border: 1px dashed rgba(232, 196, 122, .52); background: rgba(232, 196, 122, .06); }
+.m-badge.art { color: #cfe9c6; border: 1px solid rgba(159, 224, 192, .40); background: rgba(159, 224, 192, .08); }
+
+/* ── 다크엔진 옵시디언 글래스 내부 패널 + 중형 이중 L-브래킷 ── */
+.de-panel {
+  position: relative; padding: 11px 12px; border-radius: 14px;
+  background-color: rgba(7, 11, 20, .62);
+  background-image: linear-gradient(132deg, rgba(255, 255, 255, .05) 0%, rgba(255, 255, 255, 0) 28%), var(--de-noise), linear-gradient(148deg, rgba(24, 32, 50, .70) 0%, rgba(8, 12, 22, .82) 52%, rgba(4, 7, 13, .88) 100%);
+  background-size: 100% 100%, 140px 140px, 100% 100%;
+  border: 1px solid rgba(154, 176, 200, .20);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .10), inset 0 -1px 0 rgba(0, 0, 0, .32);
+}
+.de-panel::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 2;
+  background: linear-gradient(142deg, rgba(230, 240, 250, .42) 0%, rgba(154, 176, 198, .13) 28%, rgba(232, 196, 122, .20) 56%, rgba(154, 176, 198, .10) 78%, rgba(232, 196, 122, .36) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); mask-composite: exclude; opacity: .85;
+}
+.de-panel::before {
+  content: ""; position: absolute; inset: 5px; pointer-events: none; z-index: 2; opacity: .8; border-radius: 9px;
+  background:
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 12px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 1px 12px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 12px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 1px 12px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 8px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 1px 8px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 8px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 1px 8px no-repeat;
+}
+.de-panel > * { position: relative; z-index: 1; }
+
+/* ── 기체 도감 : 정본 5기체 라인업 (가로 스크롤) ── */
+.canon-lineup { display: flex; gap: 7px; overflow-x: auto; padding: 2px 1px 5px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+.canon-lineup::-webkit-scrollbar { height: 4px; }
+.canon-lineup::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 2px; }
+.cl-item { flex: 0 0 112px; display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 0 0 7px; border-radius: 12px; overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .10); background: rgba(255, 255, 255, .04); color: var(--ink); transition: border-color .18s ease, background .18s ease, transform .22s cubic-bezier(.16, 1, .3, 1); }
+.cl-item:hover { border-color: var(--accent, var(--gold)); background: rgba(255, 255, 255, .07); transform: translateY(-2px); }
+.cl-img { display: block; aspect-ratio: 610 / 768; overflow: hidden; background: #f4efe6; }
+.cl-img img { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
+.cl-no { padding: 0 7px; margin-top: 3px; font-size: 9px; font-weight: 700; letter-spacing: .06em; color: var(--accent, var(--gold)); }
+.cl-name { padding: 0 7px; font-size: 10.5px; font-weight: 700; line-height: 1.3; letter-spacing: -.01em; }
+.cl-ref { padding: 0 7px; font-size: 8px; color: var(--ink3); letter-spacing: .01em; }
+
+/* ── 기체 도감 카드 그리드 — 정본 정면(610×768) 2열 초상 ── */
+.m-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.m-card { display: flex; flex-direction: column; }
+.m-thumb { aspect-ratio: 610 / 768; background: #f4efe6; }
+.m-thumb img { object-fit: cover; object-position: center top; }
+.m-thumb .m-sys { left: 6px; top: 6px; padding: 1px 6px; font-size: 8.5px; }
+.m-thumb .m-badge { right: 6px; top: 6px; padding: 1px 6px; font-size: 8.5px; }
+.m-meta { padding: 8px 9px 10px; gap: 2px; }
+.m-artref { font-size: 8.5px; font-weight: 700; letter-spacing: .03em; color: var(--accent, var(--gold)); }
+.m-name { font-size: 13px; line-height: 1.3; }
+.m-en { font-size: 8.5px; }
+.m-spec { font-size: 9.5px; line-height: 1.42; }
+.m-meta .swatches { margin: 2px 0; }
+.m-meta .sw { width: 10px; height: 10px; }
+
+/* ── 기체 상세 : 정본 파츠 뷰어 ── */
+.canon-viewer { padding: 10px 11px 11px; }
+.cv-head, .char-art-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 7px; flex-wrap: wrap; }
+.cv-kicker, .ca-kicker { font-size: 9px; font-weight: 700; letter-spacing: .12em; color: var(--accent, var(--gold)); text-transform: uppercase; }
+.canon-hero { position: relative; display: block; width: 100%; padding: 0; border: 1px solid rgba(255, 255, 255, .14); border-radius: 11px; overflow: hidden; background: #f4efe6; cursor: zoom-in; }
+.canon-viewer .part-tabs { margin-bottom: 8px; }
+.canon-hero img { display: block; width: 100%; max-height: 392px; height: auto; object-fit: contain; }
+.canon-hero.wide img { max-height: none; }
+.part-tabs { display: flex; flex-wrap: wrap; gap: 5px; margin: 0 0 8px; }
+.part-tabs.sm { margin-top: 6px; gap: 4px; }
+.part-btn { border: 1px solid rgba(255, 255, 255, .13); background: rgba(255, 255, 255, .035); color: var(--ink2); font-size: 11px; font-weight: 600; padding: 5px 10px; border-radius: 999px; white-space: nowrap; transition: all .16s ease; }
+.part-btn:hover { color: var(--ink); border-color: rgba(255, 255, 255, .26); }
+.part-btn.active { color: var(--accent, var(--gold)); border-color: var(--accent, var(--gold)); background: rgba(255, 255, 255, .07); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 0 18px -10px var(--accent, var(--gold)); }
+.part-btn.sheet { border-style: dashed; }
+.part-btn.sm { font-size: 9.5px; padding: 3px 7px; }
+.cv-caption { margin-top: 7px; font-size: 10px; line-height: 1.55; color: var(--ink2); }
+.cv-caption b { color: var(--ink); font-weight: 700; margin-right: 4px; }
+
+/* ── 기사로봇 디테일 구조 메모 ── */
+.struct-panel { padding: 11px 12px; }
+.st-row { display: grid; grid-template-columns: 76px 1fr; gap: 8px; }
+.st-row + .st-row { margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, .065); }
+.st-k { font-size: 10px; font-weight: 700; color: var(--gold); letter-spacing: .02em; padding-top: 1px; word-break: keep-all; }
+.st-v { margin: 0; font-size: 11.5px; line-height: 1.62; color: #d3dcea; }
+
+/* ── 2인승 탑승 구조 요약 ── */
+.board-panel { padding: 10px 11px 11px; }
+.board-fig { position: relative; display: block; width: 100%; padding: 0; margin-bottom: 9px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 10px; overflow: hidden; background: #070b14; cursor: zoom-in; }
+.board-fig img { display: block; width: 100%; height: auto; }
+.board-cap { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 9px 6px; font-size: 9.5px; color: #e7edf6; text-align: left; background: linear-gradient(180deg, transparent, rgba(3, 5, 10, .88)); }
+.board-grid { display: grid; gap: 5px; }
+.bg-row { display: grid; grid-template-columns: 78px 1fr; gap: 8px; font-size: 11px; line-height: 1.55; }
+.bg-row span { font-size: 10px; font-weight: 700; color: var(--ink3); padding-top: 1px; word-break: keep-all; }
+.bg-row b { font-weight: 500; color: #dbe3ee; }
+
+/* ── 인물 정본 3뷰 ── */
+.char-canon-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.char-art { padding: 9px 9px 8px; }
+.char-art.compact { padding: 8px 7px 7px; border-radius: 12px; }
+.char-art-stage { position: relative; display: block; width: 100%; padding: 0; border: 1px solid rgba(255, 255, 255, .13); border-radius: 10px; overflow: hidden; background: #f4efe6; cursor: zoom-in; }
+.char-art-img { display: block; width: 100%; height: auto; }
+.char-art.wide .char-art-stage { background: #f4efe6; display: flex; align-items: center; min-height: 92px; }
+.char-art .part-btn.sm { font-size: 9px; padding: 3px 6px; }
+.char-art.compact .ca-kicker { font-size: 8px; letter-spacing: .08em; }
+.char-art.compact .m-badge { font-size: 8px; padding: 1px 5px; }
+.char-art.compact .ca-note { display: none; }
+.char-art.waiting .char-art-stage { cursor: default; }
+.ca-note { margin-top: 6px; font-size: 10px; line-height: 1.5; }
+.char-card .char-art { margin-top: 9px; }
+
+/* ── 관계도 기준 화보 대기 배지 ── */
+.hero.muse-hero { position: relative; }
+.wait-flag { position: absolute; right: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 700; color: #f1e4c6; background: rgba(4, 7, 14, .72); border: 1px dashed rgba(232, 196, 122, .58); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+
+/* ── 갤러리 : 정본 원화(논문 배경 초상) ── */
+.gallery button.paper { background: #f4efe6; }
+.gallery button.paper img { object-fit: contain; }
+
+@media (max-width: 900px) {
+  .canon-hero img { max-height: 340px; }
+  .st-row { grid-template-columns: 66px 1fr; }
+  .bg-row { grid-template-columns: 68px 1fr; }
+  .cl-item { flex-basis: 104px; }
+}

@@ -27,7 +27,7 @@
     Object.freeze({
       id: 'aurelion-guard-captain', systemId: 'aurelion', order: 1, status: 'draft',
       title: '의장 근위대장', roleSlot: 'guard_captain',
-      superior: '아르카디아 왕실', linkText: '〈황혼 근위 기사기〉 (imperial-guard, 17.4m)',
+      superior: '아르카디아 왕실', linkText: '〈진홍 수호기〉 (imperial-guard · 전고 미확정)',
       linkMachineId: 'imperial-guard', charId: null,
       duty: '왕실 호위 · 서약식 경비 · 추격 명령 수령',
       artNote: 'subordinates-4-v2.webp 1번째 타로(금빛) — 황금 갑주와 성수를 든 의장 근위대장'
@@ -82,7 +82,7 @@
     Object.freeze({
       id: 'carcados-forge-master', systemId: 'carcados', order: 8, status: 'draft',
       title: '변경 공방 장인', roleSlot: 'forge_master', charId: 'forge_master',
-      superior: '자유 봉건령 공방 길드', linkText: '〈청옥의 공방기사기〉 (carcados-artisan, 16.2m)',
+      superior: '자유 봉건령 공방 길드', linkText: '〈카르카도스 공방기〉 (carcados-artisan, 16.2m)',
       linkMachineId: 'carcados-artisan',
       duty: '라미나 장갑 단조 · 중립 수리 계약',
       artNote: 'subordinates-4-v2.webp 3번째 타로(청록) — 망치를 든 변경 공방 장인(명장)'
@@ -106,7 +106,7 @@
     Object.freeze({
       id: 'idra-gate-archivist', systemId: 'idra', order: 11, status: 'draft',
       title: '아르카 게이트 기록관', roleSlot: 'gate_archivist', charId: 'gate_archivist',
-      superior: '심연 기록소', linkText: '〈자수정의 기록자〉 (idra-archivist, 18.8m)',
+      superior: '심연 기록소', linkText: '〈이드라 기록자〉 (idra-archivist, 18.8m)',
       linkMachineId: 'idra-archivist',
       duty: '제국력→신력 연대기 봉인 · 금기 유물 감시',
       artNote: 'subordinates-4-v2.webp 4번째 타로(자수정) — 서책을 든 심연 기록관'

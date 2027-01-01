@@ -60,7 +60,7 @@
     mode: 'overview',        // overview | aurelion | selene | carcados | idra | relations | machines | episode
     drawerOpen: false,
     timelineIndex: 4,
-    drawer: { type: null, sysId: null, charId: null, relNode: 'serena', machineFilter: 'all', machineId: null, machinePlate: 0 },
+    drawer: { type: null, sysId: null, charId: null, relNode: 'serena', machineFilter: 'all', machineId: null, machinePlate: 0, partId: 'front' },
     lightbox: { items: [], idx: 0, open: false },
     /* 신의 버튼 5종 상태 */
     observe: { active: false, targetKey: null, cur: null, dir: 1 },
@@ -1276,6 +1276,58 @@
       '</div>';
   }
 
+  /* ── 정본 아트(#1039 PASS) 공용 렌더 — 기체 파츠 · 인물 3뷰 ── */
+  function charArtLightboxItems(ch) {
+    var ca = ch && ch.canonArt;
+    if (ca) {
+      var arr = (ca.parts || []).map(function (p) { return { src: p.src, cap: p.caption }; });
+      if (ca.sheet) arr.push({ src: ca.sheet.src, cap: ca.sheet.caption });
+      return arr;
+    }
+    if (ch && ch.art) return [{ src: ch.art, cap: ch.nameKo + ' — MUSE arka-roster-v2 기준 화보 (정본 3뷰 수령 대기)' }];
+    return [];
+  }
+
+  function charArtHtml(ch, opts) {
+    opts = opts || {};
+    var ca = ch.canonArt;
+    var compact = opts.compact ? ' compact' : '';
+    if (ca) {
+      var parts = ca.parts || [];
+      var first = parts[0] || ca.sheet;
+      var btns = parts.map(function (p) {
+        return '<button type="button" class="part-btn sm' + (p === first ? ' active' : '') + '" data-cart="' + esc(ch.id + ':' + p.key) + '">' + esc(p.no + ' ' + p.label) + '</button>';
+      }).join('');
+      if (ca.sheet) btns += '<button type="button" class="part-btn sm sheet" data-cart="' + esc(ch.id + ':sheet') + '">▦ ' + esc(ca.sheet.label) + '</button>';
+      return '' +
+        '<div class="de-panel char-art' + compact + '" data-art-for="' + esc(ch.id) + '" style="--accent:' + esc(opts.accent || '#e8c47a') + '">' +
+          '<div class="char-art-head"><span class="ca-kicker">CANON 3-VIEW · ' + esc(String(ch.nameEn).toUpperCase()) + '</span>' +
+            '<span class="m-badge canon">' + esc(opts.compact ? '#1039 PASS' : (ca.ref || '정본 3뷰 PASS')) + '</span></div>' +
+          '<button type="button" class="char-art-stage" data-char-art-lb="' + esc(ch.id) + '" aria-label="' + esc(first.caption) + ' 크게 보기">' +
+            '<img class="char-art-img" loading="lazy" src="' + esc(first.src) + '" alt="' + esc(first.caption) + '">' +
+            '<span class="plate-zoom">⤢ 크게 보기</span>' +
+          '</button>' +
+          '<div class="part-tabs sm">' + btns + '</div>' +
+          '<p class="art-note muted ca-note">정본 3뷰 ' + esc(ch.nameKo) + ' — #1039 정본 원화 PASS · 정면/측면/후면 수채 아트북 통일</p>' +
+        '</div>';
+    }
+    if (ch.canonStatus === 'canon') {
+      return '' +
+        '<div class="de-panel char-art waiting' + compact + '" data-art-wait="' + esc(ch.id) + '">' +
+          '<div class="char-art-head"><span class="ca-kicker">MUSE arka-roster-v2 기준 화보</span>' +
+            '<span class="m-badge wait">정본 3뷰 수령 대기</span></div>' +
+          '<button type="button" class="char-art-stage" data-char-art-lb="' + esc(ch.id) + '" aria-label="' + esc(ch.nameKo) + ' 기준 화보 크게 보기">' +
+            '<img class="char-art-img" loading="lazy" src="' + esc(ch.art || '') + '" alt="' + esc(ch.nameKo + ' — MUSE arka-roster-v2 기준 화보') + '">' +
+          '</button>' +
+          '<p class="art-note muted ca-note">정본 3뷰 세트는 #1039 수령 대기 중입니다. 수령 전까지 기존 MUSE v2 화보를 그대로 유지합니다.</p>' +
+        '</div>';
+    }
+    return '' +
+      '<div class="de-panel char-art waiting' + compact + '">' +
+        '<div class="char-art-head"><span class="ca-kicker">DRAFT 직위 · 이름 미확정</span><span class="m-badge wait">정본 3뷰 수령 대기</span></div>' +
+      '</div>';
+  }
+
   function charCard(ch) {
     var kv = '';
     kv += '<dt>소속</dt><dd>' + esc(ch.affiliation) + '</dd>';
@@ -1309,10 +1361,12 @@
       var mm = MACHINE_MAP[ch.machineId];
       machineBtn = '<button type="button" class="m-link-btn" data-machine="' + esc(mm.id) + '">기체 도감에서 ' + esc(mm.nameKo) + ' 보기 →</button>';
     }
+    var artHtml = charArtHtml(ch, { accent: ch.systemId && SYSTEM_MAP[ch.systemId] ? SYSTEM_MAP[ch.systemId].palette.primary : '#e8c47a' });
     return '' +
       '<div class="card char-card">' +
         '<h4>' + esc(ch.nameKo) + ' <small>' + esc(ch.nameEn) + '</small><span class="role">' + esc(ch.title) + '</span></h4>' +
-        '<div class="m-badges" style="margin-top:6px">' + badge + '</div>' +
+        '<div class="m-badges" style="margin-top:6px">' + badge + (ch.canonArt ? '<span class="m-badge canon">정본 3뷰 PASS</span>' : '<span class="m-badge wait">정본 3뷰 수령 대기</span>') + '</div>' +
+        artHtml +
         '<div class="chips" style="margin-top:8px">' + ch.traits.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
         '<p class="lead" style="margin-top:9px">' + esc(ch.detail) + '</p>' +
         para('성격 기질', ch.temperament) +
@@ -1329,7 +1383,8 @@
 
   function galleryHtml(items, offset) {
     return '<div class="gallery">' + items.map(function (g, i) {
-      return '<button type="button" data-lb="' + (offset + i) + '" aria-label="' + esc(g.cap) + ' 크게 보기"><img loading="lazy" src="' + esc(g.src) + '" alt="' + esc(g.cap) + '"></button>';
+      var cls = (g.paper || (g.src && g.src.indexOf('art/canon/') !== -1)) ? ' class="paper"' : '';
+      return '<button type="button"' + cls + ' data-lb="' + (offset + i) + '" aria-label="' + esc(g.cap) + ' 크게 보기"><img loading="lazy" src="' + esc(g.src) + '" alt="' + esc(g.cap) + '"></button>';
     }).join('') + '</div>';
   }
 
@@ -1337,7 +1392,7 @@
     var sw = (m.palette || []).map(function (p) {
       return '<span class="sw" style="background:' + esc(p.hex) + '" title="' + esc(p.name + ' ' + p.hex) + '"></span>';
     }).join('');
-    var badge = m.canonStatus === 'draft' ? '<span class="m-badge draft">가칭 초안</span>' : '<span class="m-badge canon">정본 확정</span>';
+    var badge = machineBadge(m);
     return '' +
       '<div class="card m-card-inline">' +
         '<h4>' + esc(m.nameKo) + ' <small>' + esc(m.nameEn) + '</small>' + badge + '</h4>' +
@@ -1379,8 +1434,11 @@
     var machines = sys.machines.map(function (id) {
       var m = MACHINE_MAP[id];
       if (!m) return '';
+      var mGal = m.parts && m.sheet
+        ? [{ src: m.parts[0].src, cap: m.parts[0].caption, paper: true }, { src: m.sheet.src, cap: m.sheet.caption, paper: true }]
+        : m.plates.slice(0, 2);
       return '<div class="sec"><div class="sec-label">연계 기체</div>' + machineCard(m) + '</div>' +
-        '<div class="sec"><div class="sec-label">기체 원화</div>' + galleryHtml(m.plates.slice(0, 2), 100 + sys.gallery.length) + '</div>';
+        '<div class="sec"><div class="sec-label">정본 기체 원화 (#1039 PASS)</div>' + galleryHtml(mGal, 100 + sys.gallery.length) + '</div>';
     }).join('');
 
     var galleryOffset = 0;
@@ -1442,8 +1500,8 @@
 
   function machineBadge(m) {
     return m.canonStatus === 'draft'
-      ? '<span class="m-badge draft">가칭 초안</span>'
-      : '<span class="m-badge canon">정본 확정</span>';
+      ? '<span class="m-badge draft">' + esc(m.badge || '정본 원화 PASS · 설정 미확정') + '</span>'
+      : '<span class="m-badge canon">' + esc(m.badge || '정본 확정') + '</span>';
   }
   function swatchRow(palette, withNames) {
     return (palette || []).map(function (p) {
@@ -1458,35 +1516,47 @@
     var chips = MACHINE_FILTERS.map(function (x) {
       return '<button type="button" class="mfilter' + (x.id === f ? ' active' : '') + '" data-filter="' + x.id + '" style="--accent:' + x.accent + '">' + esc(x.label) + '</button>';
     }).join('');
+    var lineup = (W.machines || []).map(function (m) {
+      var sys = SYSTEM_MAP[m.systemId];
+      var front = (m.parts && m.parts[0]) || m.plates[0];
+      return '<button type="button" class="cl-item" data-machine="' + esc(m.id) + '" style="--accent:' + esc(sys.palette.primary) + '" aria-label="' + esc(m.unitLabel + ' ' + m.nameKo + ' 상세 보기') + '">' +
+        '<span class="cl-img"><img loading="lazy" src="' + esc(front.src) + '" alt="' + esc(m.unitLabel + ' ' + m.nameKo + ' 정본 3뷰 정면') + '"></span>' +
+        '<span class="cl-no">' + esc(m.unitLabel) + '</span>' +
+        '<b class="cl-name">' + esc(m.nameKo) + '</b>' +
+        '<span class="cl-ref">' + esc(m.artRef || '#1039 정본 PASS') + '</span>' +
+      '</button>';
+    }).join('');
     var cards = list.map(function (m) {
       var sys = SYSTEM_MAP[m.systemId];
-      var thumb = m.plates[0];
+      var front = (m.parts && m.parts[0]) || m.plates[0];
       return '<button type="button" class="m-card" data-machine="' + esc(m.id) + '" style="--accent:' + esc(sys.palette.primary) + '">' +
-        '<span class="m-thumb"><img loading="lazy" src="' + esc(thumb.src) + '" alt="' + esc(m.nameKo + ' 통일 화보') + '">' +
+        '<span class="m-thumb"><img loading="lazy" src="' + esc(front.src) + '" alt="' + esc(m.unitLabel + ' ' + m.nameKo + ' 정본 3뷰 정면') + '">' +
           '<span class="m-sys">' + esc(sys.glyph + ' ' + sys.nameKo) + '</span>' + machineBadge(m) + '</span>' +
         '<span class="m-meta">' +
+          '<span class="m-artref">' + esc(m.unitLabel + ' · ' + (m.artRef || '#1039 정본 PASS')) + '</span>' +
           '<b class="m-name">' + esc(m.nameKo) + '</b><span class="m-en">' + esc(m.nameEn) + '</span>' +
           '<span class="swatches">' + swatchRow(m.palette, false) + '</span>' +
-          '<span class="m-spec">전고 ' + esc(m.height) + ' · 출력 ' + esc(m.output.split('→')[0].split('—')[0].trim()) + '</span>' +
+          '<span class="m-spec">전고 ' + esc(m.height) + '</span>' +
           '<span class="m-spec">' + esc(m.contract) + '</span>' +
         '</span>' +
       '</button>';
     }).join('');
     var body = '' +
-      '<figure class="muse-pano">' +
-        '<button type="button" class="pano-btn" data-lb="0" aria-label="기체 5기 대표 파노라마 크게 보기">' +
-          '<img src="art/muse-v2/machines-5-v2.webp" alt="아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2">' +
-          '<span class="muse-cap">MUSE arka-roster-v2 대표 파노라마 — 좌→우: 〈황금의 그림자〉 · 〈백은의 새벽〉 · 〈황혼 근위 기사기〉 · 〈청옥의 공방기사기〉 · 〈자수정의 기록자〉</span>' +
-        '</button>' +
-      '</figure>' +
-      '<p class="art-note">《아르카 성단》 5기체 도감 — <b>정본 확정 2기체 · 가칭 초안 3기체</b>. 카드를 누르면 통일 화보 컷 · 설정화 도감 보드 · 5기체 스케일 비교 · 조종석 단면과 통일 제원 표를 봅니다.</p>' +
+      '<div class="sec"><div class="sec-label">정본 5기체 라인업 — #1039 정본 원화 PASS</div>' +
+        '<div class="canon-lineup">' + lineup + '</div>' +
+        '<p class="art-note" style="margin-top:8px">《아르카 성단》 정본 기체 5기 — <b>1~5호기 전원 #1039 정본 원화 PASS</b>. 카드를 누르면 기체별 <b>정본 파츠 뷰(01 정면 · 02 측면 · 03 후면 · 04 무기 · 05 광배 · 06 망토/베일)</b>와 분리 시트, 기사로봇 디테일 제원, 2인승 탑승 구조를 봅니다.</p>' +
+      '</div>' +
       '<div class="mfilters">' + chips + '</div>' +
       '<div class="m-grid">' + cards + '</div>' +
-      '<p class="art-note muted" style="margin-top:10px">가칭 초안 기체의 고유명 · 전담 조종사 · 최종 출력은 지어내지 않고 <b>미확정</b>으로 표기합니다. 정본 확정 시에는 새 사건으로만 갱신합니다.</p>';
-    openDrawer('MACHINE CODEX · 5 UNITS', '기체 도감 <small>통일 화보 5기체 · 설정화 도감 보드 · 스케일 비교 · 조종석 단면</small>', body, '#e8c47a');
+      '<p class="art-note muted" style="margin-top:10px">1·2호기는 정본 설정 확정, 3~5호기는 정본 원화(.webp) PASS 후 전담 조종사·최종 출력 등 서사 설정 문서 갱신 대기 상태입니다. 확정되지 않은 수치는 지어내지 않고 <b>미확정</b>으로 표기합니다.</p>';
+    openDrawer('MACHINE CODEX · 5 UNITS', '기체 도감 <small>#1039 정본 원화 5기체 · 파츠별 6뷰 · 분리 시트 · 2인승 탑승 구조</small>', body, '#e8c47a');
     state.drawer.type = 'machines';
     state.drawer.machineId = null;
-    state.drawer.lightboxItems = [{ src: 'art/muse-v2/machines-5-v2.webp', cap: '아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 (#8283715165)' }];
+    state.drawer.lightboxItems = [];
+    (W.machines || []).forEach(function (m) {
+      (m.parts || []).forEach(function (p) { state.drawer.lightboxItems.push({ src: p.src, cap: p.caption }); });
+      if (m.sheet) state.drawer.lightboxItems.push({ src: m.sheet.src, cap: m.sheet.caption });
+    });
     if (keepScroll) { $('#drawerBody').scrollTop = 0; }
   }
 
@@ -1494,11 +1564,38 @@
     var m = MACHINE_MAP[id];
     if (!m) { renderMachines(); return; }
     var sys = SYSTEM_MAP[m.systemId];
-    var plateIdx = Math.min(Math.max(0, state.drawer.machinePlate || 0), m.plates.length - 1);
-    var active = m.plates[plateIdx];
-    var tabs = m.plates.map(function (p, i) {
-      return '<button type="button" class="plate-tab' + (i === plateIdx ? ' active' : '') + '" data-plate="' + i + '">' + esc(p.type) + '</button>';
+    var parts = (m.parts || []);
+    var views = parts.map(function (p) { return { key: p.key, no: p.no, label: p.label, kind: p.kind, src: p.src, caption: p.caption }; });
+    if (m.sheet) views.push({ key: 'sheet', no: m.sheet.no, label: m.sheet.label, kind: '시트', src: m.sheet.src, caption: m.sheet.caption });
+    var activeKey = state.drawer.partId || 'front';
+    var activeIdx = 0;
+    for (var vi = 0; vi < views.length; vi++) { if (views[vi].key === activeKey) { activeIdx = vi; break; } }
+    var active = views[activeIdx];
+    var tabs = views.map(function (v) {
+      var on = v.key === active.key;
+      var isSheet = v.key === 'sheet';
+      return '<button type="button" class="part-btn' + (isSheet ? ' sheet' : '') + (on ? ' active' : '') + '" data-part="' + esc(v.key) + '" aria-pressed="' + (on ? 'true' : 'false') + '">' +
+        (isSheet ? '▦ ' : esc(v.no) + ' ') + esc(v.label) + '</button>';
     }).join('');
+    var lbItems = views.map(function (v) { return { src: v.src, cap: v.caption }; });
+    var plates = m.plates || [];
+    var scalePlate = plates[2] || null;
+    var cutPlate = plates[3] || null;
+    var cutIdx = -1;
+    if (scalePlate) lbItems.push({ src: scalePlate.src, cap: scalePlate.caption });
+    if (cutPlate) { cutIdx = lbItems.length; lbItems.push({ src: cutPlate.src, cap: cutPlate.caption }); }
+
+    var viewer = '<div class="de-panel canon-viewer" style="--accent:' + esc(sys.palette.primary) + '">' +
+      '<div class="cv-head"><span class="cv-kicker">CANON PARTS · ' + esc(m.unitLabel) + ' ' + esc(m.nameEn.toUpperCase()) + '</span>' +
+        '<span class="m-badge canon">' + esc(m.artRef || '#1039 정본 PASS') + '</span></div>' +
+      '<div class="part-tabs">' + tabs + '</div>' +
+      '<button type="button" class="canon-hero' + (active.key === 'sheet' ? ' wide' : '') + '" data-lb="' + activeIdx + '" aria-label="' + esc(active.caption) + ' 크게 보기">' +
+        '<img src="' + esc(active.src) + '" alt="' + esc(active.caption) + '">' +
+        '<span class="plate-zoom">⤢ 크게 보기</span>' +
+      '</button>' +
+      '<p class="cv-caption"><b>' + esc(active.no + ' ' + active.label) + '</b> ' + esc(active.caption) + '</p>' +
+    '</div>';
+
     var row = function (k, v) { return '<tr><th>' + esc(k) + '</th><td>' + v + '</td></tr>'; };
     var b = m.boarding || {};
     var pilots = (m.pilotIds || []).map(function (cid) {
@@ -1509,8 +1606,8 @@
       var pc = CHAR_MAP[m.partnerId];
       pilots += '<button type="button" class="chip link" data-open-char="' + esc(pc.id) + '">' + esc(pc.nameKo + ' · ' + pc.title + ' (공명 파트너)') + ' →</button>';
     }
-    if (!pilots) pilots = '<span class="chip">미확정 — 전담 조종사 · 별의 신부 조합 미지정 (가칭 초안)</span>';
-    var plateFiles = m.plates.map(function (p) { return '<li><b>' + esc(p.type) + '</b> — <code>' + esc(p.src.replace('art/', '')) + '</code></li>'; }).join('');
+    if (!pilots) pilots = '<span class="chip">미확정 — 전담 조종사 · 별의 신부 조합 미지정</span>';
+    var partFiles = views.map(function (v) { return '<li><b>' + esc(v.no + ' ' + v.label) + '</b> — <code>' + esc(v.src.replace('art/', '')) + '</code></li>'; }).join('');
     var staffSlotHtml = (function () {
       var list = LIVING.machineStaff(m.id);
       if (!list.length) return '';
@@ -1521,6 +1618,7 @@
     var spec =
       '<table class="spec-table">' +
         row('구분', machineBadge(m) + ' <span class="muted">· ' + esc(m.effectiveEra) + '</span>') +
+        row('정본 원화', '<b>' + esc(m.artRef || '#1039 정본 PASS') + '</b> <span class="muted">· 파츠 ' + parts.length + '종 + 분리 시트</span>') +
         row('소속 항성계 / 진영', '<button type="button" class="link-inline" data-goto="' + esc(m.systemId) + '">' + esc(sys.glyph + ' ' + sys.nameKo + ' · ' + sys.realm) + ' →</button><br>' + esc(m.faction)) +
         row('분류', esc(m.klass)) +
         row('전고', esc(m.height)) +
@@ -1530,25 +1628,46 @@
         row('장갑 / 베일 재질', esc(m.material)) +
         row('운용 환경', esc(m.environment)) +
         row('디자인 모티프', esc(m.motif)) +
-        row('탑승 구조', '<b>승무 정원</b> ' + esc(b.crew) + '<br><b>조종석</b> ' + esc(b.pilotSeat) + '<br><b>공명 파트너석</b> ' + esc(b.partnerSeat) + '<br><b>탑승 해치</b> ' + esc(b.hatch) + '<br><b>서스펜션 · 캐노피</b> ' + esc(b.suspension) + '<br><b>전고 대비 인간 스케일</b> ' + esc(b.scale)) +
+        row('탑승 정원', esc(b.crew) + ' <span class="muted">· 상세는 아래 ‘2인승 탑승 구조 요약’</span>') +
         row('컬러 팔레트', '<span class="swatches large">' + swatchRow(m.palette, true) + '</span>') +
-        row('연계 원화 파일', '<ul class="plate-files">' + plateFiles + '</ul>') +
+        row('연계 원화 파일', '<ul class="plate-files">' + partFiles + '</ul>') +
         row('출처', esc(m.sourceRef)) +
       '</table>';
+
+    var st = m.structure || {};
+    var stLabels = [['shell', '외장'], ['joint', '관절'], ['frame', '내부 프레임'], ['cockpit', '콕핏'], ['temper', '감정 온도 · 명명 상태']];
+    var stRows = stLabels.filter(function (x) { return st[x[0]]; }).map(function (x) {
+      return '<div class="st-row"><span class="st-k">' + esc(x[1]) + '</span><p class="st-v">' + esc(st[x[0]]) + '</p></div>';
+    }).join('');
+    var structSec = '<div class="sec"><div class="sec-label">기사로봇 디테일 구조 메모 — 정본 문서 기준</div>' +
+      '<div class="de-panel struct-panel">' + stRows + '</div></div>';
+
+    var boardSec = '<div class="sec"><div class="sec-label">2인승 탑승 구조 요약 — 조종석 · 공명 시트</div>' +
+      '<div class="de-panel board-panel">' +
+        (cutPlate ? '<button type="button" class="board-fig" data-lb="' + cutIdx + '" aria-label="' + esc(cutPlate.caption) + ' 크게 보기">' +
+          '<img loading="lazy" src="' + esc(cutPlate.src) + '" alt="' + esc(cutPlate.caption) + '">' +
+          '<span class="board-cap">⤢ 조종석 · 탑승 구조 단면도 — 흉부 파일럿 콕핏 + 목 뒤 공명 시트</span></button>' : '') +
+        '<div class="board-grid">' +
+          '<div class="bg-row"><span>승무 정원</span><b>' + esc(b.crew) + '</b></div>' +
+          '<div class="bg-row"><span>파일럿 콕핏</span><b>' + esc(b.pilotSeat) + '</b></div>' +
+          '<div class="bg-row"><span>공명 파트너석</span><b>' + esc(b.partnerSeat) + '</b></div>' +
+          '<div class="bg-row"><span>탑승 해치</span><b>' + esc(b.hatch) + '</b></div>' +
+          '<div class="bg-row"><span>서스펜션 · 캐노피</span><b>' + esc(b.suspension) + '</b></div>' +
+          '<div class="bg-row"><span>전고 대비 스케일</span><b>' + esc(b.scale) + '</b></div>' +
+        '</div>' +
+        '<p class="art-note" style="margin-top:8px">기체는 겉멋 조각상이 아니라 <b>1.78m 조종사 + 1.65m 공명 파트너(별의 신부)</b>가 실제로 탑승 · 착좌 · 연결해 조종하는 현실 공학 구조를 갖습니다. 탑승 해치 → 보딩 브리지 → 흉부 파일럿 콕핏 · 목 뒤 공명 시트 순으로 이어집니다.</p>' +
+      '</div></div>';
+
     var body = '' +
       '<div class="m-detail-nav"><button type="button" class="m-back" data-machine-back="1">← 기체 도감</button>' +
         '<div class="mfilters mini">' +
-          (W.machines || []).map(function (x) { return '<button type="button" class="mfilter' + (x.id === m.id ? ' active' : '') + '" data-machine="' + esc(x.id) + '">' + esc(x.nameKo.replace(/〈|〉/g, '')) + '</button>'; }).join('') +
+          (W.machines || []).map(function (x) { return '<button type="button" class="mfilter' + (x.id === m.id ? ' active' : '') + '" data-machine="' + esc(x.id) + '">' + esc(x.unitLabel + ' ' + x.nameKo.replace(/〈|〉/g, '')) + '</button>'; }).join('') +
         '</div></div>' +
-      '<div class="plate-view">' +
-        '<button type="button" class="hero plate-hero" data-lb="' + plateIdx + '" aria-label="' + esc(active.caption || active.label) + ' 크게 보기">' +
-          '<img src="' + esc(active.src) + '" alt="' + esc(active.caption || active.label) + '">' +
-          '<span class="cap">' + esc(active.caption || active.label) + '</span>' +
-          '<span class="plate-zoom">⤢ 크게 보기</span>' +
-        '</button>' +
-        '<div class="plate-tabs">' + tabs + '</div>' +
-      '</div>' +
+      viewer +
       '<p class="lead" style="margin-top:10px">' + esc(m.note) + '</p>' +
+      '<div class="sec"><div class="sec-label">기사로봇 디테일 제원 — 통일 제원 표</div>' + spec + '</div>' +
+      structSec +
+      boardSec +
       '<div class="sec"><div class="sec-label">실시간 물리 미리보기 — 실크 베일 · 콕핏 서스펜션</div>' +
         '<div class="phys-card">' +
           '<canvas class="phys-canvas" id="physPreview" aria-label="실시간 Verlet 실크 베일과 임계 감쇠 서스펜션 미리보기"></canvas>' +
@@ -1557,7 +1676,6 @@
             '<span class="phys-note">탭 = 착지 충격 · 드래그 = 돌풍</span>' +
           '</div>' +
         '</div></div>' +
-      '<div class="sec"><div class="sec-label">통일 제원 표</div>' + spec + '</div>' +
       '<div class="sec"><div class="sec-label">관련 인물 · 진영</div>' +
         '<div class="chips">' + pilots +
           '<button type="button" class="chip link" data-goto="' + esc(m.systemId) + '">' + esc(sys.glyph + ' ' + sys.nameKo + ' 항성계 보기 →') + '</button>' +
@@ -1565,17 +1683,16 @@
           '<button type="button" class="chip link" data-goto="living">살아 있는 성단 — 생애 기록 →</button>' +
         '</div>' +
         staffSlotHtml +
-        '<p class="art-note" style="margin-top:8px">기체는 겉멋 조각상이 아니라 <b>1.78m 조종사 + 1.65m 공명 파트너(별의 신부)</b>가 실제로 탑승 · 착좌 · 연결해 조종하는 현실 공학 구조를 갖습니다. 탑승 해치 → 보딩 브리지 → 흉부 파일럿 콕핏 · 목 뒤 공명 시트 순으로 이어집니다.</p>' +
       '</div>';
 
     openDrawer(
-      sys.glyph + ' ' + sys.nameEn.toUpperCase() + ' SYSTEM · ' + (m.canonStatus === 'draft' ? 'PROVISIONAL DRAFT' : 'CANON'),
-      esc(m.nameKo) + ' <small>' + esc(m.nameEn) + '</small>',
+      sys.glyph + ' ' + sys.nameEn.toUpperCase() + ' SYSTEM · ' + (m.canonStatus === 'draft' ? 'CANON ART PASS' : 'CANON'),
+      esc(m.nameKo) + ' <small>' + esc(m.unitLabel + ' · ' + m.nameEn) + '</small>',
       body, sys.palette.primary
     );
     state.drawer.type = 'machines';
     state.drawer.machineId = m.id;
-    state.drawer.lightboxItems = m.plates.map(function (p) { return { src: p.src, cap: p.caption || p.label }; });
+    state.drawer.lightboxItems = lbItems;
     var pv = $('#physPreview');
     if (pv && CLOTH) {
       try { CLOTH.mount(pv, { mode: 'preview', palette: paletteForCloth(m, sys), label: m.id }); } catch (err) { /* 2D context 불가 환경 — 미리보기만 생략 */ }
@@ -1586,6 +1703,7 @@
     var m = MACHINE_MAP[id];
     if (!m) return;
     state.drawer.machinePlate = 0;
+    state.drawer.partId = 'front';
     state.drawer.machineId = id;
     state.mode = 'machines';
     setActivePill('machines');
@@ -1626,7 +1744,7 @@
     }).join('');
     var body = '' +
       '<button type="button" class="hero muse-hero" data-lb="0" aria-label="기체 5기 대표 파노라마 크게 보기">' +
-        '<img src="art/muse-v2/machines-5-v2.webp" alt="아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2"><span class="cap">기체 5기 대표 파노라마 — MUSE arka-roster-v2 (황금의 그림자 · 백은의 새벽 · 황혼 근위 기사기 · 청옥의 공방기사기 · 자수정의 기록자)</span></button>' +
+        '<img src="art/muse-v2/machines-5-v2.webp" alt="아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 기준 화보"><span class="cap">기체 5기 대표 파노라마 — MUSE arka-roster-v2 기준 화보 · 정본 원화(#1039 PASS) 교체 완료 · 기록 보존</span></button>' +
       '<p class="lead" style="margin-top:12px">“' + esc(W.meta.tagline) + '”<br><span class="muted">' + esc(W.meta.sovereign) + ' · ' + esc(W.meta.founded) + '</span></p>' +
       '<div class="quick-nav">' +
         '<button type="button" class="qnav" data-goto="living">살아 있는 성단 →</button>' +
@@ -1669,7 +1787,7 @@
     openDrawer('ARKA CLUSTER · WORLD OVERVIEW', '아르카 성단 <small>' + esc(W.meta.legend) + '</small>', body, '#e8c47a');
     state.drawer.type = 'overview';
     state.drawer.lightboxItems = [
-      { src: 'art/muse-v2/machines-5-v2.webp', cap: '아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 (#8283715165)' },
+      { src: 'art/muse-v2/machines-5-v2.webp', cap: '아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 기준 화보 (#8283715165 · 정본 원화 #1039 교체 완료)' },
       { src: 'art/atlas/cluster-keyvisual.webp', cap: '아르카 성단 키비주얼' },
       { src: 'art/atlas/star-map.webp', cap: '아르카 성단 성도' },
       { src: 'art/machines/golden-shadow-couture.webp', cap: '정본 기준 컷 — 〈황금의 그림자〉' }
@@ -1771,15 +1889,45 @@
     var nodeHint = '<p class="art-note" style="margin-top:8px">노드를 누르면 그 인물의 상세와 성격 AI 슬롯을 봅니다. ' +
       '관계는 양방향으로 기록되며, 신뢰·갈등 변화는 기체의 발광 온도와 출력 계수에 반영됩니다.</p>';
 
-    var museTop = '<figure class="muse-hero-fig">' +
-      '<button type="button" class="hero muse-hero" data-lb="0" aria-label="주역 4인 원화 크게 보기">' +
-        '<img src="art/muse-v2/main-4-v2.webp" alt="아르카 성단 주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)">' +
-        '<span class="cap">주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)</span>' +
-      '</button>' +
-      '<figcaption class="muse-credit">MUSE #8283715165 · arka-roster-v2 수채 아트북 — 1980~90년대 일본 수채 아트북 화풍 · 100% 독립 창작</figcaption>' +
-    '</figure>';
+    var heroIds = ['kairos', 'serena', 'lucian', 'lumia'];
+    var canonChars = heroIds.map(function (id) { return CHAR_MAP[id]; }).filter(function (c) { return c && c.canonArt; });
+    var canonGrid = canonChars.length ? '<div class="sec"><div class="sec-label">정본 3뷰 — 주역 ' + canonChars.length + '인 · #1039 정본 PASS</div>' +
+      '<div class="char-canon-grid">' + canonChars.map(function (c) {
+        var sy = SYSTEM_MAP[c.systemId];
+        return charArtHtml(c, { compact: true, accent: sy ? sy.palette.primary : '#e8c47a' });
+      }).join('') + '</div>' +
+      '<p class="art-note muted" style="margin-top:7px">카이로스 · 세레나 · 루시안 · 루미아 주역 4인 정본 3뷰(#1039 정본 PASS)로 교체 완료. 카드 안의 <b>01 정면 · 02 측면 · 03 후면 · 3뷰 시트</b> 버튼으로 바로 전환하고, 이미지를 누르면 크게 봅니다.</p>' +
+    '</div>' : '';
+
+    var museTop = '<div class="sec"><div class="sec-label">기준 화보 보존 — 부하 4인 정본 3뷰 수령 대기</div>' +
+      '<figure class="muse-hero-fig">' +
+        '<button type="button" class="hero muse-hero" data-lb="1" aria-label="부하 4인 대표 원화 크게 보기">' +
+          '<img loading="lazy" src="art/muse-v2/subordinates-4-v2.webp" alt="부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)">' +
+          '<span class="cap">부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)</span>' +
+          '<span class="wait-flag">정본 3뷰 수령 대기</span>' +
+        '</button>' +
+        '<figcaption class="muse-credit">부하 4인(황금 근위대장 · 은빛 서기 · 청록 대장장이 · 심연 기록관)은 #1039 정본 3뷰 <b>수령 대기</b> 중입니다. 수령 전까지 기존 MUSE arka-roster-v2 화보를 그대로 유지합니다.</figcaption>' +
+      '</figure>' +
+      '<figure class="muse-hero-fig" style="margin-top:8px">' +
+        '<button type="button" class="hero muse-hero" data-lb="0" aria-label="주역 4인 MUSE v2 기준 화보 크게 보기">' +
+          '<img loading="lazy" src="art/muse-v2/main-4-v2.webp" alt="아르카 성단 주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2 기준 화보)">' +
+          '<span class="cap">주역 4인 MUSE arka-roster-v2 기준 화보 — 정본 3뷰로 교체 완료 · 기록 보존</span>' +
+        '</button>' +
+        '<figcaption class="muse-credit">MUSE #8283715165 · arka-roster-v2 수채 아트북 — 정본 3뷰(#1039 PASS) 교체 후에도 기준 화보로 보존합니다.</figcaption>' +
+      '</figure>' +
+    '</div>';
+
+    var relLb = [
+      { src: 'art/muse-v2/main-4-v2.webp', cap: '주역 4인 MUSE arka-roster-v2 기준 화보 — 카이로스 · 세레나 · 루시안 · 루미아 (정본 3뷰로 교체 완료 · 기록 보존)' },
+      { src: 'art/muse-v2/subordinates-4-v2.webp', cap: '부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2 · 정본 3뷰 수령 대기)' }
+    ];
+    canonChars.forEach(function (c) {
+      charArtLightboxItems(c).forEach(function (it) { relLb.push(it); });
+    });
+    var chIds = canonChars.map(function (c) { return c.id; }).join(',');
 
     var body = '' +
+      canonGrid +
       museTop +
       '<div class="rel-wrap" style="margin-top:10px">' + buildRelationsSvg() + '</div>' +
       nodeHint + detail +
@@ -1789,12 +1937,9 @@
         '감정 온도가 장갑 발광색(앰버 · 시안 · 백금)을 바꿉니다.</p></div>' +
       staffRosterSectionHtml();
 
-    openDrawer('RELATIONSHIP ATLAS', '인물·관계도 <small>신력 452년 · 제1화 기준 · 주역 4인 + 부하·실무진 12직위</small>', body, '#c9b7e2');
+    openDrawer('RELATIONSHIP ATLAS', '인물·관계도 <small>신력 452년 · 제1화 기준 · 주역 4인 정본 3뷰 PASS + 부하·실무진 12직위</small>', body, '#c9b7e2');
     state.drawer.type = 'relations';
-    state.drawer.lightboxItems = [
-      { src: 'art/muse-v2/main-4-v2.webp', cap: '주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)' },
-      { src: 'art/muse-v2/subordinates-4-v2.webp', cap: '부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)' }
-    ];
+    state.drawer.lightboxItems = relLb;
     if (keepScroll) { /* 스크롤 유지 */ }
   }
 
@@ -1855,8 +2000,42 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-char-art-lb')) {
+      var clc = CHAR_MAP[t.getAttribute('data-char-art-lb')];
+      if (clc) openLightbox(charArtLightboxItems(clc), 0);
+      return;
+    }
+    if (t.hasAttribute('data-cart')) {
+      var cv = String(t.getAttribute('data-cart')).split(':');
+      var cc = CHAR_MAP[cv[0]];
+      if (cc && cc.canonArt) {
+        var ckey = cv[1];
+        var citem = null;
+        (cc.canonArt.parts || []).forEach(function (p) { if (p.key === ckey) citem = p; });
+        if (!citem && cc.canonArt.sheet && ckey === 'sheet') citem = cc.canonArt.sheet;
+        var cblock = t.closest ? t.closest('[data-art-for]') : null;
+        if (citem && cblock) {
+          var cimg = cblock.querySelector('.char-art-img');
+          if (cimg) { cimg.src = citem.src; cimg.alt = citem.caption; }
+          var cstage = cblock.querySelector('.char-art-stage');
+          if (cstage) cstage.setAttribute('aria-label', citem.caption + ' 크게 보기');
+          cblock.classList.toggle('wide', ckey === 'sheet');
+          var cbs = cblock.querySelectorAll('[data-cart]');
+          for (var cbi = 0; cbi < cbs.length; cbi++) cbs[cbi].classList.toggle('active', cbs[cbi] === t);
+        }
+      }
+      return;
+    }
+    if (t.hasAttribute('data-part')) {
+      var pdb = $('#drawerBody');
+      var keepTop = pdb ? pdb.scrollTop : 0;
+      state.drawer.partId = t.getAttribute('data-part');
+      renderMachineDetail(state.drawer.machineId);
+      if (pdb) pdb.scrollTop = keepTop;
+      return;
+    }
     if (t.hasAttribute('data-open-roster')) { openRoster(); return; }
     if (t.hasAttribute('data-living-focus')) { state.living.focus = t.getAttribute('data-living-focus'); state.living.notice = ''; refreshLiving(); return; }
     if (t.hasAttribute('data-living-rig')) { state.living.rigId = t.getAttribute('data-living-rig'); state.living.notice = ''; refreshLiving(); return; }
@@ -2304,7 +2483,7 @@
           '<img loading="lazy" src="art/muse-v2/subordinates-4-v2.webp" alt="부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)">' +
         '</button>' +
         '<div class="staff-muse-text">' +
-          '<span class="sm-kicker">MUSE arka-roster-v2 · 대표 부하 4인</span>' +
+          '<span class="sm-kicker">MUSE arka-roster-v2 · 대표 부하 4인</span> <span class="m-badge wait">정본 3뷰 수령 대기</span>' +
           '<p class="art-note"><b>4대 성계 세로 타로 4폭</b> — ① 아우렐리온 의장 근위대장 · ② 셀레네 의회 서기 · ③ 카르카도스 공방 장인 · ④ 이드라 아르카 게이트 기록관. 12직위 로스터 중 대표 4인의 원화이며, 나머지 직위는 <b>draft · 이름 미확정</b> 슬롯입니다.</p>' +
         '</div>' +
       '</div>' +
@@ -2765,7 +2944,8 @@
   });
   if (qs.get('machine') && MACHINE_MAP[qs.get('machine')]) {
     openMachine(qs.get('machine'));
-    if (qs.get('plate')) { state.drawer.machinePlate = Math.max(0, +qs.get('plate') || 0); renderMachineDetail(qs.get('machine')); }
+    if (qs.get('part')) { state.drawer.partId = qs.get('part'); renderMachineDetail(qs.get('machine')); }
+    else if (qs.get('plate')) { state.drawer.machinePlate = Math.max(0, +qs.get('plate') || 0); renderMachineDetail(qs.get('machine')); }
   } else if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'machines' || qs.get('view') === 'episode' || qs.get('view') === 'living' || qs.get('view') === 'overview')) {
     select(qs.get('view'), { duration: 0 });
   }

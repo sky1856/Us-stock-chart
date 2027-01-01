@@ -20,7 +20,7 @@
 
   var SOURCES = [
     { id: SRC_CANON_REL, title: '아르카 성단 인물·부하·기체 관계도 §2 (지휘 체계·부하 실무진 로스터)', edition: '2027-01-01 23:52 KST 정본', locator: 'arka-cluster/characters/relationships.md §2', status: 'user-reviewed' },
-    { id: SRC_CANON_CODEX, title: '아르카 성단 기체 도감 — 정본 2기체 + 가칭 초안 3기체', edition: '2027-01-01 정본', locator: 'arka-cluster/machines/README.md · golden-shadow.md · silver-dawn.md · imperial-guard.md · carcados-artisan.md · idra-archivist.md', status: 'user-reviewed' },
+    { id: SRC_CANON_CODEX, title: '아르카 성단 기체 도감 — 정본 기체 5기 (#1039 정본 원화 PASS)', edition: '2027-01-02 정본', locator: 'arka-cluster/machines/README.md · golden-shadow.md · silver-dawn.md · imperial-guard.md · carcados-artisan.md · idra-archivist.md', status: 'user-reviewed' },
     { id: SRC_SIM, title: '살아 있는 성단 시뮬레이션 시나리오 (비정본 예시 — 항로 차단/재개 · 시험기 이동)', edition: 'living-world sim v1', locator: 'arka-cluster/living-world/arka-living-definition.js events', status: 'fictional' }
   ];
 
@@ -56,9 +56,9 @@
   var RIGS = [
     { id: 'golden-shadow', name: '〈황금의 그림자〉', owner: 'arcadia', site: 'aurelion', parts: ['amber-core', 'porcelain-plate', 'silk-veil', 'heel-sabaton'] },
     { id: 'silver-dawn', name: '〈백은의 새벽〉', owner: 'dawn', site: 'selene', parts: ['dawn-core', 'pearl-plate', 'dusk-lance', 'silk-veil'] },
-    { id: 'imperial-guard', name: '〈황혼 근위 기사기〉(가칭)', owner: 'arcadia', site: 'aurelion', parts: ['brass-glaive', 'ivory-plate', 'smoked-veil', 'laurel-halo'] },
-    { id: 'carcados-artisan', name: '〈청옥의 공방기사기〉(가칭)', owner: 'marches', site: 'carcados', parts: ['astrolabe-polearm', 'patina-plate', 'copper-ring', 'teal-veil'] },
-    { id: 'idra-archivist', name: '〈자수정의 기록자〉(가칭)', owner: 'archive', site: 'idra', parts: ['seal-lance', 'obsidian-plate', 'amethyst-veil', 'twin-constellation-ring'] }
+    { id: 'imperial-guard', name: '〈진홍 수호기〉', owner: 'arcadia', site: 'aurelion', parts: ['brass-glaive', 'ivory-plate', 'smoked-veil', 'laurel-halo'] },
+    { id: 'carcados-artisan', name: '〈카르카도스 공방기〉', owner: 'marches', site: 'carcados', parts: ['astrolabe-polearm', 'patina-plate', 'copper-ring', 'teal-veil'] },
+    { id: 'idra-archivist', name: '〈이드라 기록자〉', owner: 'archive', site: 'idra', parts: ['seal-lance', 'obsidian-plate', 'amethyst-veil', 'twin-constellation-ring'] }
   ];
 
   /* 출처 고정 사건 — 전부 비정본 시뮬레이션(fictional)이며 정본 연표를 바꾸지 않는다.
@@ -113,9 +113,9 @@
     partsLabel: {
       'amber-core': '앰버 노심', 'porcelain-plate': '도자기 흉갑', 'silk-veil': '실크 베일', 'heel-sabaton': '하이힐 사바톤',
       'dawn-core': '새벽 노심', 'pearl-plate': '펄 화이트 장갑', 'dusk-lance': 'Dawn Lance 장창',
-      'brass-glaive': '쌍날 의장 창', 'ivory-plate': '아이보리 펄 장갑', 'smoked-veil': '스모크드 네이비 베일', 'laurel-halo': '월계 광배',
-      'astrolabe-polearm': '천체의 폴암', 'patina-plate': '파티나 틸 장갑', 'copper-ring': '코퍼 아밀러리 링', 'teal-veil': '청록 실크 베일',
-      'seal-lance': '육각 봉인 장창', 'obsidian-plate': '옵시디언 장갑', 'amethyst-veil': '담자수정 베일', 'twin-constellation-ring': '이중 성좌 링'
+      'brass-glaive': '대검', 'ivory-plate': '아이보리 도자기 장갑', 'smoked-veil': '진홍 벨벳 망토', 'laurel-halo': '십자 광배',
+      'astrolabe-polearm': '타공 대검', 'patina-plate': '파티나 틸 장갑', 'copper-ring': '아스트롤라베 광배', 'teal-veil': '청록 망토',
+      'seal-lance': '오르간', 'obsidian-plate': '옵시디언 장갑', 'amethyst-veil': '보라 베일 망토', 'twin-constellation-ring': '3중 성좌 링'
     },
     eventNotes: EVENT_NOTES,
     events: SIM_EVENTS
