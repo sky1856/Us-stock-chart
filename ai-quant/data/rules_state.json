@@ -1,7 +1,7 @@
 {
   "asOf": "2026-12-31",
-  "generatedAt": "2027-01-01T13:23:57+09:00",
-  "generatedAtKst": "2027-01-01 13:23 KST",
+  "generatedAt": "2027-01-01T13:31:50+09:00",
+  "generatedAtKst": "2027-01-01 13:31 KST",
   "lagDays": 1,
   "staleDays": 3,
   "runner": "stock_daily_update.sh · 매일 07:15 KST",

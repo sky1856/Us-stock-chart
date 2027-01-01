@@ -1,6 +1,6 @@
 {
  "schema_version": "0.2",
- "generated_at": "2027-01-01T13:25:13+09:00",
+ "generated_at": "2027-01-01T13:33:06+09:00",
  "as_of": "2026-12-31",
  "adopted": {
   "variant": "A (시장 피처 제외 46피처)",
@@ -41,12 +41,12 @@
    "name": "Nebius Group",
    "sector": "Information Technology",
    "price": 85.94,
-   "score": 0.1014,
-   "expected_20d_excess_pct": 10.14,
+   "score": 0.1027,
+   "expected_20d_excess_pct": 10.27,
    "model_split": {
     "lgb": 0.0431,
     "xgb": 0.1322,
-    "cat": 0.1291
+    "cat": 0.133
    },
    "liqGrade": "A",
    "dolvol20": 1812.6,
@@ -59,12 +59,12 @@
    "name": "Astera Labs",
    "sector": "Information Technology",
    "price": 193.04,
-   "score": 0.0967,
-   "expected_20d_excess_pct": 9.67,
+   "score": 0.1002,
+   "expected_20d_excess_pct": 10.02,
    "model_split": {
     "lgb": 0.0489,
     "xgb": 0.1395,
-    "cat": 0.1018
+    "cat": 0.1124
    },
    "liqGrade": "A",
    "dolvol20": 786.0,
@@ -77,12 +77,12 @@
    "name": "Ciena",
    "sector": "Information Technology",
    "price": 254.4,
-   "score": 0.0794,
-   "expected_20d_excess_pct": 7.94,
+   "score": 0.0805,
+   "expected_20d_excess_pct": 8.05,
    "model_split": {
     "lgb": 0.0545,
     "xgb": 0.1234,
-    "cat": 0.0601
+    "cat": 0.0635
    },
    "liqGrade": "A",
    "dolvol20": 811.8,
@@ -95,12 +95,12 @@
    "name": "Teradyne",
    "sector": "Information Technology",
    "price": 215.25,
-   "score": 0.0766,
-   "expected_20d_excess_pct": 7.66,
+   "score": 0.0797,
+   "expected_20d_excess_pct": 7.97,
    "model_split": {
     "lgb": 0.0536,
     "xgb": 0.1086,
-    "cat": 0.0677
+    "cat": 0.0769
    },
    "liqGrade": "A",
    "dolvol20": 700.1,
@@ -109,34 +109,16 @@
   },
   {
    "rank": 5,
-   "ticker": "MSTR",
-   "name": "MicroStrategy",
-   "sector": "Information Technology",
-   "price": 64.1,
-   "score": 0.0762,
-   "expected_20d_excess_pct": 7.62,
-   "model_split": {
-    "lgb": 0.0081,
-    "xgb": 0.1103,
-    "cat": 0.1101
-   },
-   "liqGrade": "A",
-   "dolvol20": 2473.6,
-   "dolvol5_20": 0.795,
-   "hist_hit_rate": 0.524
-  },
-  {
-   "rank": 6,
    "ticker": "COIN",
    "name": "Coinbase",
    "sector": "Financials",
    "price": 94.46,
-   "score": 0.0724,
-   "expected_20d_excess_pct": 7.24,
+   "score": 0.0759,
+   "expected_20d_excess_pct": 7.59,
    "model_split": {
     "lgb": 0.0403,
     "xgb": 0.0854,
-    "cat": 0.0916
+    "cat": 0.102
    },
    "liqGrade": "A",
    "dolvol20": 965.1,
@@ -144,17 +126,17 @@
    "hist_hit_rate": 0.524
   },
   {
-   "rank": 7,
+   "rank": 6,
    "ticker": "SNDK",
    "name": "Sandisk",
    "sector": "Information Technology",
    "price": 83.77,
-   "score": 0.0689,
-   "expected_20d_excess_pct": 6.89,
+   "score": 0.0751,
+   "expected_20d_excess_pct": 7.51,
    "model_split": {
     "lgb": 0.0481,
     "xgb": 0.1033,
-    "cat": 0.0552
+    "cat": 0.0739
    },
    "liqGrade": "A",
    "dolvol20": 8923.8,
@@ -162,39 +144,57 @@
    "hist_hit_rate": 0.524
   },
   {
-   "rank": 8,
-   "ticker": "MRVL",
-   "name": "Marvell Technology",
+   "rank": 7,
+   "ticker": "MSTR",
+   "name": "MicroStrategy",
    "sector": "Information Technology",
-   "price": 155.54,
-   "score": 0.062,
-   "expected_20d_excess_pct": 6.2,
+   "price": 64.1,
+   "score": 0.0658,
+   "expected_20d_excess_pct": 6.58,
    "model_split": {
-    "lgb": 0.0486,
-    "xgb": 0.0779,
-    "cat": 0.0595
+    "lgb": 0.0081,
+    "xgb": 0.1103,
+    "cat": 0.079
    },
    "liqGrade": "A",
-   "dolvol20": 3244.8,
-   "dolvol5_20": 0.545,
+   "dolvol20": 2473.6,
+   "dolvol5_20": 0.795,
    "hist_hit_rate": 0.524
   },
   {
-   "rank": 9,
+   "rank": 8,
    "ticker": "ARM",
    "name": "Arm Holdings",
    "sector": "Information Technology",
    "price": 171.56,
-   "score": 0.0614,
-   "expected_20d_excess_pct": 6.14,
+   "score": 0.0618,
+   "expected_20d_excess_pct": 6.18,
    "model_split": {
     "lgb": 0.0613,
     "xgb": 0.086,
-    "cat": 0.0367
+    "cat": 0.0381
    },
    "liqGrade": "A",
    "dolvol20": 904.8,
    "dolvol5_20": 0.531,
+   "hist_hit_rate": 0.524
+  },
+  {
+   "rank": 9,
+   "ticker": "MRVL",
+   "name": "Marvell Technology",
+   "sector": "Information Technology",
+   "price": 155.54,
+   "score": 0.0559,
+   "expected_20d_excess_pct": 5.59,
+   "model_split": {
+    "lgb": 0.0486,
+    "xgb": 0.0779,
+    "cat": 0.0413
+   },
+   "liqGrade": "A",
+   "dolvol20": 3244.8,
+   "dolvol5_20": 0.545,
    "hist_hit_rate": 0.524
   },
   {
@@ -203,12 +203,12 @@
    "name": "Corning Inc.",
    "sector": "Information Technology",
    "price": 102.44,
-   "score": 0.0518,
-   "expected_20d_excess_pct": 5.18,
+   "score": 0.0498,
+   "expected_20d_excess_pct": 4.98,
    "model_split": {
     "lgb": 0.0403,
     "xgb": 0.0685,
-    "cat": 0.0467
+    "cat": 0.0406
    },
    "liqGrade": "A",
    "dolvol20": 667.3,
