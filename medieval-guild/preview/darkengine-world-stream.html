@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>아르카 성단 · 다크엔진</title>
+<!--
+Three.js r169
+Copyright 2010-2024 Three.js Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<style>
+:root{color-scheme:dark;--gold:#ffda93;--glow:#8bede1;--line:#b3c8db35;--muted:#b1becc;--panel:#0e1b28e8;--pad:clamp(24px,4.5vw,85px);font:14px/1.45 system-ui,"Apple SD Gothic Neo","Malgun Gothic","NanumGothic",sans-serif;word-break:keep-all}
+*{box-sizing:border-box}body,h1,h2,p{margin:0}body{background:#040a12;color:#f7f9fa}
+[hidden]{display:none!important}button,select{font:inherit;border:0;background:none;cursor:pointer;color:inherit}
+option{color:white;background:#122232}button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 14px;border-radius:8px}
+button:hover:not(:disabled),select:hover{background:#e0efff1b}
+button:disabled{opacity:.43;cursor:default}button:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+svg{height:19px;width:19px;stroke:currentColor;stroke-width:1.5;fill:none;stroke-linejoin:round;stroke-linecap:round;flex:none}
+#app{height:100vh;height:100dvh;min-height:530px;position:relative;overflow:hidden;isolation:isolate}
+canvas,#shade,#markers{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas{cursor:grab;touch-action:none}canvas:active{cursor:grabbing}
+#shade{pointer-events:none;background:linear-gradient(90deg,#020910bb 0%,transparent 40%),linear-gradient(180deg,#020712e3,transparent 21%,transparent 68%,#020913eb)}
+#markers{pointer-events:none;overflow:hidden}
+.pin{pointer-events:auto;position:absolute;left:0;top:0;flex-direction:column;color:white;gap:7px;padding:0;white-space:nowrap;transform:translate(-50%,-8px);filter:drop-shadow(0 2px 4px #060c16)}
+.pin:hover:not(:disabled){background:none;color:var(--gold)}
+.pin i{display:block;width:16px;height:16px;border:1px solid #d9f6ff87;border-radius:100%;background:#f7fffe;background-clip:content-box;padding:4px;box-shadow:0 0 11px #9ae4ff6b}
+.pin b{padding:4px 11px;border-radius:5px;background:#061525ad;font-weight:500;font-size:13px;backdrop-filter:blur(7px)}
+.pin.hot{color:var(--gold)}.pin.hot i,.pin:hover i{outline:1px solid var(--gold);outline-offset:4px;background-color:var(--gold);box-shadow:0 0 13px #ffdb80}
+.pin.hot b{background:#151b24ef;border:1px solid #ffda935c}
+header,.row,.brand,.bar,.actions,.foot,.headright,.status,#driveBox,.ctrl{display:flex;align-items:center}
+header{height:78px;border-bottom:1px solid var(--line);position:relative;justify-content:space-between;padding:0 calc(var(--pad)*.72);background:#07101d61;backdrop-filter:blur(13px);gap:18px}
+.brand{gap:12px;letter-spacing:.19em;font-size:13px;font-weight:700;white-space:nowrap}
+.brand svg{width:33px;height:39px;color:var(--gold)}
+.brand span{font-size:13px;letter-spacing:.035em;font-weight:450;color:#c7d5e2;border-left:1px solid var(--line);padding-left:22px;margin-left:8px}
+.headright{gap:11px}.headright svg{color:var(--gold)}.headright>button{padding:0 12px;font-size:13px}
+.headright label{display:flex;align-items:center;gap:9px;padding:0 16px 0 0;border-right:1px solid var(--line)}
+#date{max-width:276px;padding:8px 7px;font-size:13px}
+#about{width:40px;border:1px solid var(--line);border-radius:50%;padding:0}
+article{position:absolute;top:36%;left:var(--pad);max-width:32vw;pointer-events:none;text-shadow:0 3px 14px #0313239e}
+.kicker{display:flex;align-items:center;gap:11px;font:600 11px/1.2 system-ui;color:var(--gold);letter-spacing:.22em}
+.kicker:before{content:"";width:27px;background:var(--gold);height:1px}
+h1{font-size:clamp(36px,4.3vw,76px);font-weight:600;line-height:1.18;letter-spacing:-.059em;margin:16px 0 12px}
+#desc{font-size:14px;color:#d5e1eb;max-width:26em;line-height:1.7}
+#destination{margin-top:26px;display:inline-flex;align-items:center;gap:8px;pointer-events:auto;color:var(--gold);padding:0 10px 0 13px;background:#06142392;border:1px solid #f4c37761;border-radius:6px;backdrop-filter:blur(9px)}
+#site{padding:10px 4px;font-size:14px}
+#driveBox{margin-top:16px;gap:12px;pointer-events:auto}
+#move{background:var(--glow);color:#071722;font-weight:650}#power{font-variant-numeric:tabular-nums}
+#app[data-layer=cluster] article{top:121px;max-width:37vw}
+#app[data-layer=cluster] h1{font-size:34px;margin:10px 0 5px}
+#app[data-layer=cluster] #destination{display:none}
+.ctrl{position:absolute;right:calc(var(--pad)*.78);top:44%;flex-direction:column;border:1px solid var(--line);border-radius:10px;background:#061320ad;backdrop-filter:blur(12px);padding:2px}
+.ctrl button{padding:0;width:40px;height:42px}.ctrl button+button{border-top:1px solid var(--line);border-radius:0}
+footer{position:absolute;bottom:0;left:0;width:100%;padding:0 var(--pad) max(25px,env(safe-area-inset-bottom))}
+.foot{justify-content:space-between;color:#bbcad7;font-size:12px;margin:0 1px 14px;gap:8px;text-shadow:0 1px 4px #000}
+.status{gap:8px;color:var(--glow)}.status:before{content:"";width:6px;height:6px;background:currentColor;border-radius:50%;box-shadow:0 0 8px currentColor}
+.bar{padding:12px;justify-content:space-between;background:#06111cce;border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(24px);gap:18px}
+nav{display:grid;grid-template-columns:repeat(5,1fr);flex:1;gap:5px;max-width:800px}
+nav button{color:#b6c6d5;font-weight:500;height:50px;border:1px solid transparent}
+nav button[aria-pressed=true]{color:var(--gold);border-color:#f0cd865c;background:#ebbb601a}
+nav svg{width:21px;height:21px}
+.actions{gap:9px}#back,#next,#cancel{min-height:48px;padding:0 19px;border:1px solid var(--line)}
+#next,#cancel{background:var(--gold);color:#121e27;font-weight:660;min-width:160px}
+#next:hover,#cancel:hover{background:#ffe8b9}
+#note{position:absolute;bottom:150px;left:50%;transform:translateX(-50%);padding:12px 18px;font-size:13px;max-width:95%;width:max-content;background:#0a1625f7;box-shadow:0 8px 35px #0005;border:1px solid var(--line);border-radius:9px;pointer-events:none}
+#loading{height:2px;width:100%;position:absolute;top:77px;background:linear-gradient(90deg,transparent,var(--gold),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:reading 1.8s ease infinite}
+@keyframes reading{from{background-position:-110% 0}to{background-position:210% 0}}
+dialog{width:min(400px,93vw);color:inherit;border:1px solid #516071;background:#0d1927fa;border-radius:15px;padding:24px;box-shadow:0 30px 100px #0008}
+dialog::backdrop{background:#010613a6;backdrop-filter:blur(4px)}
+.row{justify-content:space-between;gap:8px}h2{font-size:20px}#details p{display:flex;justify-content:space-between;margin:14px 0;gap:14px;color:#bacbda}
+#details b{color:white;text-align:right;font-weight:500}
+#quality{padding:10px;border:1px solid var(--line);border-radius:7px}
+#details{margin:15px 0 21px;border-block:1px solid var(--line)}dialog small{display:block;margin-top:20px;line-height:1.65;color:#9eb1c3}
+@media(max-width:1000px){
+:root{--pad:25px}.bar{gap:12px}nav button{padding:0 7px;gap:5px}.brand span{display:none}
+.headright{gap:4px}#next,#back,#cancel{padding:0 12px}#next,#cancel{min-width:134px}
+}
+@media(max-width:760px){
+:root{--pad:16px}#app{min-height:610px}
+#shade{background:linear-gradient(#020711ea,transparent 34%,transparent 58%,#020a14d9 85%)}
+header{height:60px;padding:0 12px;gap:6px}#loading{top:59px}
+.brand{font-size:0;gap:0}.brand svg{width:26px}.headright{gap:2px}.headright>button{padding:0;width:36px}.headright span,.headright label svg{display:none}
+#about{border:0;width:34px}.headright label{padding:0 5px 0 0}
+#date{font-size:12px;padding:6px 0;width:min(53vw,235px)}
+article,#app[data-layer=cluster] article{top:83px;max-width:94vw;right:var(--pad)}
+h1,#app[data-layer=cluster] h1{font-size:29px;margin:7px 0 4px}.kicker{font-size:9px;gap:8px}.kicker:before{width:17px}
+#desc{font-size:12px;max-width:90vw}
+#destination{position:absolute;top:10px;right:0;margin:0;gap:3px;padding:0 5px}#destination svg{display:none}#site{font-size:12px;padding:8px 1px}
+#driveBox{margin-top:7px;gap:8px;font-size:12px}#move{font-size:12px;min-height:33px}
+.ctrl{top:auto;bottom:161px;flex-direction:row;right:var(--pad)}.ctrl button{width:33px;height:32px;min-height:33px}.ctrl button+button{border:0;border-left:1px solid var(--line)}.ctrl svg{width:16px}
+footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{margin:0 1px 9px;font-size:11px}.foot>span:last-child{display:none}
+.bar{padding:6px;flex-direction:column;gap:5px;border-radius:12px}
+nav{width:100%;gap:3px}nav button{flex-direction:column;gap:2px;font-size:11px;height:50px;padding:1px}
+nav svg{height:19px;width:19px}.actions{width:100%;gap:5px}
+#back,#next,#cancel{min-height:39px;font-size:13px}#next,#cancel{flex:1}#back{flex:.52}
+.pin b{font-size:11px;padding:3px 6px}#note{bottom:211px;max-width:91%}
+}
+@media(max-height:690px) and (min-width:761px){
+header{height:58px}#loading{top:57px}footer{padding-bottom:12px}.bar{padding:7px}article{top:29%}#app[data-layer=cluster] article{top:76px}.foot{margin-bottom:7px}h1{font-size:33px}
+}
+@media(prefers-reduced-motion:reduce){#loading{animation:none}}
+</style>
+</head>
+<body>
+<div id="app" data-layer="planet">
+<canvas id="screen" aria-label="아르카 성단 3D 탐색 화면"></canvas>
+<div id="shade"></div><div id="markers"></div>
+<header>
+<div class="brand"><svg viewBox="0 0 36 42" stroke-width="1.3"><path d="M18 2 22 15 34 21 22 26 18 40 14 26 2 21 14 15Z M18 11 24 21 18 30 12 21Z"/><circle cx="18" cy="21" r="14" stroke-opacity=".62"/></svg>DARK ENGINE<span>아르카 성단</span></div>
+<div class="headright">
+<label><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><select id="date" aria-label="연표 사건"></select></label>
+<button id="save" aria-label="위치 저장" title="위치 저장"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4Z M9 9h6 M12 6v6"/></svg><span>위치 저장</span></button>
+<button id="recall" aria-label="저장한 위치 복원" title="저장한 위치 복원" disabled><svg viewBox="0 0 24 24"><path d="M4 10a8.7 8.7 0 1 1 1.4 7 M4 4v6h6M12 7v5l3 2"/></svg><span>복원</span></button>
+<button id="about" aria-label="탐색 정보 및 화질 설정" title="탐색 정보 및 화질 설정"><svg viewBox="0 0 24 24"><path d="M5 5h14M5 12h14M5 19h14"/><circle fill="#111f2c" cx="9" cy="5" r="2.5"/><circle fill="#111f2c" cx="15" cy="12" r="2.5"/><circle fill="#111f2c" cx="9" cy="19" r="2.5"/></svg></button>
+</div>
+</header>
+<article>
+<div class="kicker" id="kicker">ARCA · 02 / 05</div>
+<h1 id="title">황금정원</h1><p id="desc">황혼항 · 황혼 왕국 아르카디아</p>
+<label id="destination"><svg viewBox="0 0 24 24"><path d="M12 22c-4-6-7-9-7-13a7 7 0 1 1 14 0c0 4-3 7-7 13Z"/><circle cx="12" cy="9" r="2.4"/></svg><select id="site" aria-label="항성계 이동"></select></label>
+<div id="driveBox" hidden><button id="move">기체 보행</button><span id="power"></span></div>
+</article>
+<div class="ctrl">
+<button id="closer" aria-label="확대" title="확대"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+<button id="farther" aria-label="축소" title="축소"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+<button id="home" aria-label="시점 초기화" title="시점 초기화"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.2"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></button>
+</div>
+<footer>
+<div class="foot"><span class="status" id="status" aria-live="polite">행성 준비 중</span><span>드래그로 회전 · 휠로 확대 · 방향키로 이동</span></div>
+<div class="bar">
+<nav aria-label="월드 단계">
+<button data-layer="cluster"><svg viewBox="0 0 24 24"><path d="m5 14 5-8 9 4-6 8-8-4"/><g fill="#16212a"><circle cx="5" cy="14" r="2"/><circle cx="10" cy="6" r="2"/><circle cx="19" cy="10" r="2"/><circle cx="13" cy="18" r="2"/></g></svg>성단</button>
+<button data-layer="planet"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="12" ry="3.5" transform="rotate(-33 12 12)"/></svg>행성</button>
+<button data-layer="city"><svg viewBox="0 0 24 24"><path d="M2 21h20M4 21V10l5 2m0 9V6l6-4v19m0-13 5 2v11M12 8v2m0 3v2"/></svg>도시</button>
+<button data-layer="ground"><svg viewBox="0 0 24 24"><path d="M3 19 9 5h6l6 14zM12 7v2m0 3v4"/></svg>지상</button>
+<button data-layer="hangar"><svg viewBox="0 0 24 24"><path d="M2 20V8l10-5 10 5v12H2ZM6 20v-9h12v9M6 14h12M6 17h12"/></svg>격납고</button>
+</nav>
+<div class="actions">
+<button id="back"><svg viewBox="0 0 24 24"><path d="M20 12H4l6 6m-6-6 6-6"/></svg>이전</button>
+<button id="next"><span id="nextName">도시 진입</span><svg viewBox="0 0 24 24"><path d="M4 12h16l-6 6m6-6-6-6"/></svg></button>
+<button id="cancel" hidden>이동 취소</button>
+</div>
+</div>
+</footer>
+<div id="loading"></div><div id="note" role="status" hidden></div>
+</div>
+<dialog id="info">
+<div class="row"><h2>탐색 정보</h2><button id="close">닫기 ×</button></div>
+<div id="details"></div>
+<label class="row">그래픽 품질<select id="quality"><option value="mobile">경량</option><option value="high">고화질</option></select></label>
+<small>한 항성계에서 대표 행성 한 곳을 탐색합니다. 도시와 착륙 지점은 시연용입니다. 성단의 별이나 하단 단계를 누르세요. 화면을 밀어 회전하고 두 손가락으로 확대할 수 있습니다.</small>
+<small>위치 저장은 현재 지점·연표·시점을 한 개 보관합니다. 다른 단계로 이동하거나 저장 위치를 복원하면 보행이 정지합니다. 브라우저가 저장을 막으면 이 창에서만 복원할 수 있습니다.</small>
+</dialog>
+<!--IMPORTS-->
+<script type="module">
+import * as T from 'three';
+import {createStreamCoordinator} from 'de-stream';
+import {createStellarWorld} from 'de-world';
+import {createWorldStream,WORLD_LAYERS as layers} from 'de-router';
+import {ports,buildScene} from 'de-scenes';
+import sample from 'de-data';
+
+const $=id=>document.getElementById(id),put=(id,v)=>{if($(id).textContent!==v)$(id).textContent=v;};
+const app=$('app'),canvas=$('screen'),mobile=matchMedia('(max-width:760px)');
+const world=createStellarWorld(sample);
+const motion=matchMedia('(prefers-reduced-motion:reduce)');
+const manual=new URLSearchParams(location.search).get('qa')==='1';
+const storageKey='darkengine.arca.stream.v1',keys=['성단','행성','도시','지상','격납고'];
+let cached=null,timer;
+try{cached=JSON.parse(localStorage.getItem(storageKey));}catch{}
+function notify(message,persist=false){
+  clearTimeout(timer);
+  put('note',message);$('note').hidden=false;
+  if(!persist)timer=setTimeout(()=>$('note').hidden=true,4000);
+}
+if(!canvas.getContext('webgl2',{alpha:false,antialias:true})){
+  notify('이 화면은 WebGL 2가 필요합니다. 지원하는 브라우저에서 열어 주세요.',true);
+  put('status','3D 화면을 시작할 수 없습니다.');$('loading').hidden=true;
+  throw Error('WebGL 2 required');
+}
+const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+renderer.outputColorSpace=T.SRGBColorSpace;
+const nav=createWorldStream({world,sites:ports,revision:'arca.1',createStreamCoordinator,
+  async load(request){
+    const result=await buildScene(request,world);
+    if(request.signal.aborted)throw Error('cancelled');
+    renderer.compile(result.scene,result.camera);
+    return result;
+  },
+  onReleaseError:err=>console.error(err)
+});
+for(const s of sample.systems)$('site').add(new Option(s.name,s.id));
+for(const event of sample.events)$('date').add(new Option(event.day+'일 · '+event.title,event.day));
+let pins=[],pending=0,closed=false,lost=false,dirty=true,siteTitle='',infoLine='';
+const pointers=new Map(),pv=new T.Vector3();
+const stepButtons=[...document.querySelectorAll('nav button')];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function refreshPins(){
+  $('markers').replaceChildren();
+  pins=nav.current.marks.map(mark=>{
+    const node=document.createElement('button'),label=document.createElement('b');
+    node.className='pin'+(mark.hot?' hot':'');
+    label.textContent=mark.label;
+    node.append(document.createElement('i'),label);
+    node.onclick=()=>travel(mark.next?{layer:mark.next}:{layer:'planet',site:mark.id});
+    $('markers').append(node);return {node,mark};
+  });
+}
+function draw(dt=0){
+  const frame=nav.current;
+  if(!frame||lost||closed)return;
+  const {scene,camera,drive}=frame,state=nav.state;
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  frame.draw(w,h,state.cameras[state.layer],nav.target?0:dt);
+  for(const {node,mark} of pins){
+    const behind=mark.normal&&mark.normal.dot(camera.position)<=1.015;
+    pv.copy(mark.point).project(camera);
+    node.hidden=behind||pv.z>1||pv.z<-1||Math.abs(pv.x)>.94||Math.abs(pv.y)>.8;
+    if(!node.hidden){
+      node.style.left=((pv.x+1)*50).toFixed(3)+'%';
+      node.style.top=((1-pv.y)*50).toFixed(3)+'%';
+    }
+  }
+  if(drive){
+    const s=drive.status;
+    if(state.layer==='ground'&&frame.position[2]!==state.position[2]&&!nav.target)nav.setView(undefined,frame.position);
+    const full=frame.position[2]>=42;
+    const walking=s.mode==='walking'||s.mode==='braking';
+    put('move',!s.power?'구동 차단':walking?'정지':full?'출발점 복귀':'기체 보행');
+    $('move').disabled=!s.power||!!nav.target;
+    put('power','출력 '+Number((s.power*100).toFixed(1))+'%');
+    if(state.layer==='ground'&&!nav.target)put('status',frame.position[2].toFixed(1)+' m  ·  '+(!s.power?'동반자 미배정':walking?'보행 중':'양발 지지'));
+  }
+  renderer.render(scene,camera);dirty=false;
+}
+function resize(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h||closed)return;
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,nav.state?.quality==='high'?1.65:1.18));
+  renderer.setSize(w,h,false);dirty=true;
+}
+function show(){
+  const s=nav.state,f=nav.current,i=layers.indexOf(s.layer);
+  const system=f.sky.systems.find(a=>a.id===s.site),body=f.sky.planets.find(p=>p.id===f.port.planet);
+  const owner=sample.factions.find(x=>x.id===system.owner);
+  const rig=f.sky.rigs.find(r=>r.id==='gold');
+  const pct=Number((100*rig.power/rig.base).toFixed(1));
+  app.dataset.layer=s.layer;
+  siteTitle=system.name+' · '+owner.name;
+  const captions=[
+    [sample.name,'항성계 7개 · 별을 누르면 행성으로 이동합니다.'],
+    [body.name,siteTitle],
+    [f.port.city,body.name+' · '+owner.name],
+    ['왕도 대로',f.port.city+' · '+rig.name],
+    ['제1 격납고',rig.name+' · '+(rig.ready?'정상 편성':'동반자 미배정')]
+  ];
+  put('title',captions[i][0]);put('desc',captions[i][1]);
+  put('kicker','ARCA   /   0'+(i+1)+'    ·    '+['CLUSTER','ORBIT','CITY','SURFACE','HANGAR'][i]);
+  infoLine=[f.sky.lanes.filter(x=>x.status==='open').length+'개 항로 개방',
+    '궤도 반경 '+body.au+' AU  ·  공전 '+body.period+'일',
+    '위도 '+f.port.latitude+'°   ·   경도 '+f.port.longitude+'°','지상','기체 출력 '+pct+'%'][i];
+  put('nextName',['행성 진입','도시 진입','지상으로','격납고 진입','성단으로'][i]);
+  $('site').value=s.site;$('date').value=s.day;$('quality').value=s.quality;
+  $('driveBox').hidden=s.layer!=='ground';
+  stepButtons.forEach(b=>b.setAttribute('aria-pressed',b.dataset.layer===s.layer));
+  refreshPins();resize();
+}
+function busy(){
+  const wait=nav.target,ready=!!nav.state;
+  $('next').hidden=!!wait;$('cancel').hidden=!wait;
+  $('next').disabled=!ready;$('cancel').disabled=!ready;
+  $('back').disabled=!ready||nav.state.layer==='cluster'||!!wait;
+  for(const key of ['save','closer','farther','home','about'])$(key).disabled=!ready||!!wait;
+  $('recall').disabled=!cached||!!wait;
+  $('date').disabled=!ready;$('site').disabled=!ready;
+  stepButtons.forEach(b=>b.disabled=!ready);
+  $('loading').hidden=!wait;
+  if(ready&&!wait){
+    $('site').value=nav.state.site;$('date').value=nav.state.day;
+    $('quality').value=nav.state.quality;
+  }
+  put('status',wait?keys[layers.indexOf(wait.layer)]+' 준비 중':infoLine||'이동 대기');
+  dirty=true;
+}
+async function travel(change,restore=false){
+  const seq=++pending;pointers.clear();
+  const operation=restore?nav.restore(change):nav.go(change);
+  busy();
+  try{
+    const success=await operation;
+    if(seq!==pending||closed)return false;
+    if(success){
+      show();
+      if(restore)notify('저장한 위치와 시점을 복원했습니다.');
+    }
+    return success;
+  }catch(err){
+    if(seq!==pending||closed)return false;
+    if(!nav.current&&change.quality==='high')return travel({...change,quality:'mobile'});
+    if(restore){cached=null;notify('이 버전에서 읽을 수 없는 저장값입니다. 현재 위치를 유지합니다.');}
+    else notify(nav.current?'장면을 준비하지 못했습니다. 기존 위치를 유지합니다.':'3D 장면을 준비하지 못했습니다. 창을 다시 열어 주세요.',!nav.current);
+    return false;
+  }finally{
+    if(seq===pending&&!closed){busy();draw();}
+  }
+}
+$('cancel').onclick=()=>{if(nav.cancel()){busy();notify('이동을 취소했습니다.');}};
+$('back').onclick=()=>travel({layer:layers[layers.indexOf(nav.state.layer)-1]});
+$('next').onclick=()=>travel({layer:layers[(layers.indexOf(nav.state.layer)+1)%5]});
+for(const b of stepButtons)b.onclick=()=>travel({layer:b.dataset.layer});
+$('site').onchange=()=>travel({site:$('site').value,layer:'planet'});
+$('date').onchange=()=>travel({day:Number($('date').value)});
+$('quality').onchange=()=>{$('info').close();travel({quality:$('quality').value});};
+$('move').onclick=()=>{
+  const drive=nav.current.drive;
+  if(!drive||nav.target)return;
+  if(drive.status.mode!=='idle')drive.command('stand');
+  else if(nav.state.position[2]>=42)travel({...nav.save(),position:[0,0,0]},true);
+  else drive.command('walk');
+  dirty=true;
+};
+$('save').onclick=()=>{
+  cached=nav.save();$('recall').disabled=false;
+  try{localStorage.setItem(storageKey,JSON.stringify(cached));notify('현재 위치와 시점을 이 브라우저에 저장했습니다.');}
+  catch{notify('현재 창에서만 복원할 수 있습니다.');}
+};
+$('recall').onclick=()=>{if(cached)travel(cached,true);};
+$('about').onclick=()=>{
+  const f=nav.current,s=nav.state,p=f.sky.planets.find(o=>o.id===f.port.planet),m=renderer.info.memory;
+  const data=[['현재 위치',siteTitle],['행성',p.name],['궤도 반경',p.au+' AU'],['기준 반지름',f.port.radius/1000+' km'],
+    ['착륙 지점',f.port.latitude+'°   /   '+f.port.longitude+'°'],['대역 내 위치',s.position.map(v=>v.toFixed(2)).join(' / ')+' m'],
+    ['활성 장면',keys[layers.indexOf(s.layer)]],['형상 · 텍스처',m.geometries+' · '+m.textures]];
+  $('details').replaceChildren(...data.map(([key,val])=>{
+    const p=document.createElement('p'),b=document.createElement('b');b.textContent=val;p.append(key,b);return p;
+  }));
+  $('info').showModal();
+};
+$('close').onclick=()=>$('info').close();
+
+function shift(dx=0,dy=0,scale=1){
+  if(!nav.state||nav.target)return;
+  const {layer,cameras}=nav.state,[a,b,z]=cameras[layer];
+  const yaw=a+dx;
+  const limit=layer==='cluster'?1.16:Math.PI;
+  nav.setView([layer==='cluster'?clamp(yaw,-limit,limit):Math.atan2(Math.sin(yaw),Math.cos(yaw)),
+    clamp(b+dy,-1.23,1.23),clamp(z*scale,.51,1.67)]);
+  dirty=true;
+}
+$('home').onclick=()=>{nav.setView([0,0,1]);dirty=true;};
+$('closer').onclick=()=>shift(0,0,.82);
+$('farther').onclick=()=>shift(0,0,1/.82);
+canvas.onwheel=e=>{e.preventDefault();shift(0,0,Math.exp(clamp(e.deltaY,-400,400)*.001));};
+canvas.onpointerdown=e=>{
+  if(nav.target)return;
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{
+  const old=pointers.get(e.pointerId);
+  if(!old)return;
+  if(pointers.size===2){
+    const [x,y]=[...pointers].find(([key])=>key!==e.pointerId)[1];
+    const r=Math.hypot(old[0]-x,old[1]-y),r2=Math.hypot(e.clientX-x,e.clientY-y);
+    if(r>4&&r2>4)shift(0,0,r/r2);
+  }else if(pointers.size===1)shift((old[0]-e.clientX)*.007,(e.clientY-old[1])*.005);
+  pointers.set(e.pointerId,[e.clientX,e.clientY]);
+};
+canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>pointers.delete(e.pointerId);
+window.addEventListener('keydown',e=>{
+  if(!nav.state||$('info').open||e.target.tagName==='SELECT'||e.altKey||e.metaKey||e.ctrlKey)return;
+  const btn=({ArrowLeft:'back',ArrowRight:'next',Escape:'cancel','+':'closer','-':'farther'})[e.key];
+  if(btn&&!$(btn).hidden){e.preventDefault();$(btn).click();}
+});
+let last=null,skip=0;
+const observe=new ResizeObserver(resize);
+observe.observe(app);
+function dispose(){
+  if(closed)return;
+  closed=true;observe.disconnect();renderer.setAnimationLoop(null);
+  nav.dispose();renderer.dispose();
+}
+addEventListener('pagehide',e=>{if(!e.persisted)dispose();});
+addEventListener('pageshow',()=>{dirty=true;last=null;});
+document.addEventListener('visibilitychange',()=>{dirty=true;last=null;});
+canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;notify('화면 복구 대기 중',true);});
+canvas.addEventListener('webglcontextrestored',()=>{lost=false;last=null;dirty=true;$('note').hidden=true;});
+await travel({layer:'planet',quality:mobile.matches?'mobile':'high'});
+if(manual){
+  window.__DE_WORLD__={nav,renderer,travel,draw,dispose};
+  // Permit resize and pointer interaction but advance simulation only explicitly.
+  renderer.setAnimationLoop(()=>{if(dirty&&!lost)draw();});
+}else{
+  renderer.setAnimationLoop(now=>{
+    if(lost||document.hidden)return;
+    const dt=last===null?0:clamp((now-last)*.001,0,.1);last=now;
+    const moving=['walking','braking'].includes(nav.current?.drive?.status.mode);
+    const play=!motion.matches&&!['cluster','hangar'].includes(nav.state?.layer);
+    skip+=dt;
+    if(dirty||moving||(play&&!nav.target&&skip>=1/30)){
+      draw(moving?dt:Math.min(.1,skip));skip=0;
+    }
+  });
+}
+</script>
+</body></html>

@@ -1,0 +1,82 @@
+name: DarkEngine world stream checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_world_stream_v1.js'
+      - 'medieval-guild/preview/darkengine-world-*'
+      - 'medieval-guild/qa/test_darkengine_world_stream*'
+      - '.github/workflows/darkengine-world-stream.yml'
+permissions:
+  contents: read
+jobs:
+  world:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_world_stream_v1.js
+            /medieval-guild/preview/darkengine-world-*
+            /medieval-guild/vendor/three/three.module.min.js
+            /medieval-guild/qa/test_darkengine_world_stream*
+      - uses: actions/checkout@v6
+        with:
+          ref: 0a485beb9f3bb511e4a65ffb6d953ed82b2bdda9
+          path: inputs/stream
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/astra_stream_coordination_v1.mjs
+      - uses: actions/checkout@v6
+        with:
+          ref: 7d32a1be756cc49c2b4fb126b65a73e26f275ffa
+          path: inputs/atmosphere
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_atmosphere_v1.js
+      - uses: actions/checkout@v6
+        with:
+          ref: d2663440df64b369260a118b6e13bbcae21e0b6c
+          path: inputs/stellar
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_stellar_world_v1.js
+            /medieval-guild/preview/arca-stellar-world.json
+      - uses: actions/checkout@v6
+        with:
+          ref: 81a438c3bcf164ac919cdacb88eb86a498d2e4d8
+          path: inputs/walker
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_walker_v1.js
+            /medieval-guild/src/shared/darkengine_walker_rig_v1.js
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check multiscale positions, requests, failure recovery and disposal
+        run: node --test medieval-guild/qa/test_darkengine_world_stream_v1.mjs
+      - name: Build offline viewer and exercise five WebGL scenes
+        run: |
+          python3 -m venv "$RUNNER_TEMP/worldstream"
+          source "$RUNNER_TEMP/worldstream/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          if [ -z "$(fc-list :lang=ko)" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-nanum
+          fi
+          python -u medieval-guild/qa/test_darkengine_world_stream_webgl.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DarkEngine-World-Stream
+          path: world-evidence/
+          retention-days: 14
+          if-no-files-found: warn
