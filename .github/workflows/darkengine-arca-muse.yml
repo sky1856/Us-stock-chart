@@ -1,0 +1,126 @@
+name: DarkEngine Arca M01-M10 QA
+on:
+  push:
+    branches: ['astra/arca-muse-integration-v1']
+  pull_request:
+    paths:
+      - 'medieval-guild/modules/arca_muse_*'
+      - 'medieval-guild/qa/test_arca_muse_integration_v1.mjs'
+      - '.github/workflows/darkengine-arca-muse.yml'
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 14d0ebf8f2ab805ad536b9279cf175e487f2dc0f
+          path: inputs/muse/1016
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/asset_load_contract_v1.js
+            /medieval-guild/qa/test_asset_load_contract_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: d2663440df64b369260a118b6e13bbcae21e0b6c
+          path: inputs/muse/1026
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_stellar_world_v1.js
+            /medieval-guild/qa/test_darkengine_stellar_world_v1.mjs
+            /medieval-guild/preview/arca-stellar-world.json
+      - uses: actions/checkout@v4
+        with:
+          ref: 074e7ff3ea65d18658f6eddb88b92f62e00b631b
+          path: inputs/muse/1022
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/catalog_caution_gate_v1.js
+            /medieval-guild/qa/test_catalog_caution_gate_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 178e42978921ce5b7edee9a0594415969c76228b
+          path: inputs/muse/1023
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/scene_asset_admission_v1.js
+            /medieval-guild/qa/test_scene_asset_admission_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: f3904e8f4830f382da9d583592cecc499aace22d
+          path: inputs/muse/1030
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/rigid_body_physics_v1.js
+            /medieval-guild/qa/test_rigid_body_physics_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: f45a0ec6e748ffd1eaf7f20a7603670ed555a1e4
+          path: inputs/muse/1031
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/host_wiring_recovery_contract_v1.js
+            /medieval-guild/qa/test_host_wiring_recovery_contract_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 136f97726c09bec27047e386fe2ab0151a2fbe8c
+          path: inputs/muse/1032
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/long_session_stability_guard_v1.js
+            /medieval-guild/qa/test_long_session_stability_guard_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 285a80beea14d68778996617f1d843f4d2c73524
+          path: inputs/muse/1033
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/performance_budget_v1.js
+            /medieval-guild/qa/test_performance_budget_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 2a40c5cff7a62024355f8704ea930ce4764b3bf3
+          path: inputs/muse/1034
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/memory_recovery_v1.js
+            /medieval-guild/qa/test_memory_recovery_v1.mjs
+      - uses: actions/checkout@v4
+        with:
+          ref: 350738c163bdf5c6015546ad9d1ab9e3a9d23a48
+          path: inputs/muse/1035
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/modules/video_host_wiring_contract_v1.js
+            /medieval-guild/qa/test_video_host_wiring_contract_v1.mjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test medieval-guild/qa/test_arca_muse_integration_v1.mjs
+      - name: Pinned MUSE regression suite
+        run: |
+          node --test inputs/muse/1016/medieval-guild/qa/test_asset_load_contract_v1.mjs
+          node --test inputs/muse/1026/medieval-guild/qa/test_darkengine_stellar_world_v1.mjs
+          node --test inputs/muse/1022/medieval-guild/qa/test_catalog_caution_gate_v1.mjs
+          node --test inputs/muse/1023/medieval-guild/qa/test_scene_asset_admission_v1.mjs
+          node --test inputs/muse/1030/medieval-guild/qa/test_rigid_body_physics_v1.mjs
+          node --test inputs/muse/1031/medieval-guild/qa/test_host_wiring_recovery_contract_v1.mjs
+          node --test inputs/muse/1032/medieval-guild/qa/test_long_session_stability_guard_v1.mjs
+          node --test inputs/muse/1033/medieval-guild/qa/test_performance_budget_v1.mjs
+          node --test inputs/muse/1034/medieval-guild/qa/test_memory_recovery_v1.mjs
+          node --test inputs/muse/1035/medieval-guild/qa/test_video_host_wiring_contract_v1.mjs
