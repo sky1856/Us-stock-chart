@@ -27,6 +27,8 @@ with sync_playwright() as pw:
         assert p.evaluate('document.documentElement.scrollWidth <= innerWidth+1')
         assert p.locator('canvas').count()==1 and not errors,errors
         p.screenshot(path=str(root.parent/f'preview-{width}.png'),full_page=True)
+        p.wait_for_timeout(100)
+        assert not errors,errors
         print('PASS',width,height,'WebGL, operating history, 30-day compression, focus, restore, layout; errors',errors)
         p.close()
     b.close()
