@@ -361,18 +361,156 @@
     var c = document.createElement('canvas'); c.width = 512; c.height = 256;
     var g = c.getContext('2d');
     var lg = g.createLinearGradient(0, 0, 0, 256);
-    lg.addColorStop(0, '#6a7688'); lg.addColorStop(0.30, '#3d4756'); lg.addColorStop(0.50, '#262d38');
-    lg.addColorStop(0.64, '#12161d'); lg.addColorStop(1, '#06080c');
+    // (2차 마감) 보조 광원 제거 후 PBR 간접광(IBL)이 실내 바운스를 대신한다 — 천장·지구광 쪽을 한 단계 밝게
+    lg.addColorStop(0, '#8d9bb0'); lg.addColorStop(0.30, '#5a677d'); lg.addColorStop(0.50, '#3c4553');
+    lg.addColorStop(0.64, '#1e242d'); lg.addColorStop(1, '#0b0e14');
     g.fillStyle = lg; g.fillRect(0, 0, 512, 256);
     // recessed linear studio strips (subtle reflections on PBR surfaces — no blown white)
-    g.fillStyle = 'rgba(230,220,200,.55)';
+    g.fillStyle = 'rgba(236,228,212,.70)';
     for (var i = 0; i < 5; i++) g.fillRect(40 + i * 100, 30 + (i % 2) * 14, 54, 6);
-    g.fillStyle = 'rgba(120,180,240,.40)';
+    g.fillStyle = 'rgba(132,190,246,.55)';
     g.fillRect(0, 118, 512, 4);
-    g.fillStyle = 'rgba(255,205,140,.28)';
+    g.fillStyle = 'rgba(255,208,146,.40)';
     g.fillRect(0, 150, 512, 3);
     var t = new THREE.CanvasTexture(c); t.mapping = THREE.EquirectangularReflectionMapping; t.encoding = THREE.sRGBEncoding;
     return t;
+  }
+
+  /* ══════════════════════════════════════════════════════════════════════
+     프레넬 유리 (우주선 관측창) — notes/spaceship-architecture-study.md §7.4 · §7.7
+     · Corning HPFS 7980 n=1.4584 → R0 3.5% 정면 / 25%(75°)·40%(80°) 사선 Schlick
+     · MeshPhysicalMaterial transmission ❌ (r147: 매 프레임 불투명 씬 풀해상도 재렌더)
+     · PMREM(scene.environment)은 CubeUV → textureCube() 불가. 별도 CubeTexture(6면 캔버스)만 사용
+     · 커스텀 ShaderMaterial 은 톤매핑·sRGB 인코딩이 자동 적용되지 않음 → 두 include 필수
+     ══════════════════════════════════════════════════════════════════════ */
+  var GLASS_ENV_CUBE = null;
+  function glassEnvCube() {
+    if (GLASS_ENV_CUBE) return GLASS_ENV_CUBE;
+    var S = 128, faces = [];
+    function face(paint) {
+      var c = document.createElement('canvas'); c.width = c.height = S;
+      paint(c.getContext('2d'), S); faces.push(c);
+    }
+    // +x — 동쪽 실내: 어두운 선체 + 자비스 코어 앰버 글로우 + 쿨 슬릿 (서쪽 창에 비침)
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, '#243349'); lg.addColorStop(0.45, '#33496a'); lg.addColorStop(0.72, '#44608a'); lg.addColorStop(1, '#1c2434');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      var rg = g.createRadialGradient(n * 0.5, n * 0.46, 1, n * 0.5, n * 0.46, n * 0.40);
+      rg.addColorStop(0, 'rgba(255,236,196,1)'); rg.addColorStop(0.35, 'rgba(255,202,124,.86)'); rg.addColorStop(1, 'rgba(255,170,70,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, n, n);
+      g.fillStyle = 'rgba(196,228,255,.72)'; g.fillRect(0, n * 0.17, n, 2); g.fillRect(0, n * 0.80, n, 2);
+      // 홀로그램 패널·계기 반사 (밝은 스크린 2개)
+      g.fillStyle = 'rgba(206,230,255,.52)'; g.fillRect(n * 0.12, n * 0.34, n * 0.18, n * 0.09); g.fillRect(n * 0.70, n * 0.30, n * 0.16, n * 0.08);
+    });
+    // -x — 서쪽 지구광: 쿨 블루 밴드 + 스페큘러 하이라이트 (동쪽 유리 파티션에 비침)
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, '#0a1220'); lg.addColorStop(0.30, '#123055'); lg.addColorStop(0.58, '#2f6aa8'); lg.addColorStop(0.78, '#7fb6e8'); lg.addColorStop(1, '#122238');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      var rg = g.createRadialGradient(n * 0.42, n * 0.66, 1, n * 0.42, n * 0.66, n * 0.30);
+      rg.addColorStop(0, 'rgba(226,244,255,.85)'); rg.addColorStop(0.4, 'rgba(150,205,255,.35)'); rg.addColorStop(1, 'rgba(120,180,255,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, n, n);
+    });
+    // +y — 천장: 다크 슬레이트 + 웜 슬릿 라인
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, 'rgba(96,114,146,.95)'); lg.addColorStop(1, 'rgba(38,48,66,.95)');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      g.fillStyle = 'rgba(255,238,212,.95)';
+      for (var i = 0; i < 4; i++) g.fillRect(n * 0.10, n * (0.16 + i * 0.22), n * 0.80, 3);
+      g.fillStyle = 'rgba(170,220,255,.62)'; g.fillRect(0, n * 0.07, n, 2); g.fillRect(0, n * 0.93, n, 2);
+    });
+    // -y — 바닥: 사틴 바살트 + 은은한 코어 앰버 반사
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, '#3a4458'); lg.addColorStop(0.55, '#2a3140'); lg.addColorStop(1, '#181c26');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      var rg = g.createRadialGradient(n * 0.5, n * 0.5, 1, n * 0.5, n * 0.5, n * 0.46);
+      rg.addColorStop(0, 'rgba(255,210,136,.55)'); rg.addColorStop(1, 'rgba(255,196,107,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, n, n);
+    });
+    // +z — 남쪽 은하수 통유리: 어두운 별밭 + 옅은 은하 밴드
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, '#121a2a'); lg.addColorStop(0.42, '#25344c'); lg.addColorStop(0.62, '#586480'); lg.addColorStop(0.78, '#28344a'); lg.addColorStop(1, '#121a26');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      var rg = g.createRadialGradient(n * 0.62, n * 0.60, 1, n * 0.62, n * 0.60, n * 0.34);
+      rg.addColorStop(0, 'rgba(226,208,178,.5)'); rg.addColorStop(1, 'rgba(180,170,160,0)');
+      g.fillStyle = rg; g.fillRect(0, 0, n, n);
+    });
+    // -z — 북쪽 함교: 딥스페이스 별밭 + 콘솔 앰버/시안 글로우
+    face(function (g, n) {
+      var lg = g.createLinearGradient(0, 0, 0, n);
+      lg.addColorStop(0, '#121a2a'); lg.addColorStop(0.5, '#20304e'); lg.addColorStop(0.72, '#36537f'); lg.addColorStop(1, '#161f2e');
+      g.fillStyle = lg; g.fillRect(0, 0, n, n);
+      g.fillStyle = 'rgba(255,208,136,.65)'; g.fillRect(n * 0.22, n * 0.64, n * 0.56, 4);
+      g.fillStyle = 'rgba(160,226,255,.65)'; g.fillRect(n * 0.30, n * 0.56, n * 0.40, 2);
+    });
+    var t = new THREE.CubeTexture(faces);
+    t.encoding = THREE.sRGBEncoding; t.needsUpdate = true;
+    GLASS_ENV_CUBE = t; return t;
+  }
+
+  function makeFresnelGlass(cfg) {
+    cfg = cfg || {};
+    function uf(k, d) { return { value: cfg[k] !== undefined ? cfg[k] : d }; }
+    return new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.NormalBlending, side: THREE.DoubleSide,
+      uniforms: {
+        uR0: uf('r0', 0.035), uTint: { value: new THREE.Color(cfg.tint || '#b9dce6') },
+        uTintAmt: uf('tintAmt', 0.55), uAlphaBase: uf('alphaBase', 0.020), uAlphaGain: uf('alphaGain', 0.95), uAlphaMax: uf('alphaMax', 0.40),
+        uRefl: uf('refl', 0.85), uEnv: { value: glassEnvCube() }, uReflectCard: uf('card', 0.016), uScratch: uf('scratch', 0.032),
+        uSpecWarm: uf('specWarm', 0.85), uSpecCool: uf('specCool', 1.0), uSpecGain: uf('specGain', 3.6), uFrost: uf('frost', 0.0),
+        uCorePos: { value: new THREE.Vector3(TABLE.x, 2.14, TABLE.z) },
+        uWarmCol: { value: new THREE.Color(0xffd28a) }, uCoolCol: { value: new THREE.Color(0xd4f0ff) }
+      },
+      vertexShader: [
+        'varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vW; varying vec3 vWN;',
+        'void main(){',
+        '  vUv = uv;',
+        '  vN = normalize(normalMatrix * normal);',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vW = wp.xyz;',
+        '  vWN = normalize(mat3(modelMatrix) * normal);',
+        '  vec4 mv = viewMatrix * wp;',
+        '  vV = normalize(-mv.xyz);',
+        '  gl_Position = projectionMatrix * mv;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uR0, uTintAmt, uAlphaBase, uAlphaGain, uAlphaMax, uRefl, uReflectCard, uScratch, uSpecWarm, uSpecCool, uSpecGain, uFrost;',
+        'uniform vec3 uTint, uWarmCol, uCoolCol, uCorePos;',
+        'uniform samplerCube uEnv;',
+        'varying vec3 vN; varying vec3 vV; varying vec2 vUv; varying vec3 vW; varying vec3 vWN;',
+        'float ghash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+        'void main(){',
+        '  vec3 N = normalize(vN); vec3 V = normalize(vV);',
+        '  float ndv = abs(dot(N, V));',                                   // 양면 대응
+        '  float fres = uR0 + (1.0 - uR0) * pow(1.0 - ndv, 5.0);',        // Schlick (정면 3.5% → 사선 25/40%)
+        '  vec3 R = reflect(-V, N);',
+        '  vec3 env = textureCube(uEnv, R).rgb;',                        // ✱ CubeTexture 만 (PMREM CubeUV ❌)
+        '  float edge = pow(1.0 - ndv, 3.0);',
+        '  vec3 tint = mix(vec3(1.0), uTint, edge * uTintAmt);',         // 두꺼운 유리 측면 광로 — 냉청록 에지 틴트
+        '  float card = uReflectCard * smoothstep(0.15, 0.85, vUv.y + vUv.x * 0.25);',
+        '  float scr = step(1.0 - uScratch, ghash(floor(vec2((vW.x + vW.z) * 26.0, vW.y * 150.0)))) * 0.5;',  // 미세 스크래치(월드 기준)
+        '  vec3 Vw = normalize(cameraPosition - vW);',
+        '  vec3 Nw = normalize(vWN);',
+        '  vec3 Lc = normalize(uCorePos - vW);',
+        '  float sc = pow(max(dot(Nw, normalize(Lc + Vw)), 0.0), 160.0) * smoothstep(-0.25, 0.55, dot(Nw, Lc));',
+        '  vec3 Lk = normalize(vec3(-1.0, 0.40, 0.18));',
+        '  float sk = pow(max(dot(Nw, normalize(Lk + Vw)), 0.0), 110.0) * smoothstep(-0.2, 0.5, dot(Nw, Lk));',
+        '  vec3 col = env * (uRefl * (fres * 1.6 + 0.02)) * tint;',
+        '  col += vec3(card) + vec3(scr * fres * 2.0);',
+        '  col += (uWarmCol * (sc * uSpecWarm) + uCoolCol * (sk * uSpecCool)) * uSpecGain;',   // 코어·지구광 크리스프 하이라이트
+        '  col += uTint * (uFrost * (0.45 + 0.55 * edge));',
+        '  float a = clamp(uAlphaBase + fres * uAlphaGain + uFrost * 0.45, 0.0, uAlphaMax);',
+        '  gl_FragColor = vec4(col, a);',
+        '  #include <tonemapping_fragment>',
+        '  #include <encodings_fragment>',
+        '}'
+      ].join('\n')
+    });
   }
 
   function canvasTex(c) {
@@ -832,9 +970,7 @@
     earth.add(atmo);
     earth.userData = { mesh: earthMesh, cloud: cloudMesh, atmo: atmo, atmoMat: atmoMat };
     scene.add(earth);
-    // 지구를 비추는 태양 방향광(실내 좌측 창가의 은은한 웜-쿨 키 — 지구 재질은 자체 셰이더로 계산)
-    var sun = new THREE.DirectionalLight(0xfff3e2, 0.85); sun.position.set(-10, 12, 10); scene.add(sun);
-    sun.target.position.set(-24, 2.5, -4); scene.add(sun.target);
+    // (2차 마감) 보조 DirectionalLight 'sun' 제거 — 지구는 자체 셰이더로 계산 · 광원 리그는 지구광 키 1개만 (§3.3)
 
     // 옆방 먼 창밖 작은 푸른 행성
     var farPlanet = new THREE.Mesh(new THREE.SphereGeometry(2.4, 32, 24), new THREE.MeshStandardMaterial({ color: 0x6fa8e8, roughness: 0.8, emissive: 0x1b3f76, emissiveIntensity: 0.7 }));
@@ -879,8 +1015,12 @@
     M.frameH.userData.uvTile = 0.9;
     M.frameV = new THREE.MeshPhysicalMaterial({ map: frV.map, roughnessMap: frV.rough, bumpMap: frV.bump, bumpScale: 0.012, color: 0xffffff, roughness: 1.0, metalness: 0.82, clearcoat: 0.25, clearcoatRoughness: 0.22, envMapIntensity: 1.4 });
     M.frameV.userData.uvTile = 0.9;
-    // 파노라마 통유리 — 지구·은하가 또렷이 보이도록 극히 옅은 반사 셰인만
-    M.panoGlass = new THREE.MeshPhysicalMaterial({ color: 0xa9c8e8, roughness: 0.16, metalness: 0, transparent: true, opacity: 0.032, clearcoat: 0.45, clearcoatRoughness: 0.18, envMapIntensity: 0.30, depthWrite: false, side: THREE.DoubleSide });
+    // 파노라마 통유리 — Corning HPFS 7980(n=1.4584) 프레넬 ShaderMaterial (§7.4)
+    //   · 정면 반사 ~3.5–5% → 사선 25%(75°)·40%(80°) 로 자연스럽게 상승 · 냉청록 #b9dce6 에지 틴트 · 코어/지구광 스페큘러
+    //   · 2겹 압력 패널(4–6mm 오프셋) — 안쪽 패널은 더 투명(innerMat) → 평행 하이라이트 2줄로 '유리 두께'가 읽힌다
+    M.panoGlass = makeFresnelGlass({ alphaBase: 0.008, alphaGain: 1.20, alphaMax: 0.44, refl: 1.30, card: 0.018, scratch: 0.030, specWarm: 1.10, specCool: 1.25, specGain: 5.2 });
+    M.panoGlassInner = makeFresnelGlass({ alphaBase: 0.003, alphaGain: 0.22, alphaMax: 0.22, refl: 0.62, card: 0.008, scratch: 0.020, specWarm: 0.50, specCool: 0.55, specGain: 3.0, tintAmt: 0.65 });
+    M.panoGlass.userData.innerMat = M.panoGlassInner;
     // 함교 콘솔 바디(다크 티타늄 패널 — 슬레이트 이음매 · 우드그레인 없음)
     M.consoleBody = new THREE.MeshPhysicalMaterial({ map: slate.map, roughnessMap: slate.rough, bumpMap: slate.bump, bumpScale: 0.012, color: 0x3c434f, roughness: 1.0, metalness: 0.58, clearcoat: 0.14, clearcoatRoughness: 0.34, envMapIntensity: 0.95 });
     M.consoleBody.userData.uvTile = 2.4;
@@ -896,10 +1036,12 @@
     M.floor = new THREE.MeshPhysicalMaterial({ map: basalt.map, roughnessMap: basalt.rough, bumpMap: basalt.bump, bumpScale: 0.008, color: 0xffffff, roughness: 1.0, metalness: 0.10, clearcoat: 0.06, clearcoatRoughness: 0.55, envMapIntensity: 0.50 });
     M.floor.userData.uvTile = 3.0;
 
-    // 유리 (도어 / 파티션 / 서버룸 전면 — 은은한 반사 셰인)
-    M.glass = new THREE.MeshPhysicalMaterial({ color: 0xa4c8ea, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.12, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35, depthWrite: false, side: THREE.DoubleSide });
-    M.glassPane = new THREE.MeshPhysicalMaterial({ color: 0x8fb6dc, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.085, clearcoat: 0.9, clearcoatRoughness: 0.04, envMapIntensity: 0.85, depthWrite: false, side: THREE.DoubleSide });
-    M.doorGlass = new THREE.MeshPhysicalMaterial({ color: 0x7fc3ff, roughness: 0.035, metalness: 0, transparent: true, opacity: 0.24, clearcoat: 0.95, clearcoatRoughness: 0.04, envMapIntensity: 0.9, depthWrite: false, side: THREE.DoubleSide });
+    // 유리 (도어 / 파티션 — 프레넬 ShaderMaterial, 정면 반사 ~4–6% → 사선 25%↑)
+    M.glass = makeFresnelGlass({ alphaBase: 0.050, alphaGain: 0.90, alphaMax: 0.46, refl: 0.62, card: 0.012, scratch: 0.034, specWarm: 0.9, specCool: 1.0, specGain: 4.2 });
+    // 동쪽 유리 파티션 — 뒤가 어두운 심층분석실이라 지구광 반사가 은은히 올라오는 판넬
+    M.glassPane = makeFresnelGlass({ alphaBase: 0.030, alphaGain: 0.82, alphaMax: 0.40, refl: 0.68, card: 0.012, scratch: 0.028, specWarm: 0.7, specCool: 1.0, specGain: 4.0 });
+    // 슬라이딩 도어 유리 — 살짝 프로스티드(문은 반투명 알파 + 은은한 프로스트 베일, 스캔라인 없음)
+    M.doorGlass = makeFresnelGlass({ alphaBase: 0.115, alphaGain: 0.55, alphaMax: 0.56, refl: 0.46, card: 0.008, scratch: 0.014, specWarm: 0.6, specCool: 0.85, specGain: 3.4, frost: 0.075 });
     M.dark = new THREE.MeshStandardMaterial({ color: 0x0b111a, roughness: 0.34, metalness: 0.6, envMapIntensity: 0.9 });
     M.darkMatte = new THREE.MeshStandardMaterial({ color: 0x070b11, roughness: 0.80, metalness: 0.25, envMapIntensity: 0.35 });
     M.rack = new THREE.MeshStandardMaterial({ color: 0x11161f, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.8 });
@@ -934,8 +1076,17 @@
       addBox(0.035, hh, 0.115, M.frameV, x + s * 0.115, yc, mz);
     });
     var g = new THREE.Mesh(new THREE.PlaneGeometry(len, hh), glass);
-    g.rotation.y = Math.PI / 2; g.position.set(x - s * 0.02, yc, zc); scene.add(g);
+    g.rotation.y = Math.PI / 2; g.position.set(x - s * 0.02, yc, zc); g.renderOrder = 2; scene.add(g);
+    addInnerPane(g, x - s * 0.015, yc, zc, Math.PI / 2, glass);
     return g;
+  }
+  /* 2겹 압력 패널 — 바깥 패널에서 5mm 오프셋 안쪽 판 (renderOrder: 안쪽 1 → 바깥 2 순으로 그리기) */
+  function addInnerPane(outer, x, y, z, rotY, glass) {
+    var im = glass && glass.userData && glass.userData.innerMat;
+    if (!im) return null;
+    var gi = new THREE.Mesh(outer.geometry, im);
+    gi.rotation.y = rotY; gi.position.set(x, y, z); gi.renderOrder = 1; scene.add(gi);
+    return gi;
   }
   function addPanoZ(M, z, x0, x1, yb, yt, nM, glass, inz) {
     var s = inz === undefined ? -1 : inz;
@@ -949,7 +1100,8 @@
       addBox(0.115, hh, 0.035, M.frameV, mx, yc, z + s * 0.115);
     });
     var g = new THREE.Mesh(new THREE.PlaneGeometry(len, hh), glass);
-    g.position.set(xc, yc, z - s * 0.02); scene.add(g);
+    g.position.set(xc, yc, z - s * 0.02); g.renderOrder = 2; scene.add(g);
+    addInnerPane(g, xc, yc, z - s * 0.015, 0, glass);
     return g;
   }
 
@@ -1539,8 +1691,23 @@
     var emitter = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.02, 8, 64), emitterMat); emitter.rotation.x = Math.PI / 2; emitter.position.y = 1.045; g.add(emitter);
     core.emitMat = emitterMat;
 
-    // 6) 실제 웜 앰버 포인트 라이트 — 다크 플린스·바닥·옵티머스에 코어 반사광 (강도·거리 상향)
+    // 6) 실제 웜 앰버 포인트 라이트 — 다크 플린스·바닥·옵티머스에 코어 반사광 (강도·거리 상향 · 유일한 PointLight)
     core.light = new THREE.PointLight(0xffc46b, 2.50, 19, 2); core.light.position.set(0, -0.15, 0); G.add(core.light);
+
+    // 6.5) 시네마틱 아나모픽 글린트 — 가장 밝은 자비스 코어 하이라이트에만, 수평 1줄 (notes §9.2 · opacity 0.10–0.16)
+    core.streak = (function () {
+      var sc = document.createElement('canvas'); sc.width = 256; sc.height = 48; var sg = sc.getContext('2d');
+      var lg = sg.createLinearGradient(0, 0, 256, 0);
+      lg.addColorStop(0, 'rgba(90,150,255,0)'); lg.addColorStop(0.20, 'rgba(110,165,255,.22)'); lg.addColorStop(0.36, 'rgba(196,214,240,.55)');
+      lg.addColorStop(0.50, 'rgba(255,244,222,1)'); lg.addColorStop(0.64, 'rgba(196,214,240,.55)'); lg.addColorStop(0.80, 'rgba(110,165,255,.22)'); lg.addColorStop(1, 'rgba(90,150,255,0)');
+      sg.fillStyle = lg; sg.fillRect(0, 0, 256, 48);
+      var vg = sg.createLinearGradient(0, 0, 0, 48);
+      vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(0.42, 'rgba(0,0,0,.55)'); vg.addColorStop(0.5, 'rgba(0,0,0,1)'); vg.addColorStop(0.58, 'rgba(0,0,0,.55)'); vg.addColorStop(1, 'rgba(0,0,0,0)');
+      sg.globalCompositeOperation = 'destination-in'; sg.fillStyle = vg; sg.fillRect(0, 0, 256, 48); sg.globalCompositeOperation = 'source-over';
+      var sm = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(sc), color: 0xffffff, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true, toneMapped: false });
+      var sp = new THREE.Sprite(sm); sp.scale.set(1.05, 0.095, 1); sp.position.set(0, 0.0, 0.0); G.add(sp);
+      return { sprite: sp, mat: sm, base: 0.14 };
+    })();
 
     // 클릭 판정용 투명 구체
     var hit = new THREE.Mesh(new THREE.SphereGeometry(0.85, 12, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.001, depthWrite: false }));
@@ -1616,10 +1783,59 @@
     var beam = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.86, 0.42), beamMat);
     beam.position.set(0, -h / 2 - 0.235, -0.018); mesh.add(beam);
   }
+  /* ── 홀로그램 패널 콘텐츠 머티리얼 (notes §8.1–8.2: 선명한 텍스트 + 미세 스캔라인·플리커·테두리 시머) ──
+     · 캔버스 타이포는 원본 색 그대로 — 스캔라인은 RGB 만 3–4.5% 미세 변조(가독성 100% 유지)
+     · 8–12Hz 미세 플리커 ≤2.5% · 프레넬 시머는 테두리 밴드에만(본문 무영향) · 톤매핑 없음(발광 그대로) ── */
+  var HOLO_PANEL_MATS = [];
+  function makeHoloPanelMat(tex, cfg) {
+    cfg = cfg || {};
+    var m = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: {
+        uMap: { value: tex }, uTime: { value: 0 }, uOpacity: { value: cfg.opacity !== undefined ? cfg.opacity : 0.97 },
+        uScan: { value: cfg.scan !== undefined ? cfg.scan : 0.042 }, uScanFreq: { value: cfg.scanFreq !== undefined ? cfg.scanFreq : 210.0 },
+        uFlicker: { value: cfg.flicker !== undefined ? cfg.flicker : 0.022 },
+        uEdge: { value: cfg.edge !== undefined ? cfg.edge : 0.30 }, uEdgeCol: { value: new THREE.Color(cfg.edgeCol !== undefined ? cfg.edgeCol : 0xffd98a) }
+      },
+      vertexShader: [
+        'varying vec2 vUv; varying vec3 vN; varying vec3 vV;',
+        'void main(){',
+        '  vUv = uv;',
+        '  vN = normalize(normalMatrix * normal);',
+        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+        '  vV = normalize(-mv.xyz);',
+        '  gl_Position = projectionMatrix * mv;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform sampler2D uMap; uniform float uTime, uOpacity, uScan, uScanFreq, uFlicker, uEdge; uniform vec3 uEdgeCol;',
+        'varying vec2 vUv; varying vec3 vN; varying vec3 vV;',
+        'float h11(float n){ return fract(sin(n) * 43758.5453); }',
+        'void main(){',
+        '  vec4 c = texture2D(uMap, vUv);',
+        '  float scan = 0.5 + 0.5 * sin(vUv.y * uScanFreq + uTime * 0.9);',
+        '  float fl = 1.0 - uFlicker * h11(floor(uTime * 10.0));',
+        '  vec2 q = abs(vUv - 0.5) * 2.0;',
+        '  float m = max(q.x, q.y);',
+        '  float band = smoothstep(0.84, 0.97, m) * (1.0 - smoothstep(0.985, 1.0, m));',   // 테두리 밴드만(본문 제외)
+        '  float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 3.0);',
+        '  vec3 rgb = c.rgb * fl * (1.0 - uScan * scan);',
+        '  rgb += uEdgeCol * (band * (0.04 + rim * uEdge));',
+        '  gl_FragColor = vec4(rgb, c.a * uOpacity);',
+        '  #include <encodings_fragment>',
+        '}'
+      ].join('\n')
+    });
+    HOLO_PANEL_MATS.push(m);
+    return m;
+  }
   function makePanel(id, w, h, px, py, pz, cw, ch, lookAtVec, rotY) {
     var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
     var tex = canvasTex(cv);
-    var mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false, opacity: 0.97 });
+    // 대형 메가 패널은 스캔라인·플리커를 더 절제(벽 전체 크기 — 멀리서도 깨진 무늬 없도록)
+    var mat = id === 'mega'
+      ? makeHoloPanelMat(tex, { scan: 0.018, scanFreq: 150.0, flicker: 0.012, edge: 0.12, opacity: 0.97 })
+      : makeHoloPanelMat(tex, { scan: 0.042, scanFreq: 210.0, flicker: 0.022, edge: 0.30, opacity: 0.97 });
     var mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     mesh.position.set(px, py, pz);
     if (rotY !== undefined && rotY !== null) mesh.rotation.y = rotY;
@@ -1642,31 +1858,23 @@
     addPanelMount(pC, 1.9, 1.2, 0xffd27a);
   }
 
-  /* ── 조명 — Interstellar/Gravity 절제된 우주 영화 톤 ──
-     · 하나의 강한 쿨 내추럴 키: 창으로 들어오는 지구광
-     · 하나의 웜 포칼: 자비스 코어 (buildConsole의 PointLight)
-     · 나머지는 은은한 슬릿/코브 플로우 — 과한 네온·형광등 없음 ── */
+  /* ── 조명 — 우주 영화 톤 3광 리그 (notes/spaceship-architecture-study §3.3 · §9.5) ──
+     · 쿨 지구광 Directional 키 1개(그림자 1개) + 웜 자비스 코어 PointLight 1개 + Hemisphere 바운스
+     · 기존 보조 PointLight 7개(earthFill/fill/fill2/deep1/deep2/slitWarm/slitCool)와 보조 Directional 'sun' 제거
+       → 발광면(천장 슬릿·코브 LED·계기 디스플레이) + PMREM 환경반사 + 바닥 바운스 데칼이 같은 일을 대신한다
+       → 모바일 forward 렌더의 프래그먼트당 광원 루프 8 → 1 ── */
   function buildLights() {
-    scene.add(new THREE.HemisphereLight(0x8fa9cc, 0x141922, 0.125));
-    // 1) 지구광 — 서쪽 파노라마 창으로 들어오는 쿨 블루 방향광 (주광)
-    var earthKey = new THREE.DirectionalLight(0x86b8ff, 0.84);
-    earthKey.position.set(-16, 6.0, 0.8); earthKey.target.position.set(0.8, 1.0, 0.6);
+    scene.add(new THREE.HemisphereLight(0x8fa9cc, 0x141922, 0.160));
+    // 1) 지구광 쿨 키 — 유일한 DirectionalLight(그림자 1개). 남동 고도에서 서북으로 꿏는 쿨 스펙트럼
+    //    · 옵티머스 장캑(metalness 1·roughness 0.85)·바닥 사틴·티타늄 프레임이 이 직사광의 GGX 스펙큘러로 읽힌다
+    //    · 창문 쪽(서쪽)에서만 키를 넣으면 카메라를 등진 면이 56/255 잯빛 회색으로 죽는다 → 키 방향을 카메라 쪽 상단으로 재배치
+    var earthKey = new THREE.DirectionalLight(0x93bdff, 1.02);
+    earthKey.position.set(12, 12, 10); earthKey.target.position.set(0.8, 1.0, 0.4);
     scene.add(earthKey); scene.add(earthKey.target);
     earthKey.castShadow = true;
     earthKey.shadow.mapSize.set(1024, 1024);
-    earthKey.shadow.camera.left = -10; earthKey.shadow.camera.right = 9; earthKey.shadow.camera.top = 8; earthKey.shadow.camera.bottom = -8;
-    earthKey.shadow.camera.near = 1; earthKey.shadow.camera.far = 34; earthKey.shadow.bias = -0.0006;
-    // 창가 지구 반사광 보조
-    var earthFill = new THREE.PointLight(0x5f9df0, 0.42, 24, 2); earthFill.position.set(-8.2, 2.5, 0.8); scene.add(earthFill);
-    // 2) 은은한 웜 실내 필 (매우 낮게 — 코너를 부드럽게)
-    var fill = new THREE.PointLight(0xffe0b8, 0.16, 16, 2); fill.position.set(-3.4, 3.6, 2.6); scene.add(fill);
-    var fill2 = new THREE.PointLight(0xbcd6ff, 0.14, 16, 2); fill2.position.set(1.0, 3.7, -1.8); scene.add(fill2);
-    // 3) 옆방 (심층분석실) — 메가 패널을 은은하게 받치는 웜/쿨
-    var deep1 = new THREE.PointLight(0xffe4c2, 0.30, 18, 2); deep1.position.set(7.4, 3.6, 1.8); scene.add(deep1);
-    var deep2 = new THREE.PointLight(0xa9c9ff, 0.24, 18, 2); deep2.position.set(10.4, 3.6, -2.0); scene.add(deep2);
-    // 4) 천장 슬릿·베이 코브의 은은한 확산 (아주 약한 웜/쿨)
-    var slitWarm = new THREE.PointLight(0xffd9a8, 0.20, 15, 2); slitWarm.position.set(-2.2, 3.95, 1.0); scene.add(slitWarm);
-    var slitCool = new THREE.PointLight(0x86c0ff, 0.14, 15, 2); slitCool.position.set(-0.6, 3.95, -3.0); scene.add(slitCool);
+    earthKey.shadow.camera.left = -11; earthKey.shadow.camera.right = 11; earthKey.shadow.camera.top = 9; earthKey.shadow.camera.bottom = -9;
+    earthKey.shadow.camera.near = 1; earthKey.shadow.camera.far = 48; earthKey.shadow.bias = -0.0006;
   }
 
   /* ── 옵티머스 GLB 로드 ── */
@@ -1706,7 +1914,7 @@
           var mats = Array.isArray(o.material) ? o.material : [o.material];
           mats.forEach(function (m) {
             if (!m) return;
-            if ('envMapIntensity' in m) m.envMapIntensity = 0.9;
+            if ('envMapIntensity' in m) m.envMapIntensity = 1.12;   // 3광 리그(보조광 제거) 보상 — PMREM 반사로 화이트 아머 가독성 유지
             if ('roughness' in m) m.roughness = Math.max(0.04, Math.min(0.85, m.roughness));
             m.needsUpdate = true;
           });
@@ -1784,11 +1992,16 @@
     roundRect(g, 9.5, 9.5, W - 19, H - 19, 19); g.strokeStyle = ac; g.globalAlpha = 0.48; g.lineWidth = 1.6; g.stroke(); g.globalAlpha = 1;
     roundRect(g, 13.5, 13.5, W - 27, H - 27, 16); g.strokeStyle = 'rgba(255,255,255,.10)'; g.lineWidth = 1; g.stroke();
 
-    // 샤프하게 모따기된 L-브래킷 코너 프레임
-    g.strokeStyle = ac; g.lineWidth = 6; g.lineJoin = 'miter'; g.lineCap = 'butt';
-    var b = 58, o = 15, ch = 13;
+    // 샤프하게 모따기된 이중 헤어라인 티타늄 L-브래킷 코너 프레임 (바깥 3px 티타늄 + 안쪽 1.6px 액센트)
+    var tiLite = 'rgba(224,234,246,.92)', b = 58, o = 15, ch = 13;
+    g.lineJoin = 'miter'; g.lineCap = 'butt';
     [[o, o, 1, 1], [W - o, o, -1, 1], [o, H - o, 1, -1], [W - o, H - o, -1, -1]].forEach(function (c) {
+      g.strokeStyle = tiLite; g.lineWidth = 3; g.globalAlpha = 0.94;
       g.beginPath(); g.moveTo(c[0] + b * c[2], c[1]); g.lineTo(c[0] + ch * c[2], c[1]); g.lineTo(c[0], c[1] + ch * c[3]); g.lineTo(c[0], c[1] + b * c[3]); g.stroke();
+      var ix = c[0] - 7 * c[2], iy = c[1] - 7 * c[3];
+      g.strokeStyle = ac; g.lineWidth = 1.6; g.globalAlpha = 0.80;
+      g.beginPath(); g.moveTo(ix + (b - 13) * c[2], iy); g.lineTo(ix + (ch - 5) * c[2], iy); g.lineTo(ix, iy + (ch - 5) * c[3]); g.lineTo(ix, iy + (b - 13) * c[3]); g.stroke();
+      g.globalAlpha = 1;
     });
     // 정밀 헤더 텔레메트리 눈금 + 상태 도트 (상단 우측)
     g.save();
@@ -2824,7 +3037,10 @@
       if (core.halo2) core.halo2.mat.opacity = core.halo2.base * (0.84 + 0.16 * Math.sin(t * 1.1 + 1)) + (speech.active ? 0.06 : 0);
       if (core.halo3) core.halo3.mat.opacity = core.halo3.base * (0.85 + 0.15 * Math.sin(t * 0.8 + 2));
       core.light.intensity = 2.50 + (speech.active ? 0.55 * (0.5 + 0.5 * Math.sin(t * 8.5)) : 0.16 * Math.sin(t * 1.6));
+      if (core.streak) core.streak.mat.opacity = core.streak.base * (0.88 + 0.12 * Math.sin(t * 1.25)) + (speech.active ? 0.03 : 0);
     }
+    // 홀로그램 패널 마감: 미세 스캔라인·플리커·테두리 시머 시간
+    for (var hm = 0; hm < HOLO_PANEL_MATS.length; hm++) HOLO_PANEL_MATS[hm].uniforms.uTime.value = t;
     // 패널 부유
     for (var id in panels) {
       var pn = panels[id];
@@ -3210,7 +3426,23 @@
     frameCount++;
   }
 
+  /* ── 시네마틱 피니싱: 128×128 필름 그레인을 CSS 변수로 1회 주입 (3D 패스 0 · GPU 텍스처 0) ── */
+  function initGrade() {
+    try {
+      var c = document.createElement('canvas'); c.width = c.height = 128; var g = c.getContext('2d');
+      var img = g.createImageData(128, 128), d = img.data, sd = 90210;
+      for (var i = 0; i < d.length; i += 4) {
+        sd = (sd * 16807) % 2147483647; var v = Math.floor((sd / 2147483647) * 255);
+        d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      document.documentElement.style.setProperty('--grain', 'url(' + c.toDataURL('image/png') + ')');
+      window.__gradeOn = true;
+    } catch (e) { window.__gradeOn = false; }
+  }
+
   function init() {
+    initGrade();
     audioLoadPref(); audioIcon();
     var saved = safeGet(); if (saved && STYLES[saved]) state.style = saved;
     state.tone = 'amber';
@@ -3316,7 +3548,8 @@
           camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
           overlay: state.overlayOpen ? state.overlayMode : null, dolly: cam.dollyPanel,
           selected: state.selected, tone: state.tone, style: state.style,
-          earth: !!earth, core: !!core, panels: Object.keys(panels), speech: speech.active, ctxLost: window.__ctxLost || 0
+          earth: !!earth, core: !!core, panels: Object.keys(panels), speech: speech.active, ctxLost: window.__ctxLost || 0,
+          lights: (function () { var L = { point: 0, directional: 0, hemisphere: 0, total: 0 }; scene.traverse(function (o) { if (o.isPointLight) L.point++; else if (o.isDirectionalLight) L.directional++; else if (o.isHemisphereLight) L.hemisphere++; if (o.isLight) L.total++; }); return L; })(), grade: !!window.__gradeOn
         };
       }
     };
