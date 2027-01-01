@@ -37,8 +37,8 @@ export function createArcaSurface(patch,{decks=[],waterY=-6}={}){
   if(y<waterY)return freeze({kind:'water',id:'water',y:waterY,normal:freeze([0,1,0]),slopeRad:0});
   return freeze({kind:s.kind,id:s.id,y,normal:s.normal,slopeRad:s.slopeRad});
  }
- function trace(from,to,{maxSlopeRad=Math.PI/4,maxStep=.45}={}){
-  check(vec(from,2)&&vec(to,2)&&F(maxSlopeRad)&&maxSlopeRad>=0&&maxSlopeRad<Math.PI/2&&F(maxStep)&&maxStep>=0,'trace');
+ function trace(from,to,{maxSlopeRad=Math.PI/4,maxStep=.45,maxY=Infinity}={}){
+  check(vec(from,2)&&vec(to,2)&&F(maxSlopeRad)&&maxSlopeRad>=0&&maxSlopeRad<Math.PI/2&&F(maxStep)&&maxStep>=0&&(F(maxY)||maxY===Infinity),'trace');
   const d=diff(to,from);check(d.every(F),'trace extent');const at=t=>[from[0]+d[0]*t,from[1]+d[1]*t];const ts=[0,1];
   const add=t=>{if(F(t)&&t>0&&t<1)ts.push(t);};
   // Every terrain triangle edge: x, z, and x+z lattice lines.
@@ -50,7 +50,7 @@ export function createArcaSurface(patch,{decks=[],waterY=-6}={}){
   }
   const sorted=[...new Set(ts)].sort((a,b)=>a-b);
   const stop=(t,reason)=>freeze({ok:false,t,reason});
-  const invalid=s=>!s?'boundary':s.kind==='water'?'water':s.slopeRad>maxSlopeRad?'slope':null;
+  const invalid=s=>!s?'boundary':s.kind==='water'?'water':s.y>maxY+EPS?'clearance':s.slopeRad>maxSlopeRad?'slope':null;
   let prev=sample(...from);let bad=invalid(prev);if(bad)return stop(0,bad);
   for(let i=1;i<sorted.length;i++){
    const lo=sorted[i-1],hi=sorted[i];if(hi-lo<1e-13)continue;
@@ -64,9 +64,11 @@ export function createArcaSurface(patch,{decks=[],waterY=-6}={}){
    for(let j=1;j<cuts.length;j++){
     const l=cuts[j-1],h=cuts[j],s=top(cs,...at((l+h)/2)),y0=s.y(...at(l)),y1=s.y(...at(h));
     if(y0<waterY-EPS)return stop(l,'water');
+    if(y0>maxY+EPS)return stop(l,'clearance');
     if(s.slopeRad>maxSlopeRad)return stop(l,'slope');
     if(Math.abs(y0-prev.y)>maxStep+EPS)return stop(l,'step');
     if(y1<waterY-EPS)return stop(l+(h-l)*Math.max(0,Math.min(1,(y0-waterY)/(y0-y1))),'water');
+    if(y1>maxY+EPS)return stop(l+(h-l)*Math.max(0,Math.min(1,(maxY-y0)/(y1-y0))),'clearance');
     prev={y:y1};
    }
   }
