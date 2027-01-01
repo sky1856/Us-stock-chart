@@ -130,3 +130,32 @@ test('M09 repeated real A10 walk/save/restore/layer changes and replay cancellat
  assert.equal(r.failures.length,0);assert.equal(r.report.verdict,'insufficient_evidence');assert.equal(app.dispose().errors,0);assert.equal(live,0);
 });
 test('M09 cancelled long-session runner stops dispatching work',async()=>{const signal=new AbortController(),ops=[async()=>{signal.abort();return true;},async()=>{throw Error('should not execute');}];let t=0;const r=await runSessionCheck({core:stability,host:{capture:()=>({tMs:++t,frameMs:12,memoryMb:100,resources:1})},operations:ops,signal:signal.signal});assert(r.cancelled);assert.equal(r.failures.length,0);assert.equal(r.samples.length,2);assert(!r.ok);});
+
+test('M03/M05 invalid decoded handle released before successful retry and activation',async()=>{
+ const f=sceneFixture();let n=0,activated=[],released=[];f.host.load=async id=>{const count=++n;return {id,decoded:count===1?undefined:model(),count,release:async()=>released.push(count)};};
+ f.host.activate=async({handles})=>{activated=handles.map(h=>h.count);return true;};
+ const r=await f.scene.open({sceneId:'scene',catalog,assets:[{id:'required',kind:'required',inspect:true}]});assert(r.ok);assert.deepEqual(activated,[2]);assert.deepEqual(released,[1]);await f.scene.dispose();assert.deepEqual(released,[1,2]);
+});
+test('M03/M05 thrown decoder accessor and failed release block activation/retry',async()=>{
+ const f=sceneFixture();let count=0,releases=0,activate=0;f.host.load=async id=>{count++;return {id,get decoded(){throw Error('decode exception');},release:async()=>{releases++;throw Error('cleanup');}};};f.host.activate=async()=>{activate++;return true;};
+ const r=await f.scene.open({sceneId:'scene',catalog,assets:[{id:'required',kind:'required',inspect:true}]});assert(!r.ok);assert.equal(count,1);assert.equal(activate,0);assert.equal(f.scene.state().cleanupPending,1);assert.equal(releases,2);
+ assert(!(await f.scene.open({sceneId:'scene',catalog,assets:[{id:'required',kind:'required'}]})).ok);
+});
+test('M02 moving sphere/box relative CCD, exact interval and read-only tick fence',()=>{
+ const sphere={id:'moving',shape:{kind:'sphere',radius:1},mass:1,position:[10,0,0],velocity:[-20,0,0]};
+ const h=createRigidBodyHost({core:physics,bodies:[sphere],gravity:[0,0,0]});const p=[0,0,0];
+ assert.equal(h.sweep(p,p,.5,{dt:0}),null);assert.equal(h.sweep(p,p,.5,{dt:.25}),null);assert(Math.abs(h.sweep(p,p,.5,{dt:1,expectedTick:0}).t-.425)<1e-9);
+ assert.equal(h.snapshot().tick,0);h.step(.01);assert.throws(()=>h.sweep(p,p,.5,{dt:.1,expectedTick:0}),/stale sweep tick/);
+ const box=createRigidBodyHost({core:physics,bodies:[{id:'box',shape:{kind:'box',halfExtents:[1,1,1]},mass:1,position:[10,0,0],velocity:[-20,0,0]}],gravity:[0,0,0]});assert(Math.abs(box.sweep(p,p,.5,{dt:1}).t-.425)<1e-9);
+});
+test('A02+M02 actual occupied spawn rejected without forecasting empty spawn',()=>{
+ const surface=createArcaSurface(patch());const h=createRigidBodyHost({core:physics,bodies:[{id:'wall',shape:{kind:'box',halfExtents:[1,1,1]},mass:0,position:[10,0,10]}]});
+ assert.throws(()=>createArcaMotion({surface,sweep:h.sweep,position:[10,10],routeRevision:'r1'}),/occupied spawn/);
+ assert(createArcaMotion({surface,sweep:h.sweep,position:[20,20],routeRevision:'r1'}));
+});
+test('M10 failed cleanup retained, blocks new generation, retry restores before replay',async()=>{
+ const f=videoFixture();let locked=0,fail=true;f.host.lockInput=async()=>{locked++;return async()=>{if(fail)throw Error('unlock');locked--;};};
+ const v=createVideoHost({core:video,host:f.host}),r=await v.play(request());assert(!r.ok);assert.equal(r.outcome,'cleanup-pending');assert.equal(locked,1);assert.deepEqual(r.cleanupErrors,['lockInput']);
+ const next={...request(),generation:2,attemptId:'attempt-2'};assert.equal((await v.play(next)).reason,'cleanup-pending');assert.equal(locked,1);
+ assert(!(await v.retryCleanup()).ok);assert.equal(v.state().cleanupPending,1);fail=false;assert((await v.retryCleanup()).ok);assert.equal(locked,0);assert((await v.play(next)).ok);assert.equal(locked,0);
+});
