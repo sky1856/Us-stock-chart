@@ -867,7 +867,7 @@ body { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
 
 /* ── 클로즈업 화보 모드 — UI 크롬을 부드럽게 숨겨 행성에 집중 ── */
 body.closeup .badge, body.closeup .hint, body.closeup #labels, body.closeup #timeline, body.closeup #pills, body.closeup #godbar, body.closeup .drawer {
-  opacity: 0 !important; pointer-events: none !important; transition: opacity .35s ease;
+  opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; transition: none !important;
 }
 
 @media (max-width: 900px) {
