@@ -109,3 +109,28 @@ test('A03 stair step support checks against existing walker',()=>{
  }
  assert.equal(measured,true);
 });
+test('A05 level junction fills diagonal gap and refuses height mismatch',()=>{
+ const net={siteId:'s',nodes:[{id:'o',x:0,z:0},{id:'a',x:-4,z:0},{id:'b',x:0,z:4}],edges:[
+ {id:'a',from:'a',to:'o',kind:'road',width:2,points:[[-4,0,0],[0,0,0]]},
+ {id:'b',from:'o',to:'b',kind:'road',width:2,points:[[0,0,0],[0,0,4]]}]};
+ const r=buildArcaRoads(net);assert.ok(r.decks.some(d=>d.id==='junction:o'));
+ const s=createArcaSurface(grid(()=>-9),{decks:r.decks});
+ assert.equal(s.sample(.2,-.2).kind,'deck');
+ net.edges[1].points[0][1]=2;assert.ok(buildArcaRoads(net).conflicts.some(x=>x.reason==='junction-height-mismatch'));
+});
+test('A06 material renderer adapter supplies PBR parameters and releases once',async()=>{
+ const {createArcaRenderMaterial}=await import('../src/shared/darkengine_arca_rig_v1.js');
+ class Color{setRGB(...v){this.rgb=v;return this;}}
+ let count=0;class Standard{constructor(params){this.params=params;}dispose(){count++;}}
+ class Physical extends Standard{}
+ const T={Color,MeshStandardMaterial:Standard,MeshPhysicalMaterial:Physical};
+ const high=createArcaRenderMaterial(T,0);assert.equal(high.material.params.clearcoat,.65);assert.ok(high.material instanceof Physical);
+ const low=createArcaRenderMaterial(T,4,{quality:'low'});assert.equal(low.material.params.transparent,true);assert.equal(low.material.params.depthWrite,false);assert.ok(!(low.material instanceof Physical));
+ high.dispose();high.dispose();low.dispose();assert.equal(count,2);
+});
+test('A07 unsafe armor hides stale geometry before host release',()=>{
+ const visible=[];const v=createArcaVeil({core:cloth,pinWeights:[1,0,0,0,0],setVisible:x=>visible.push(x)});
+ assert.equal(v.advance(.02,{anchor:[0,2,0]}).visible,true);
+ assert.equal(v.advance(.02,{anchor:[0,2,0],armor:[{center:[0,1.8,0],radius:1}]}).visible,false);
+ assert.deepEqual(visible,[true,false]);v.dispose();assert.equal(visible.at(-1),false);
+});
