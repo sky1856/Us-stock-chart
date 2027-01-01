@@ -1,0 +1,65 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DarkEngine Arca World</title><style>:root{color-scheme:dark;font:15px system-ui;background:#0a111b;color:#e5eff4}*{box-sizing:border-box}body{margin:0}main{max-width:1150px;margin:auto;padding:16px}h1{font-size:21px;margin:0 0 12px}canvas{width:100%;height:clamp(290px,57vh,620px);display:block;border:1px solid #3c586b;background:#08121d}section{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}button,select{font:inherit;border:1px solid #57788e;background:#203647;color:#e9f5fa;padding:9px 12px;border-radius:5px;touch-action:none}button:disabled{opacity:.45}output{display:block;font-variant-numeric:tabular-nums;line-height:1.5}small{color:#9bb3c4}</style>
+<main><h1>DarkEngine · 아르카 월드 통합</h1><canvas id="view" aria-label="3D 교량과 기체 통합 시연"></canvas>
+<section id="layers"><button data-layer="cluster">성단</button><button data-layer="planet">행성</button><button data-layer="city">도시</button><button data-layer="ground">지상</button><button data-layer="hangar">격납고</button></section>
+<section><button id="left">←</button><button id="right">→</button><button id="forward">↑</button><button id="back">↓</button><button id="save">저장</button><button id="restore">복원</button><select id="pilot" aria-label="탑승자"><option value="0">1.78 m</option><option value="1">1.65 m</option></select><button id="board">탑승 / 하차</button><select id="quality" aria-label="화질"><option value="high">고화질</option><option value="low">경량</option></select></section>
+<output id="status"></output><small>시험용 도로와 장애물, 지형은 #1029 기준 격자. 월드 단계·이동·저장·시점·자원 해제를 검사합니다.</small></main>
+<script type="module">
+import {buildLandingPatch} from '../src/shared/darkengine_surface_v1.js';
+import {createArcaSurface,buildArcaRoads} from '../src/shared/darkengine_arca_surface_v1.js';
+import {createArcaMotion,createHangarScale} from '../src/shared/darkengine_arca_motion_v1.js';
+import {arcaMaterial,createArcaRigLod} from '../src/shared/darkengine_arca_rig_v1.js';
+import {createArcaIntegration} from '../src/shared/darkengine_arca_integration_v1.js';
+import {createWorldStream} from '../src/shared/darkengine_world_stream_v1.js';
+const $=id=>document.getElementById(id),canvas=$('view'),out=$('status'),patch=buildLandingPatch(121);
+const route=buildArcaRoads({siteId:'vesper',nodes:[{id:'a',x:-120,z:-112},{id:'b',x:120,z:-112}],edges:[{id:'harbor',from:'a',to:'b',kind:'bridge',width:14,points:[[-120,1.6,-112],[0,1.6,-112],[120,1.6,-112]]}]});
+const surface=createArcaSurface(patch,{decks:route.decks});
+const sweep=(a,b,radius)=>{const wall=65-radius;if(a[0]>=wall&&a[0]<=65+radius)return {t:0,normal:[-1,0,0],id:'gate'};if(a[0]<wall&&b[0]>=wall)return {t:(wall-a[0])/(b[0]-a[0]),normal:[-1,0,0],id:'gate'};return null;};
+const motion=createArcaMotion({surface,sweep,position:[0,-112],radius:.5,speed:12,routeRevision:'arca-preview-1'}),hangar=createHangarScale({floorAt:(x,z)=>surface.sample(x,z)?.y,clearance:()=>true});
+let sceneReleases=0,saved=null,notice='',bye=false;
+const stream=createWorldStream({world:{definition:{planets:[{id:'p',system:'s'}]},at:()=>({systems:[{id:'s',owner:'f'}]})},sites:[{id:'vesper',planet:'p',radius:6380000,latitude:13,longitude:21}],revision:'arca-preview-1',
+ createStreamCoordinator:({load})=>({request:load,cancel(){},close(){},snapshot:()=>({})}),load:async({state,own})=>{own(()=>sceneReleases++);return {layer:state.layer};}});
+const app=createArcaIntegration({stream,motion,hangar,site:'vesper'}),lod=createArcaRigLod();
+await app.go('cluster');
+for(const b of document.querySelectorAll('[data-layer]'))b.onclick=async()=>{notice=await app.go(b.dataset.layer)?'장면 전환 완료':'인접 단계만 이동 가능';};
+$('save').onclick=()=>{try{saved=app.save();notice='저장됨';}catch{notice='현재 저장 불가';}};
+$('restore').onclick=async()=>{notice=saved&&await app.restore(saved)?'복원 완료':'복원 불가';};
+$('board').onclick=()=>{if(hangar.state==='aboard')notice=app.exit({doorOpen:true,stationary:true})?'하차 완료':'하차 불가';
+ else {const m=motion.snapshot();notice=app.enter({position:[m.position[0],m.y,m.position[1]],shipPosition:[0,1.6,-112],pilotIndex:Number($('pilot').value),doorOpen:true,stationary:true})?'탑승 완료':'격납고·기체 주변에서만 탑승';}};
+const keys=new Set(),bindings={left:'ArrowLeft',right:'ArrowRight',forward:'ArrowUp',back:'ArrowDown'};
+for(const [id,k] of Object.entries(bindings)){const b=$(id);b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);keys.add(k);};for(const name of ['onpointerup','onpointercancel','onlostpointercapture'])b[name]=()=>keys.delete(k);}
+addEventListener('keydown',e=>{if(e.key.startsWith('Arrow')&&e.target.tagName!=='SELECT'){e.preventDefault();keys.add(e.key);}});addEventListener('keyup',e=>keys.delete(e.key));addEventListener('blur',()=>keys.clear());
+const gl=canvas.getContext('webgl',{antialias:true,alpha:false});if(!gl)throw Error('WebGL unavailable');
+function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s;}
+const prog=gl.createProgram(),vs=shader(gl.VERTEX_SHADER,`attribute vec3 p;attribute vec3 c;uniform vec3 eye,right,up,forward;uniform float aspect;varying vec3 v;void main(){vec3 d=p-eye;float z=dot(d,forward);gl_Position=vec4(dot(d,right)*1.45/aspect,dot(d,up)*1.45,1.0002*z-.1,z);v=c;}`),fs=shader(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 v;void main(){gl_FragColor=vec4(v,1.);}');
+gl.attachShader(prog,vs);gl.attachShader(prog,fs);gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.deleteShader(vs);gl.deleteShader(fs);gl.useProgram(prog);
+const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);for(const [name,offset] of [['p',0],['c',12]]){const loc=gl.getAttribLocation(prog,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,24,offset);}
+const uniforms=Object.fromEntries(['eye','right','up','forward','aspect'].map(k=>[k,gl.getUniformLocation(prog,k)]));
+gl.enable(gl.DEPTH_TEST);gl.clearColor(.035,.055,.085,1);
+const sub=(a,b)=>a.map((x,i)=>x-b[i]),unit=p=>p.map(x=>x/Math.hypot(...p)),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const triangle=(d,tri,c)=>{for(const p of tri)d.push(p[0],p[1],p[2]+112,...c);};
+function box(d,x,y,z,w,h,e,c){const pts=[[-1,-1,-1],[1,-1,-1],[1,1,-1],[-1,1,-1],[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]].map(p=>[x+p[0]*w/2,y+p[1]*h/2,z+p[2]*e/2]);for(const [i,f] of [[0,[0,1,2,3]],[1,[4,7,6,5]],[2,[0,4,5,1]],[3,[3,2,6,7]],[4,[0,3,7,4]],[5,[1,5,6,2]]])for(const face of [[f[0],f[1],f[2]],[f[0],f[2],f[3]]])triangle(d,face.map(j=>pts[j]),c.map(x=>x*[.72,.9,.5,1,.65,.8][i]));}
+const staticMesh=[];box(staticMesh,0,-6.1,-112,480,.2,480,[.045,.16,.24]);
+for(let i=0;i<route.indices.length;i+=3)triangle(staticMesh,route.indices.slice(i,i+3).map(j=>route.positions.slice(j*3,j*3+3)),[.29,.35,.39]);
+for(let i=-120;i<120;i+=8)for(const z of [-118,-106])box(staticMesh,i,1.62,z,4,.03,.2,[.2,.74,.83]);
+for(const x of [-40,40,65])for(const z of [-119,-105])box(staticMesh,x,3,z,1,3,1,[.36,.45,.55]);
+box(staticMesh,65,4,-112,.5,4,14,[.8,.36,.12]);
+let last=performance.now(),frameNo=0,acc=0;
+function frame(now){
+ if(bye)return;const real=Math.min(.1,(now-last)/1000);last=now;acc=Math.min(.2,acc+real);
+ while(acc>=.025){app.step(.025,{strafe:Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')),forward:Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown'))});acc-=.025;}
+ const s=app.snapshot(),p=s.motion.position,y=s.motion.y,quality=$('quality').value,d=[...staticMesh];
+ const l=lod.update({distance:s.layer==='cluster'?400:s.layer==='planet'?200:s.layer==='city'?80:20,quality,frame:frameNo++}),m=arcaMaterial(0,{quality,viewCos:.5});
+ const color=m.base.map(x=>Math.min(1,x*(.8+.2*m.fresnel)*l.exposure));
+ box(d,p[0],y+8,p[1],3.2,9,2.5,color);box(d,p[0],y+14,p[1],2.2,3,2.2,color);for(const x of [-.95,.95])box(d,p[0]+x,y+2.7,p[1],.8,5.4,1.2,[.45,.49,.57]);
+ const focus=[p[0],y+4,p[1]+112],height={cluster:150,planet:100,city:52,ground:24,hangar:20}[s.layer]??24;
+ let eye=[focus[0]+height*.65,focus[1]+height,focus[2]+height*1.45],target=focus,up=[0,1,0];
+ if(s.pilot==='aboard'){const c=hangar.view(real,{position:[p[0],y,p[1]],forward:[1,0,0],up});eye=[c.eye[0],c.eye[1],c.eye[2]+112];target=[c.target[0],c.target[1],c.target[2]+112];up=c.up;}
+ const forward=unit(sub(target,eye)),right=unit(cross(forward,up)),vertical=cross(right,forward);
+ const ratio=Math.min(devicePixelRatio,quality==='low'?1:2),w=Math.max(1,Math.round(canvas.clientWidth*ratio)),h=Math.max(1,Math.round(canvas.clientHeight*ratio));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}gl.viewport(0,0,w,h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ for(const [k,v] of Object.entries({eye,right,up:vertical,forward}))gl.uniform3fv(uniforms[k],v);gl.uniform1f(uniforms.aspect,w/h);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(d),gl.DYNAMIC_DRAW);gl.drawArrays(gl.TRIANGLES,0,d.length/6);if(gl.getError()!==gl.NO_ERROR)throw Error('draw failed');
+ out.textContent=s.layer+' · '+s.pilot+' · X '+p[0].toFixed(2)+' Z '+p[1].toFixed(2)+' · '+s.motion.motion+' · LOD '+l.level+' · 회수 '+sceneReleases+' · '+notice;out.dataset.layer=s.layer;out.dataset.pilot=s.pilot;out.dataset.x=p[0];out.dataset.frames=frameNo;
+ requestAnimationFrame(frame);
+}
+addEventListener('pagehide',()=>{bye=true;app.dispose();gl.deleteBuffer(buf);gl.deleteProgram(prog);},{once:true});requestAnimationFrame(frame);
+</script></html>
