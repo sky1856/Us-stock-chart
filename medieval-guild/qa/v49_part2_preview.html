@@ -1,0 +1,899 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>darkchoco v4.9 2탄 preview — 해안 물거품 · 마법진 장판 · 2본 발 접지 IK (three r147 · WebGL2)</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #05080d; overflow: hidden; width: 100%; height: 100%; }
+  canvas { display: block; width: 1920px; height: 1080px; }
+  #labels { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none;
+            font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif; }
+  .cell { position: absolute; box-sizing: border-box; border-left: 1px solid rgba(150, 170, 230, 0.16); border-top: 1px solid rgba(150, 170, 230, 0.16); }
+  .cell .t { position: absolute; left: 16px; top: 11px; color: #f2f5ff; font-size: 19px; font-weight: 800; letter-spacing: -0.02em; text-shadow: 0 2px 6px #000; }
+  .cell .s { position: absolute; left: 16px; top: 39px; color: #a9b8d4; font-size: 12.5px; font-weight: 500; text-shadow: 0 1px 4px #000; max-width: 92%; line-height: 1.45; }
+  .cell .b { position: absolute; left: 14px; bottom: 10px; color: #c4cfe6; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px #000;
+             background: rgba(4, 8, 14, 0.62); border: 1px solid rgba(150, 170, 230, 0.18); border-radius: 7px; padding: 6px 9px; max-width: 94%; line-height: 1.5; }
+  .cell .b b { color: #ffd27a; font-weight: 700; }
+  .cell .b i { color: #8fd2ff; font-style: normal; }
+  .cell .b em { color: #7dffb0; font-style: normal; }
+  #foot { position: absolute; right: 14px; bottom: 6px; color: #55607a; font-size: 11px; letter-spacing: 0.02em; }
+  #err { position: absolute; left: 20px; top: 20px; color: #ff8a8a; font: 13px/1.4 monospace; white-space: pre-wrap; max-width: 1400px; }
+</style>
+<script src="../tools/darkchoco-v4/vendor/three.min.js"></script>
+</head>
+<body>
+<!-- 《다크 솔트》 다크초코 3D 엔진 v4.9 2탄 — 해안 물거품 · 마법진 장판 · 2본 발 접지 IK (1920×1080)
+     three.js r147 (REVISION "147") · WebGL2 · sRGBEncoding · ACESFilmicToneMapping
+     · 좌상 harbor : v4.7 항구 물(harbor) + ShorelineFoamV49 — FBM 거품 띠 · 밀려오는 박자 · 젖은 모래 스페큘러
+     · 좌하 stream : v4.7 개울(stream) + ShorelineFoamV49
+     · 좌하 puddle : v4.7 웅덩이(puddle) + ShorelineFoamV49 (마을 돌바닥)
+     · 우상 magic  : MagicCircleDecalV49 4모드 — telegraph(충전 72% 게이지) · cast · heal · buff
+     · 우하 footik : FootIKV49 — 계단 위 IK OFF(오른발 공중) vs IK ON(양발 접지 · 골반 하강)
+     qa/smoke_darkchoco_v49_part2.py 가 이 페이지를 열어 검증 + /workspace/downloads/darkchoco-v49-foam-magic-ik.png 저장 -->
+<div id="labels"></div>
+<div id="err"></div>
+<script type="module">
+import * as W47 from '../src/dungeon/darkchoco_water_v47.js';
+import * as V49 from '../src/dungeon/darkchoco_waterfoam_decals_ik_v49.js';
+
+const THREE = window.THREE;
+const V = window.__V49 = { ready: false, error: null, stage: 'boot', info: null, freeze: false };
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const C = (hex) => new THREE.Color(hex).convertSRGBToLinear();
+
+try {
+  const W = 1920; const H = 1080;
+  const ACTOR_SCALE = 1.12;
+  const ANKLE = 0.115 * ACTOR_SCALE;
+
+  const CELL_SPECS = {
+    harbor: {
+      x: 0, y: 0, w: 960, h: 540,
+      title: '① 해안 물거품 · harbor — v4.7 항구 물 + ShorelineFoamV49',
+      sub: 'FBM 4옥타브 거품 알파 · 밀려오는 락(lap) 띠 · 바깥 재유입 선 · 물가 앞 잔거품 · 물 밖 젖은 모래 스페큘러(1드로우콜)',
+      bottom: '<b>ShorelineFoamV49</b> · harbor — 해안선 깊이장을 v4.7 물과 1:1 공유 · <i>흰 거품 띠 + 젖은 지면 하이라이트</i>',
+      roi: { x: 120, y: 235, w: 720, h: 270 },
+    },
+    stream: {
+      x: 0, y: 540, w: 480, h: 540,
+      title: '① 개울 · stream',
+      sub: '흐름 방향 FBM 거품 + 둑 젖은 흙 스페큘러',
+      bottom: '<b>stream</b> + <b>puddle</b> 프리셋 — 같은 셰이더 1드로우콜',
+      roi: { x: 40, y: 150, w: 400, h: 340 },
+    },
+    puddle: {
+      x: 480, y: 540, w: 480, h: 540,
+      title: '① 웅덩이 · puddle',
+      sub: '잔잔한 레이스 거품 · 돌바닥 젖은 테두리',
+      bottom: '<b>puddle</b> — 마을 돌바닥 고인 물 · 젖은 테두리',
+      roi: { x: 40, y: 150, w: 400, h: 340 },
+    },
+    magic: {
+      x: 960, y: 0, w: 960, h: 540,
+      title: '② 스킬 시전 마법진 & 보스 예고 장판 — MagicCircleDecalV49',
+      sub: '절차 GLSL 1드로우콜 · Additive·toneMapped:false(블룸 없이 선명한 발광) · 회전 룬·충전 게이지·힐/버프 오라',
+      bottom: '<b>telegraph</b> 0→100% 충전 게이지(72%) + 중심 필 · <b>cast</b> 8각 별·룬 2중 링 · <b>heal</b> 십자·상승 파문 · <b>buff</b> 화살촉·룬 링',
+      roi: { x: 60, y: 80, w: 840, h: 400 },
+    },
+    footik: {
+      x: 960, y: 540, w: 960, h: 540,
+      title: '③ 2본 발 접지 IK — FootIKV49 (계단 발맞춤)',
+      sub: '해석적 2본 IK(코사인 법칙) · 높이 함수/레이캐스트로 좌우 발 표고·법선 → 골반 보정 + 허벅지·정강이 회전 + 발 지면 정렬',
+      bottom: '<b>IK OFF</b>(왼쪽) 오른발이 계단 위로 뜸 · <em>IK ON</em>(오른쪽) 양발 접지 · 골반 하강 · 가운데 노란 링=지면 목표, 초록=접지 / 빨강=뜸',
+      roi: { x: 60, y: 140, w: 840, h: 340 },
+    },
+  };
+
+  /* ════════════ 라벨 오버레이 ════════════ */
+  {
+    const root = document.getElementById('labels');
+    for (const key of Object.keys(CELL_SPECS)) {
+      const s = CELL_SPECS[key];
+      const d = document.createElement('div'); d.className = 'cell';
+      d.style.left = s.x + 'px'; d.style.top = s.y + 'px'; d.style.width = s.w + 'px'; d.style.height = s.h + 'px';
+      const t = document.createElement('div'); t.className = 't'; t.textContent = s.title;
+      const su = document.createElement('div'); su.className = 's'; su.textContent = s.sub;
+      const b = document.createElement('div'); b.className = 'b'; b.id = 'bottom-' + key; b.innerHTML = s.bottom;
+      d.appendChild(t); d.appendChild(su); d.appendChild(b); root.appendChild(d);
+    }
+    const foot = document.createElement('div'); foot.id = 'foot';
+    foot.textContent = '《다크 솔트》 다크초코 3D 엔진 v4.9 2탄 — darkchoco_waterfoam_decals_ik_v49 · three.js r147 · WebGL2';
+    root.appendChild(foot);
+  }
+
+  /* ════════════ 렌더러 ════════════ */
+  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+  renderer.setPixelRatio(1);
+  renderer.setSize(W, H, false);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  renderer.autoClear = false;
+  renderer.setScissorTest(true);
+  document.body.appendChild(renderer.domElement);
+  const gl = renderer.getContext();
+
+  /* ════════════ 결정론 PRNG · 캔버스 텍스처(외부 파일 0) ════════════ */
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a |= 0; a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function rr(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  }
+  function makeTex(kind, seed) {
+    const c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d'); const R = rng(seed);
+    if (kind === 'cobble') {
+      g.fillStyle = '#191512'; g.fillRect(0, 0, 512, 512);
+      const cols = 7; const rows = 9; const cw = 512 / cols; const ch = 512 / rows;
+      for (let r = 0; r < rows; r += 1) for (let i = 0; i < cols; i += 1) {
+        const x = i * cw + cw * 0.5 + (r % 2 ? cw * 0.42 : 0) + (R() - 0.5) * cw * 0.16;
+        const y = r * ch + ch * 0.5 + (R() - 0.5) * ch * 0.14;
+        const w = cw * (0.74 + R() * 0.16); const h = ch * (0.70 + R() * 0.16);
+        const base = 88 + R() * 54; const warm = 8 + R() * 16;
+        const jx = (R() - 0.5) * 4; const jy = (R() - 0.5) * 4;
+        g.fillStyle = 'rgb(' + ((base + warm) | 0) + ',' + ((base + warm * 0.5) | 0) + ',' + ((base - warm * 0.4) | 0) + ')';
+        rr(g, x - w / 2 + jx, y - h / 2 + jy, w, h, Math.min(w, h) * 0.16); g.fill();
+        g.strokeStyle = 'rgba(8,6,5,0.62)'; g.lineWidth = 2.5; g.stroke();
+        g.fillStyle = 'rgba(255,240,220,0.06)'; rr(g, x - w / 2 + jx + 3, y - h / 2 + jy + 3, w * 0.55, h * 0.28, 4); g.fill();
+      }
+    } else if (kind === 'earth') {
+      g.fillStyle = '#2a241c'; g.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 900; i += 1) {
+        const x = R() * 512; const y = R() * 512; const rr = 4 + R() * 22;
+        const l = 26 + R() * 42;
+        g.fillStyle = 'rgba(' + ((l + 10) | 0) + ',' + ((l + 2) | 0) + ',' + ((l - 6) | 0) + ',0.28)';
+        g.beginPath(); g.ellipse(x, y, rr, rr * (0.4 + R() * 0.5), R() * 3, 0, Math.PI * 2); g.fill();
+      }
+      for (let i = 0; i < 1400; i += 1) {
+        const v = 18 + R() * 30; g.fillStyle = 'rgba(' + (v | 0) + ',' + ((v * 0.86) | 0) + ',' + ((v * 0.66) | 0) + ',0.75)';
+        g.fillRect(R() * 512, R() * 512, 1 + R() * 2.5, 1 + R() * 2);
+      }
+    } else if (kind === 'sand') {
+      g.fillStyle = '#3b352c'; g.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 1400; i += 1) {
+        const x = R() * 512; const y = R() * 512; const v = 46 + R() * 46;
+        g.fillStyle = 'rgba(' + ((v + 8) | 0) + ',' + ((v + 2) | 0) + ',' + ((v - 8) | 0) + ',0.35)';
+        g.beginPath(); g.ellipse(x, y, 2 + R() * 9, 1 + R() * 2.4, 0, 0, Math.PI * 2); g.fill();
+      }
+      for (let i = 0; i < 260; i += 1) {
+        const x = R() * 512; const y = R() * 512; const v = 92 + R() * 44;
+        g.fillStyle = 'rgba(' + (v | 0) + ',' + ((v - 6) | 0) + ',' + ((v - 18) | 0) + ',0.5)';
+        g.beginPath(); g.arc(x, y, 1 + R() * 2.6, 0, Math.PI * 2); g.fill();
+      }
+    } else if (kind === 'slate') {
+      g.fillStyle = '#15171c'; g.fillRect(0, 0, 512, 512);
+      const n = 4; const s = 512 / n;
+      for (let r = 0; r < n; r += 1) for (let i = 0; i < n; i += 1) {
+        const v = 34 + R() * 26;
+        g.fillStyle = 'rgb(' + (v | 0) + ',' + ((v + 2) | 0) + ',' + ((v + 8) | 0) + ')';
+        g.fillRect(i * s + 3, r * s + 3, s - 6, s - 6);
+        for (let k = 0; k < 70; k += 1) {
+          const q = R() * 30; g.fillStyle = 'rgba(' + ((v + q) | 0) + ',' + ((v + q + 2) | 0) + ',' + ((v + q + 9) | 0) + ',0.35)';
+          g.fillRect(i * s + 4 + R() * (s - 8), r * s + 4 + R() * (s - 8), 1 + R() * 3, 1 + R() * 3);
+        }
+      }
+      g.strokeStyle = 'rgba(4,5,7,0.85)'; g.lineWidth = 4;
+      for (let r = 0; r <= n; r += 1) { g.beginPath(); g.moveTo(0, r * s); g.lineTo(512, r * s); g.stroke(); g.beginPath(); g.moveTo(r * s, 0); g.lineTo(r * s, 512); g.stroke(); }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
+  function makeGradientTex(stops) {
+    const c = document.createElement('canvas'); c.width = 8; c.height = 256;
+    const g = c.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, 0, 256);
+    for (const [p, col] of stops) gr.addColorStop(p, col);
+    g.fillStyle = gr; g.fillRect(0, 0, 8, 256);
+    const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.needsUpdate = true;
+    return t;
+  }
+  function rockMesh(radius, seed, mat, sx, sy, sz) {
+    const R = rng(seed);
+    const geo = new THREE.DodecahedronGeometry(radius, 0);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i += 1) {
+      pos.setXYZ(i, pos.getX(i) * (0.82 + R() * 0.36), pos.getY(i) * (0.78 + R() * 0.34), pos.getZ(i) * (0.82 + R() * 0.36));
+    }
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    m.scale.set(sx, sy, sz);
+    return m;
+  }
+  function findProgramDiagnostics() {
+    return (renderer.info.programs || []).map((p) => (p.diagnostics ? { runnable: p.diagnostics.runnable, programLog: String(p.diagnostics.programLog || '').slice(0, 240) } : null)).filter(Boolean);
+  }
+
+  /* ════════════ 셀 1) harbor — v4.7 항구 물 + ShorelineFoamV49 ════════════ */
+  function buildHarborCell() {
+    const spec = CELL_SPECS.harbor;
+    const SUN = [0.365, 0.223, 0.903];
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a1524);
+    scene.fog = new THREE.FogExp2(0x0f1f2e, 0.0085);
+    const camera = new THREE.PerspectiveCamera(46, spec.w / spec.h, 0.08, 500);
+    camera.position.set(-7.6, 3.3, -21.5);
+    camera.lookAt(1.5, 0.25, -5.0);
+
+    // 하늘 그라데이션 백드롭 (외부 텍스처 0)
+    const skyTex = makeGradientTex([[0, '#040e1c'], [0.45, '#102840'], [0.62, '#3e5d79'], [0.675, '#e2a06a'], [0.74, '#2f2520'], [1, '#0e1218']]);
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(420, 240), new THREE.MeshBasicMaterial({ map: skyTex, fog: false, depthWrite: false }));
+    sky.position.set(10, 42, 60); scene.add(sky);
+
+    scene.add(new THREE.HemisphereLight(C(0x8aa6cc), C(0x1a1d20), 0.62));
+    const sun = new THREE.DirectionalLight(C(0xffc98f), 1.15); sun.position.set(SUN[0] * 50, SUN[1] * 50, SUN[2] * 50); scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x5b78a8), 0.28); fill.position.set(-8, 9, -12); scene.add(fill);
+
+    const sandTex = makeTex('sand', 5101); sandTex.repeat.set(18, 18);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ map: sandTex, color: C(0x8a7d68), roughness: 0.93, metalness: 0.02 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.03, -6); scene.add(ground);
+
+    const matRock = new THREE.MeshStandardMaterial({ color: C(0x353b44), roughness: 0.86, metalness: 0.04, flatShading: true });
+    const matRockDark = new THREE.MeshStandardMaterial({ color: C(0x232830), roughness: 0.9, metalness: 0.03, flatShading: true });
+    const matWood = new THREE.MeshStandardMaterial({ color: C(0x4a3a2a), roughness: 0.84, metalness: 0.02 });
+    const matWoodDark = new THREE.MeshStandardMaterial({ color: C(0x2a2118), roughness: 0.88, metalness: 0.02 });
+    const matLantern = new THREE.MeshBasicMaterial({ color: C(0xffc070) });
+    const props = new THREE.Group(); scene.add(props);
+
+    // 부두(잔교) — x=-6.0 · z -13.4 → -8.4 · 상판 y=0.42
+    {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.1, 5.0), matWood);
+      deck.position.set(-6.0, 0.37, -10.9); props.add(deck);
+      for (let i = 0; i < 8; i += 1) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.035, 0.44), i % 2 ? matWoodDark : matWood);
+        plank.position.set(-6.0, 0.435, -13.15 + i * 0.63); props.add(plank);
+      }
+      for (const pz of [-13.15, -11.4, -9.6, -8.55]) {
+        for (const px of [-6.68, -5.32]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.09, 1.5, 8), matWoodDark);
+          post.position.set(px, 0.04, pz); props.add(post);
+        }
+      }
+      // 끝단 랜턴
+      const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.05, 8), matWoodDark);
+      lampPost.position.set(-6.0, 0.96, -8.7); props.add(lampPost);
+      const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.3, 0.28), matLantern); lampHead.position.set(-6.0, 1.56, -8.7); props.add(lampHead);
+      const lampRoof = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.2, 4), matWoodDark); lampRoof.position.set(-6.0, 1.8, -8.7); lampRoof.rotation.y = Math.PI / 4; props.add(lampRoof);
+      const lampLight = new THREE.PointLight(C(0xffb066), 1.6, 12, 2); lampLight.position.set(-6.0, 1.55, -8.7); props.add(lampLight);
+    }
+    // 해안 바위들 — 물가(z≈-12.9) 부근과 얕은 물에 잠긴 바위
+    {
+      const R = rng(5203);
+      for (let i = 0; i < 16; i += 1) {
+        const x = -15.5 + i * 2.05 + (R() - 0.5) * 0.9;
+        if (x > -7.2 && x < -4.8) continue; // 잔교 자리 비움
+        const inWater = i % 3 === 1;
+        const z = inWater ? -12.0 + R() * 0.9 : -13.8 + R() * 0.9;
+        const r = 0.42 + R() * 0.62;
+        const m = rockMesh(r, 5300 + i, i % 2 ? matRock : matRockDark, 1.25 + R() * 0.5, 0.62 + R() * 0.4, 1.0 + R() * 0.45);
+        m.position.set(x, inWater ? r * 0.24 - 0.08 : r * 0.42, z); m.rotation.y = R() * 3.1; props.add(m);
+      }
+      // 왼쪽 앞바다 큰 바위 2개 + 오른쪽 바위
+      const b1 = rockMesh(0.95, 5401, matRock, 1.35, 0.72, 1.05); b1.position.set(-13.4, 0.34, -11.6); props.add(b1);
+      const b2 = rockMesh(0.7, 5402, matRockDark, 1.1, 0.68, 1.0); b2.position.set(-11.3, 0.26, -11.1); props.add(b2);
+      const b3 = rockMesh(0.85, 5403, matRock, 1.25, 0.7, 1.0); b3.position.set(12.8, 0.3, -11.4); props.add(b3);
+    }
+    // 먼 섬 실루엣 · 돛배
+    {
+      const isle1 = rockMesh(1, 5411, new THREE.MeshStandardMaterial({ color: C(0x1e2a36), roughness: 1 }), 6.4, 2.3, 4.4); isle1.position.set(15.5, 0.2, 3.5); props.add(isle1);
+      const isle2 = rockMesh(1, 5412, new THREE.MeshStandardMaterial({ color: C(0x1b2632), roughness: 1 }), 4.6, 1.7, 3.2); isle2.position.set(-9.5, 0.1, 8.5); props.add(isle2);
+      const shipMat = new THREE.MeshBasicMaterial({ color: C(0x0d1824), fog: false });
+      const ship = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.6, 0.8), shipMat); hull.position.y = 0.3; ship.add(hull);
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.055, 2.9, 6), shipMat); mast.position.y = 1.9; ship.add(mast);
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.8), shipMat); sail.position.set(0.06, 2.05, 0.02); ship.add(sail);
+      ship.position.set(6.8, 0.02, 1.8); ship.rotation.y = 0.5; props.add(ship);
+    }
+
+    // v4.7 물 + v4.9 물거품 오버레이 (같은 위치·회전, 오버레이는 y +0.017)
+    const water = W47.createRealisticWater(THREE, {
+      preset: 'harbor', position: [0, 0.015, -2], rotationY: 0, sunDir: SUN, sunColor: '#ffc27a',
+      lights: [{ pos: [-6.0, 1.55, -8.7], color: '#ffb066', intensity: 1.0 }],
+    });
+    scene.add(water.group);
+    const foam = V49.createShorelineFoam(THREE, { preset: 'harbor', position: [0, 0.032, -2], rotationY: 0, sunDir: SUN, sunColor: '#ffc27a' });
+    scene.add(foam.group);
+
+    return { key: 'harbor', spec, scene, camera, water, foam, update(t) { water.update(t); foam.update(t); } };
+  }
+
+  /* ════════════ 셀 2) stream — v4.7 개울 + 물거품 ════════════ */
+  function buildStreamCell() {
+    const spec = CELL_SPECS.stream;
+    const SUN = [-0.45, 0.55, 0.70];
+    const len = Math.hypot(SUN[0], SUN[1], SUN[2]); const SUNU = [SUN[0] / len, SUN[1] / len, SUN[2] / len];
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a141b);
+    scene.fog = new THREE.FogExp2(0x0d1c24, 0.022);
+    const camera = new THREE.PerspectiveCamera(50, spec.w / spec.h, 0.08, 300);
+    camera.position.set(-4.4, 3.9, -9.6);
+    camera.lookAt(0.0, 0.1, 1.0);
+    scene.add(new THREE.HemisphereLight(C(0x93b4d8), C(0x191b1c), 0.62));
+    const sun = new THREE.DirectionalLight(C(0xffd9a8), 1.05); sun.position.set(SUNU[0] * 40, SUNU[1] * 40, SUNU[2] * 40); scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x6d8fbb), 0.22); fill.position.set(6, 5, -8); scene.add(fill);
+
+    const earthTex = makeTex('earth', 5601); earthTex.repeat.set(12, 12);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshStandardMaterial({ map: earthTex, color: C(0x7a6c58), roughness: 0.95, metalness: 0.0 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 0); scene.add(ground);
+
+    const matRock = new THREE.MeshStandardMaterial({ color: C(0x3a3f46), roughness: 0.85, metalness: 0.04, flatShading: true });
+    const matRockDark = new THREE.MeshStandardMaterial({ color: C(0x24292f), roughness: 0.9, metalness: 0.03, flatShading: true });
+    const matWood = new THREE.MeshStandardMaterial({ color: C(0x4a3a2a), roughness: 0.84 });
+    const matWoodDark = new THREE.MeshStandardMaterial({ color: C(0x2a2118), roughness: 0.88 });
+    const matGrass = new THREE.MeshStandardMaterial({ color: C(0x3f5a34), roughness: 0.92, flatShading: true });
+    const matFlame = new THREE.MeshBasicMaterial({ color: C(0xffb860) });
+    const props = new THREE.Group(); scene.add(props);
+    const flames = [];
+    function addLamp(x, z) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 1.15, 8), matWoodDark); post.position.set(x, 0.57, z); props.add(post);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.24), matFlame); head.position.set(x, 1.28, z); props.add(head);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.18, 4), matWoodDark); roof.position.set(x, 1.5, z); roof.rotation.y = Math.PI / 4; props.add(roof);
+      const pl = new THREE.PointLight(C(0xffb066), 1.4, 9, 2); pl.position.set(x, 1.3, z); props.add(pl); flames.push(head);
+    }
+    // 작은 나무 다리 (z=-1.6)
+    {
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(7.6, 0.12, 1.05), matWood); deck.position.set(0, 0.56, -1.7); props.add(deck);
+      for (let i = 0; i < 9; i += 1) {
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.035, 1.12), i % 2 ? matWoodDark : matWood);
+        plank.position.set(-3.5 + i * 0.875, 0.63, -1.7); props.add(plank);
+      }
+      for (const px of [-3.2, 3.2]) for (const pz of [-2.15, -1.25]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 1.4, 8), matWoodDark); post.position.set(px, 0.1, pz); props.add(post);
+      }
+      addLamp(-3.6, -2.2);
+    }
+    // 바위 · 수초 · 풀숲
+    {
+      const R = rng(5610);
+      const pts = [[-2.9, 2.6, 0.55], [2.7, 3.4, 0.48], [-3.3, 5.6, 0.62], [3.0, 6.8, 0.52], [-2.7, -4.8, 0.5], [2.8, -5.8, 0.58], [1.0, 0.8, 0.3], [-1.2, 4.2, 0.34], [0.6, 7.6, 0.32], [-0.7, -6.2, 0.36], [-3.6, 0.6, 0.7], [3.6, 0.2, 0.66]];
+      for (let i = 0; i < pts.length; i += 1) {
+        const [x, z, r] = pts[i];
+        const m = rockMesh(r, 5620 + i, i % 2 ? matRock : matRockDark, 1.2 + R() * 0.5, 0.66 + R() * 0.4, 1.0 + R() * 0.4);
+        m.position.set(x, r * 0.42, z); m.rotation.y = R() * 3.1; props.add(m);
+      }
+      for (let i = 0; i < 22; i += 1) {
+        const side = i % 2 ? 1 : -1;
+        const x = side * (2.7 + R() * 1.5); const z = -8 + R() * 17;
+        const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.15 + R() * 0.1, 0.55 + R() * 0.45, 5), matGrass);
+        tuft.position.set(x, 0.28, z); props.add(tuft);
+      }
+    }
+    const water = W47.createRealisticWater(THREE, {
+      preset: 'stream', position: [0, 0.02, 0], rotationY: 0, sunDir: SUNU, sunColor: '#ffd9a8',
+      lights: [{ pos: [-3.6, 1.3, -2.2], color: '#ffb066', intensity: 1.0 }],
+    });
+    scene.add(water.group);
+    const foam = V49.createShorelineFoam(THREE, { preset: 'stream', position: [0, 0.036, 0], rotationY: 0, sunDir: SUNU, sunColor: '#ffd9a8' });
+    scene.add(foam.group);
+    return {
+      key: 'stream', spec, scene, camera, water, foam, flames,
+      update(t) { water.update(t); foam.update(t); for (let i = 0; i < flames.length; i += 1) flames[i].material.color.copy(C(i % 2 ? 0xffb860 : 0xffa248)).multiplyScalar(0.86 + 0.14 * Math.sin(t * 9 + i)); },
+    };
+  }
+
+  /* ════════════ 셀 3) puddle — 마을 돌바닥 웅덩이 + 물거품 ════════════ */
+  function buildPuddleCell() {
+    const spec = CELL_SPECS.puddle;
+    const SUN = [0.35, 0.72, 0.60];
+    const len = Math.hypot(SUN[0], SUN[1], SUN[2]); const SUNU = [SUN[0] / len, SUN[1] / len, SUN[2] / len];
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0b1016);
+    scene.fog = new THREE.FogExp2(0x10161d, 0.03);
+    const camera = new THREE.PerspectiveCamera(50, spec.w / spec.h, 0.08, 200);
+    camera.position.set(2.9, 3.2, -4.5);
+    camera.lookAt(0.0, 0.05, 0.35);
+    scene.add(new THREE.HemisphereLight(C(0x9db6d6), C(0x1a1816), 0.56));
+    const sun = new THREE.DirectionalLight(C(0xffd08e), 0.95); sun.position.set(SUNU[0] * 40, SUNU[1] * 40, SUNU[2] * 40); scene.add(sun);
+
+    const cobbleTex = makeTex('cobble', 5701); cobbleTex.repeat.set(5, 5);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: cobbleTex, color: C(0xa39a8c), roughness: 0.9, metalness: 0.03 }));
+    ground.rotation.x = -Math.PI / 2; ground.position.set(0, 0, 0); scene.add(ground);
+
+    const matWoodDark = new THREE.MeshStandardMaterial({ color: C(0x2c221a), roughness: 0.88 });
+    const matWood = new THREE.MeshStandardMaterial({ color: C(0x4a3a2a), roughness: 0.86 });
+    const matRock = new THREE.MeshStandardMaterial({ color: C(0x3a3f46), roughness: 0.86, flatShading: true });
+    const matFlame = new THREE.MeshBasicMaterial({ color: C(0xffb860) });
+    const props = new THREE.Group(); scene.add(props);
+    const flames = [];
+    function addLantern(x, z, h = 1.35) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, h, 8), matWoodDark); post.position.set(x, h / 2, z); props.add(post);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.26), matFlame); head.position.set(x, h + 0.14, z); props.add(head);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.2, 4), matWoodDark); roof.position.set(x, h + 0.38, z); roof.rotation.y = Math.PI / 4; props.add(roof);
+      const pl = new THREE.PointLight(C(0xffb066), 1.5, 10, 2); pl.position.set(x, h + 0.12, z); props.add(pl); flames.push(head);
+      return { x, y: h + 0.14, z };
+    }
+    const l1 = addLantern(-1.75, -1.25);
+    const l2 = addLantern(2.1, 2.3, 1.5);
+    // 통 · 상자 · 바위
+    {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.68, 16), matWood); barrel.position.set(1.75, 0.34, -0.95); props.add(barrel);
+      for (const hy of [0.16, 0.52]) { const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.282, 0.018, 6, 18), matWoodDark); hoop.rotation.x = Math.PI / 2; hoop.position.set(1.75, hy, -0.95); props.add(hoop); }
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.56, 0.62), matWood); crate.position.set(-1.95, 0.28, 1.4); crate.rotation.y = 0.4; props.add(crate);
+      const rock = rockMesh(0.36, 5720, matRock, 1.25, 0.7, 1.05); rock.position.set(-1.5, 0.2, 2.0); props.add(rock);
+      const rock2 = rockMesh(0.24, 5721, matRock, 1.1, 0.66, 1.0); rock2.position.set(1.35, 0.14, 2.35); props.add(rock2);
+    }
+    const water = W47.createRealisticWater(THREE, {
+      preset: 'puddle', position: [0, 0.02, 0.3], rotationY: 0, sunDir: SUNU, sunColor: '#ffd08e',
+      lights: [{ pos: [l1.x, l1.y, l1.z], color: '#ffb066', intensity: 1.1 }, { pos: [l2.x, l2.y, l2.z], color: '#ffb066', intensity: 0.9 }],
+    });
+    scene.add(water.group);
+    const foam = V49.createShorelineFoam(THREE, { preset: 'puddle', position: [0, 0.036, 0.3], rotationY: 0, sunDir: SUNU, sunColor: '#ffd08e' });
+    scene.add(foam.group);
+    return {
+      key: 'puddle', spec, scene, camera, water, foam, flames,
+      update(t) { water.update(t); foam.update(t); for (let i = 0; i < flames.length; i += 1) flames[i].material.color.copy(C(0xffb860)).multiplyScalar(0.86 + 0.14 * Math.sin(t * 8 + i * 1.7)); },
+    };
+  }
+
+  /* ════════════ 셀 4) magic — 마법진 4모드 ════════════ */
+  function buildMagicCell() {
+    const spec = CELL_SPECS.magic;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070a0f);
+    scene.fog = new THREE.FogExp2(0x090c12, 0.014);
+    const camera = new THREE.PerspectiveCamera(46, spec.w / spec.h, 0.1, 200);
+    camera.position.set(0.0, 9.8, 12.4);
+    camera.lookAt(0.0, 0.0, 0.2);
+    scene.add(new THREE.HemisphereLight(C(0x66789c), C(0x0c0e12), 0.55));
+    const key = new THREE.DirectionalLight(C(0x9fb6e0), 0.75); key.position.set(-8, 14, 6); scene.add(key);
+    const warm = new THREE.DirectionalLight(C(0xffb87a), 0.35); warm.position.set(9, 6, -8); scene.add(warm);
+
+    const slateTex = makeTex('slate', 5801); slateTex.repeat.set(7, 5);
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(46, 32), new THREE.MeshStandardMaterial({ map: slateTex, color: C(0x8b93a3), roughness: 0.82, metalness: 0.06 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, 0, 0.4); scene.add(floor);
+
+    // 기둥 4개 + 화로 불빛
+    const matPillar = new THREE.MeshStandardMaterial({ color: C(0x3d4250), roughness: 0.82, metalness: 0.05 });
+    const matEmber = new THREE.MeshBasicMaterial({ color: C(0xffa040) });
+    for (const [px, pz] of [[-8.6, -4.4], [8.6, -4.4], [-8.6, 5.0], [8.6, 5.0]]) {
+      const pil = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 2.9, 12), matPillar); pil.position.set(px, 1.45, pz); scene.add(pil);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.22, 1.05), matPillar); cap.position.set(px, 2.95, pz); scene.add(cap);
+      const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.2, 0.3, 10), matPillar); bowl.position.set(px, 3.2, pz); scene.add(bowl);
+      const ember = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), matEmber); ember.position.set(px, 3.42, pz); scene.add(ember);
+      const pl = new THREE.PointLight(C(0xff9a50), 1.3, 14, 2); pl.position.set(px, 3.4, pz); scene.add(pl);
+    }
+
+    const telegraph = V49.createMagicCircleDecal(THREE, { mode: 'telegraph', radius: 3.35, x: -4.4, y: 0.05, z: 0.5, charge: 0.72, runeCount: 28, seed: 4917 });
+    const cast = V49.createMagicCircleDecal(THREE, { mode: 'cast', radius: 2.25, x: 0.9, y: 0.05, z: -2.3, charge: 0.92, runeCount: 24, seed: 4921 });
+    const heal = V49.createMagicCircleDecal(THREE, { mode: 'heal', radius: 1.85, x: 0.4, y: 0.05, z: 2.0, runeCount: 16, seed: 4922 });
+    const buff = V49.createMagicCircleDecal(THREE, { mode: 'buff', radius: 1.95, x: 4.5, y: 0.05, z: 1.6, runeCount: 20, seed: 4923 });
+    const handles = { telegraph, cast, heal, buff };
+    for (const k of Object.keys(handles)) scene.add(handles[k].group);
+
+    // 스킬 시전자 실루엣(가운데 cast 원 안) — 짙은 로브 실린더 + 지팡이
+    {
+      const robe = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.5, 1.7, 10), new THREE.MeshStandardMaterial({ color: C(0x2a3550), roughness: 0.7, metalness: 0.1 }));
+      robe.position.set(0.9, 0.86, -2.3); scene.add(robe);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: C(0xc9a182), roughness: 0.7 }));
+      head.position.set(0.9, 1.9, -2.3); scene.add(head);
+      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 2.1, 6), new THREE.MeshStandardMaterial({ color: C(0x3a2c20), roughness: 0.8 }));
+      staff.position.set(1.38, 1.1, -2.25); staff.rotation.z = 0.12; scene.add(staff);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), new THREE.MeshBasicMaterial({ color: C(0x8fd6ff) })); orb.position.set(1.5, 2.16, -2.25); scene.add(orb);
+      const pl = new THREE.PointLight(C(0x5aa8ff), 0.9, 8, 2); pl.position.set(1.5, 2.0, -2.1); scene.add(pl);
+    }
+    // 보스 실루엣(telegraph 안) — 검은 갑주 + 붉은 눈
+    {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.8, 2.3, 10), new THREE.MeshStandardMaterial({ color: C(0x1c1416), roughness: 0.8, metalness: 0.15 }));
+      body.position.set(-4.4, 1.15, 0.5); scene.add(body);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10), new THREE.MeshStandardMaterial({ color: C(0x241a1b), roughness: 0.7 }));
+      head.position.set(-4.4, 2.6, 0.5); scene.add(head);
+      const eyeMat = new THREE.MeshBasicMaterial({ color: C(0xff5a3a) });
+      for (const ex of [-0.13, 0.13]) { const e = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), eyeMat); e.position.set(-4.4 + ex, 2.63, 0.82); scene.add(e); }
+      for (const sx of [-0.95, 0.95]) { const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.55, 7), new THREE.MeshStandardMaterial({ color: C(0x2a2022), roughness: 0.8 })); horn.position.set(-4.4 + sx, 2.85, 0.5); horn.rotation.z = sx > 0 ? -0.5 : 0.5; scene.add(horn); }
+    }
+    return {
+      key: 'magic', spec, scene, camera, handles,
+      update(t) { for (const k of Object.keys(handles)) handles[k].update(t); },
+    };
+  }
+
+  /* ════════════ 셀 5) footik — 계단 + 2본 발 접지 IK ════════════ */
+  function buildFootCell() {
+    const spec = CELL_SPECS.footik;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a1118);
+    scene.fog = new THREE.FogExp2(0x0d1620, 0.018);
+    const camera = new THREE.PerspectiveCamera(42, spec.w / spec.h, 0.1, 200);
+    camera.position.set(0.2, 4.6, 9.2);
+    camera.lookAt(0.0, 1.25, 0.0);
+    scene.add(new THREE.HemisphereLight(C(0xa9c3e0), C(0x1a1d22), 0.7));
+    const sun = new THREE.DirectionalLight(C(0xfff0d8), 1.2); sun.position.set(6, 11, 9); scene.add(sun);
+    const fill = new THREE.DirectionalLight(C(0x6f8fc4), 0.3); fill.position.set(-8, 6, 6); scene.add(fill);
+
+    // 바닥
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.MeshStandardMaterial({ color: C(0x141a22), roughness: 0.92 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.52, 0); scene.add(floor);
+
+    // 계단 메시: 12단 · 폭 0.7m · 높이 0.2m · 깊이 3.0m
+    const STEP_W = 0.7; const STEP_H = 0.2; const STEP_N = 12; const STEP_X0 = -4.2;
+    const matA = new THREE.MeshStandardMaterial({ color: C(0x3a4050), roughness: 0.82, metalness: 0.05 });
+    const matB = new THREE.MeshStandardMaterial({ color: C(0x333948), roughness: 0.84, metalness: 0.05 });
+    const matNose = new THREE.MeshStandardMaterial({ color: C(0x7d879c), roughness: 0.6, metalness: 0.15 });
+    for (let i = 0; i < STEP_N; i += 1) {
+      const top = i * STEP_H; const cx = STEP_X0 + (i + 0.5) * STEP_W;
+      const box = new THREE.Mesh(new THREE.BoxGeometry(STEP_W, top + 0.55, 3.0), i % 2 ? matA : matB);
+      box.position.set(cx, (top - 0.55) / 2, 0); scene.add(box);
+      const nose = new THREE.Mesh(new THREE.BoxGeometry(STEP_W, 0.03, 3.04), matNose);
+      nose.position.set(cx, top + 0.015, 0); scene.add(nose);
+    }
+    const stepY = (x) => clamp(Math.floor((x - STEP_X0) / STEP_W), 0, STEP_N - 1) * STEP_H;
+    const heightFn = (x) => stepY(x);
+
+    // 간단 3D 영웅 리그(actors_3d_v47 22본 좌표 규약의 다리 골격 그대로)
+    function buildHeroRig(px, py, pz, palette) {
+      const root = new THREE.Group(); root.position.set(px, py, pz); root.scale.setScalar(ACTOR_SCALE);
+      const B = {};
+      const bone = (name, parent, p) => { const b = new THREE.Bone(); b.name = name; b.position.set(p[0], p[1], p[2]); parent.add(b); B[name] = b; return b; };
+      bone('pelvis', root, [0, 0.955, 0]);
+      bone('thighL', B.pelvis, [0.105, -0.015, 0]); bone('shinL', B.thighL, [0, -0.44, 0]); bone('footL', B.shinL, [0, -0.385, 0]);
+      bone('thighR', B.pelvis, [-0.105, -0.015, 0]); bone('shinR', B.thighR, [0, -0.44, 0]); bone('footR', B.shinR, [0, -0.385, 0]);
+      bone('spine', B.pelvis, [0, 0.135, 0]); bone('chest', B.spine, [0, 0.17, 0.005]); bone('neck', B.chest, [0, 0.325, 0]); bone('head', B.neck, [0, 0.07, 0.007]);
+      bone('upperArmL', B.chest, [0.195, 0.285, 0]); bone('forearmL', B.upperArmL, [0, -0.30, 0]); bone('handL', B.forearmL, [0, -0.27, 0]);
+      bone('upperArmR', B.chest, [-0.195, 0.285, 0]); bone('forearmR', B.upperArmR, [0, -0.30, 0]); bone('handR', B.forearmR, [0, -0.27, 0]);
+      const M = {
+        armor: new THREE.MeshStandardMaterial({ color: C(palette.armor), roughness: 0.56, metalness: 0.42 }),
+        trim: new THREE.MeshStandardMaterial({ color: C(palette.trim), roughness: 0.5, metalness: 0.55 }),
+        cloth: new THREE.MeshStandardMaterial({ color: C(palette.cloth), roughness: 0.88 }),
+        leg: new THREE.MeshStandardMaterial({ color: C(0x2b2622), roughness: 0.88 }),
+        boot: new THREE.MeshStandardMaterial({ color: C(0x1d1512), roughness: 0.82 }),
+        skin: new THREE.MeshStandardMaterial({ color: C(0xc9a182), roughness: 0.72 }),
+        helm: new THREE.MeshStandardMaterial({ color: C(0x8a94a6), roughness: 0.42, metalness: 0.62 }),
+      };
+      const part = (parent, w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); parent.add(m); return m; };
+      // 다리 · 발 (계단 접지가 보이도록 밝은 발등 라인 포함)
+      for (const side of ['L', 'R']) {
+        const sx = side === 'L' ? 1 : -1;
+        part(B['thigh' + side], 0.135, 0.42, 0.155, 0, -0.22, 0, M.leg);
+        part(B['shin' + side], 0.115, 0.37, 0.13, 0, -0.195, 0.004, M.armor);
+        part(B['shin' + side], 0.125, 0.07, 0.14, 0, -0.03, 0.006, M.trim);
+        part(B['foot' + side], 0.115, 0.085, 0.27, 0, -0.075, 0.055, M.boot);
+        part(B['foot' + side], 0.12, 0.03, 0.075, 0, -0.045, 0.17, M.trim);
+        const knee = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), M.trim); knee.position.set(0, 0, 0.01); B['shin' + side].add(knee);
+        void sx;
+      }
+      // 몸통 · 머리 · 팔
+      part(B.pelvis, 0.3, 0.19, 0.2, 0, -0.05, 0, M.cloth);
+      part(B.pelvis, 0.33, 0.06, 0.225, 0, 0.055, 0, M.trim);
+      part(B.pelvis, 0.09, 0.28, 0.05, 0, -0.18, 0.105, M.cloth);
+      part(B.chest, 0.37, 0.42, 0.235, 0, 0.13, 0, M.armor);
+      part(B.chest, 0.2, 0.14, 0.045, 0, 0.2, 0.125, M.trim);
+      part(B.chest, 0.3, 0.08, 0.25, 0, 0.31, 0, M.armor);
+      part(B.head, 0.215, 0.24, 0.225, 0, 0.1, 0.005, M.skin);
+      part(B.head, 0.245, 0.13, 0.26, 0, 0.165, 0.005, M.helm);
+      part(B.head, 0.07, 0.2, 0.2, 0, 0.14, 0.1, M.helm);
+      for (const side of ['L', 'R']) {
+        part(B['upperArm' + side], 0.1, 0.3, 0.105, 0, -0.15, 0, M.armor);
+        part(B['forearm' + side], 0.09, 0.27, 0.095, 0, -0.14, 0, M.leg);
+        part(B['hand' + side], 0.085, 0.11, 0.09, 0, -0.065, 0, M.boot);
+        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 6), M.armor); sh.position.set(0, 0.01, 0); B['upperArm' + side].add(sh);
+      }
+      root.updateMatrixWorld(true);
+      return { root, bones: B, palette };
+    }
+
+    // IK OFF 리그 (왼쪽 · 경계 x=-2.8) — 오른발이 아래 단 위로 0.2m 뜸
+    const offX = STEP_X0 + 2 * STEP_W; // -2.8
+    const offRig = buildHeroRig(offX, stepY(offX), 0, { armor: 0x5d6b85, trim: 0xc9933b, cloth: 0x2e3a50 });
+    scene.add(offRig.root);
+    // IK ON 리그 (오른쪽 · 경계 x=1.4) — FootIKV49 적용
+    const onX = STEP_X0 + 8 * STEP_W; // 1.4
+    const onRig = buildHeroRig(onX, stepY(onX), 0, { armor: 0x50657d, trim: 0xd9b24a, cloth: 0x223247 });
+    scene.add(onRig.root);
+    const ikOn = V49.createFootIK(THREE, {
+      bones: onRig.bones, heightFn, ankleHeight: ANKLE, pelvisFollow: 0.5, maxReachRatio: 0.995, footAlign: 0.9, maxFootAngleDeg: 32,
+    });
+    const ikReport = ikOn.update(0.016);
+
+    // 발 표식 — 발 본 위치 링(접지 초록/뜸 빨강) + 지면 목표 노란 링
+    const markers = new THREE.Group(); scene.add(markers);
+    const mkRing = (color, radius, tube) => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(radius, tube, 6, 28), new THREE.MeshBasicMaterial({ color: C(color), transparent: true, opacity: 0.95 }));
+      m.rotation.x = Math.PI / 2; return m;
+    };
+    function placeMarkers(rig, isOn, color) {
+      for (const side of ['L', 'R']) {
+        const ft = rig.bones['foot' + side];
+        const wp = ft.getWorldPosition(new THREE.Vector3());
+        const gy = heightFn(wp.x);
+        const ring = mkRing(color, 0.165, 0.022); ring.position.set(wp.x, wp.y - ANKLE + 0.014, wp.z); markers.add(ring); // 발바닥 높이(접지 초록 / 뜸 빨강)
+        const ground = mkRing(0xffd24a, 0.225, 0.017); ground.position.set(wp.x, gy + 0.024, wp.z); markers.add(ground); // 지면 목표 노란 링
+        // 발과 지면 목표 사이 간격(뜸/파뭍힘)을 세로 막대로 표시 — 접지 시 길이 0
+        const gapLen = (wp.y - ANKLE) - gy;
+        if (Math.abs(gapLen) > 0.02) {
+          const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, Math.abs(gapLen), 6), new THREE.MeshBasicMaterial({ color: C(color) }));
+          bar.position.set(wp.x + 0.19, gy + gapLen / 2, wp.z); markers.add(bar);
+        }
+        void isOn;
+      }
+    }
+    offRig.root.updateMatrixWorld(true);
+    placeMarkers(offRig, false, 0xff4a4a);
+    placeMarkers(onRig, true, 0x3dff8f);
+    // IK ON 리그 발밑 접지 확인 보조 — 소형 스포트 라이트 대신 반구형 접지 마커
+    for (const side of ['L', 'R']) {
+      const ft = onRig.bones['foot' + side];
+      const wp = ft.getWorldPosition(new THREE.Vector3());
+      const glow = new THREE.PointLight(C(0x4dffa0), 0.45, 1.8, 2); glow.position.set(wp.x, wp.y + 0.1, wp.z); scene.add(glow);
+      // 양발 이음선 하이라이트 — 시트에서 접지 위치를 바로 찾도록
+      const spot = mkRing(0x9dffc4, 0.30, 0.012); spot.position.set(wp.x, heightFn(wp.x) + 0.03, wp.z); markers.add(spot);
+    }
+
+    // IK OFF 발 오차 계측(라벨용)
+    const offGap = {};
+    for (const side of ['L', 'R']) {
+      const wp = offRig.bones['foot' + side].getWorldPosition(new THREE.Vector3());
+      offGap[side] = +(wp.y - (heightFn(wp.x) + ANKLE)).toFixed(3);
+    }
+    const ikSummary = {
+      on: { pelvisShiftY: +ikReport.pelvisShiftY.toFixed(4), legs: { L: { footY: +ikReport.legs.L.footY.toFixed(4), groundY: ikReport.legs.L.groundY, error: +(ikReport.legs.L.error || 0).toFixed(4), bendDeg: +(ikReport.legs.L.bendDeg || 0).toFixed(1) }, R: { footY: +ikReport.legs.R.footY.toFixed(4), groundY: ikReport.legs.R.groundY, error: +(ikReport.legs.R.error || 0).toFixed(4), bendDeg: +(ikReport.legs.R.bendDeg || 0).toFixed(1) } } },
+      off: { L: offGap.L, R: offGap.R },
+    };
+    const bl = document.getElementById('bottom-footik');
+    if (bl) {
+      bl.innerHTML = '<b>IK OFF</b>(왼쪽) 오른발 지면 대비 <b>+' + Math.abs(offGap.R).toFixed(2) + 'm 공중</b>(빨강 링이 노란 지면 링 위로 떠 있음) · '
+        + '<em>IK ON</em>(오른쪽) 양발 오차 <b>' + Math.max(ikReport.legs.L.error, ikReport.legs.R.error).toFixed(4) + 'm</b> · 골반 하강 <b>' + Math.abs(ikReport.pelvisShiftY).toFixed(2) + 'm</b> · 노란 링=지면 목표 / 초록·빨강=발바닥';
+    }
+    return {
+      key: 'footik', spec, scene, camera, ikOn, ikReport, ikSummary, offRig, onRig, offGap,
+      stepY, heightFn,
+      update(t) { /* 정적 접지 데모 — IK 는 초기 1회 적용 */ void t; },
+    };
+  }
+
+  /* ════════════ 셀 구성 · 렌더 ════════════ */
+  const cells = [buildHarborCell(), buildStreamCell(), buildPuddleCell(), buildMagicCell(), buildFootCell()];
+  const cellByKey = {};
+  for (const c of cells) cellByKey[c.key] = c;
+
+  function renderCell(c) {
+    const s = c.spec;
+    const gy = H - s.y - s.h;
+    renderer.setViewport(s.x, gy, s.w, s.h);
+    renderer.setScissor(s.x, gy, s.w, s.h);
+    renderer.setClearColor(0x05080d, 1);
+    renderer.clear(true, true, true);
+    renderer.render(c.scene, c.camera);
+  }
+  function renderAt(t) {
+    for (const c of cells) {
+      if (c.update) c.update(t);
+      renderCell(c);
+    }
+  }
+
+  /* ════════════ 픽셀 계측 ════════════ */
+  const grab = document.createElement('canvas'); grab.width = W; grab.height = H;
+  const g2d = grab.getContext('2d', { willReadFrequently: true });
+  function captureAll() { g2d.drawImage(renderer.domElement, 0, 0); }
+  function grabROI(c, roi) {
+    const d = g2d.getImageData(c.spec.x + roi.x, c.spec.y + roi.y, roi.w, roi.h).data;
+    return new Uint8ClampedArray(d);
+  }
+  function statsIn(c, rx, ry, rw, rh) {
+    const img = g2d.getImageData(c.spec.x + rx, c.spec.y + ry, rw, rh).data;
+    let n = 0; let sum = 0; let sum2 = 0; let sat = 0; let bright = 0; let white = 0; let warm = 0; let green = 0; let red = 0;
+    for (let i = 0; i < img.length; i += 4) {
+      const r = img[i]; const g = img[i + 1]; const b = img[i + 2];
+      const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      sum += l; sum2 += l * l; n += 1;
+      const mx = Math.max(r, g, b); const mn = Math.min(r, g, b);
+      sat += mx > 0 ? (mx - mn) / mx : 0;
+      if (l > 150) bright += 1;
+      if (l > 165 && mx - mn < 46) white += 1;
+      if (r > g + 24 && g >= b - 6 && r > 110) warm += 1;
+      if (g > r + 24 && g > b + 8 && g > 110) green += 1;
+      if (r > g + 40 && r > b + 40 && r > 130) red += 1;
+    }
+    const mean = sum / n; const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
+    return { mean: +mean.toFixed(2), std: +std.toFixed(2), sat: +(sat / n).toFixed(3), bright: +(bright / n).toFixed(4), white: +(white / n).toFixed(4), warm: +(warm / n).toFixed(4), green: +(green / n).toFixed(4), red: +(red / n).toFixed(4) };
+  }
+  function diffPixels(a, b) {
+    let sum = 0; let changed = 0; let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const d = (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2])) / 3;
+      sum += d; n += 1;
+      if (d > 6) changed += 1;
+    }
+    return { meanAbs: +(sum / n).toFixed(3), changedFrac: +(changed / n).toFixed(4) };
+  }
+
+  /* ════════════ 첫 렌더 + 정보 ════════════ */
+  renderAt(2.35);
+  captureAll();
+  const info = {
+    revision: THREE.REVISION,
+    webgl2: renderer.capabilities.isWebGL2 === true,
+    glError: gl.getError(),
+    programs: renderer.info.programs ? renderer.info.programs.length : 0,
+    programDiagnostics: findProgramDiagnostics(),
+    cells: {},
+    handles: [],
+  };
+  for (const c of cells) {
+    const s = c.spec;
+    const full = statsIn(c, 0, 0, s.w, s.h);
+    const roi = statsIn(c, s.roi.x, s.roi.y, s.roi.w, s.roi.h);
+    const entry = { full, roi };
+    if (c.foam) {
+      const fh = c.foam; const wh = c.water;
+      entry.foam = {
+        preset: fh.preset, stats: fh.stats, intensity: fh.uniforms.uIntensity.value, foamStrength: fh.uniforms.uFoamStrength.value,
+        wetStrength: fh.uniforms.uWetStrength.value, seed: fh.seed,
+        shaders: fh.material.vertexShader === V49.FOAM_VERTEX_SHADER && fh.material.fragmentShader === V49.FOAM_FRAGMENT_SHADER,
+        transparent: fh.material.transparent === true && fh.material.depthWrite === false,
+        waterStats: wh.stats,
+      };
+      info.handles.push({ kind: 'shoreline_foam', preset: fh.preset, stats: fh.stats });
+    }
+    if (c.handles) {
+      entry.magic = {};
+      for (const k of Object.keys(c.handles)) {
+        const h = c.handles[k]; const U = h.uniforms;
+        entry.magic[k] = {
+          mode: h.mode, stats: h.stats, charge: U.uCharge.value, intensity: U.uIntensity.value, runeCount: U.uRuneCount.value,
+          shaders: h.material.vertexShader === V49.MAGIC_VERTEX_SHADER && h.material.fragmentShader === V49.MAGIC_FRAGMENT_SHADER,
+          additive: h.material.transparent === true && h.material.depthWrite === false && h.material.blending === THREE.AdditiveBlending && h.material.toneMapped === false,
+          castAngle: +U.uCastAngle.value.toFixed(4), runeAngle: +U.uRuneAngle.value.toFixed(4),
+          center: (() => { const p = new THREE.Vector3(h.group.position.x, 0, h.group.position.z).project(c.camera); return [Math.round((p.x * 0.5 + 0.5) * s.w), Math.round((-p.y * 0.5 + 0.5) * s.h)]; })(),
+        };
+        info.handles.push({ kind: 'magic_circle', mode: h.mode, stats: h.stats });
+      }
+    }
+    if (c.ikOn) {
+      entry.ik = c.ikSummary;
+      entry.legLengths = c.ikOn.getLegLengths();
+      entry.ikStats = c.ikOn.stats;
+      info.handles.push({ kind: 'foot_ik', stats: c.ikOn.stats });
+    }
+    info.cells[c.key] = entry;
+  }
+
+  /* ════════════ 프로브 ════════════ */
+  V.probeFoamMotion = function probeFoamMotion() {
+    V.freeze = true;
+    const out = {};
+    for (const key of ['harbor', 'stream', 'puddle']) {
+      const c = cellByKey[key];
+      c.update(2.0); renderCell(c); captureAll(); const a = grabROI(c, c.spec.roi);
+      c.update(2.65); renderCell(c); captureAll(); const b = grabROI(c, c.spec.roi);
+      out[key] = diffPixels(a, b);
+    }
+    renderAt(2.35);
+    V.freeze = false;
+    return out;
+  };
+
+  V.probeFoamToggle = function probeFoamToggle() {
+    V.freeze = true;
+    const out = {};
+    for (const key of ['harbor', 'stream', 'puddle']) {
+      const c = cellByKey[key]; const fh = c.foam; const roi = c.spec.roi;
+      c.update(2.35); renderCell(c); captureAll();
+      const on = grabROI(c, roi); const stOn = statsIn(c, roi.x, roi.y, roi.w, roi.h);
+      const savedFoam = fh.uniforms.uFoamStrength.value; const savedWet = fh.uniforms.uWetStrength.value;
+      fh.setFoamStrength(0); renderCell(c); captureAll(); const offFoam = grabROI(c, roi); const stOff = statsIn(c, roi.x, roi.y, roi.w, roi.h);
+      fh.setFoamStrength(savedFoam); fh.setWetStrength(0); renderCell(c); captureAll(); const offWet = grabROI(c, roi);
+      fh.setWetStrength(savedWet); renderCell(c); captureAll();
+      out[key] = {
+        foamDiff: diffPixels(on, offFoam), wetDiff: diffPixels(on, offWet),
+        whiteOn: stOn.white, whiteOff: stOff.white, whiteDelta: +(stOn.white - stOff.white).toFixed(4),
+        warmOn: stOn.warm, warmOff: stOff.warm, warmDelta: +(stOn.warm - stOff.warm).toFixed(4),
+      };
+    }
+    V.freeze = false;
+    return out;
+  };
+
+  V.probeMagicMotion = function probeMagicMotion() {
+    V.freeze = true;
+    const c = cellByKey.magic;
+    c.update(2.0); renderCell(c); captureAll(); const a = grabROI(c, c.spec.roi);
+    c.update(2.75); renderCell(c); captureAll(); const b = grabROI(c, c.spec.roi);
+    c.update(2.35); renderCell(c); captureAll();
+    V.freeze = false;
+    return diffPixels(a, b);
+  };
+
+  V.probeMagicCharge = function probeMagicCharge() {
+    V.freeze = true;
+    const c = cellByKey.magic; const h = c.handles.telegraph;
+    const infoT = info.cells.magic.magic.telegraph;
+    const cx = clamp(infoT.center[0], 60, c.spec.w - 60); const cy = clamp(infoT.center[1], 60, c.spec.h - 60);
+    const half = 150;
+    const roi = { x: Math.max(0, cx - half), y: Math.max(0, cy - half), w: Math.min(half * 2, c.spec.w - Math.max(0, cx - half)), h: Math.min(half * 2, c.spec.h - Math.max(0, cy - half)) };
+    const saved = h.getCharge();
+    h.setCharge(0.15); c.update(2.35); renderCell(c); captureAll(); const low = grabROI(c, roi); const stLow = statsIn(c, roi.x, roi.y, roi.w, roi.h);
+    h.setCharge(0.95); c.update(2.35); renderCell(c); captureAll(); const high = grabROI(c, roi); const stHigh = statsIn(c, roi.x, roi.y, roi.w, roi.h);
+    h.setCharge(saved); c.update(2.35); renderCell(c); captureAll();
+    V.freeze = false;
+    return { roi, charge: [0.15, 0.95], diff: diffPixels(low, high), warmLow: stLow.warm, warmHigh: stHigh.warm, warmDelta: +(stHigh.warm - stLow.warm).toFixed(4), low: stLow, high: stHigh };
+  };
+
+  V.probeIK = function probeIK() {
+    const c = cellByKey.footik;
+    const ik = c.ikOn;
+    const rep = ik.getState();
+    // restore 정확 원복 확인: 적용 중 자세 스냅샷 → restore → 원래 로컬 변환과 비교 → 다시 update
+    const boneKeys = ['thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+    const applied = { pelvisY: c.onRig.bones.pelvis.position.y, q: {} };
+    for (const k of boneKeys) applied.q[k] = c.onRig.bones[k].quaternion.clone();
+    ik.restore();
+    const restOk = boneKeys.every((k) => {
+      const q = c.onRig.bones[k].quaternion;
+      return Math.abs(q.x) < 1e-9 && Math.abs(q.y) < 1e-9 && Math.abs(q.z) < 1e-9 && Math.abs(Math.abs(q.w) - 1) < 1e-9;
+    }) && Math.abs(c.onRig.bones.pelvis.position.y - 0.955) < 1e-9;
+    const rep2 = ik.update(0.016);
+    return {
+      on: { pelvisShiftY: +rep.pelvisShiftY.toFixed(4), legs: { L: { valid: rep.legs.L.valid, error: +(rep.legs.L.error || 0).toFixed(5), footY: +rep.legs.L.footY.toFixed(4), groundY: rep.legs.L.groundY, bendDeg: +(rep.legs.L.bendDeg || 0).toFixed(1), reachClamped: rep.legs.L.reachClamped }, R: { valid: rep.legs.R.valid, error: +(rep.legs.R.error || 0).toFixed(5), footY: +rep.legs.R.footY.toFixed(4), groundY: rep.legs.R.groundY, bendDeg: +(rep.legs.R.bendDeg || 0).toFixed(1), reachClamped: rep.legs.R.reachClamped } } },
+      off: c.offGap, restoredExact: restOk, reapplyError: +Math.max(rep2.legs.L.error || 0, rep2.legs.R.error || 0).toFixed(5),
+      legLengths: ik.getLegLengths(), ankleHeight: ANKLE,
+    };
+  };
+
+  V.disposeAll = function disposeAll() {
+    V.freeze = true;
+    const out = { reports: [], secondIdentical: true, allDisposed: true };
+    for (const key of ['harbor', 'stream', 'puddle']) {
+      const c = cellByKey[key];
+      for (const [kind, h] of [['water', c.water], ['shoreline_foam', c.foam]]) {
+        const rep = h.dispose(); const rep2 = h.dispose();
+        out.reports.push({ kind, key, report: rep, same: rep === rep2, children: h.group.children.length, isDisposed: h.isDisposed(), stats: h.stats });
+        if (rep2 !== rep) out.secondIdentical = false;
+        if (!h.isDisposed()) out.allDisposed = false;
+      }
+    }
+    for (const mode of Object.keys(cellByKey.magic.handles)) {
+      const h = cellByKey.magic.handles[mode];
+      const rep = h.dispose(); const rep2 = h.dispose();
+      out.reports.push({ kind: 'magic_circle', key: mode, report: rep, same: rep === rep2, children: h.group.children.length, isDisposed: h.isDisposed(), stats: h.stats });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!h.isDisposed()) out.allDisposed = false;
+    }
+    {
+      const ik = cellByKey.footik.ikOn;
+      const rep = ik.dispose(); const rep2 = ik.dispose();
+      out.reports.push({ kind: 'foot_ik', key: 'on', report: rep, same: rep === rep2, isDisposed: ik.isDisposed(), stats: ik.stats });
+      if (rep2 !== rep) out.secondIdentical = false;
+      if (!ik.isDisposed()) out.allDisposed = false;
+    }
+    return out;
+  };
+
+  V.renderAt = renderAt;
+  V._debug = { cells, cellByKey, renderCell, renderAt, statsIn, captureAll, grabROI, diffPixels, renderer };
+  V.info = info;
+  V.stage = 'ready';
+  V.ready = true;
+
+  /* ════════════ 실시간 루프 ════════════ */
+  function tick() {
+    if (V.ready && !V.freeze) {
+      const t = 1.7 + (performance.now() / 1000) * 0.55;
+      renderAt(t);
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+} catch (e) {
+  V.error = String((e && e.stack) || e);
+  const el = document.getElementById('err');
+  if (el) el.textContent = V.error;
+  console.error(e);
+}
+</script>
+</body>
+</html>
