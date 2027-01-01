@@ -8,6 +8,8 @@ on:
       - 'medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs'
       - 'medieval-guild/src/shared/darkengine_flight_*_v1.js'
       - 'medieval-guild/qa/test_darkengine_flight_*_v1.mjs'
+      - 'medieval-guild/preview/darkengine-flight-integration-v1.html'
+      - 'medieval-guild/qa/test_darkengine_flight_batch_webgl.py'
       - '.github/workflows/darkengine-planetary-flight.yml'
 permissions:
   contents: read
@@ -20,3 +22,20 @@ jobs:
         with:
           node-version: '24'
       - run: node --test medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs medieval-guild/qa/test_darkengine_flight_*_v1.mjs
+  webgl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python medieval-guild/qa/test_darkengine_flight_batch_webgl.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Flight-Integration-Evidence
+          path: flight-evidence/
+          if-no-files-found: warn
