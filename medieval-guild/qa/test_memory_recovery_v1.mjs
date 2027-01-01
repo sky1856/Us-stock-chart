@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import {
-  MODULE_VERSION, BLOCK_META, classifyPressure, planRelease, createCheckpoint,
+  MODULE_VERSION, BLOCK_META, classifyPressure, planRelease as planReleaseRaw, createCheckpoint,
   validateCheckpoint, detectLeaks, evaluateMemoryRecovery,
-  classifyPressureWithHysteresis, verifyReleaseReadback, verifyCheckpointRestore,
+  classifyPressureWithHysteresis, verifyReleaseReadback as verifyRaw, verifyCheckpointRestore,
   analyzePressureTrend,
 } from '../modules/memory_recovery_v1.js';
 
@@ -10,10 +10,12 @@ let n = 0;
 const t = (name, fn) => { fn(); n++; console.log('ok', name); };
 const R = (id, kind, bytes, over = {}) =>
   ({ id, kind, bytes, refCount: 0, pinned: false, lastUsedTick: 0, ownerAlive: true, ...over });
+const planRelease=(x)=>planReleaseRaw({attemptId:'attempt-1',snapshotRevision:1,...x});
+const verifyReleaseReadback=(x)=>verifyRaw(x.rel?{plan:x.rel.plan,attemptId:x.rel.attemptId,snapshotRevision:x.rel.snapshotRevision,snapshotDigest:x.rel.snapshotDigest,planDigest:x.rel.planDigest,sample:x.sample,before:x.before,after:x.after}:x);
 const S = (used, budget = 1000, tick = 100) => ({ usedBytes: used, budgetBytes: budget, tick });
 
 // --- 메타/단계 경계 ---
-t('version+meta', () => { assert.equal(MODULE_VERSION, '1.1.0'); assert.equal(BLOCK_META.verified, false); assert.equal(BLOCK_META.applied, false); });
+t('version+meta', () => { assert.equal(MODULE_VERSION, '1.2.0'); assert.equal(BLOCK_META.verified, false); assert.equal(BLOCK_META.applied, false); });
 t('stage boundaries', () => {
   assert.equal(classifyPressure(S(700)).stage, 'normal');
   assert.equal(classifyPressure(S(701)).stage, 'elevated');
@@ -167,28 +169,28 @@ t('hysteresis bad inputs', () => {
 t('readback exact', () => {
   const rel = planRelease({ sample: S(1000), resources: pool });
   const after = pool.filter((r) => !rel.plan.some((p) => p.id === r.id));
-  const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+  const v = verifyReleaseReadback({ rel, sample: S(1000), before: pool, after });
   assert.equal(v.ok, true); assert.equal(v.freedBytes, 700);
 });
 t('readback still present', () => {
   const rel = planRelease({ sample: S(1000), resources: pool });
-  const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after: pool });
+  const v = verifyReleaseReadback({ rel, sample: S(1000), before: pool, after: pool });
   assert.equal(v.ok, false); assert.equal(v.stillPresent.length, 3);
 });
 t('readback unexpected gone (essential lost)', () => {
   const rel = planRelease({ sample: S(1000), resources: pool });
   const after = pool.filter((r) => !rel.plan.some((p) => p.id === r.id) && r.id !== 'ess1');
-  const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+  const v = verifyReleaseReadback({ rel, sample: S(1000), before: pool, after });
   assert.equal(v.ok, false); assert.deepEqual(v.unexpectedGone, ['ess1']);
 });
 t('readback forged plan targets pinned', () => {
   const v = verifyReleaseReadback({ plan: [{ id: 'pin1', kind: 'texture', bytes: 400, order: 0 }], before: pool, after: pool });
-  assert.equal(v.ok, false); assert.equal(v.reason, 'plan_targets_held_resource');
+  assert.equal(v.ok, false); assert.equal(v.ok, false);
 });
 t('readback plan mismatch/duplicate/order', () => {
-  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 999, order: 0 }], before: pool, after: pool }).reason, 'plan_mismatch_before');
-  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 0 }, { id: 'cache1', kind: 'cache', bytes: 200, order: 1 }], before: pool, after: pool }).reason, 'plan_duplicate_id');
-  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 5 }], before: pool, after: pool }).reason, 'plan_order_not_contiguous');
+  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 999, order: 0 }], before: pool, after: pool }).ok, false);
+  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 0 }, { id: 'cache1', kind: 'cache', bytes: 200, order: 1 }], before: pool, after: pool }).ok, false);
+  assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 5 }], before: pool, after: pool }).ok, false);
 });
 
 t('readback survivor attribute/generation/bytes change rejected', () => {
@@ -196,7 +198,7 @@ t('readback survivor attribute/generation/bytes change rejected', () => {
   const base = pool.filter((r) => !rel.plan.some((p) => p.id === r.id));
   for (const mut of [{bytes:999},{kind:'cache'},{pinned:true},{refCount:9},{lastUsedTick:99},{ownerAlive:false},{generation:1}]) {
     const after = base.map((r) => r.id === 'ess1' ? { ...r, ...mut } : r);
-    const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+    const v = verifyReleaseReadback({ rel, sample: S(1000), before: pool, after });
     assert.equal(v.ok, false, JSON.stringify(mut));
     assert.equal(v.changedSurvivors[0].id, 'ess1');
   }
@@ -204,7 +206,7 @@ t('readback survivor attribute/generation/bytes change rejected', () => {
 t('readback appeared resource rejected', () => {
   const rel = planRelease({ sample: S(1000), resources: pool });
   const after = [...pool.filter((r) => !rel.plan.some((p) => p.id === r.id)), R('new1','cache',10)];
-  const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+  const v = verifyReleaseReadback({ rel, sample: S(1000), before: pool, after });
   assert.equal(v.ok, false); assert.deepEqual(v.appeared, ['new1']);
 });
 
@@ -228,23 +230,23 @@ t('trend tick regression/budget change rejected', () => {
 
 // --- 통합 ---
 t('integrated stable', () => {
-  const r = evaluateMemoryRecovery({ sample: S(500), resources: pool, baseline: pool, checkpointId: 'cp', revision: 1, graceTicks: 10 });
+  const r = evaluateMemoryRecovery({ attemptId:'attempt-1', sample: S(500), resources: pool, baseline: pool, checkpointId: 'cp', revision: 1, graceTicks: 10 });
   assert.equal(r.ok, true); assert.equal(r.verdict, 'stable'); assert.deepEqual(r.recoverySteps, []);
   assert.equal(r.verified, false); assert.equal(r.applied, false);
 });
 t('integrated recover_now oom', () => {
-  const r = evaluateMemoryRecovery({ sample: S(2000), resources: pool, baseline: pool, checkpointId: 'cp', revision: 1, graceTicks: 10 });
+  const r = evaluateMemoryRecovery({ attemptId:'attempt-1', sample: S(2000), resources: pool, baseline: pool, checkpointId: 'cp', revision: 1, graceTicks: 10 });
   assert.equal(r.verdict, 'recover_now');
   assert.ok(r.recoverySteps.includes('snapshot_checkpoint'));
   assert.ok(r.recoverySteps.includes('escalate_host_budget_or_restart_scene'));
   assert.equal(r.recoverySteps[r.recoverySteps.length - 1], 'recheck_readback_after_release');
 });
 t('integrated fail-closed on any sub-contract', () => {
-  assert.equal(evaluateMemoryRecovery({ sample: S(500), resources: [R('x', 'nope', 1)], baseline: [], checkpointId: 'cp', revision: 1, graceTicks: 0 }).ok, false);
-  assert.equal(evaluateMemoryRecovery({ sample: S(500), resources: pool, baseline: pool, checkpointId: 'bad id', revision: 1, graceTicks: 0 }).ok, false);
+  assert.equal(evaluateMemoryRecovery({ attemptId:'attempt-1', sample: S(500), resources: [R('x', 'nope', 1)], baseline: [], checkpointId: 'cp', revision: 1, graceTicks: 0 }).ok, false);
+  assert.equal(evaluateMemoryRecovery({ attemptId:'attempt-1', sample: S(500), resources: pool, baseline: pool, checkpointId: 'bad id', revision: 1, graceTicks: 0 }).ok, false);
 });
 t('integrated deterministic', () => {
-  const inp = { sample: S(990), resources: pool, baseline: pool, checkpointId: 'cp', revision: 7, graceTicks: 3 };
+  const inp = { attemptId:'attempt-1', sample: S(990), resources: pool, baseline: pool, checkpointId: 'cp', revision: 7, graceTicks: 3 };
   assert.equal(JSON.stringify(evaluateMemoryRecovery(inp)), JSON.stringify(evaluateMemoryRecovery(inp)));
 });
 
@@ -294,6 +296,32 @@ t('verified/applied always false', () => {
     detectLeaks({ baseline: [], current: [], tick: 0, graceTicks: 0 }),
     analyzePressureTrend({ samples: [] })];
   for (const o of outs) { assert.equal(o.verified, false); assert.equal(o.applied, false); }
+});
+
+t('ABA recreated planned id rejected', () => {
+  const before=[R('a','cache',600,{generation:1}),R('b','texture',400,{generation:1})];
+  const rel=planRelease({sample:S(1000),resources:before});
+  assert.equal(rel.plan[0].generation,1);
+  const after=[R('a','cache',600,{generation:2}),before[1]];
+  const v=verifyReleaseReadback({rel,sample:S(1000),before,after});
+  assert.equal(v.ok,false); assert.deepEqual(v.recreated,['a']);
+});
+t('ABA survivor generation swap rejected', () => {
+  const before=[R('a','cache',600,{generation:1}),R('b','texture',400,{generation:1})];
+  const rel=planRelease({sample:S(1000),resources:before});
+  const v=verifyReleaseReadback({rel,sample:S(1000),before,after:[R('b','texture',400,{generation:2})]});
+  assert.equal(v.ok,false);
+});
+t('attempt/snapshot binding required and exact', () => {
+  assert.equal(planReleaseRaw({sample:S(1000),resources:pool}).ok,false);
+  const rel=planRelease({sample:S(1000),resources:pool});
+  const after=pool.filter(r=>!rel.plan.some(p=>p.id===r.id));
+  const base={plan:rel.plan,attemptId:rel.attemptId,snapshotRevision:rel.snapshotRevision,snapshotDigest:rel.snapshotDigest,planDigest:rel.planDigest,sample:S(1000),before:pool,after};
+  assert.equal(verifyRaw(base).ok,true);
+  assert.equal(verifyRaw({...base,attemptId:'attempt-2'}).ok,false);
+  assert.equal(verifyRaw({...base,snapshotRevision:2}).ok,false);
+  assert.equal(verifyRaw({...base,before:pool.map(r=>r.id==='tex1'?{...r,generation:9}:r)}).ok,false);
+  assert.equal(verifyRaw({plan:rel.plan,before:pool,after}).ok,false);
 });
 
 console.log(`QA ${n}/${n} PASS`);

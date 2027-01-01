@@ -3,7 +3,7 @@
 // 렌더/호스트 실행 없음. 실제 해제·측정은 호스트(초코) 몫, 검수는 닷.
 // verified/applied 는 실제 호스트 증거 전까지 항상 false.
 export const MODULE_ID = 'memory_recovery_v1';
-export const MODULE_VERSION = '1.1.0';
+export const MODULE_VERSION = '1.2.0';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID, version: MODULE_VERSION, kind: 'pure', deps: Object.freeze([]),
   verified: false, applied: false,
@@ -79,6 +79,8 @@ function digest(str) {
   return (h >>> 0).toString(16).padStart(8, '0');
 }
 
+function resourcesDigestOf(resources){const sorted=[...resources].sort((a,b)=>(a.id<b.id?-1:1));return digest(sorted.map(r=>[r.id,r.kind,r.bytes,r.refCount,r.pinned?1:0,r.lastUsedTick,r.ownerAlive?1:0,r.generation].join(':')).join('\n'));}
+function planDigestOf(attemptId,snapshotDigest,rows){return digest([attemptId,snapshotDigest,...rows.map(r=>[r.id,r.kind,r.bytes,r.order,r.generation].join(':'))].join('|'));}
 function snapResource(raw) {
   const r = snapPlain(raw, ['id', 'kind', 'bytes', 'refCount', 'pinned', 'lastUsedTick', 'ownerAlive', 'generation']);
   if (typeof r.id !== 'string' || !ID_RE.test(r.id)) throw 0;
@@ -132,9 +134,12 @@ function releasable(r) { return !r.pinned && r.kind !== 'essential' && r.refCoun
 // 2) 자원 해제 순서 계획 (실행 아님 — 호스트가 순서대로 해제하고 readback 해야 함)
 export function planRelease(input) {
   try {
-    const o = snapPlain(input, ['sample', 'resources']);
+    const o = snapPlain(input, ['sample', 'resources', 'attemptId', 'snapshotRevision']);
     const s = snapSample(o.sample);
     const resources = snapResources(o.resources);
+    if (typeof o.attemptId !== 'string' || !ID_RE.test(o.attemptId)) return bad('attempt_id_required');
+    if (!Number.isSafeInteger(o.snapshotRevision) || o.snapshotRevision < 0 || o.snapshotRevision > MAX_TICK) return bad('snapshot_revision_required');
+    const snapshotDigest = digest([o.snapshotRevision,s.tick,s.usedBytes,s.budgetBytes,resourcesDigestOf(resources)].join('|'));
     const st = stageFor(s.usedBytes, s.budgetBytes);
     const targetBytes = Math.ceil(s.usedBytes * st.releaseFraction);
     const candidates = resources.filter(releasable).sort((a, b) =>
@@ -146,7 +151,7 @@ export function planRelease(input) {
     let plannedBytes = 0;
     for (const r of candidates) {
       if (plannedBytes >= targetBytes) break;
-      plan.push({ id: r.id, kind: r.kind, bytes: r.bytes, order: plan.length });
+      plan.push({ id: r.id, kind: r.kind, bytes: r.bytes, order: plan.length, generation: r.generation });
       plannedBytes += r.bytes;
     }
     const held = resources.filter((r) => !releasable(r)).map((r) => ({
@@ -154,7 +159,9 @@ export function planRelease(input) {
       reason: r.pinned ? 'pinned' : r.kind === 'essential' ? 'essential' : 'in_use',
     })).sort((a, b) => (a.id < b.id ? -1 : 1));
     return deepFreeze({
-      ok: true, stage: st.stage, targetBytes, plannedBytes,
+      ok: true, attemptId: o.attemptId, snapshotRevision: o.snapshotRevision, snapshotDigest,
+      planDigest: planDigestOf(o.attemptId, snapshotDigest, plan),
+      stage: st.stage, targetBytes, plannedBytes,
       sufficient: plannedBytes >= targetBytes,
       shortfallBytes: Math.max(0, targetBytes - plannedBytes),
       plan, held, verified: false, applied: false,
@@ -255,10 +262,10 @@ export function detectLeaks(input) {
 // 어느 하위 계약이라도 실패하면 전체 fail-closed (부분 성공으로 복구를 선언하지 않음).
 export function evaluateMemoryRecovery(input) {
   try {
-    const o = snapPlain(input, ['sample', 'resources', 'baseline', 'checkpointId', 'revision', 'graceTicks']);
+    const o = snapPlain(input, ['sample', 'resources', 'baseline', 'checkpointId', 'revision', 'graceTicks', 'attemptId']);
     const pressure = classifyPressure(o.sample);
     if (!pressure.ok) return pressure;
-    const release = planRelease({ sample: o.sample, resources: o.resources });
+    const release = planRelease({ sample: o.sample, resources: o.resources, attemptId: o.attemptId, snapshotRevision: o.revision });
     if (!release.ok) return release;
     const cp = createCheckpoint({ id: o.checkpointId, sample: o.sample, resources: o.resources, revision: o.revision });
     if (!cp.ok) return cp;
@@ -311,13 +318,14 @@ export function classifyPressureWithHysteresis(input) {
 //    계획 자원 잔존·계획 외 자원 소실·essential/pinned 소실은 전부 실패로 분류.
 export function verifyReleaseReadback(input) {
   try {
-    const o = snapPlain(input, ['plan', 'before', 'after']);
+    const o = snapPlain(input, ['plan', 'before', 'after', 'attemptId', 'snapshotRevision', 'snapshotDigest', 'planDigest', 'sample']);
     const planRows = snapArray(o.plan, MAX_RESOURCES).map((raw) => {
-      const p = snapPlain(raw, ['id', 'kind', 'bytes', 'order']);
+      const p = snapPlain(raw, ['id', 'kind', 'bytes', 'order', 'generation']);
       if (typeof p.id !== 'string' || !ID_RE.test(p.id)) throw 0;
       if (!RELEASE_KIND_ORDER.includes(p.kind)) throw 0;
       if (!isBytes(p.bytes)) throw 0;
       if (!Number.isSafeInteger(p.order) || p.order < 0) throw 0;
+      if (!Number.isSafeInteger(p.generation) || p.generation < 0 || p.generation > MAX_TICK) throw 0;
       return p;
     });
     const planIds = new Set();
@@ -326,15 +334,23 @@ export function verifyReleaseReadback(input) {
     for (let i = 0; i < orders.length; i++) if (orders[i] !== i) return bad('plan_order_not_contiguous');
     const before = snapResources(o.before);
     const after = snapResources(o.after);
+    if (typeof o.attemptId !== 'string' || !ID_RE.test(o.attemptId)) return bad('attempt_id_required');
+    if (!Number.isSafeInteger(o.snapshotRevision) || o.snapshotRevision < 0) return bad('snapshot_revision_required');
+    const sample = snapSample(o.sample);
+    const expectSnapshot = digest([o.snapshotRevision,sample.tick,sample.usedBytes,sample.budgetBytes,resourcesDigestOf(before)].join('|'));
+    if (o.snapshotDigest !== expectSnapshot) return bad('snapshot_digest_mismatch');
+    if (o.planDigest !== planDigestOf(o.attemptId, o.snapshotDigest, planRows)) return bad('plan_digest_mismatch');
     const beforeById = new Map(before.map((r) => [r.id, r]));
     const afterIds = new Set(after.map((r) => r.id));
+    const afterByIdEarly = new Map(after.map((r) => [r.id, r]));
     for (const p of planRows) {
       const b = beforeById.get(p.id);
       if (!b) return bad('plan_id_not_in_before');
-      if (b.kind !== p.kind || b.bytes !== p.bytes) return bad('plan_mismatch_before');
+      if (b.kind !== p.kind || b.bytes !== p.bytes || b.generation !== p.generation) return bad('plan_mismatch_before');
       if (b.pinned || b.kind === 'essential' || b.refCount > 0) return bad('plan_targets_held_resource');
     }
     const stillPresent = planRows.filter((p) => afterIds.has(p.id)).map((p) => p.id).sort();
+    const recreated = planRows.filter((p)=>{const a=afterByIdEarly.get(p.id);return a && a.generation!==p.generation;}).map(p=>p.id).sort();
     const unexpectedGone = before.filter((r) => !planIds.has(r.id) && !afterIds.has(r.id)).map((r) => r.id).sort();
     const appeared = after.filter((r) => !beforeById.has(r.id)).map((r) => r.id).sort();
     const afterById = new Map(after.map((r) => [r.id, r]));
@@ -353,7 +369,7 @@ export function verifyReleaseReadback(input) {
       && appeared.length === 0 && changedSurvivors.length === 0;
     return deepFreeze({
       ok, reason: ok ? 'release_exact' : 'release_mismatch',
-      freedBytes, stillPresent, unexpectedGone, appeared, changedSurvivors,
+      freedBytes, stillPresent, recreated, unexpectedGone, appeared, changedSurvivors,
       verified: false, applied: false,
     });
   } catch { return bad('hostile_or_invalid_input'); }
