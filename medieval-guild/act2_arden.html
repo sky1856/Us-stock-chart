@@ -227,6 +227,7 @@ window.ArdenHandoffGrant = grantStory; window.ArdenHandoffReset = resetStory; wi
 
 const params = new URLSearchParams(location.search);
 const manual = params.get('manual') === '1';
+let atmosphere = null;
 let previewMode = params.get('preview') === '1' || params.get('mode') === 'preview';
 const probe = { ready: false, mode: 'game', errors: [], frames: 0, info: null, preview: previewMode, portal: null };
 window.__ARDEN__ = probe;
@@ -919,6 +920,7 @@ function simulate(dt) {
   }
   updateZone();
   world.update(d);
+  atmosphere?.update(d);
   audio.update && audio.update(d);
   if (cam.mode === 'game') applyCamera(d);
   // 상호작용 감지
@@ -978,6 +980,7 @@ window.__ARDEN_INFO__ = () => ({
   stats: Object.assign({}, world.getStats(), {
     render: { calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures }
   }),
+  atmosphere: atmosphere?.stats ?? null,
   touchup: probe.touchup || null
 });
 
@@ -1002,6 +1005,25 @@ window.addEventListener('resize', () => {
     });
     window.__ARDEN_TOUCHUP__ = tRes; probe.touchup = tRes.stats;
   } catch (e) { probe.errors.push('touchup: ' + String(e && e.message || e)); }
+  // Opt-in integration. Keep the original backdrop if the optional module cannot load.
+  const tier = params.get('atmosphere');
+  if (tier === 'high' || tier === 'mobile') {
+    try {
+      const { createDarkEngineAtmosphere } = await import('./src/shared/darkengine_atmosphere_v1.js?v=1');
+      atmosphere = createDarkEngineAtmosphere({
+        THREE, scene, tier, light: sun, radius: 520, origin: { x: 0, y: -4, z: 0 },
+        reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        replace: ['ArdenOuterSkyDome', 'ArdenOuterDistantRidge'].map(name => scene.getObjectByName(name))
+      });
+      atmosphere.bindWater(world.waterUniforms);
+      window.addEventListener('pagehide', event => {
+        if (!event.persisted) { atmosphere?.dispose(); atmosphere = null; }
+      });
+    } catch (error) {
+      atmosphere?.dispose(); atmosphere = null;
+      probe.atmosphereError = String(error?.message || error);
+    }
+  }
   // 조이스틱 표시: 터치 기기 또는 좁은 화면
   const compact = innerWidth <= 900 || matchMedia('(pointer: coarse)').matches || params.has('touch');
   if (compact) joyZone.classList.add('on');

@@ -1,0 +1,67 @@
+name: DarkEngine atmosphere checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_atmosphere_v1.js'
+      - 'medieval-guild/preview/darkengine-atmosphere.html'
+      - 'medieval-guild/act2_arden.html'
+      - 'medieval-guild/qa/test_darkengine_atmosphere*'
+      - '.github/workflows/darkengine-atmosphere.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  chromium:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/act2_arden.html
+            /medieval-guild/src/act2/arden_audio.js
+            /medieval-guild/src/act2/arden_handoff_state.js
+            /medieval-guild/src/act2/arden_outer_city_v1.js
+            /medieval-guild/src/shared/dark_salt_arden_urbanism_data_v1.js
+            /medieval-guild/src/shared/darkengine_touchup_v1.js
+            /medieval-guild/src/shared/darkengine_atmosphere_v1.js
+            /medieval-guild/vendor/three/three.module.min.js
+            /medieval-guild/vendor/three/addons/loaders/GLTFLoader.js
+            /medieval-guild/vendor/three/addons/utils/BufferGeometryUtils.js
+            /medieval-guild/assets/portraits/act1-hero-warrior-m.jpg
+            /medieval-guild/assets/models/arden/*.glb
+            /medieval-guild/assets/models/batch24/b24-arden-*.glb
+            /medieval-guild/assets/models/batch30/*.glb
+            /medieval-guild/assets/models/batch31/*.glb
+            /medieval-guild/assets/models/batch36/*.glb
+            /medieval-guild/assets/models/test/warrior-apose-rigged.glb
+            /medieval-guild/assets/models/test/warrior-m-head-sf3d.glb
+            /medieval-guild/preview/darkengine-atmosphere.html
+            /medieval-guild/qa/test_darkengine_atmosphere*
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check deterministic geometry, transitions and ownership
+        run: node --test medieval-guild/qa/test_darkengine_atmosphere_v1.mjs
+      - name: Render isolated sky, standalone lake and Arden
+        run: |
+          python3 -m venv "$RUNNER_TEMP/de"
+          source "$RUNNER_TEMP/de/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          if [ -z "$(fc-list :lang=ko)" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-nanum
+          fi
+          python -u medieval-guild/qa/test_darkengine_atmosphere_webgl.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DarkEngine-Atmosphere
+          path: gfx-evidence/
+          retention-days: 14
+          if-no-files-found: warn
