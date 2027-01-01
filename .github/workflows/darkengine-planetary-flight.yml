@@ -23,7 +23,7 @@ jobs:
           node-version: '24'
       - run: node --test medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs medieval-guild/qa/test_darkengine_flight_*_v1.mjs
   webgl:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
