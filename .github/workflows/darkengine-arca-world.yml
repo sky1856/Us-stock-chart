@@ -1,0 +1,67 @@
+name: DarkEngine Arca A01-A10 QA
+on:
+  push:
+    branches: ['astra/arca-world-integration-v1']
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_arca_*'
+      - 'medieval-guild/qa/test_darkengine_arca_*'
+      - 'medieval-guild/preview/darkengine-arca-world-integration-v1.html'
+      - '.github/workflows/darkengine-arca-world.yml'
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 36146fff4af2e52e0602f9c861dbbb66f3f5bed4
+          path: inputs/364
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/darkchoco_waterfoam_decals_ik_v49.js
+            /medieval-guild/src/dungeon/darkchoco_water_v47.js
+      - uses: actions/checkout@v4
+        with:
+          ref: 2bed3950cda651bad1b266b9992480dd05ecbe01
+          path: inputs/365
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/darkchoco_terrain_lights_cloth_v49.js
+      - uses: actions/checkout@v4
+        with:
+          ref: 81a438c3bcf164ac919cdacb88eb86a498d2e4d8
+          path: inputs/1028
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_walker_v1.js
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test medieval-guild/qa/test_darkengine_arca_v1.mjs
+  webgl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright==1.56.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python medieval-guild/qa/test_darkengine_arca_webgl.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DarkEngine-Arca-Evidence
+          path: arca-evidence/
+          if-no-files-found: warn
