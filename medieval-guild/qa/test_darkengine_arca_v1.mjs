@@ -37,13 +37,13 @@ test('A05 ribbon shares exact collision triangles and reports foundation overlap
 });
 const makeMotion=(s=plane(),sweep=()=>null)=>createArcaMotion({surface:s,sweep,position:[0,0],routeRevision:'r1',speed:4});
 test('A02 earliest collision and released/disabled inputs stop immediately',()=>{
- const m=makeMotion(plane(),()=>({t:.4,id:'thin-wall',normal:[0,0,-1]}));
+ const m=makeMotion(plane(),(a,b,r,{dt})=>dt===0?null:({t:.4,id:'thin-wall',normal:[0,0,-1]}));
  const s=m.step(.25,{forward:1});assert.equal(s.reason,'collision:thin-wall');approx(s.position[1],.4-1e-5);
  assert.deepEqual(s.velocity,[0,0]);assert.equal(m.step(.1,{enabled:false,forward:1}).reason,'power');
  const a=makeMotion();a.step(.25,{forward:1});assert.equal(a.step(.1).motion,'idle');
 });
 test('A02 terrain wins earlier than host collision',()=>{
- const s=createArcaSurface(grid((x,z)=>z>.1?-9:0));const m=makeMotion(s,()=>({t:.99,id:'wall',normal:[0,0,-1]}));const a=m.step(.25,{forward:1});assert.equal(a.reason,'slope');assert.ok(a.position[1]<.99);
+ const s=createArcaSurface(grid((x,z)=>z>.1?-9:0));const m=makeMotion(s,(a,b,r,{dt})=>dt===0?null:({t:.99,id:'wall',normal:[0,0,-1]}));const a=m.step(.25,{forward:1});assert.equal(a.reason,'slope');assert.ok(a.position[1]<.99);
 });
 test('A08 deterministic replay, cancellation rollback, version rejection and legacy migration',()=>{
  const a=makeMotion(),b=makeMotion(),steps=Array.from({length:10},()=>({dt:.1,input:{forward:.5,turn:.1}}));
@@ -133,4 +133,10 @@ test('A07 unsafe armor hides stale geometry before host release',()=>{
  assert.equal(v.advance(.02,{anchor:[0,2,0]}).visible,true);
  assert.equal(v.advance(.02,{anchor:[0,2,0],armor:[{center:[0,1.8,0],radius:1}]}).visible,false);
  assert.deepEqual(visible,[true,false]);v.dispose();assert.equal(visible.at(-1),false);
+});
+
+test('A02 occupied spawn rejected, occupancy and motion intervals are explicit',()=>{
+ let calls=[];const sweep=(a,b,r,o)=>{calls.push(o.dt);return a[0]===10?{t:0,id:'wall',normal:[1,0,0]}:null;};
+ assert.throws(()=>createArcaMotion({surface:plane(),sweep,position:[10,0],routeRevision:'r1'}),/occupied spawn/);
+ const m=makeMotion(plane(),sweep);m.step(.125,{forward:1});m.restore(m.save());assert.deepEqual(calls,[0,0,.125,0]);
 });
