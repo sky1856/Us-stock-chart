@@ -739,3 +739,143 @@ body.time-paused .tl-node.active .dot { box-shadow: 0 0 6px rgba(232, 196, 122, 
 .lv-locked-note { flex-basis: 100%; font-size: 9px; color: var(--ink2); }
 
 .hero.muse-hero .cap { text-shadow: 0 1px 6px rgba(0, 0, 0, .9); }
+
+/* ══════════════════════════════════════════════════════════════════
+ * DarkEngine Core · 박물관급 아스트롤라베 UI 고급화 패스 (2027-01-02)
+ * 다층 옵시디언 글래스 · 브러시드 티타늄 1px 베벨 · 이중 L-브래킷
+ * 천문 눈금 연표 · tabular-nums · GPU 합성 전환 (레이아웃 리플로우 0)
+ * ══════════════════════════════════════════════════════════════════ */
+:root {
+  --de-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.86' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .86 0 0 0 0 .78 0 0 0 0 .62 0 0 0 .055 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  --champ-hi: rgba(232, 196, 122, .84);
+  --champ-mid: rgba(232, 196, 122, .46);
+  --titan-hi: rgba(198, 220, 240, .64);
+  --titan-mid: rgba(170, 196, 222, .36);
+}
+body { font-variant-numeric: tabular-nums; font-feature-settings: "tnum" 1; }
+
+/* ── 다층 옵시디언 글래스 공통 골격 ── */
+.drawer, .badge, .timeline, .pills, .godbar, .roster-panel, .awaken-panel, .wtoast {
+  background-color: rgba(7, 11, 20, .72);
+  background-image: linear-gradient(132deg, rgba(255, 255, 255, .055) 0%, rgba(255, 255, 255, 0) 27%), var(--de-noise), linear-gradient(148deg, rgba(26, 35, 54, .76) 0%, rgba(9, 14, 25, .82) 46%, rgba(4, 7, 14, .88) 100%);
+  background-size: 100% 100%, 140px 140px, 100% 100%;
+  border-color: rgba(154, 176, 200, .20);
+  box-shadow: 0 28px 78px rgba(0, 0, 0, .58), 0 5px 18px rgba(0, 0, 0, .34), inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .36);
+}
+.roster-panel, .awaken-panel { position: relative; }
+.syslabel { background-image: var(--de-noise), linear-gradient(148deg, rgba(24, 33, 51, .78), rgba(6, 10, 19, .84)); background-size: 140px 140px, 100% 100%; border-color: rgba(154, 176, 200, .22); box-shadow: 0 8px 26px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .13); }
+.wtoast { border-left-color: var(--accent, var(--gold)); }
+
+/* ── 브러시드 티타늄 1px 베벨 (둥근 모서리 유지 · 마스크 링) ── */
+.drawer::after, .badge::after, .timeline::after, .pills::after, .godbar::after, .roster-panel::after, .awaken-panel::after, .wtoast::after, .syslabel::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; z-index: 4;
+  background: linear-gradient(142deg, rgba(230, 240, 250, .46) 0%, rgba(154, 176, 198, .15) 25%, rgba(232, 196, 122, .19) 54%, rgba(154, 176, 198, .10) 74%, rgba(232, 196, 122, .40) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  opacity: .88;
+}
+.syslabel::after { opacity: .7; }
+
+/* ── 이중 L-브래킷 — 큰 패널(22px + 12px) ── */
+.drawer::before, .roster-panel::before, .awaken-panel::before {
+  content: ""; position: absolute; inset: 6px; pointer-events: none; z-index: 5; opacity: .95;
+  background:
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 22px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 1px 22px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 22px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 1px 22px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 16px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 1px 16px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 16px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 1px 16px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) left 10px top 10px / 12px 1px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) left 10px top 10px / 1px 12px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) right 10px bottom 10px / 12px 1px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) right 10px bottom 10px / 1px 12px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) left 10px bottom 10px / 8px 1px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) left 10px bottom 10px / 1px 8px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) right 10px top 10px / 8px 1px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) right 10px top 10px / 1px 8px no-repeat;
+}
+
+/* ── 이중 L-브래킷 — 중형 패널(14px + 8px) ── */
+.badge::before, .timeline::before, .godbar::before, .wtoast::before {
+  content: ""; position: absolute; inset: 5px; pointer-events: none; z-index: 5; opacity: .88;
+  background:
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 14px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) left top / 1px 14px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 14px 1px no-repeat,
+    linear-gradient(var(--champ-hi), var(--champ-hi)) right bottom / 1px 14px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 10px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) left bottom / 1px 10px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 10px 1px no-repeat,
+    linear-gradient(var(--titan-hi), var(--titan-hi)) right top / 1px 10px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) left 5px top 5px / 7px 1px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) left 5px top 5px / 1px 7px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) right 5px bottom 5px / 7px 1px no-repeat,
+    linear-gradient(var(--champ-mid), var(--champ-mid)) right 5px bottom 5px / 1px 7px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) left 5px bottom 5px / 5px 1px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) left 5px bottom 5px / 1px 5px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) right 5px top 5px / 5px 1px no-repeat,
+    linear-gradient(var(--titan-mid), var(--titan-mid)) right 5px top 5px / 1px 5px no-repeat;
+}
+
+/* ── 드로어 — 깊이 있는 옵시디언 유리 · 부드러운 GPU 전환 ── */
+.drawer { will-change: transform, opacity; transform: translate3d(calc(100% + 28px), 0, 0) scale(.985); opacity: 0;
+  transition: transform .58s cubic-bezier(.16, 1, .3, 1), opacity .40s ease; }
+.drawer.open { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+.drawer-head { position: relative; background: linear-gradient(180deg, rgba(21, 29, 47, .78), rgba(11, 17, 30, .20)); border-bottom-color: rgba(232, 196, 122, .15); }
+.drawer-head::after { content: ""; position: absolute; right: 62px; top: 17px; width: 36px; height: 36px; border-radius: 50%; pointer-events: none; opacity: .52;
+  background: repeating-conic-gradient(from 0deg, rgba(232, 196, 122, .48) 0deg .9deg, transparent .9deg 6deg), radial-gradient(circle, transparent 0 57%, rgba(232, 196, 122, .42) 58% 60%, transparent 61% 77%, rgba(170, 198, 224, .34) 78% 80%, transparent 81%);
+  -webkit-mask-image: radial-gradient(circle, transparent 0 43%, #000 46% 100%); mask-image: radial-gradient(circle, transparent 0 43%, #000 46% 100%); }
+.drawer-kicker::before { content: "◇"; display: inline-block; margin-right: 6px; font-size: 9px; line-height: 1; opacity: .78; transform: translateY(-1px); }
+.drawer-title { letter-spacing: .012em; text-shadow: 0 1px 14px rgba(0, 0, 0, .48); }
+.drawer-title small { font-size: 11px; letter-spacing: .02em; }
+.drawer-close { background: linear-gradient(145deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .025)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16); transition: transform .22s cubic-bezier(.16, 1, .3, 1), background .2s ease, border-color .2s ease; }
+.drawer-close:hover { transform: rotate(90deg); background: rgba(232, 196, 122, .13); }
+
+/* ── 활성 탭 — 은은한 샴페인 언더라인 + 글로우 ── */
+.pill { position: relative; }
+.pill.active { border-color: rgba(232, 196, 122, .20); background: linear-gradient(180deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .02));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 0 24px -12px var(--accent, var(--gold)); }
+.pill.active::after { content: ""; position: absolute; left: 28%; right: 28%; bottom: 3px; height: 1px; border-radius: 1px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--accent, var(--gold)), transparent); box-shadow: 0 0 8px var(--accent, var(--gold)); }
+
+/* ── 연표 — 미세 천문 눈금 자(ruler) · 황동 헤어라인 ── */
+.timeline { border-color: rgba(232, 196, 122, .19); }
+.tl-track { position: relative; padding-bottom: 7px; }
+.tl-track::before { content: ""; position: absolute; left: 1px; right: 1px; bottom: 0; height: 6px; pointer-events: none; opacity: .72;
+  background-image: repeating-linear-gradient(90deg, rgba(232, 196, 122, .44) 0 1px, transparent 1px 12px), repeating-linear-gradient(90deg, rgba(232, 196, 122, .24) 0 1px, transparent 1px 60px);
+  background-size: 100% 3px, 100% 6px; background-position: left bottom; background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+.tl-node.active .dot { box-shadow: 0 0 12px var(--gold), 0 0 3px #fff, 0 0 22px rgba(232, 196, 122, .35); }
+.tl-caption { border-top-color: rgba(232, 196, 122, .13); }
+
+/* ── 탭 바 · 신의 버튼 · 토스트 · 오버레이 — GPU 합성 전환 ── */
+.pills, .godbar { will-change: transform, opacity; }
+.roster-panel, .awaken-panel { will-change: transform, opacity; }
+.badge { background-color: rgba(7, 11, 20, .64); }
+.god-btn { transition: color .2s ease, background .2s ease, border-color .2s ease, transform .22s cubic-bezier(.16, 1, .3, 1); }
+.god-btn:hover { transform: translateX(2px); }
+.god-btn.active { background: linear-gradient(180deg, rgba(232, 196, 122, .12), rgba(232, 196, 122, .04)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+
+/* ── 미세 필름 마감 — 비네트 17% + 그레인 2.7% (추가 FBO 0) ── */
+#grade { background: radial-gradient(120% 100% at 50% 46%, rgba(0, 0, 0, 0) 47%, rgba(0, 0, 0, .17) 100%); }
+#grade::before { opacity: .027; }
+
+/* ── 클로즈업 화보 모드 — UI 크롬을 부드럽게 숨겨 행성에 집중 ── */
+body.closeup .badge, body.closeup .hint, body.closeup #labels, body.closeup #timeline, body.closeup #pills, body.closeup #godbar, body.closeup .drawer {
+  opacity: 0 !important; pointer-events: none !important; transition: opacity .35s ease;
+}
+
+@media (max-width: 900px) {
+  .drawer { transform: translate3d(0, calc(100% + 90px), 0) scale(.985); }
+  .drawer.open { transform: translate3d(0, 0, 0) scale(1); }
+  .drawer-head::after { display: none; }
+  .badge::before { inset: 4px; opacity: .8; }
+  .tl-track { padding-bottom: 6px; }
+  .tl-track::before { opacity: .55; }
+  .god-btn:hover { transform: none; }
+}

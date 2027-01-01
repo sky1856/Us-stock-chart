@@ -23,6 +23,7 @@
   var ORBITAL = window.ARKA_ORBITAL;
   var CLOTH = window.ARKA_CLOTH;
   var WHISPERS = window.ARKA_WHISPERS;
+  var PS = window.ARKA_PLANET_SHADERS;
   /* ── 살아 있는 성단 · 부하 12직위 (living-world/ · data/staff-roster.js) ── */
   var LIVING = window.ARKA_LIVING_ADAPTER;
   var LIVING_CORE = window.ARKA_LIVING_WORLD;
@@ -146,6 +147,38 @@
     return t;
   }
   var GLOW_TEX = glowTexture();
+
+  /* ── 아나모픽 플레어 텍스처 (가로로 얇은 수평 광선 · 가산 전용) ── */
+  function flareTexture() {
+    var w = 512, h = 64, c = document.createElement('canvas'); c.width = w; c.height = h;
+    var g = c.getContext('2d');
+    var img = g.createImageData(w, h), d = img.data;
+    for (var y = 0; y < h; y++) {
+      for (var x = 0; x < w; x++) {
+        var dx = (x - w / 2) / (w / 2), dy = (y - h / 2) / (h / 2);
+        var streak = Math.exp(-Math.pow(dx / 0.36, 2) * 3.2) * Math.exp(-Math.pow(dy / 0.085, 2) * 2.4) * 0.86;
+        var core = Math.exp(-dx * dx * 420) * Math.exp(-dy * dy * 26) * 0.95;
+        var tip = Math.exp(-Math.pow((Math.abs(dx) - 0.42) / 0.20, 2)) * Math.exp(-dy * dy * 12) * 0.16;
+        var a = Math.max(0, Math.min(1, streak + core + tip));
+        var i = (y * w + x) * 4;
+        d[i] = 255; d[i + 1] = 255; d[i + 2] = 255; d[i + 3] = Math.round(a * 255);
+      }
+    }
+    g.putImageData(img, 0, 0);
+    var t = new THREE.CanvasTexture(c); t.needsUpdate = true; t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  var FLARE_TEX = flareTexture();
+
+  function makeFlare(hex, width, height, opacity, depthTest) {
+    var m = new THREE.SpriteMaterial({
+      map: FLARE_TEX, color: new THREE.Color(hex), transparent: true, opacity: opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, depthTest: depthTest !== false, toneMapped: false
+    });
+    var s = new THREE.Sprite(m);
+    s.scale.set(width, height, 1);
+    return s;
+  }
 
   function makeSprite(hex, scale, opacity, depthTest) {
     var m = new THREE.SpriteMaterial({
@@ -321,81 +354,20 @@
    * 4. 궤도 링 · 행성 셰이더 (Schlick Fresnel · 절차적 띠)
    * ══════════════════════════════════════════════════════════════════ */
   var planetMats = [];
-  var PLANET_VS = [
-    'varying vec3 vN; varying vec3 vW; varying vec3 vP;',
-    'void main(){',
-    '  vec4 wp = modelMatrix * vec4(position, 1.0);',
-    '  vW = wp.xyz;',
-    '  vN = normalize(mat3(modelMatrix) * normal);',
-    '  vP = position;',
-    '  gl_Position = projectionMatrix * viewMatrix * wp;',
-    '}'
-  ].join('\n');
-  var PLANET_FS = [
-    'varying vec3 vN; varying vec3 vW; varying vec3 vP;',
-    'uniform vec3 uColA; uniform vec3 uColB; uniform vec3 uAtmo; uniform vec3 uStar;',
-    'uniform float uBand; uniform float uTime;',
-    'void main(){',
-    '  vec3 N = normalize(vN);',
-    '  vec3 L = normalize(uStar - vW);',
-    '  vec3 V = normalize(cameraPosition - vW);',
-    '  float ndl = dot(N, L);',
-    '  float day = smoothstep(-0.20, 0.62, ndl);',
-    '  float diff = clamp(ndl, 0.0, 1.0);',
-    '  float bands = sin(vP.y * 8.0 + sin(vP.x * 3.4 + vP.z * 2.9) * 1.7) * 0.5 + 0.5;',
-    '  vec3 surf = mix(uColA, uColB, clamp(diff * 0.92 + 0.06, 0.0, 1.0));',
-    '  surf *= 0.86 + 0.26 * bands * uBand;',
-    '  surf += uColA * 0.20 * (1.0 - day);',
-    '  float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);',
-    '  vec3 atmo = uAtmo * fres * (0.24 + 1.05 * day);',
-    '  vec3 col = surf * (0.30 + 0.95 * day) + atmo;',
-    '  gl_FragColor = vec4(col, 1.0);',
-    '  #include <tonemapping_fragment>',
-    '  #include <encodings_fragment>',
-    '}'
-  ].join('\n');
+  var cloudMats = [];
+  var atmoMats = [];
+  var ringMats = [];
+  var starSurfaceMats = [];
+  var gateFxMats = [];
+  var ringShadowTargets = []; // { ball, ring, planetMat, ringMat }
 
-  function planetMaterial(p, starPos, atmo) {
-    var m = new THREE.ShaderMaterial({
-      uniforms: {
-        uColA: { value: lin(p.colA) }, uColB: { value: lin(p.colB) }, uAtmo: { value: lin(atmo) },
-        uStar: { value: starPos.clone() }, uBand: { value: 1.0 }, uTime: { value: 0 }
-      },
-      vertexShader: PLANET_VS, fragmentShader: PLANET_FS
-    });
-    planetMats.push(m);
-    return m;
-  }
-
-  var RING_FS = [
-    'varying vec3 vP; varying vec3 vW;',
-    'uniform float uInner; uniform float uOuter; uniform vec3 uColA; uniform vec3 uColB;',
-    'void main(){',
-    '  float r = length(vP.xy);',
-    '  float t = clamp((r - uInner) / max(0.001, uOuter - uInner), 0.0, 1.0);',
-    '  float bands = 0.55 + 0.45 * sin(t * 46.0 + sin(t * 13.0) * 2.0);',
-    '  bands *= 0.62 + 0.38 * sin(t * 112.0 + 1.7);',
-    '  float edge = smoothstep(0.0, 0.10, t) * smoothstep(1.0, 0.84, t);',
-    '  float a = edge * (0.16 + 0.62 * bands);',
-    '  vec3 col = mix(uColA, uColB, bands);',
-    '  gl_FragColor = vec4(col, a);',
-    '}'
-  ].join('\n');
-  var RING_VS = [
-    'varying vec3 vP; varying vec3 vW;',
-    'void main(){ vP = position; vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }'
-  ].join('\n');
-
-  function makePlanetRing(p, tilt) {
-    var geo = new THREE.RingGeometry(p.ring.inner, p.ring.outer, 128, 1);
-    var mat = new THREE.ShaderMaterial({
-      uniforms: { uInner: { value: p.ring.inner }, uOuter: { value: p.ring.outer }, uColA: { value: lin(p.ring.col) }, uColB: { value: lin('#fff6e2') } },
-      vertexShader: RING_VS, fragmentShader: RING_FS,
-      side: THREE.DoubleSide, transparent: true, depthWrite: false
-    });
+  function makePlanetRing(sysId, p, starPos, atmo, tilt) {
+    var geo = new THREE.RingGeometry(p.ring.inner, p.ring.outer, 160, 1);
+    var mat = PS.makeRingMaterial(sysId, p, starPos, atmo);
     var mesh = new THREE.Mesh(geo, mat);
     mesh.rotation.x = -Math.PI / 2 + (tilt || 0.24);
-    mesh.renderOrder = 1;
+    mesh.renderOrder = 5;
+    ringMats.push(mat);
     return mesh;
   }
 
@@ -441,6 +413,8 @@
   var beaconList = [];     // 기체 궤도 표식
   var machineRefs = {};    // machineId → 표식 ref
   var spinObjects = []; // { obj, speed, phase }
+  var orbitDecor = [];  // 클로즈업 화보에서 숨길 궤도선 · 아스트롤라베 프레임
+  var starVisuals = {}; // sysId → [core, halo, haloWide, flare]
 
   function buildSystem(sys) {
     var sc = sys.scene, pal = sys.palette;
@@ -455,29 +429,21 @@
     var dust2 = makeSprite(pal.primary, 13, 0.10, true);
     g.add(dust2);
 
-    /* 항성 코어 (림-다크닝 + HDR 백색 중심) */
-    var coreMat = new THREE.ShaderMaterial({
-      uniforms: { uA: { value: lin(sc.star).multiplyScalar(2.6) }, uB: { value: lin(sc.corona).multiplyScalar(0.55) } },
-      vertexShader: PLANET_VS,
-      fragmentShader: [
-        'varying vec3 vN; varying vec3 vW; varying vec3 vP;',
-        'uniform vec3 uA; uniform vec3 uB;',
-        'void main(){',
-        '  vec3 N = normalize(vN); vec3 V = normalize(cameraPosition - vW);',
-        '  float rim = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 1.7);',
-        '  vec3 c = mix(uA, uB, rim);',
-        '  gl_FragColor = vec4(c, 1.0);',
-        '  #include <tonemapping_fragment>',
-        '  #include <encodings_fragment>',
-        '}'
-      ].join('\n')
-    });
-    var core = new THREE.Mesh(new THREE.SphereGeometry(0.50, 28, 20), coreMat);
+    /* 항성 — DarkEngine 플라즈마 대류 과립 + 온도별 프레넬 림 + 코로나 셸 + 얇은 아나모픽 플레어 */
+    var coreMat = PS.makeStarMaterial(sys.id);
+    starSurfaceMats.push(coreMat);
+    var core = new THREE.Mesh(new THREE.SphereGeometry(0.50, 52, 34), coreMat);
     g.add(core);
-    var halo = makeSprite(sc.star, 4.8, 0.92, true);
+    spinObjects.push({ obj: core, speed: 0.030, axis: 'y' });
+    var halo = makeSprite(sc.star, 4.8, 0.70, true);
     g.add(halo);
     var haloWide = makeSprite(sc.corona, 12.0, 0.20, true);
     g.add(haloWide);
+    /* 가로로 얇은 아나모픽 플레어 — 항성 온도색 */
+    var flare = makeFlare(sc.star, 10.4, 0.64, 0.64, true);
+    flare.renderOrder = 6;
+    g.add(flare);
+    starVisuals[sys.id] = [core, halo, haloWide, flare];
 
     /* 궤도 · 행성 */
     var metalHex = { aurelion: '#c9a35c', selene: '#c3ccd6', carcados: '#6f99a3', idra: '#6c5a90' }[sys.id];
@@ -502,6 +468,7 @@
 
       var ringLine = new THREE.Mesh(makeOrbitTubeGeometry(p.r, ecc, argPeri, i === 0 ? 0.020 : 0.014, 180), i === 0 ? ringMetal : ringMetalDim);
       orbit.add(ringLine);
+      orbitDecor.push(ringLine);
 
       var pivot = new THREE.Object3D();
       pivot.rotation.y = orbitK.alpha();
@@ -518,12 +485,37 @@
       });
       if (i === 0) primaryPlanets[sys.id] = holder;
 
-      var mat = planetMaterial(p, starPos, sc.atmo);
-      var ball = new THREE.Mesh(new THREE.SphereGeometry(p.size, 40, 26), mat);
+      /* DarkEngine 행성 4계층 — 절차 PBR 지표 + 독립 구름층 + 얇은 대기 헤일로 + 고리 */
+      var mat = PS.makePlanetMaterial(sys.id, i, p, starPos, sc.atmo, 0.26);
+      planetMats.push(mat);
+      var segU = p.size >= 0.50 ? (isMobile() ? 56 : 72) : (p.size >= 0.26 ? (isMobile() ? 32 : 48) : (isMobile() ? 22 : 36));
+      var segV = p.size >= 0.50 ? (isMobile() ? 36 : 48) : (p.size >= 0.26 ? (isMobile() ? 22 : 32) : (isMobile() ? 14 : 24));
+      var ball = new THREE.Mesh(new THREE.SphereGeometry(p.size, segU, segV), mat);
       holder.add(ball);
+      spinObjects.push({ obj: ball, speed: 0.050 + 0.016 * ((sysIdx + i) % 4), axis: 'y' });
 
-      /* 고리 행성 */
-      if (p.ring) holder.add(makePlanetRing(p, 0.26));
+      var cloudMat = PS.makeCloudMaterial(sys.id, i, starPos, sc.atmo);
+      cloudMats.push(cloudMat);
+      var cSegU = Math.max(20, Math.floor(segU * 0.62));
+      var cSegV = Math.max(13, Math.floor(segV * 0.62));
+      var cloudMesh = new THREE.Mesh(new THREE.SphereGeometry(p.size * 1.014, cSegU, cSegV), cloudMat);
+      cloudMesh.rotation.z = (i % 2 ? 0.15 : -0.11);
+      cloudMesh.renderOrder = 2;
+      holder.add(cloudMesh);
+      spinObjects.push({ obj: cloudMesh, speed: (PS.LOOKS[sys.id] ? PS.LOOKS[sys.id].cloudSpeed : 0.045) + i * 0.005, axis: 'y' });
+
+      var atmoMat = PS.makeAtmoMaterial(sys.id, starPos, sc.atmo);
+      atmoMats.push(atmoMat);
+      var atmoMesh = new THREE.Mesh(new THREE.SphereGeometry(p.size * 1.035, Math.max(24, Math.floor(segU * 0.52)), Math.max(14, Math.floor(segV * 0.52))), atmoMat);
+      atmoMesh.renderOrder = 3;
+      holder.add(atmoMesh);
+
+      /* 고리 행성 — 동심원 · 카시니 간극 · 행성 그늘 · 표면 고리 그림자 */
+      if (p.ring) {
+        var ringMesh = makePlanetRing(sys.id, p, starPos, sc.atmo, 0.26);
+        holder.add(ringMesh);
+        ringShadowTargets.push({ ball: ball, ring: ringMesh, planetMat: mat, ringMat: ringMesh.material });
+      }
 
       /* 셀레네 — 수직 궤도 엘리베이터 첨탑 */
       if (p.spire) {
@@ -596,7 +588,7 @@
         spinObjects.push({ obj: veilG, speed: -0.22, axis: 'y' });
       }
 
-      planets.push({ pivot: pivot, mat: mat, speed: p.speed, orbit: orbitK, holder: holder, name: p.name });
+      planets.push({ pivot: pivot, mat: mat, speed: p.speed, orbit: orbitK, holder: holder, name: p.name, primary: i === 0 });
     });
 
     /* 시스템 외곽 아스트롤라베 황동 링 (눈금 포함) */
@@ -607,11 +599,13 @@
     var frameRing = new THREE.Mesh(new THREE.TorusGeometry(outerR, 0.030, 6, 180), ringMetal);
     frame.add(frameRing);
     frame.add(tickRing(outerR + 0.20, 64, ringMetalDim, 4));
+    orbitDecor.push(frame);
     var frame2 = new THREE.Group();
     frame2.rotation.set(Math.PI / 2 - 0.52, 0.0, -0.42);
     g.add(frame2);
     var frameRing2 = new THREE.Mesh(new THREE.TorusGeometry(outerR - 0.65, 0.018, 6, 180), ringMetalDim);
     frame2.add(frameRing2);
+    orbitDecor.push(frame2);
     spinObjects.push({ obj: frame, speed: 0.035, axis: 'z' });
     spinObjects.push({ obj: frame2, speed: -0.05, axis: 'z' });
 
@@ -623,15 +617,24 @@
   /* ══════════════════════════════════════════════════════════════════
    * 6. 아르카 게이트 — 역회전 황동·티타늄 아스트롤라베 아밀러리
    * ══════════════════════════════════════════════════════════════════ */
+  var CORE_VS = [
+    'varying vec3 vN; varying vec3 vW; varying vec3 vP;',
+    'void main(){',
+    '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+    '  vW = wp.xyz; vN = normalize(mat3(modelMatrix) * normal); vP = position;',
+    '  gl_Position = projectionMatrix * viewMatrix * wp;',
+    '}'
+  ].join('\n');
+  var gateDustMat = null;
   var gateRefs = (function buildGate() {
     var g = new THREE.Group();
-    var brass = new THREE.MeshStandardMaterial({ color: lin('#c99c55'), metalness: 1.0, roughness: 0.30, envMapIntensity: 1.6 });
-    var brassDark = new THREE.MeshStandardMaterial({ color: lin('#7d5f33'), metalness: 0.95, roughness: 0.44, envMapIntensity: 1.25 });
-    var titan = new THREE.MeshStandardMaterial({ color: lin('#8d96a8'), metalness: 1.0, roughness: 0.26, envMapIntensity: 1.6 });
+    var brass = new THREE.MeshStandardMaterial({ color: lin('#d9b36c'), metalness: 1.0, roughness: 0.24, envMapIntensity: 1.75 });
+    var brassDark = new THREE.MeshStandardMaterial({ color: lin('#8a6a3a'), metalness: 0.96, roughness: 0.40, envMapIntensity: 1.35 });
+    var titan = new THREE.MeshStandardMaterial({ color: lin('#9aa6b8'), metalness: 1.0, roughness: 0.24, envMapIntensity: 1.7 });
 
     var coreMat = new THREE.ShaderMaterial({
       uniforms: { uA: { value: lin('#fff2d2').multiplyScalar(2.9) }, uB: { value: lin('#ffb45c').multiplyScalar(0.7) } },
-      vertexShader: PLANET_VS,
+      vertexShader: CORE_VS,
       fragmentShader: [
         'varying vec3 vN; varying vec3 vW; varying vec3 vP;',
         'uniform vec3 uA; uniform vec3 uB;',
@@ -643,10 +646,43 @@
         '}'
       ].join('\n')
     });
-    var core = new THREE.Mesh(new THREE.SphereGeometry(0.36, 28, 20), coreMat);
+    var core = new THREE.Mesh(new THREE.SphereGeometry(0.36, 32, 22), coreMat);
     g.add(core);
-    var halo = makeSprite('#fff0cf', 3.4, 0.92, true); g.add(halo);
-    var haloWide = makeSprite('#e2b672', 9.5, 0.20, true); g.add(haloWide);
+    var halo = makeSprite('#fff0cf', 3.4, 0.62, true); g.add(halo);
+    var haloWide = makeSprite('#e2b672', 9.5, 0.15, true); g.add(haloWide);
+    var gateFlare = makeFlare('#ffe2a8', 11.4, 0.54, 0.34, true);
+    gateFlare.renderOrder = 6;
+    g.add(gateFlare);
+
+    /* 금빛 시머 링 — 중심 완전 투과(additive) · opacity 0.12~0.18, 검은 도넛 금지 */
+    var shimmerMat = PS.makeShimmerMaterial('#e8c47a');
+    gateFxMats.push(shimmerMat);
+    var shimmer = new THREE.Mesh(new THREE.RingGeometry(2.45, 5.05, 128, 1), shimmerMat);
+    shimmer.rotation.x = -Math.PI / 2;
+    shimmer.renderOrder = 2;
+    g.add(shimmer);
+
+    /* 게이트 주변을 떠다니는 극세 황금 성진 입자 */
+    gateDustMat = PS.makeDustMaterial('#f4d79a', renderer.getPixelRatio());
+    var dustRnd = mulberry32(452001);
+    var DN = 230;
+    var dpos = new Float32Array(DN * 3), dsize = new Float32Array(DN), dphase = new Float32Array(DN);
+    for (var di = 0; di < DN; di++) {
+      var da = dustRnd() * Math.PI * 2;
+      var dr = 3.55 + dustRnd() * 1.95;
+      dpos[di * 3] = Math.cos(da) * dr;
+      dpos[di * 3 + 1] = (dustRnd() - 0.5) * 1.55;
+      dpos[di * 3 + 2] = Math.sin(da) * dr;
+      dsize[di] = 1.25 + Math.pow(dustRnd(), 2.2) * 3.5;
+      dphase[di] = dustRnd();
+    }
+    var dg = new THREE.BufferGeometry();
+    dg.setAttribute('position', new THREE.BufferAttribute(dpos, 3));
+    dg.setAttribute('aSize', new THREE.BufferAttribute(dsize, 1));
+    dg.setAttribute('aPhase', new THREE.BufferAttribute(dphase, 1));
+    var dust = new THREE.Points(dg, gateDustMat);
+    dust.frustumCulled = false; dust.renderOrder = 2;
+    g.add(dust);
 
     var rings = [];
     function addRing(radius, tube, mat, rot, speed, ticks, tickMat) {
@@ -664,7 +700,10 @@
     addRing(2.70, 0.036, brass, [Math.PI / 2, 0, 0], 0.11, 0);
     addRing(3.28, 0.028, titan, [0.62, 0.35, 0.20], -0.078, 0);
     addRing(3.88, 0.024, brassDark, [-0.85, 0.10, 0.95], 0.058, 0);
-    var outer = addRing(4.64, 0.048, brass, [Math.PI / 2, 0, 0], -0.038, 72, brassDark);
+    var outer = addRing(4.64, 0.030, brass, [Math.PI / 2, 0, 0], -0.038, 72, brassDark);
+    /* 극세 이중 샴페인 골드 아스트롤라베 링 */
+    addRing(4.86, 0.010, brass, [Math.PI / 2, 0, 0], 0.029, 0);
+    addRing(4.34, 0.009, brass, [Math.PI / 2, 0, 0], -0.052, 0);
 
     /* 4대 항성계 보석 노드 (외곽 황동 링 위 · 각 항성계 방향) */
     W.systems.forEach(function (s) {
@@ -781,7 +820,7 @@
       var ring = new THREE.Mesh(makeOrbitTubeGeometry(a, e, argPeri, 0.006, 120), new THREE.MeshBasicMaterial({ color: new THREE.Color(sys.palette.primary), transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false }));
       ring.visible = false;
       orbitG.add(ring);
-      var entry = { id: m.id, nameKo: m.nameKo, systemId: m.systemId, sysIdx: sysIdx, orbit: orbitK, pivot: pivot, holder: holder, ring: ring, color: sys.palette.primary, resonance: q.resonance };
+      var entry = { id: m.id, nameKo: m.nameKo, systemId: m.systemId, sysIdx: sysIdx, orbit: orbitK, pivot: pivot, holder: holder, ring: ring, root: orbitG, color: sys.palette.primary, resonance: q.resonance };
       beaconList.push(entry);
       machineRefs[m.id] = entry;
     });
@@ -2505,8 +2544,27 @@
     });
   }
 
+  /* 클로즈업 화보 모드 — 궤도선·프레임·다른 항성계·항로를 숨겨 행성과 고리에 집중 */
+  function setCloseUp(on) {
+    state.closeUp = !!on;
+    document.body.classList.toggle('closeup', !!on);
+    orbitDecor.forEach(function (o) { o.visible = !on; });
+    laneList.forEach(function (L) { L.mesh.visible = !on; });
+    Object.keys(starVisuals).forEach(function (id) {
+      starVisuals[id].forEach(function (o) { o.visible = !on; });
+    });
+    beaconList.forEach(function (b) { if (b.root) b.root.visible = !on; });
+    Object.keys(sysRefs).forEach(function (id) {
+      sysRefs[id].group.visible = !on || id === state.mode;
+      sysRefs[id].planets.forEach(function (pl) {
+        pl.holder.visible = !on || (id === state.mode && !!pl.primary);
+      });
+    });
+  }
+
   function select(key, opts) {
     opts = opts || {};
+    if (state.closeUp) setCloseUp(false);
     if (key === 'relations') { state.mode = 'relations'; }
     else if (key === 'episode') { state.mode = 'episode'; }
     else if (key === 'machines') { state.mode = 'machines'; }
@@ -2537,6 +2595,7 @@
     camera.aspect = size.w / size.h;
     camera.updateProjectionMatrix();
     starMats.forEach(function (m) { m.uniforms.uPixelRatio.value = renderer.getPixelRatio(); });
+    if (gateDustMat) gateDustMat.uniforms.uPixelRatio.value = renderer.getPixelRatio();
     if (!tween) flyToMode(0);
     computeShiftGoal();
   }
@@ -2552,6 +2611,7 @@
   var prevCam = { theta: cam.theta, pitch: cam.pitch, dist: cam.dist };
   var lastClockTick = 0;
   var lastLivingTick = 0;
+  var _ringV = new THREE.Vector3(), _ringN = new THREE.Vector3(), _ringQ = new THREE.Quaternion();
 
   function animate(now) {
     requestAnimationFrame(animate);
@@ -2603,6 +2663,27 @@
     /* 별 · 하늘 (배경의 미세 반짝임은 실시간 기준) */
     if (skyMat) skyMat.uniforms.uTime.value = elapsed;
     for (var i = 0; i < starMats.length; i++) starMats[i].uniforms.uTime.value = elapsed;
+
+    /* DarkEngine — 행성 · 구름 · 대기 · 항성 표면 · 게이트 시머/성진 시간(배속 simT 동기) */
+    for (var pm = 0; pm < planetMats.length; pm++) planetMats[pm].uniforms.uTime.value = simT;
+    for (var cm = 0; cm < cloudMats.length; cm++) cloudMats[cm].uniforms.uTime.value = simT;
+    for (var am = 0; am < atmoMats.length; am++) atmoMats[am].uniforms.uTime.value = simT;
+    for (var sm = 0; sm < starSurfaceMats.length; sm++) starSurfaceMats[sm].uniforms.uTime.value = simT;
+    for (var gm = 0; gm < gateFxMats.length; gm++) {
+      if (gateFxMats[gm].uniforms.uTime) gateFxMats[gm].uniforms.uTime.value = simT;
+    }
+    if (gateDustMat) gateDustMat.uniforms.uTime.value = simT;
+
+    /* 고리 그림자 · 고리 그늘 — 행성/고리 월드 좌표·법선을 셰이더에 동기 */
+    for (var rt = 0; rt < ringShadowTargets.length; rt++) {
+      var rs = ringShadowTargets[rt];
+      rs.ball.getWorldPosition(_ringV);
+      rs.planetMat.uniforms.uCenter.value.copy(_ringV);
+      rs.ringMat.uniforms.uCenter.value.copy(_ringV);
+      rs.ring.getWorldQuaternion(_ringQ);
+      _ringN.set(0, 0, 1).applyQuaternion(_ringQ).normalize();
+      rs.planetMat.uniforms.uRingN.value.copy(_ringN);
+    }
 
     /* 항성 호흡 — 아르카 게이트 위상 맥박에 동기화(모든 항성계 · 게이트가 같은 위상) */
     var gateA = timeFlow.gateAngle();
@@ -2706,6 +2787,9 @@
         machineId: state.drawer.machineId, machineFilter: state.drawer.machineFilter,
         timelineIndex: state.timelineIndex, calls: renderer.info.render.calls,
         tris: renderer.info.render.triangles, points: renderer.info.render.points,
+        geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
+        programs: renderer.info.programs ? renderer.info.programs.length : 0,
+        lights: (keyLight ? 1 : 0) + (fillLight ? 1 : 0), envMap: !!scene.environment,
         theta: +cam.theta.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2),
         shiftX: +shift.x.toFixed(1), shiftY: +shift.y.toFixed(1), tweening: !!tween,
         timeScale: timeFlow.scale(), simTime: +timeFlow.simTime().toFixed(2), day: +timeFlow.day().toFixed(2),
@@ -2715,6 +2799,42 @@
     project: function (id) {
       var v = id === 'gate' ? new THREE.Vector3(0, 0, 0) : sysRefs[id].starPos;
       return projectToScreen(v);
+    },
+    /* DarkEngine 클로즈업 검수/화보 카메라 — 대표 행성을 기준으로 낮/밤 경계선이 보이는 각도 */
+    closeUpInfo: function () {
+      return {
+        closeUp: !!state.closeUp,
+        decorVisible: orbitDecor.filter(function (o) { return o.visible; }).length,
+        lanesVisible: laneList.filter(function (L) { return L.mesh.visible; }).length,
+        groupsVisible: Object.keys(sysRefs).filter(function (id) { return sysRefs[id].group.visible; }),
+        bodyClass: document.body.className
+      };
+    },
+    closeUpPlanet: function (sysId, opts) {
+      opts = opts || {};
+      if (!SYSTEM_MAP[sysId] || !primaryPlanets[sysId]) return null;
+      select(sysId, { duration: 0 });
+      closeDrawer();
+      var holder = primaryPlanets[sysId];
+      var p = new THREE.Vector3(); holder.getWorldPosition(p);
+      var starP = new THREE.Vector3().fromArray(SYSTEM_MAP[sysId].scene.pos);
+      var sunDir = starP.clone().sub(p);
+      var sunH = new THREE.Vector3(sunDir.x, 0, sunDir.z);
+      if (sunH.lengthSq() < 1e-4) sunH.set(0, 0, 1);
+      sunH.normalize();
+      var ang = opts.lightAngle != null ? opts.lightAngle : 1.32;
+      var side = new THREE.Vector3(-sunH.z, 0, sunH.x);
+      var camH = sunH.clone().multiplyScalar(Math.cos(ang)).addScaledVector(side, Math.sin(ang)).normalize();
+      var theta = Math.atan2(camH.x, camH.z);
+      var pitch = opts.pitch != null ? opts.pitch : 0.54;
+      var dist = opts.dist != null ? opts.dist : 6.5;
+      goal.target.copy(p); cam.target.copy(p);
+      goal.theta = cam.theta = theta; goal.pitch = cam.pitch = pitch; goal.dist = cam.dist = dist;
+      tween = null;
+      shift.tx = 0; shift.ty = 0; shift.x = 0; shift.y = 0; applyViewOffset();
+      state.observe.active = false;
+      setCloseUp(true);
+      return { x: p.x, y: p.y, z: p.z, theta: theta, pitch: pitch, dist: dist };
     },
     /* ── 신의 버튼 5종 · 물리 QA API ── */
     setTimeScale: function (i) { timeFlow.setScaleIdx(i); updateGodbar(); updateClockUi(true); return timeFlow.snapshot(); },
