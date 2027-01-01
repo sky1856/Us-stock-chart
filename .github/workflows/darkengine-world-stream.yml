@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'medieval-guild/src/shared/darkengine_world_stream_v1.js'
+      - 'medieval-guild/src/shared/darkengine_surface_v1.js'
       - 'medieval-guild/preview/darkengine-world-*'
       - 'medieval-guild/qa/test_darkengine_world_stream*'
       - '.github/workflows/darkengine-world-stream.yml'
@@ -19,6 +20,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /medieval-guild/src/shared/darkengine_world_stream_v1.js
+            /medieval-guild/src/shared/darkengine_surface_v1.js
             /medieval-guild/preview/darkengine-world-*
             /medieval-guild/vendor/three/three.module.min.js
             /medieval-guild/qa/test_darkengine_world_stream*
@@ -56,6 +58,22 @@ jobs:
           sparse-checkout: |
             /medieval-guild/src/shared/darkengine_walker_v1.js
             /medieval-guild/src/shared/darkengine_walker_rig_v1.js
+      - uses: actions/checkout@v6
+        with:
+          ref: 3d8c31f54caac5055e815d164b9b8f5a52683beb
+          path: inputs/terrain
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/astra_terrain_lod_edge_plan_v1.mjs
+      - uses: actions/checkout@v6
+        with:
+          ref: 6db0fa404a7557d15f09b667ef473b3269430f43
+          path: inputs/lod
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/darkchoco_world_lod_v47.js
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

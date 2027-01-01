@@ -27,6 +27,9 @@ def bundle():
         'de-data': js('export default ' + json.dumps(sample) + ';'),
         'de-drive': js(dep('walker', 'src/shared/darkengine_walker_v1.js')),
         'de-rig': js(rig.replace('./darkengine_walker_v1.js', 'de-drive')),
+        'de-surface': js((ROOT / 'src/shared/darkengine_surface_v1.js').read_text('utf-8')),
+        'de-tiles': js(dep('terrain', 'src/dungeon/astra_terrain_lod_edge_plan_v1.mjs')),
+        'de-lod': js(dep('lod', 'src/dungeon/darkchoco_world_lod_v47.js')),
         'de-router': js((ROOT / 'src/shared/darkengine_world_stream_v1.js').read_text('utf-8')),
         'de-scenes': js((ROOT / 'preview/darkengine-world-scenes.js').read_text('utf-8'))
     }
@@ -89,7 +92,7 @@ def exercise(browser, url, mobile):
             }
             return {layer:n.state.layer,calls:r.info.render.calls,triangles:r.info.render.triangles,
                 peak:hi-lo,err:gl.getError(),mem:{...r.info.memory},queue:n.stats,
-                power:n.current.drive?.status.power,position:n.state.position};
+                power:n.current.drive?.status.power,position:n.state.position,terrain:n.current.terrain?.stats};
         """)
         if key:
             shot(key)
@@ -121,10 +124,41 @@ def exercise(browser, url, mobile):
     click('.pin.hot')
     wait('city')
     city=inspect('city')
+    profile=city['terrain']
+    assert profile['wards']==14 and profile['buildings']>1000
+    assert 0<profile['visible']<profile['buildings'] and sum(profile['levels'])==profile['visible']
+    assert 0<profile['triangles']<profile['reference']
+    # A fixed view must not rewrite the tile index buffer or instance transforms.
+    assert inspect()['terrain']==profile
+    camera=evaluate('return n.save().cameras.city')
+    click('#survey')
+    survey=inspect('relief')
+    assert page.locator('#survey').get_attribute('aria-pressed')=='true'
+    assert '20 m' in page.locator('#status').text_content()
+    assert survey['terrain']['gridUpdates']>profile['gridUpdates']
+    assert survey['terrain']['cityUpdates']>profile['cityUpdates']
+    click('#survey')
+    assert evaluate('return n.state.cameras.city') == camera
+    click('#about')
+    assert '표시 대상 건물' in page.locator('#details').inner_text()
+    original='mobile' if mobile else 'high'
+    page.locator('#quality').select_option('high' if mobile else 'mobile')
+    wait('city')
+    other=inspect()
+    assert [other['terrain'][k] for k in ['buildings','wards','seed']]==[profile[k] for k in ['buildings','wards','seed']]
+    click('#about')
+    page.locator('#quality').select_option(original)
+    wait('city')
     click('#next')
     wait('ground')
     ground=inspect('ground')
     assert ground['power']==.96
+    assert ground['terrain']['buildings']==profile['buildings']
+    assert ground['terrain']['visible']<ground['terrain']['buildings']
+    print('DETAIL',name,'city',city['triangles'],'ground',ground['triangles'],'city breakdown',profile)
+    # Last known fixed-camera reference was a5670b1c, before dynamic city LOD.
+    assert city['triangles']<(146099 if mobile else 200447)
+    assert ground['triangles']<(156701 if mobile else 211049)
     click('#move')
     evaluate('for(let i=0;i<12;i++)q.draw(.1);')
     click('#move')
@@ -183,7 +217,7 @@ def exercise(browser, url, mobile):
     page.close()
     print('PASS',name,'5 scenes, touch/click, saves, time, pilot, cancellation, returns, quality, cleanup', warm['mem'])
     return {'viewport':size,'visits':[chart,initial,city,ground,hangar],'position':spot,
-            'stable':warm['mem'],'disposed':disposed,'network':remote,'errors':errors}
+            'stable':warm['mem'],'survey':survey,'otherQuality':other,'disposed':disposed,'network':remote,'errors':errors}
 
 
 def main():

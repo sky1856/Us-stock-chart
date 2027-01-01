@@ -59,6 +59,9 @@ h1{font-size:clamp(36px,4.3vw,76px);font-weight:600;line-height:1.18;letter-spac
 #desc{font-size:14px;color:#d5e1eb;max-width:26em;line-height:1.7}
 #destination{margin-top:26px;display:inline-flex;align-items:center;gap:8px;pointer-events:auto;color:var(--gold);padding:0 10px 0 13px;background:#06142392;border:1px solid #f4c37761;border-radius:6px;backdrop-filter:blur(9px)}
 #site{padding:10px 4px;font-size:14px}
+#survey{background:#0b202ee6;color:#e0fffc;border:1px solid #85d6c358;margin-top:12px;pointer-events:auto;width:max-content;display:flex}
+#survey[aria-pressed=true]{color:#041619;background:var(--glow)}
+#survey svg{height:18px}
 #driveBox{margin-top:16px;gap:12px;pointer-events:auto}
 #move{background:var(--glow);color:#071722;font-weight:650}#power{font-variant-numeric:tabular-nums}
 #app[data-layer=cluster] article{top:121px;max-width:37vw}
@@ -80,9 +83,9 @@ nav svg{width:21px;height:21px}
 #note{position:absolute;bottom:150px;left:50%;transform:translateX(-50%);padding:12px 18px;font-size:13px;max-width:95%;width:max-content;background:#0a1625f7;box-shadow:0 8px 35px #0005;border:1px solid var(--line);border-radius:9px;pointer-events:none}
 #loading{height:2px;width:100%;position:absolute;top:77px;background:linear-gradient(90deg,transparent,var(--gold),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:reading 1.8s ease infinite}
 @keyframes reading{from{background-position:-110% 0}to{background-position:210% 0}}
-dialog{width:min(400px,93vw);color:inherit;border:1px solid #516071;background:#0d1927fa;border-radius:15px;padding:24px;box-shadow:0 30px 100px #0008}
+dialog{width:min(408px,93vw);max-height:90dvh;overflow-y:auto;color:inherit;border:1px solid #516071;background:#0d1927fa;border-radius:15px;padding:24px;box-shadow:0 30px 100px #0008}
 dialog::backdrop{background:#010613a6;backdrop-filter:blur(4px)}
-.row{justify-content:space-between;gap:8px}h2{font-size:20px}#details p{display:flex;justify-content:space-between;margin:14px 0;gap:14px;color:#bacbda}
+.row{justify-content:space-between;gap:8px}h2{font-size:20px}#details p{display:flex;justify-content:space-between;margin:8px 0;gap:14px;color:#bacbda}
 #details b{color:white;text-align:right;font-weight:500}
 #quality{padding:10px;border:1px solid var(--line);border-radius:7px}
 #details{margin:15px 0 21px;border-block:1px solid var(--line)}dialog small{display:block;margin-top:20px;line-height:1.65;color:#9eb1c3}
@@ -101,7 +104,7 @@ article,#app[data-layer=cluster] article{top:83px;max-width:94vw;right:var(--pad
 h1,#app[data-layer=cluster] h1{font-size:29px;margin:7px 0 4px}.kicker{font-size:9px;gap:8px}.kicker:before{width:17px}
 #desc{font-size:12px;max-width:90vw}
 #destination{position:absolute;top:10px;right:0;margin:0;gap:3px;padding:0 5px}#destination svg{display:none}#site{font-size:12px;padding:8px 1px}
-#driveBox{margin-top:7px;gap:8px;font-size:12px}#move{font-size:12px;min-height:33px}
+#survey{font-size:12px;min-height:33px;margin-top:9px}#driveBox{margin-top:7px;gap:8px;font-size:12px}#move{font-size:12px;min-height:33px}
 .ctrl{top:auto;bottom:161px;flex-direction:row;right:var(--pad)}.ctrl button{width:33px;height:32px;min-height:33px}.ctrl button+button{border:0;border-left:1px solid var(--line)}.ctrl svg{width:16px}
 footer{padding-bottom:max(12px,env(safe-area-inset-bottom))}.foot{margin:0 1px 9px;font-size:11px}.foot>span:last-child{display:none}
 .bar{padding:6px;flex-direction:column;gap:5px;border-radius:12px}
@@ -133,6 +136,7 @@ header{height:58px}#loading{top:57px}footer{padding-bottom:12px}.bar{padding:7px
 <div class="kicker" id="kicker">ARCA · 02 / 05</div>
 <h1 id="title">황금정원</h1><p id="desc">황혼항 · 황혼 왕국 아르카디아</p>
 <label id="destination"><svg viewBox="0 0 24 24"><path d="M12 22c-4-6-7-9-7-13a7 7 0 1 1 14 0c0 4-3 7-7 13Z"/><circle cx="12" cy="9" r="2.4"/></svg><select id="site" aria-label="항성계 이동"></select></label>
+<button id="survey" aria-pressed="false" hidden><svg viewBox="0 0 24 24"><path d="m2 6 7-3 6 3 7-3v15l-7 3-6-3-7 3Z M9 3v15m6-12v15"/></svg><span id="surveyLabel">지형 보기</span></button>
 <div id="driveBox" hidden><button id="move">기체 보행</button><span id="power"></span></div>
 </article>
 <div class="ctrl">
@@ -206,6 +210,7 @@ const nav=createWorldStream({world,sites:ports,revision:'arca.1',createStreamCoo
 });
 for(const s of sample.systems)$('site').add(new Option(s.name,s.id));
 for(const event of sample.events)$('date').add(new Option(event.day+'일 · '+event.title,event.day));
+let surveyReturn=null;
 let pins=[],pending=0,closed=false,lost=false,dirty=true,siteTitle='',infoLine='';
 const pointers=new Map(),pv=new T.Vector3();
 const stepButtons=[...document.querySelectorAll('nav button')];
@@ -231,9 +236,9 @@ function draw(dt=0){
   for(const {node,mark} of pins){
     const behind=mark.normal&&mark.normal.dot(camera.position)<=1.015;
     pv.copy(mark.point).project(camera);
-    node.hidden=behind||pv.z>1||pv.z<-1||Math.abs(pv.x)>.94||Math.abs(pv.y)>.8;
+    node.hidden=!!surveyReturn||behind||pv.z>1||pv.z<-1||Math.abs(pv.x)>.94||Math.abs(pv.y)>.8;
     if(!node.hidden){
-      node.style.left=((pv.x+1)*50).toFixed(3)+'%';
+      node.style.left=clamp((pv.x+1)*50,46/w*100,100-46/w*100).toFixed(3)+'%';
       node.style.top=((1-pv.y)*50).toFixed(3)+'%';
     }
   }
@@ -262,6 +267,9 @@ function show(){
   const rig=f.sky.rigs.find(r=>r.id==='gold');
   const pct=Number((100*rig.power/rig.base).toFixed(1));
   app.dataset.layer=s.layer;
+  surveyReturn=null;
+  $('survey').hidden=s.layer!=='city';
+  $('survey').setAttribute('aria-pressed','false');put('surveyLabel','지형 보기');
   siteTitle=system.name+' · '+owner.name;
   const captions=[
     [sample.name,'항성계 7개 · 별을 누르면 행성으로 이동합니다.'],
@@ -274,7 +282,7 @@ function show(){
   put('kicker','ARCA   /   0'+(i+1)+'    ·    '+['CLUSTER','ORBIT','CITY','SURFACE','HANGAR'][i]);
   infoLine=[f.sky.lanes.filter(x=>x.status==='open').length+'개 항로 개방',
     '궤도 반경 '+body.au+' AU  ·  공전 '+body.period+'일',
-    '위도 '+f.port.latitude+'°   ·   경도 '+f.port.longitude+'°','지상','기체 출력 '+pct+'%'][i];
+    s.layer==='city'?f.terrain.stats.wards+'개 구역 · 건물 '+f.terrain.stats.buildings.toLocaleString('ko-KR')+'동':'','지상','기체 출력 '+pct+'%'][i];
   put('nextName',['행성 진입','도시 진입','지상으로','격납고 진입','성단으로'][i]);
   $('site').value=s.site;$('date').value=s.day;$('quality').value=s.quality;
   $('driveBox').hidden=s.layer!=='ground';
@@ -286,7 +294,7 @@ function busy(){
   $('next').hidden=!!wait;$('cancel').hidden=!wait;
   $('next').disabled=!ready;$('cancel').disabled=!ready;
   $('back').disabled=!ready||nav.state.layer==='cluster'||!!wait;
-  for(const key of ['save','closer','farther','home','about'])$(key).disabled=!ready||!!wait;
+  for(const key of ['save','closer','farther','home','about','survey'])$(key).disabled=!ready||!!wait;
   $('recall').disabled=!cached||!!wait;
   $('date').disabled=!ready;$('site').disabled=!ready;
   stepButtons.forEach(b=>b.disabled=!ready);
@@ -295,7 +303,7 @@ function busy(){
     $('site').value=nav.state.site;$('date').value=nav.state.day;
     $('quality').value=nav.state.quality;
   }
-  put('status',wait?keys[layers.indexOf(wait.layer)]+' 준비 중':infoLine||'이동 대기');
+  put('status',wait?keys[layers.indexOf(wait.layer)]+' 준비 중':surveyReturn?'등고선 간격 20 m · 해수면 기준':infoLine||'이동 대기');
   dirty=true;
 }
 async function travel(change,restore=false){
@@ -347,6 +355,13 @@ $('about').onclick=()=>{
   const data=[['현재 위치',siteTitle],['행성',p.name],['궤도 반경',p.au+' AU'],['기준 반지름',f.port.radius/1000+' km'],
     ['착륙 지점',f.port.latitude+'°   /   '+f.port.longitude+'°'],['지상 위치',s.position.map(v=>v.toFixed(2)).join(' / ')+' m'],
     ['활성 장면',keys[layers.indexOf(s.layer)]],['형상 · 텍스처',m.geometries+' · '+m.textures]];
+  if(f.terrain){
+    const t=f.terrain.stats;
+    data.push(['구역 · 건물',t.wards+'개 · '+t.buildings.toLocaleString('ko-KR')+'동'],
+      ['표시 대상 건물',t.visible.toLocaleString('ko-KR')+'동'],
+      ['근경 · 중경 · 원경',t.levels.join(' / ')],
+      ['지형 타일',t.drawnTiles+'개'],['장면 삼각형',renderer.info.render.triangles.toLocaleString('ko-KR')+'개']);
+  }
   $('details').replaceChildren(...data.map(([key,val])=>{
     const p=document.createElement('p'),b=document.createElement('b');b.textContent=val;p.append(key,b);return p;
   }));
@@ -360,10 +375,21 @@ function shift(dx=0,dy=0,scale=1){
   const yaw=a+dx;
   const limit=layer==='cluster'?1.16:Math.PI;
   nav.setView([layer==='cluster'?clamp(yaw,-limit,limit):Math.atan2(Math.sin(yaw),Math.cos(yaw)),
-    clamp(b+dy,-1.23,1.23),clamp(z*scale,.51,1.67)]);
+    clamp(b+dy,-1.23,1.23),clamp(z*scale,.51,layer==='city'?2.5:1.67)]);
   dirty=true;
 }
-$('home').onclick=()=>{nav.setView([0,0,1]);dirty=true;};
+function terrainMode(enabled){
+  if(nav.target||nav.state?.layer!=='city')return;
+  const old=surveyReturn;
+  surveyReturn=enabled?nav.state.cameras.city:null;
+  nav.current.terrain.contours(enabled);
+  nav.setView(enabled?[-.45,.98,2.28]:(old||[0,0,1]));
+  $('survey').setAttribute('aria-pressed',String(enabled));
+  put('surveyLabel',enabled?'도시로 복귀':'지형 보기');
+  put('status',enabled?'등고선 간격 20 m · 해수면 기준':infoLine);dirty=true;
+}
+$('survey').onclick=()=>terrainMode(!surveyReturn);
+$('home').onclick=()=>{if(surveyReturn)terrainMode(false);nav.setView([0,0,1]);dirty=true;};
 $('closer').onclick=()=>shift(0,0,.82);
 $('farther').onclick=()=>shift(0,0,1/.82);
 canvas.onwheel=e=>{e.preventDefault();shift(0,0,Math.exp(clamp(e.deltaY,-400,400)*.001));};

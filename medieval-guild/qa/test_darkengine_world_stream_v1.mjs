@@ -150,3 +150,116 @@ test('cleanup exception is isolated and reported, other resources are still recl
   await nav.go();await nav.go({layer:'city'});nav.dispose();
   assert.deepEqual([warnings,cleaned,nav.stats.releaseErrors],[2,2,2]);
 });
+
+import {buildLandingPatch,createRelief,planDistricts,stitchGrid,createTileMeshPlan,
+  createDistrictLOD,WATER_Y} from '../src/shared/darkengine_surface_v1.js';
+const {planTerrainLOD,terrainEdgeSamples}=await import(dep('terrain','src/dungeon/astra_terrain_lod_edge_plan_v1.mjs'));
+const {selectLodLevel}=await import(dep('lod','src/dungeon/darkchoco_world_lod_v47.js'));
+const seeds=[121,192,63,218,486,532,693];
+
+// Pair the directed edges in the actual index stream, including tile borders.
+// An unpaired inner edge detects either a crack, a T junction or reversed winding.
+function checkTopology(index,width){
+  const unmatched=new Set(),used=new Set();
+  let area=0;
+  const factor=width*width;
+  function edge(a,b){
+    const key=a*factor+b,reverse=b*factor+a;
+    if(used.has(key))throw Error('duplicate oriented edge '+key);
+    used.add(key);
+    if(!unmatched.delete(reverse))unmatched.add(key);
+  }
+  for(let i=0;i<index.length;i+=3){
+    const a=index[i],b=index[i+1],c=index[i+2];
+    if(Math.max(a,b,c)>=factor)throw Error('invalid vertex');
+    const d=(c%width-a%width)*(Math.floor(b/width)-Math.floor(a/width))-
+      (b%width-a%width)*(Math.floor(c/width)-Math.floor(a/width));
+    if(d<=0)throw Error('fold or degenerate face');
+    area+=d;
+    edge(a,b);edge(b,c);edge(c,a);
+  }
+  assert.equal(area,2*(width-1)**2);
+  const sides={north:new Set(),south:new Set(),east:new Set(),west:new Set()};
+  for(const k of unmatched){
+    const a=Math.floor(k/factor),b=k%factor;
+    const x=a%width,z=Math.floor(a/width),xx=b%width,zz=Math.floor(b/width);
+    if(z===zz&&(z===0||z===width-1))sides[z?'south':'north'].add(x).add(xx);
+    else if(x===xx&&(x===0||x===width-1))sides[x?'east':'west'].add(z).add(zz);
+    else throw Error('open interior edge '+[x,z,xx,zz].join(','));
+  }
+  return sides;
+}
+test('all 64 boundary masks share exactly the coarse samples from #563',()=>{
+  for(const n of [2,4,8,16])for(let mask=0;mask<16;mask++){
+    const names=['north','east','south','west'],edges=names.filter((a,i)=>mask&(1<<i));
+    const outer=checkTopology(stitchGrid(n,edges),n+1);
+    for(const key of names)assert.deepEqual([...outer[key]].sort((a,b)=>a-b),terrainEdgeSamples(n,edges.includes(key)));
+  }
+});
+
+test('actual mixed-detail meshes have no open internal edges across 100 tiles at each of 7 ports',()=>{
+  for(const seed of seeds){
+    const patch=buildLandingPatch(seed),m=createTileMeshPlan(patch,planTerrainLOD);
+    const measure=t=>t.x<4?125:5200+t.y*50;
+    const a=m.update(measure,900,.68,17);
+    assert.ok(a.changed&&a.triangles<a.full&&a.tiles.some(t=>t.stitch.length));
+    checkTopology(m.indices.subarray(0,a.count),patch.width);
+    const b=m.update(measure,900,.68,17);
+    assert.ok(!b.changed);assert.equal(a.rewrites,b.rewrites);
+    const c=m.update(()=>null,900,.68,17);assert.equal(c.count,0);
+    const d=m.update(()=>100,900,.68,17);
+    assert.ok(d.changed&&d.count>c.count);
+    checkTopology(m.indices.subarray(0,d.count),patch.width);
+  }
+});
+
+test('all landing sites preserve the harbour and reproducible building coordinates on dry land',()=>{
+  let count=0;
+  const unique=new Set();
+  for(const seed of seeds){
+    const patch=buildLandingPatch(seed),nation=planDistricts(patch);
+    const same=buildLandingPatch(seed);
+    assert.deepEqual(patch.points,same.points);
+    assert.deepEqual(nation,planDistricts(same));
+    assert.equal(nation.wards.length,14);assert.ok(nation.buildings.length>1000);
+    count+=nation.buildings.length;
+    unique.add(patch.ground(560,-130));
+    for(const {x,z,radius} of nation.wards){
+      for(const [dx,dz] of [[0,0],[radius,0],[-radius,0],[0,radius],[0,-radius]])
+        assert.ok(patch.ground(x+dx,z+dz)<WATER_Y);
+    }
+    for(const b of nation.buildings){
+      if(b.type!=='house')continue;
+      const corners=[-b.r,b.r].flatMap(x=>[-b.r,b.r].map(z=>patch.ground(b.x+x,b.z+z)));
+      assert.ok(Math.min(...corners)>=WATER_Y+.49);
+      assert.ok(Math.max(...corners)-Math.min(...corners)<=4.20001);
+      assert.equal(patch.ground(b.x,b.z),b.y);
+    }
+  }
+  assert.equal(unique.size,7);
+  console.log('Landing zones',seeds.length,'buildings',count);
+});
+
+test('city LOD uses #237 hysteresis without replacing layout or writing unchanged transforms',()=>{
+  const district=planDistricts(buildLandingPatch(121));
+  const plan=createDistrictLOD(district,selectLodLevel),n=district.buildings.length;
+  const first=plan.update(()=>32);assert.deepEqual(first.counts,[n,0,0]);
+  const held=plan.update(()=>35);assert.deepEqual(held.counts,[n,0,0]);assert.equal(held.writes,first.writes);
+  assert.deepEqual(plan.update(()=>38).counts,[0,n,0]);
+  assert.deepEqual(plan.update(()=>80).counts,[0,0,n]);
+  const half=plan.update(b=>b.id%2?null:38,true);
+  assert.equal(half.visible,Math.ceil(n/2));
+  const again=plan.update(()=>32,true);
+  assert.deepEqual(again.counts,[0,n,0]);
+  assert.equal(again.total,n);assert.equal(plan.update(()=>1).visible,n);
+});
+
+test('invalid patch queries and unsupported edge constraints fail closed',()=>{
+  for(const seed of [-1,1.5,NaN,4294967296])assert.throws(()=>createRelief(seed));
+  for(const k of [0,1,3,129])assert.throws(()=>stitchGrid(k));
+  assert.throws(()=>stitchGrid(8,['unknown']));
+  const p=buildLandingPatch(121);
+  assert.throws(()=>p.ground(NaN,0));assert.throws(()=>p.ground(1601,0));
+  assert.ok(Number.isFinite(p.ground(1600,1488)));
+  assert.throws(()=>createTileMeshPlan(p,null));
+});
