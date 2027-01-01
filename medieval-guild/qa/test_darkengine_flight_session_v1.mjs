@@ -31,3 +31,13 @@ test('long session finite and bounded visual',()=>{
  assert.ok(s.snapshot().position.every(Number.isFinite));
  assert.ok(s.atmosphere().entryVisual>=0&&s.atmosphere().entryVisual<=1);
 });
+test('external configuration changes cannot alter atmosphere independently of navigation',()=>{
+ const input={radius:6371000,atmosphere:100000};
+ const s=createFlightSession(input,{position:[0,0,6421000],velocity:[8000,0,0]});
+ const before=s.atmosphere(), state=s.snapshot();
+ input.atmosphere=1;input.radius=10000;
+ assert.deepEqual(s.atmosphere(),before);
+ assert.deepEqual(s.snapshot(),state);
+ input.atmosphere=NaN;
+ assert.deepEqual(s.atmosphere(),before);
+});
