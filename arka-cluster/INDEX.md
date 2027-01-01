@@ -3,7 +3,7 @@
 > 새 원화·3D `.glb`·로직 문서가 추가될 때마다 이 파일 하나만 보면 바로 찾을 수 있도록 유지합니다.
 
 ## 1. 라이브 & 핵심 문서
-- **라이브 웹 (`우주 테라리움`)**: `https://sky1856.github.io/Us-stock-chart/arka-cluster/` *(최신 `__HASH__`)*
+- **라이브 웹 (`우주 테라리움`)**: `https://sky1856.github.io/Us-stock-chart/arka-cluster/` *(최신 `69a4c93a`)*
 - **아키텍처·로직 정본**: `laws/system-architecture.md`
 - **3대 법칙 · 연대기 · 리빙 월드**: `laws/` · `chronicles/timeline.md`
 - **인물 관계망 · 부하 12직위**: `characters/relationships.md`
