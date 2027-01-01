@@ -66,8 +66,13 @@ export async function runSessionCheck({core,host,operations,signal,budget}){
 // M10: a single in-flight playback; every acquired control has a reverse
 // cleanup closure. A failed cleanup is surfaced rather than claimed restored.
 export function createVideoHost({core,host}){
- let active=null,lastGeneration=0;
+ let active=null,lastGeneration=0,recovering=false;const retained=[];
+ // Failed undo closures are retained in reverse acquisition order. The host
+ // cleanup contract must be idempotent; never acquire controls until recovered.
+ async function drain(queue){const failed=[];while(queue.length){const u=queue.shift();try{await u.undo();}catch{failed.push(u);}}queue.push(...failed);return failed.map(u=>u.name);}
+ async function retryCleanup(){if(active||recovering)return {ok:false,reason:'busy'};recovering=true;try{const errors=await drain(retained);return {ok:errors.length===0,cleanupErrors:errors};}finally{recovering=false;}}
  async function play(request,{firstView=true}={}){
+  if(recovering||retained.length)return {ok:false,reason:'cleanup-pending'};
   if(active||request.generation<=lastGeneration)return {ok:false,reason:'busy-or-stale'};
   const plan=core.planWiring(request);if(plan.status==='hold')return {ok:false,reason:'invalid-plan'};
   const controller=new AbortController(),run={controller,start:host.now(),firstView,skipped:false},undos=[];active=run;lastGeneration=request.generation;
@@ -75,7 +80,7 @@ export function createVideoHost({core,host}){
   function event(type){if(!session)return;const s=core.stepSession(session,{eventId:'event-'+(++seq),attemptId:plan.attemptId,generation:plan.generation,planDigest:plan.planDigest,type},core.sessionAuthority(session));check(s.status==='session','video state');session=s;}
   const ensure=()=>check(!controller.signal.aborted,'cancelled');
   async function acquire(name,arg){ensure();const undo=await host[name](arg,controller.signal);check(typeof undo==='function','missing cleanup:'+name);undos.push({name,undo});ensure();}
-  async function clean(){while(undos.length){const u=undos.pop();try{await u.undo();}catch{cleanupErrors.push(u.name);}}}
+  async function clean(){const queue=undos.splice(0).reverse();const errors=await drain(queue);cleanupErrors.push(...errors);retained.push(...queue);}
   try{
    if(plan.status==='fallback-only'){await host.poster(plan);outcome='fallback';}
    else{
@@ -91,9 +96,9 @@ export function createVideoHost({core,host}){
    else outcome=run.skipped?'skipped':'cancelled';
    if(session?.state==='fallback')event('fallbackDone');
   }finally{await clean();active=null;}
-  return {ok:cleanupErrors.length===0&&outcome!=='failed',outcome,cleanupErrors,session};
+  return {ok:cleanupErrors.length===0&&outcome!=='failed',outcome:cleanupErrors.length?'cleanup-pending':outcome,playbackOutcome:outcome,cleanupErrors,session};
  }
  function skip(){if(!active)return false;const r=core.decideSkip({elapsedMs:Math.max(0,Math.floor(host.now()-active.start)),firstView:active.firstView,userRequested:true});if(r.status!=='skip-allowed')return false;active.skipped=true;active.controller.abort();return true;}
  function cancel(){if(!active)return false;active.controller.abort();return true;}
- return {play,skip,cancel};
+ return {play,skip,cancel,retryCleanup,state:()=>({active:!!active,cleanupPending:retained.length,recovering})};
 }
