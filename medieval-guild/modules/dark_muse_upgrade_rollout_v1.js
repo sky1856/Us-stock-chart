@@ -12,11 +12,22 @@
 // - 매니페스트: id/version/deps/qaPassed/qaTotal/headSha 전부 필수,
 //   qaPassed === qaTotal(>0), headSha 는 설정 headSha 와 정확히 일치,
 //   의존 위상정렬(결정적 사전순 tie-break), 순환/누락 의존 거부.
+//   정규화된 전체 매니페스트(id/version/deps/qa/headSha + 순서)의
+//   manifestDigest 를 계획/guard/state/모든 결정에 바인딩한다.
+//   (FNV digest 는 무결성 대조용이며 인증이 아니다.)
 // - 단계: STAGES 의 다음 단계로만 단조 전진, 건너뛰기/역행/동일 거부.
+//   초기 canary 진입(0->1)과 이후 승급을 분리한다. 승급(1->10->50->100)은
+//   직전 단계의 실제 측정 receipt(stage/generation/sceneGeneration/기간/
+//   샘플수/headSha/catalogDigest/manifestDigest + 측정값 일치)가 필수이며,
+//   metrics 생략/미측정/바인딩 불일치는 HOLD 다. 버전/카탈로그 증거만으로
+//   승급하지 않는다. metrics 를 제출하면 진입 단계에서도 receipt 가 필요하다.
 // - 증거 바인딩: 매 결정마다 headSha/catalogDigest/sceneGeneration 이
-//   바인딩 값과 정확히 일치해야 한다.
+//   바인딩 값과 정확히 일치해야 한다. evidence.manifestDigest 를 제출하면
+//   설정 manifestDigest 와도 정확히 일치해야 한다.
 // - 예산: errorRate/frameP95Ms 가 예산 "초과"하면(stage>0) rollback 결정,
 //   stage=0 이면 hold(rollback 미소모). 예산과 같으면 통과.
+//   위험(예산 초과) 보고는 receipt 가 없거나 틀려도 rollback 을 막지 않는다:
+//   승급은 엄격히, 안전 방향(rollback)은 fail-safe 로 처리한다.
 // - rollback: 원래 버전 + stage 0 으로만, 세대(generation)당 1회.
 // - 재활성화: rollback 이후에만, 더 큰 generation + 더 큰 sceneGeneration 필요.
 //   새 세대에서 rollback 1회가 다시 허용된다. headSha/catalogDigest 는 동일 바인딩 유지
@@ -25,6 +36,15 @@
 //   idempotent:true 로 반환(digest 동일). 같은 id + 다른 payload 는 충돌 거부.
 //   실패 결정도 등록되어 같은 규칙을 따른다(적대적 입력으로 스냅샷 자체가
 //   실패한 경우는 decisionId 를 신뢰할 수 없어 등록하지 않는다).
+// - 레지스트리 포화: 일반 결정은 maxDecisions 까지만 등록한다. 포화 상태에서도
+//   실제 rollback 결정(위험 보고/수동 rollback)만은 예약 안전 경로로 실행되며,
+//   세대당 1건만 안전 ledger 에 보관한다(재활성화 시 비운다. 옛 안전 결정의
+//   재전송은 sceneGeneration 증거 불일치로 거부되므로 eviction 이 안전하다).
+//   포화 시 일반 승급/계속 결정은 상태를 바꾸지 않고 decision_registry_full 로
+//   거부하고, 실패 결정은 등록하지 않는다(같은 입력 재전송은 같은 실패를 낸다).
+//   포화된 guard 는 rollback 전용 terminal 상태이며, 새 세대 롤아웃은 호스트가
+//   새 generation/sceneGeneration 으로 새 guard 를 만들어 시작한다.
+//   실제 rollback 적용/readback 은 호스트 몫이다.
 // - 적대적 입력: own descriptor 스냅샷만 읽는다. getter 는 호출하지 않고 거부,
 //   Proxy 트랩이 던지거나 두 번의 스냅샷이 다르면 거부, 희소 배열/NaN/Infinity/
 //   __proto__/constructor/prototype 키, 밀반입된 verified/applied/mergeAllowed
@@ -34,7 +54,7 @@
 
 export const ENGINE_VERSION = '4.8.0';
 export const MODULE_ID = 'dark_muse_upgrade_rollout_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const VERSION = MODULE_VERSION;
 export const verified = false;
 export const applied = false;
@@ -47,6 +67,14 @@ export const LIMITS = Object.freeze({
   maxQaTotal: 100000,
   maxFrameP95Ms: 10000,
   maxGeneration: 2147483647,
+  // 측정 receipt 정책: 직전 단계에서 최소 이만큼 측정해야 승급한다.
+  minMetricSamples: 100,
+  maxMetricSamples: 10000000,
+  minMetricWindowMs: 60000,
+  maxMetricWindowMs: 604800000, // 7일
+  maxMetricTimestampMs: 4102444800000, // 2100-01-01
+  // 레지스트리 포화 시 예약 안전 경로: 세대당 rollback 결정 1건만 보관.
+  maxSafetyDecisionsPerGeneration: 1,
 });
 
 const ID_RE = /^[a-z][a-z0-9_-]{0,63}$/;
@@ -396,7 +424,12 @@ function validateManifestsInternal(manifests) {
   }
   if (order.length !== byId.size) return { reason: 'dependency_cycle' };
 
-  return { order, manifests: order.map((id) => byId.get(id)) };
+  const normalized = order.map((id) => byId.get(id));
+  // 정규화된 전체 매니페스트 내용 바인딩: id/version/deps(정렬)/qaPassed/
+  // qaTotal/headSha 전부와 위상 순서를 포함한다. 입력 배열 순서와 무관하다.
+  // FNV digest 는 인증이 아니라 내용 변경 대조용이다.
+  const manifestDigest = digestOf({ order, manifests: normalized });
+  return { order, manifests: normalized, manifestDigest };
 }
 
 export function validateModuleManifests(manifests) {
@@ -409,6 +442,7 @@ export function validateModuleManifests(manifests) {
       decision: 'validate_manifests',
       order: result.order,
       manifests: result.manifests,
+      manifestDigest: result.manifestDigest,
     });
   });
 }
@@ -464,6 +498,7 @@ function validateConfigInternal(input) {
       transitionKind: transition.kind,
       order: manifestResult.order,
       manifests: manifestResult.manifests,
+      manifestDigest: manifestResult.manifestDigest,
       headSha: input.headSha,
       catalogDigest: input.catalogDigest,
       sceneGeneration: input.sceneGeneration,
@@ -480,6 +515,8 @@ function planFields(config) {
     targetVersion: config.targetVersion,
     transitionKind: config.transitionKind,
     order: [...config.order],
+    manifests: config.manifests.map((m) => ({ ...m, deps: [...m.deps] })),
+    manifestDigest: config.manifestDigest,
     stages: [...STAGES],
     headSha: config.headSha,
     catalogDigest: config.catalogDigest,
@@ -529,7 +566,10 @@ export function createRolloutGuard(input) {
       rolledBack: false,
       rollbackUsed: false,
     };
-    const decisions = new Map(); // decisionId -> {fingerprint, result}
+    const decisions = new Map(); // decisionId -> {fingerprint, result} (일반, 상한 있음)
+    // 예약 안전 ledger: 레지스트리 포화 시 실행된 rollback 결정만 세대당
+    // 1건 보관한다. 재활성화(새 세대) 시 비운다.
+    const safetyDecisions = new Map();
 
     function stateView() {
       const core = {
@@ -541,13 +581,17 @@ export function createRolloutGuard(input) {
         stage: state.stage,
         stages: [...STAGES],
         order: [...config.order],
+        manifestDigest: config.manifestDigest,
         generation: state.generation,
         sceneGeneration: state.sceneGeneration,
         headSha: config.headSha,
         catalogDigest: config.catalogDigest,
         rolledBack: state.rolledBack,
         rollbackUsed: state.rollbackUsed,
-        decisionCount: decisions.size,
+        decisionCount: decisions.size + safetyDecisions.size,
+        normalDecisionCount: decisions.size,
+        safetyDecisionCount: safetyDecisions.size,
+        decisionRegistryCapacity: LIMITS.maxDecisions,
         ...baseFields(),
       };
       return deepFreeze({ ...core, digest: digestOf(core) });
@@ -558,7 +602,7 @@ export function createRolloutGuard(input) {
       const keyError = checkKeys(
         evidence,
         ['headSha', 'catalogDigest', 'sceneGeneration'],
-        ['dotApproved', 'astraApproved'],
+        ['dotApproved', 'astraApproved', 'manifestDigest'],
       );
       if (keyError) return { reason: keyError };
       if (typeof evidence.headSha !== 'string' || !HEAD_SHA_RE.test(evidence.headSha)) {
@@ -581,6 +625,9 @@ export function createRolloutGuard(input) {
       } else if (evidence.sceneGeneration !== state.sceneGeneration) {
         return { reason: 'evidence_scene_generation_mismatch' };
       }
+      if ('manifestDigest' in evidence && evidence.manifestDigest !== config.manifestDigest) {
+        return { reason: 'evidence_manifest_digest_mismatch' };
+      }
       for (const flag of ['dotApproved', 'astraApproved']) {
         if (flag in evidence && typeof evidence[flag] !== 'boolean') {
           return { reason: 'invalid_approval_claim' };
@@ -595,9 +642,61 @@ export function createRolloutGuard(input) {
       };
     }
 
-    // {exceeded:[...]} 또는 {reason}
+    // 측정 receipt 검증. 직전(현재) 단계에서 실제로 측정했다는 바인딩:
+    // stage/generation/sceneGeneration/headSha/catalogDigest/manifestDigest
+    // 정확 일치 + 측정 기간/샘플수 정책 + receipt 측정값이 metrics 와 일치.
+    // receipt 오류 이유 문자열 또는 null 을 반환한다.
+    function validateMetricsReceipt(receipt, metrics) {
+      const keyError = checkKeys(receipt, [
+        'stage',
+        'generation',
+        'sceneGeneration',
+        'headSha',
+        'catalogDigest',
+        'manifestDigest',
+        'windowStartMs',
+        'windowEndMs',
+        'sampleCount',
+        'errorRate',
+        'frameP95Ms',
+      ]);
+      if (keyError) return 'metrics_receipt_' + keyError;
+      if (receipt.stage !== state.stage) return 'metrics_receipt_stage_mismatch';
+      if (receipt.generation !== state.generation) return 'metrics_receipt_generation_mismatch';
+      if (receipt.sceneGeneration !== state.sceneGeneration) {
+        return 'metrics_receipt_scene_generation_mismatch';
+      }
+      if (receipt.headSha !== config.headSha) return 'metrics_receipt_head_sha_mismatch';
+      if (receipt.catalogDigest !== config.catalogDigest) {
+        return 'metrics_receipt_catalog_digest_mismatch';
+      }
+      if (receipt.manifestDigest !== config.manifestDigest) {
+        return 'metrics_receipt_manifest_digest_mismatch';
+      }
+      if (
+        !isBoundedInt(receipt.windowStartMs, 0, LIMITS.maxMetricTimestampMs) ||
+        !isBoundedInt(receipt.windowEndMs, 0, LIMITS.maxMetricTimestampMs) ||
+        receipt.windowEndMs <= receipt.windowStartMs
+      ) {
+        return 'metrics_receipt_window_invalid';
+      }
+      const windowMs = receipt.windowEndMs - receipt.windowStartMs;
+      if (windowMs < LIMITS.minMetricWindowMs) return 'metrics_receipt_window_too_short';
+      if (windowMs > LIMITS.maxMetricWindowMs) return 'metrics_receipt_window_too_long';
+      if (!isBoundedInt(receipt.sampleCount, LIMITS.minMetricSamples, LIMITS.maxMetricSamples)) {
+        return 'metrics_receipt_sample_count_invalid';
+      }
+      if (receipt.errorRate !== metrics.errorRate || receipt.frameP95Ms !== metrics.frameP95Ms) {
+        return 'metrics_receipt_value_mismatch';
+      }
+      return null;
+    }
+
+    // {exceeded:[...], receiptError, receiptSummary} 또는 {reason}
+    // 측정값 자체가 잘못된 경우만 reason(실패)이고, receipt 누락/불일치는
+    // receiptError 로 분리한다: 승급/계속은 HOLD, 위험 rollback 은 막지 않는다.
     function validateMetrics(metrics) {
-      const keyError = checkKeys(metrics, ['errorRate', 'frameP95Ms']);
+      const keyError = checkKeys(metrics, ['errorRate', 'frameP95Ms'], ['receipt']);
       if (keyError) return { reason: keyError };
       if (typeof metrics.errorRate !== 'number' || metrics.errorRate < 0 || metrics.errorRate > 1) {
         return { reason: 'invalid_error_rate' };
@@ -612,7 +711,38 @@ export function createRolloutGuard(input) {
       const exceeded = [];
       if (metrics.errorRate > config.budgets.maxErrorRate) exceeded.push('error_rate');
       if (metrics.frameP95Ms > config.budgets.maxFrameP95Ms) exceeded.push('frame_p95');
-      return { exceeded };
+      let receiptError = 'metrics_receipt_required';
+      let receiptSummary = null;
+      if ('receipt' in metrics) {
+        receiptError = validateMetricsReceipt(metrics.receipt, metrics);
+        if (!receiptError) {
+          const r = metrics.receipt;
+          receiptSummary = {
+            stage: r.stage,
+            generation: r.generation,
+            sceneGeneration: r.sceneGeneration,
+            headSha: r.headSha,
+            catalogDigest: r.catalogDigest,
+            manifestDigest: r.manifestDigest,
+            windowStartMs: r.windowStartMs,
+            windowEndMs: r.windowEndMs,
+            sampleCount: r.sampleCount,
+            errorRate: r.errorRate,
+            frameP95Ms: r.frameP95Ms,
+          };
+        }
+      }
+      return { exceeded, receiptError, receiptSummary };
+    }
+
+    function metricsFields(metricsResult) {
+      if (!metricsResult) return { metricsReceiptValid: false };
+      return {
+        metricsReceiptValid: !metricsResult.receiptError,
+        ...(metricsResult.receiptSummary
+          ? { metricsReceipt: metricsResult.receiptSummary }
+          : {}),
+      };
     }
 
     function boundFields(claims) {
@@ -621,6 +751,7 @@ export function createRolloutGuard(input) {
         sceneGeneration: state.sceneGeneration,
         headSha: config.headSha,
         catalogDigest: config.catalogDigest,
+        manifestDigest: config.manifestDigest,
         currentVersion: config.currentVersion,
         targetVersion: config.targetVersion,
         ...claims,
@@ -628,7 +759,7 @@ export function createRolloutGuard(input) {
     }
 
     // rollback 상태 전이. 호출 전에 모든 검증을 끝낸 상태여야 한다.
-    function applyRollback(decisionId, claims, reason, exceeded, requestedStage) {
+    function applyRollback(decisionId, claims, reason, exceeded, requestedStage, extra) {
       const fromStage = state.stage;
       state.stageIndex = 0;
       state.stage = 0;
@@ -646,29 +777,60 @@ export function createRolloutGuard(input) {
       };
       if (exceeded) fields.exceeded = exceeded;
       if (requestedStage !== undefined) fields.requestedStage = requestedStage;
+      if (extra) Object.assign(fields, extra);
       return makeDecision(fields);
     }
 
+    // 모든 guard 결정(실패 포함)에 manifestDigest 를 바인딩한다.
+    function ensureManifestDigest(result) {
+      if (result.manifestDigest === config.manifestDigest) return result;
+      const { digest, ...core } = result;
+      const bound = { ...core, manifestDigest: config.manifestDigest };
+      return deepFreeze({ ...bound, digest: digestOf(bound) });
+    }
+
     // decisionId 멱등 래퍼. executor 는 검증 완료 후에만 상태를 바꾼다.
+    // 레지스트리 포화 시에도 실제 rollback 결정만 예약 안전 경로로 실행하고
+    // 세대당 1건 안전 ledger 에 보관한다. 그 외 성공 결정은 실행 결과를
+    // 버리고 상태를 원상 복구한 뒤 decision_registry_full 로 거부하며,
+    // 실패 결정은 등록하지 않고 그대로 반환한다(재전송 시 같은 실패).
     function runDecision(action, inputSnapshot, executor) {
       const decisionId = isObject(inputSnapshot) ? inputSnapshot.decisionId : undefined;
       if (typeof decisionId !== 'string' || !DECISION_ID_RE.test(decisionId)) {
-        return makeFail('invalid_decision_id');
+        return ensureManifestDigest(makeFail('invalid_decision_id'));
       }
       const fingerprint = canonical({ action, input: inputSnapshot });
-      const existing = decisions.get(decisionId);
+      const existing = decisions.get(decisionId) || safetyDecisions.get(decisionId);
       if (existing) {
         if (existing.fingerprint !== fingerprint) {
-          return makeFail('decision_id_conflict', { decisionId });
+          return ensureManifestDigest(makeFail('decision_id_conflict', { decisionId }));
         }
         return deepFreeze({ ...existing.result, idempotent: true });
       }
-      if (decisions.size >= LIMITS.maxDecisions) {
-        return makeFail('decision_registry_full', { decisionId });
+      const registryFull = decisions.size >= LIMITS.maxDecisions;
+      const stateBefore = registryFull ? { ...state } : null;
+      const safetyBefore = registryFull ? [...safetyDecisions.entries()] : null;
+      const result = ensureManifestDigest(executor(decisionId));
+      if (!registryFull) {
+        decisions.set(decisionId, { fingerprint, result });
+        return result;
       }
-      const result = executor(decisionId);
-      decisions.set(decisionId, { fingerprint, result });
-      return result;
+      if (result.ok && result.decision === 'rollback') {
+        // 안전 경로: 세대당 rollback 은 1회뿐이라 ledger 는 최대 1건이다.
+        if (safetyDecisions.size >= LIMITS.maxSafetyDecisionsPerGeneration) {
+          Object.assign(state, stateBefore);
+          safetyDecisions.clear();
+          for (const [k, v] of safetyBefore) safetyDecisions.set(k, v);
+          return ensureManifestDigest(makeFail('decision_registry_full', { decisionId }));
+        }
+        safetyDecisions.set(decisionId, { fingerprint, result });
+        return result;
+      }
+      Object.assign(state, stateBefore);
+      safetyDecisions.clear();
+      for (const [k, v] of safetyBefore) safetyDecisions.set(k, v);
+      if (!result.ok) return result;
+      return ensureManifestDigest(makeFail('decision_registry_full', { decisionId }));
     }
 
     function advanceInternal(inputSnapshot) {
@@ -680,11 +842,23 @@ export function createRolloutGuard(input) {
         }
         const evidence = validateEvidence(inputSnapshot.evidence, false);
         if (evidence.reason) return makeFail(evidence.reason, { decisionId });
-        let exceeded = [];
+        let metricsResult = null;
         if ('metrics' in inputSnapshot) {
-          const metrics = validateMetrics(inputSnapshot.metrics);
-          if (metrics.reason) return makeFail(metrics.reason, { decisionId });
-          exceeded = metrics.exceeded;
+          metricsResult = validateMetrics(inputSnapshot.metrics);
+          if (metricsResult.reason) return makeFail(metricsResult.reason, { decisionId });
+        }
+        const exceeded = metricsResult ? metricsResult.exceeded : [];
+        // 위험 보고는 승급 요청 형태와 무관하게 rollback 을 우선한다.
+        // receipt 누락/불일치가 안전 방향을 막지 않는다.
+        if (exceeded.length > 0 && state.stage > 0 && !state.rolledBack) {
+          return applyRollback(
+            decisionId,
+            evidence.claims,
+            'budget_exceeded',
+            exceeded,
+            inputSnapshot.toStage,
+            metricsFields(metricsResult),
+          );
         }
         if (state.rolledBack) return makeFail('rolled_back_requires_new_generation', { decisionId });
         if (state.stage === 100) return makeFail('rollout_complete', { decisionId });
@@ -695,9 +869,7 @@ export function createRolloutGuard(input) {
         if (inputSnapshot.toStage > nextStage) return makeFail('stage_skip', { decisionId });
 
         if (exceeded.length > 0) {
-          if (state.stage > 0) {
-            return applyRollback(decisionId, evidence.claims, 'budget_exceeded', exceeded, inputSnapshot.toStage);
-          }
+          // stage 0 에서 예산 초과: 진입 HOLD, rollback 미소모.
           return makeDecision({
             decision: 'hold',
             decisionId,
@@ -706,6 +878,29 @@ export function createRolloutGuard(input) {
             stage: state.stage,
             requestedStage: inputSnapshot.toStage,
             activeVersion: state.activeVersion,
+            ...metricsFields(metricsResult),
+            ...boundFields(evidence.claims),
+          });
+        }
+
+        // 승급(직전 단계 >0)은 직전 단계 측정 receipt 필수. metrics 생략이나
+        // receipt 바인딩 불일치는 미측정 HOLD 이며 단계는 변하지 않는다.
+        // 초기 canary 진입(0->1)은 metrics 없이 가능하지만, metrics 를
+        // 제출했다면 그 receipt 도 바인딩이 맞아야 한다.
+        const receiptError = metricsResult
+          ? metricsResult.receiptError
+          : state.stage > 0
+            ? 'metrics_receipt_required'
+            : null;
+        if (receiptError) {
+          return makeDecision({
+            decision: 'hold',
+            decisionId,
+            reason: receiptError,
+            stage: state.stage,
+            requestedStage: inputSnapshot.toStage,
+            activeVersion: state.activeVersion,
+            ...metricsFields(metricsResult),
             ...boundFields(evidence.claims),
           });
         }
@@ -721,6 +916,7 @@ export function createRolloutGuard(input) {
           toStage: state.stage,
           activeVersion: state.activeVersion,
           order: [...config.order],
+          ...metricsFields(metricsResult),
           ...boundFields(evidence.claims),
         });
       });
@@ -738,7 +934,15 @@ export function createRolloutGuard(input) {
 
         if (metrics.exceeded.length > 0) {
           if (state.stage > 0) {
-            return applyRollback(decisionId, evidence.claims, 'budget_exceeded', metrics.exceeded);
+            // 위험 보고는 receipt 상태와 무관하게 rollback 한다.
+            return applyRollback(
+              decisionId,
+              evidence.claims,
+              'budget_exceeded',
+              metrics.exceeded,
+              undefined,
+              metricsFields(metrics),
+            );
           }
           return makeDecision({
             decision: 'hold',
@@ -747,6 +951,19 @@ export function createRolloutGuard(input) {
             exceeded: metrics.exceeded,
             stage: state.stage,
             activeVersion: state.activeVersion,
+            ...metricsFields(metrics),
+            ...boundFields(evidence.claims),
+          });
+        }
+        if (metrics.receiptError) {
+          // 측정 바인딩 없는 "정상" 주장은 계속 판정으로 인정하지 않는다.
+          return makeDecision({
+            decision: 'hold',
+            decisionId,
+            reason: metrics.receiptError,
+            stage: state.stage,
+            activeVersion: state.activeVersion,
+            ...metricsFields(metrics),
             ...boundFields(evidence.claims),
           });
         }
@@ -755,6 +972,7 @@ export function createRolloutGuard(input) {
           decisionId,
           stage: state.stage,
           activeVersion: state.activeVersion,
+          ...metricsFields(metrics),
           ...boundFields(evidence.claims),
         });
       });
@@ -819,6 +1037,9 @@ export function createRolloutGuard(input) {
         state.activeVersion = config.currentVersion;
         state.rolledBack = false;
         state.rollbackUsed = false;
+        // 새 세대: 이전 세대 안전 ledger 를 비운다. 옛 안전 결정 재전송은
+        // sceneGeneration 증거 불일치로 거부된다.
+        safetyDecisions.clear();
         return makeDecision({
           decision: 'reactivate',
           decisionId,
@@ -834,7 +1055,7 @@ export function createRolloutGuard(input) {
       return (methodInput) =>
         withBusy(() => {
           const methodSnap = snapshotInput(methodInput);
-          if (!methodSnap.ok) return makeFail(methodSnap.reason);
+          if (!methodSnap.ok) return ensureManifestDigest(makeFail(methodSnap.reason));
           return internal(methodSnap.value);
         });
     }
