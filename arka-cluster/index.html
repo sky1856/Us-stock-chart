@@ -7,6 +7,7 @@
 <meta name="description" content="《아르카 성단》 — AI가 실제 사는 새로운 세계. 4대 항성계와 아르카 게이트, 그리고 그 안에 사는 인물들.">
 <title>아르카 성단 · ARKA CLUSTER</title>
 <link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="hangar/hangar.css">
 </head>
 <body>
 
@@ -89,7 +90,60 @@
   <div class="lb-count" id="lbCount"></div>
 </div>
 
+<!-- 아우렐리온 행성 진입 CTA (아우렐리온 선택 시 하단 표시) -->
+<button type="button" class="enter-hangar" id="enterHangar" aria-label="아우렐리온 행성 진입 — 격납고 1호기">
+  <span class="eh-ic">◈</span><b>행성 진입 · 격납고</b><i>아우렐리온 · 1호기 〈황금의 그림자〉</i>
+</button>
+
+<!-- 대기권 글로우 전환 커튼 (합성만 · 3D 패스 0) -->
+<div id="descentFx" aria-hidden="true"></div>
+
+<!-- 격납고 HUD — 아우렐리온 · Hangar Bay 01 -->
+<div class="hangar" id="hangar" aria-hidden="true">
+  <header class="hg-top">
+    <div class="hg-title">
+      <div class="hg-kicker">AURELION · HANGAR BAY 01</div>
+      <h2>1호기 <b>〈황금의 그림자〉</b></h2>
+      <p>격납고 1번 베이 · 파츠 조립 도크 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택</p>
+    </div>
+    <button type="button" class="hg-back" id="hgBack" aria-label="성단으로 복귀">← 성단으로 복귀</button>
+  </header>
+
+  <div class="hg-dockwrap">
+    <aside class="hg-info" id="hgInfo" aria-live="polite"></aside>
+    <section class="hg-dock" id="hgDock" aria-label="1호기 파츠 조립 도크">
+      <div class="hg-slider-row">
+        <label for="hgExplode">분해</label>
+        <input id="hgExplode" type="range" min="0" max="100" step="1" value="0" aria-label="분해 조립 슬라이더">
+        <label for="hgExplode" class="r">조립</label>
+        <output id="hgPct" for="hgExplode">0%</output>
+      </div>
+      <div class="hg-btns">
+        <button type="button" class="hg-btn" id="hgHatch" aria-pressed="false">◇ 흉부 해치 열기</button>
+        <button type="button" class="hg-btn primary" id="hgSeq">▶ 순차 조립 재생</button>
+        <div class="hg-seg" id="hgBg" role="group" aria-label="배경 원화">
+          <span class="lb">배경</span>
+          <button type="button" data-bg="hangar" class="on">격납고</button>
+          <button type="button" data-bg="palace">궁전</button>
+          <button type="button" data-bg="city">도시</button>
+          <button type="button" data-bg="landscape">풍경</button>
+        </div>
+      </div>
+      <div class="hg-parts" id="hgParts" role="group" aria-label="파츠 표시 토글"></div>
+      <div class="hg-seq" id="hgSeqBar" aria-live="polite">
+        <span class="tx" id="hgSeqTxt">① 몸체 착지</span>
+        <span class="bar"><i id="hgSeqFill"></i></span>
+      </div>
+    </section>
+  </div>
+
+  <div class="hg-load" id="hgLoad">
+    <div class="hg-load-box"><span class="hg-spin"></span><b id="hgLoadTxt">1호기 〈황금의 그림자〉 전개 중…</b><i id="hgLoadPct">0%</i></div>
+  </div>
+</div>
+
 <script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
 <script src="data/world-data.js"></script>
 <script src="data/staff-roster.js"></script>
 <script src="living-world/living-world-core.js"></script>
@@ -99,6 +153,7 @@
 <script src="physics/cloth-suspension.js"></script>
 <script src="physics/whisper-engine.js"></script>
 <script src="shaders/planet-shaders.js"></script>
+<script src="hangar/hangar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

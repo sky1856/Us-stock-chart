@@ -16,6 +16,10 @@
 | `styles.css` | 박물관급 글래스 UI · 모바일 바텀시트 · 기체 도감/인물 도감/세계관 카드 · 신의 버튼 레일/캡슐 · 각성 오버레이 · 연대기 카드 · 시네마틱 피니싱 |
 | `app.js` | Three.js 씬(4대 항성계 · 아르카 게이트 · 항행 항로 · **은하수 띠 + 다층 별 필드**), 카메라 리그, 신의 버튼 5종, UI 렌더링 |
 | `shaders/planet-shaders.js` | **DarkEngine Core 3D 셰이더** — 행성 4계층 절차 PBR(대륙·바다 스페큘러·구름·대기 림·고리 그림자·밤 도시 불빛) · 항성 플라즈마/프레넬 림/아나모픽 플레어 · 고리 동심원/카시니 간극 · 게이트 시머/성진 입자 |
+| `hangar/hangar.js` · `hangar/hangar.css` | **아우렐리온 격납고(Hangar Bay 01)** — 1호기 실물 `.glb`(v4.3 해치 절단본) + 대검 v4.1 + 콕핏 v2 + 천문 광배(베벨 아치·헤어라인 동심 링 6겹·오라 0.14) + 2톤 실크 날개천 + 아이언맨식 파츠 조립/분해 슬라이더 · 흉부 해치 좌우 2분할 슬라이드 개방 · 순차 조립 재생 · 파츠 토글 · 배경 원화 3종 |
+| `models/*.glb` | 격납고 로드용 경량 모델 — `golden_shadow_body_v4_3_hatch_sliced.glb`(7.71 MiB · `--preset high`) · `golden_shadow_sword_v4_1.glb`(4.94 MiB) · `golden_shadow_cockpit_v2.glb`(1.51 MiB) + 압축 리포트 JSON |
+| `art/aurelion/{palace,city,landscape}.webp` | MUSE 아우렐리온 행성 원화 3종(1400px · q80 경량) — 격납고 베이 도어 너머 배경 파노라마 |
+| `vendor/GLTFLoader.js` | Three.js r147 GLTFLoader (EXT_texture_webp · KHR_mesh_quantization · KHR_materials_emissive_strength 네이티브) |
 | `laws/system-architecture.md` | **시스템 아키텍처 문서** — DarkEngine Core 렌더 예산(3광원·FBO 0·transmission 0), 셰이더 계층, 아스트롤라베 UI, QA API, 최신 커밋 |
 | `physics/orbital-engine.js` | **물리엔진 1단계** — 케플러 타원 궤도(`dθ/dt = h/r²`) · 게이트 위상 맥박 동기 · 시간의 호흡(⏸·1×·5×·30×) · 성진 관성 패럴랙스 · 항로 우물 가속 |
 | `physics/cloth-suspension.js` | Verlet 실크 베일(15×10) · 임계 감쇠 콕핏 서스펜션 스프링(ζ 1.00, 0.08초 침하) · 각성 기동 의식 2D 도해 시퀀스 |
@@ -127,3 +131,19 @@
 - **인물·관계도**: 주역 4인(카이로스 · 세레나 · 루시안 · 루미아) 정본 3뷰 + 3뷰 시트 전환. 부하 4인(황금 근위대장 · 은빛 서기 · 청록 대장장이 · 심연 기록관)은 `정본 3뷰 수령 대기` 배지와 MUSE v2 기준 화보를 유지한다.
 - **스타일**: 다크엔진 옵시디언 글래스 + 이중 L-브래킷(`.de-panel`) · `#1039 정본 PASS` 출처 표기.
 - **검증**: `scripts/check_invariants.py` 167/167 PASS · `verifyKepler()` 12/12 PASS · `livingVerify()` PASS · 콘솔 error/warning 0 · `ctxLost` 0.
+
+## 아우렐리온 격납고 — 1호기 〈황금의 그림자〉 파츠 조립 (2027-01-02)
+
+- **진입 흐름**: 성단 화면에서 `아우렐리온` 선택 → 드로어 상단 `◈ 행성 진입 — 격납고 1호기 〈황금의 그림자〉` 또는 드로어 닫힘 시 하단 중앙 `◈ 행성 진입 · 격납고` 버튼 → 카메라가 아우렐리온 궤도로 급강하 → 대기권 글로우(`#descentFx`) 통과 → 격납고(`AURELION · HANGAR BAY 01`)로 전환. `← 성단으로 복귀`(또는 `Esc`) 시 진입 직전 카메라 각도·거리·배속을 그대로 복원한다(격납고 체류 중에는 성단 시간이 멈춰 있다가 같은 배속으로 재개).
+- **실물 모델**: `models/golden_shadow_body_v4_3_hatch_sliced.glb` (v4.3 금박 문장 데칼 + 해치 절단본, `compress_glb.py --preset high` 21.6 → **7.71 MiB** · 166,797 tris) · `models/golden_shadow_sword_v4_1.glb` (4.94 MiB, 오른손 소켓 수직 `tilt 0°` · `yaw −14°` · `scale 0.50`) · `models/golden_shadow_cockpit_v2.glb` (1.51 MiB · 48,338 tris, 해치 개방 `open > 0.02`에서 v1 좌석 6메시 대신 표시 · identity 배치). **모델 핫스왑은 `hangar/hangar.js` 상단 `CONFIG.BODY/SWORD/COCKPIT` 3줄만 교체.**
+- **천문 광배**: 3D 베벨 아치(R 2.42 m · ±170° 두께 프로파일) + 4성 맹글 + **헤어라인 동심 링 6겹** + 소프트 오라 `0.14`(가산, Σ 0.46). **2톤 실크 날개천**: 5겹 오간자 페탈, 정면 = 펄 아이보리 / 뒷면 = 허니골드, Verlet 1회 정착 + 실시간 바람 셰이더(transmission 0 · 알파 상한 0.84).
+- **파츠 조립 시스템 (`notes/arka-hangar-assembly-spec.md`)**:
+  - `분해 ↔ 조립` 슬라이더 0→100% — 몸체 중앙 · 대검 우측 외곽 · 광배 후상방 · 베일 후방 · **흉부 해치 좌우 2분할 슬라이드 개방**(`hatch_door_L/R.position.x = ±1.06 m · easeInOut`). 100%에서 콕핏 v2·유압 레일이 드러난다.
+  - `◇ 흉부 해치 열기 / 닫기` 독립 토글(0% 조립 상태에서도 해치만 이징 개폐, 슬라이더 조작 시 슬라이더가 다시 주도).
+  - `▶ 순차 조립 재생` — 9.8 s 아이언맨 도킹 시퀀스(① 몸체 착지 → ② 흉부 해치 밀폐 → ③ 천문 광배 점등 → ④ 실크 베일 펼침 → ⑤ 오른손 대검 장착). 재생 중 버튼은 `■ 조립 중지`.
+  - 파츠별 ON/OFF 칩 7종(몸체 · 흉부 해치 · 유압 레일 · 콕핏 · 대검 · 광배 · 실크 베일) · 3D 파츠 탭 선택 시 해당 파츠 하이라이트 + 도면/재질/치수 카드(`#hgInfo`).
+  - 배경 전환: `격납고(기본) / 궁전 / 도시 / 풍경` — 기본은 어두운 흑요석 성단 역광 + 은은한 골드 림라이트 + 미세 샴페인 성진(원화 없음 · 1호기 실루엣이 주인공). 원화(`art/aurelion/*.webp` · MUSE 아우렐리온 12장 중 3장)를 고를 때만 베이 도어(R 16.6 m) 너머에 밝기 ~0.40 · 소프트 DOF 블러 · radial 비네트로 깊게 눌러 깔린다.
+- **렌더 예산**: 격납고 씬도 실광원 2개(Directional + Ambient) + PMREM 스튜디오 환경맵 1개, 추가 FBO 0 · `transmission` 0. 격납고 정지 화면은 성단 씬을 그리지 않는다(한 렌더러 · 한 씬만 프레임).
+- **QA API**: `__arka.enterHangar()` · `__arka.exitHangar()` · `__arka.hangar()` / `window.ARKA_HANGAR.setExplode(v,{immediate})` · `setHatch(bool)` · `toggleHatch()` · `playSequence()` / `stopSequence()` · `setPart(id,on)` · `togglePart(id)` · `selectPart(id)` · `setBackdrop(id)` · `setView({theta,pitch,dist,ty})` · `resetView()` · `stats()`.
+- **검증**: `check_invariants.py` 167/167 PASS · `verifyKepler()` 12/12 · `livingVerify()` PASS · 콘솔 error/warning 0 · `ctxLost 0` · 격납고 데스크톱 1440×900 · 모바일 390×844 HUD 중첩/이탈 0. 라이브 캡처 `downloads/arka-hangar-live-{entry,assembled,exploded,mobile}.png`.
+- **한계**: 실제 iPhone Safari FPS·발열·로드 시간 미측정(헤드리스 SwiftShader). v4.3 baseColor 3072² 텍스처로 VRAM 추정이 커진 만큼(압축 리포트 62 MiB) 실기기 발열이 나오면 `--preset max`(1024 다운스케일)로 교체 여지가 있다. 실크 베일은 Verlet 1회 정착 + 셰이더 바람이며 실시간 CPU Verlet·자기 충돌은 없다. 광배 오라는 +Z 평면 가산이라 정측면(±60°)에서는 얇게 보인다.

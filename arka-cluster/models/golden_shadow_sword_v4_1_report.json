@@ -1,0 +1,293 @@
+{
+ "tool": "DarkEngine GLB Compressor (glb-compress)",
+ "version": "1.0.0",
+ "created_at": "2027-01-02T03:05:16+09:00",
+ "input": {
+  "path": "downloads/golden-shadow-3d-canon/v4_1/golden_shadow_sword_v4_1.glb",
+  "bytes": 10438376,
+  "mib": 9.9548,
+  "sha256": "e3577ac004640b07"
+ },
+ "output": {
+  "path": "downloads/glb-compress-test/golden_shadow_sword_v4_1_compressed.glb",
+  "bytes": 5180920,
+  "mib": 4.9409,
+  "sha256": "a9e0434534416caa"
+ },
+ "preset": "high",
+ "texture_format": "auto",
+ "options": {
+  "quantize": true,
+  "texture_format": "auto",
+  "effort": 4,
+  "max_texture_size": null,
+  "texture_specs": {
+   "baseColor": [
+    "webp",
+    94
+   ],
+   "orm": [
+    "jpeg",
+    95,
+    "444"
+   ],
+   "normal": [
+    "webp",
+    "lossless"
+   ],
+   "emissive": [
+    "webp",
+    94
+   ],
+   "data": [
+    "webp",
+    "lossless"
+   ]
+  },
+  "preset_description": "high-fidelity: lossy WebP albedo + JPEG 4:4:4 ORM + exact normal/material-id + KHR_mesh_quantization"
+ },
+ "size": {
+  "input_bytes": 10438376,
+  "output_bytes": 5180920,
+  "input_mib": 9.9548,
+  "output_mib": 4.9409,
+  "saved_bytes": 5257456,
+  "saved_mib": 5.0139,
+  "ratio_pct": 49.63,
+  "reduction_pct": 50.37
+ },
+ "breakdown": {
+  "geometry_before_bytes": 5145688,
+  "geometry_after_bytes": 3127622,
+  "textures_before_bytes": 5289584,
+  "textures_after_bytes": 2049430,
+  "note": "geometry = accessor bufferViews; textures = image bufferViews (before repack)"
+ },
+ "mesh": {
+  "vertices": 106214,
+  "triangles": 145570,
+  "primitives": 1
+ },
+ "geometry": {
+  "quantized": true,
+  "bytes_before": 5145688,
+  "position": {
+   "componentType": "SHORT (int16) normalized, KHR_mesh_quantization",
+   "scale": 9.5,
+   "translation": [
+    0.0,
+    9.5,
+    0.0
+   ],
+   "max_abs_axis_error_mm": 0.1449614461298543,
+   "max_euclidean_error_mm": 0.2479022712394037,
+   "rmse_euclidean_mm": 0.14504797434131061,
+   "bytes_before": 1274568,
+   "bytes_after": 637284
+  },
+  "normal": {
+   "componentType": "BYTE (int8) normalized, KHR_mesh_quantization",
+   "max_angle_error_deg": 0.3811875504591244,
+   "mean_angle_error_deg": 0.1711015740914544,
+   "bytes_before": 1274568,
+   "bytes_after": 318642
+  },
+  "texcoord_0": {
+   "componentType": "UNSIGNED_SHORT (uint16) normalized, KHR_mesh_quantization",
+   "max_abs_error": 7.629510948348184e-06,
+   "bytes_before": 849712,
+   "bytes_after": 424856
+  },
+  "indices": {
+   "converted": 0
+  },
+  "skipped": [],
+  "bytes_after": 3127622
+ },
+ "textures": [
+  {
+   "index": 0,
+   "name": "baseColor",
+   "role": "baseColor",
+   "used_by_material": true,
+   "textures": [
+    0
+   ],
+   "orig": {
+    "mime": "image/png",
+    "width": 2048,
+    "height": 2048,
+    "mode": "RGB",
+    "bytes": 2906228
+   },
+   "codec": "webp-q94",
+   "pixel_exact": false,
+   "psnr_db": 41.82645568746918,
+   "ssim": 0.9767048337482688,
+   "alpha_exact": null,
+   "out": {
+    "mime": "image/webp",
+    "width": 2048,
+    "height": 2048,
+    "mode": "RGB",
+    "bytes": 438640,
+    "resized_from": null
+   }
+  },
+  {
+   "index": 1,
+   "name": "ORM",
+   "role": "orm",
+   "used_by_material": true,
+   "textures": [
+    1
+   ],
+   "orig": {
+    "mime": "image/png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGB",
+    "bytes": 1381408
+   },
+   "codec": "jpeg-q95-4:4:4",
+   "pixel_exact": false,
+   "psnr_db": 38.531025585656195,
+   "ssim": 0.9530768434396473,
+   "alpha_exact": null,
+   "out": {
+    "mime": "image/jpeg",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGB",
+    "bytes": 845160,
+    "resized_from": null
+   }
+  },
+  {
+   "index": 2,
+   "name": "normal",
+   "role": "normal",
+   "used_by_material": true,
+   "textures": [
+    2
+   ],
+   "orig": {
+    "mime": "image/png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA",
+    "bytes": 971492
+   },
+   "codec": "webp-lossless",
+   "pixel_exact": true,
+   "psnr_db": null,
+   "ssim": null,
+   "alpha_exact": true,
+   "out": {
+    "mime": "image/webp",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGBA",
+    "bytes": 746984,
+    "resized_from": null
+   }
+  },
+  {
+   "index": 3,
+   "name": "material_id",
+   "role": "data",
+   "used_by_material": false,
+   "textures": [
+    3
+   ],
+   "orig": {
+    "mime": "image/png",
+    "width": 1024,
+    "height": 1024,
+    "mode": "L",
+    "bytes": 30456
+   },
+   "codec": "webp-lossless",
+   "pixel_exact": true,
+   "psnr_db": null,
+   "ssim": null,
+   "alpha_exact": null,
+   "out": {
+    "mime": "image/webp",
+    "width": 1024,
+    "height": 1024,
+    "mode": "RGB",
+    "bytes": 18646,
+    "resized_from": null
+   }
+  }
+ ],
+ "quality": {
+  "lossy_texture_count": 2,
+  "pixel_exact_texture_count": 2,
+  "texture_count": 4,
+  "avg_psnr_db": 40.18,
+  "avg_ssim": 0.96489,
+  "note": "averages are over lossy-encoded textures only; pixel_exact textures (lossless/kept) have no PSNR/SSIM and are excluded",
+  "weighted_avg_psnr_db": 39.66,
+  "weighted_avg_ssim": 0.96115
+ },
+ "vram": {
+  "before": {
+   "textures_bytes": 33554431,
+   "textures_mib": 32.0,
+   "per_role_bytes": {
+    "baseColor": 22369621,
+    "orm": 5592405,
+    "normal": 5592405
+   },
+   "unbound_images_bytes": 5592405,
+   "geometry_bytes": 5145688,
+   "geometry_mib": 4.9073,
+   "total_bytes": 38700119,
+   "total_mib": 36.9073,
+   "note": "textures: RGBA8 x4/3 (mip chain); material-unbound images (e.g. material_id) excluded from GPU estimate; geometry = accessor bufferView bytes"
+  },
+  "after": {
+   "textures_bytes": 33554431,
+   "textures_mib": 32.0,
+   "per_role_bytes": {
+    "baseColor": 22369621,
+    "orm": 5592405,
+    "normal": 5592405
+   },
+   "unbound_images_bytes": 5592405,
+   "geometry_bytes": 3127622,
+   "geometry_mib": 2.9827,
+   "total_bytes": 36682053,
+   "total_mib": 34.9827,
+   "note": "textures: RGBA8 x4/3 (mip chain); material-unbound images (e.g. material_id) excluded from GPU estimate; geometry = accessor bufferView bytes"
+  }
+ },
+ "extensions": {
+  "used": [
+   "KHR_mesh_quantization",
+   "EXT_texture_webp"
+  ],
+  "required": [
+   "KHR_mesh_quantization",
+   "EXT_texture_webp"
+  ]
+ },
+ "r147": {
+  "target": "Three.js r147 (vendored three.min.js + GLTFLoader.js)",
+  "extensions_native_r147": {
+   "EXT_texture_webp": "GLTFTextureWebPExtension — decodes WebP natively in the browser (Blob image/webp). No decoder JS/WASM file, no extra server asset.",
+   "KHR_mesh_quantization": "GLTFMeshQuantizationExtension — normalized int16/int8/uint16 vertex attributes uploaded by WebGL without CPU decode; computeBounds() handles accessor.normalized."
+  },
+  "extra_decoder_files_required": false,
+  "safari_note": "WebP decoding needs Safari 14+ / iOS 14+ (2020). On an unsupported browser r147 throws 'WebP required by asset but unsupported' (EXT_texture_webp is in extensionsRequired); use --texture-format core for an extension-free (JPEG/PNG) variant.",
+  "rejected_options": {
+   "KHR_draco_mesh_compression": "DRACOLoader + draco_decoder.wasm must be served separately and attached (loader.setDRACOLoader); no draco encoder installed locally. Rejected: extra decoder fetch is the exact mobile Safari failure mode the brief asks to avoid.",
+   "EXT_meshopt_compression": "needs meshopt_decoder.module.js (loader.setMeshoptDecoder); no meshopt encoder installed locally. Rejected for the same reason.",
+   "KHR_texture_basisu (KTX2)": "needs basis_transcoder.js/wasm (loader.setKTX2Loader) and GPU-compressed textures; no basisu/ktx tooling installed locally. Rejected: decoder dependency + mobile GPU format variance."
+  }
+ },
+ "warnings": [],
+ "elapsed_s": 3.34
+}

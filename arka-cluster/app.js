@@ -28,6 +28,10 @@
   var LIVING = window.ARKA_LIVING_ADAPTER;
   var LIVING_CORE = window.ARKA_LIVING_WORLD;
   var STAFF = window.ARKA_STAFF;
+  /* ── 격납고 (Aurelion · Hangar Bay 01 · 1호기 파츠 조립) ── */
+  var HANGAR = window.ARKA_HANGAR || null;
+  var HANGAR_DESCENT_MS = 1500;
+  var HANGAR_ASCEND_MS = 460;
   var living = { world: LIVING.createWorld(), logCount: 0, autoDay: 0 };
   var timeFlow = ORBITAL.createTimeFlow();
   var inertia = ORBITAL.createInertia();
@@ -68,7 +72,9 @@
     whisperSeq: 0,
     chronicles: [],
     /* 살아 있는 성단 관측 상태 */
-    living: { focus: null, rigId: 'golden-shadow', notice: '' }
+    living: { focus: null, rigId: 'golden-shadow', notice: '' },
+    /* 격납고 진입/복귀 상태 (idle | descend | hangar | ascend) */
+    hangar: { phase: 'idle', t0: 0, saved: null }
   };
   try {
     var _chrRaw = window.localStorage.getItem(CHRON_KEY);
@@ -122,6 +128,7 @@
     return env;
   }
   scene.environment = makeEnv();
+  if (HANGAR) HANGAR.init(renderer, canvas);
 
   /* ── 3광원 예산: Key Directional + Fill Ambient (+ 환경맵) ── */
   var keyLight = new THREE.DirectionalLight(0xfff0d8, 1.55);
@@ -1079,6 +1086,7 @@
   }
 
   canvas.addEventListener('pointerdown', function (e) {
+    if (state.hangar.phase !== 'idle') return;
     canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pointers.size === 1) {
@@ -1091,6 +1099,7 @@
     }
   });
   canvas.addEventListener('pointermove', function (e) {
+    if (state.hangar.phase !== 'idle') return;
     var p = pointers.get(e.pointerId);
     if (!p) {
       /* hover cursor */
@@ -1125,6 +1134,7 @@
     }
   });
   function endPointer(e) {
+    if (state.hangar.phase !== 'idle') return;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinchStart = null;
     if (pointers.size === 0) {
@@ -1140,6 +1150,7 @@
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
   canvas.addEventListener('wheel', function (e) {
+    if (state.hangar.phase !== 'idle') return;
     e.preventDefault();
     hideHint();
     tween = null;
@@ -1148,6 +1159,10 @@
   }, { passive: false });
 
   window.addEventListener('keydown', function (e) {
+    if (state.hangar.phase !== 'idle') {
+      if (e.key === 'Escape' && state.hangar.phase === 'hangar') exitHangar();
+      return;
+    }
     if (rosterState.open) {
       if (e.key === 'Escape') closeRoster();
       return;
@@ -1441,6 +1456,13 @@
         '<div class="sec"><div class="sec-label">정본 기체 원화 (#1039 PASS)</div>' + galleryHtml(mGal, 100 + sys.gallery.length) + '</div>';
     }).join('');
 
+    var hangarCta = sys.id === 'aurelion'
+      ? '<button type="button" class="hg-enter-inline" data-enter-hangar aria-label="아우렐리온 격납고 1호기 진입">' +
+          '<span>◈ 행성 진입 — 격납고 1호기 〈황금의 그림자〉</span>' +
+          '<i>대기권 글로우 통과 → 격납고 베이 01 · 파츠 조립 도크</i>' +
+        '</button>'
+      : '';
+
     var galleryOffset = 0;
     var body = '' +
       '<button type="button" class="hero" data-lb="0" aria-label="' + esc(sys.keyArtCaption) + ' 크게 보기">' +
@@ -1452,6 +1474,7 @@
         '<span class="chip">' + esc(sys.tone) + '</span>' +
         '<span class="chip">' + esc(sys.founded) + '</span>' +
       '</div>' +
+      hangarCta +
       '<p class="lead" style="margin-top:12px">' + esc(sys.lore) + '</p>' +
 
       '<div class="sec"><div class="sec-label">거주 인물</div>' +
@@ -2000,8 +2023,9 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster],[data-enter-hangar]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-enter-hangar')) { enterHangar(); return; }
     if (t.hasAttribute('data-char-art-lb')) {
       var clc = CHAR_MAP[t.getAttribute('data-char-art-lb')];
       if (clc) openLightbox(charArtLightboxItems(clc), 0);
@@ -2739,6 +2763,7 @@
         pl.holder.visible = !on || (id === state.mode && !!pl.primary);
       });
     });
+    updateHangarCta();
   }
 
   function select(key, opts) {
@@ -2762,6 +2787,81 @@
     else if (SYSTEM_MAP[key]) { renderSystem(SYSTEM_MAP[key]); }
     else { renderOverview(); }
     if (state.observe.active) applyObserveGoal(false);
+    updateHangarCta();
+  }
+
+  /* ══════════════════════════════════════════════════════════════════
+   * 13.5 격납고 진입 · 복귀 — 대기권 글로우 전환 + 원래 카메라·배속 보존
+   * ══════════════════════════════════════════════════════════════════ */
+  function updateHangarCta() {
+    document.body.classList.toggle('enter-ready', !!HANGAR && state.mode === 'aurelion' && state.hangar.phase === 'idle' && !state.closeUp);
+  }
+  function descentFxEl() { return document.getElementById('descentFx'); }
+
+  function enterHangar() {
+    if (!HANGAR || state.hangar.phase !== 'idle') return false;
+    if (state.closeUp) setCloseUp(false);
+    if (state.observe.active) stopObserve();
+    if (state.mode !== 'aurelion') select('aurelion', { duration: 0 });
+    closeDrawer();
+    var planetPos = new THREE.Vector3();
+    if (primaryPlanets['aurelion']) primaryPlanets['aurelion'].getWorldPosition(planetPos);
+    else planetPos.fromArray(SYSTEM_MAP['aurelion'].scene.pos);
+    state.hangar.saved = {
+      theta: cam.theta, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone(),
+      gTheta: goal.theta, gPitch: goal.pitch, gDist: goal.dist, gTarget: goal.target.clone(),
+      shiftX: shift.x, shiftY: shift.y
+    };
+    state.hangar.phase = 'descend';
+    state.hangar.t0 = performance.now();
+    document.body.classList.add('descending');
+    document.body.classList.remove('enter-ready');
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('out', 'fast'); fx.classList.add('on'); }
+    var toTheta = Math.atan2(-planetPos.x, -planetPos.z) + 0.55;
+    if (!isFinite(toTheta)) toTheta = cam.theta;
+    var toDist = isMobile() ? 6.0 : 5.0;
+    tween = {
+      t: 0, dur: HANGAR_DESCENT_MS / 1000,
+      from: { target: cam.target.clone(), theta: cam.theta, pitch: cam.pitch, dist: cam.dist },
+      to: { target: planetPos.clone(), theta: cam.theta + wrapAngle(toTheta - cam.theta), pitch: 0.14, dist: toDist }
+    };
+    goal.target.copy(planetPos); goal.theta = tween.to.theta; goal.pitch = 0.14; goal.dist = toDist;
+    return true;
+  }
+
+  function beginHangarScene() {
+    state.hangar.phase = 'hangar';
+    document.body.classList.remove('descending');
+    document.body.classList.add('hangar-on');
+    if (HANGAR) HANGAR.enter();
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.add('out'); }
+  }
+
+  function exitHangar() {
+    if (state.hangar.phase !== 'hangar') return false;
+    state.hangar.phase = 'ascend';
+    state.hangar.t0 = performance.now();
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('out'); fx.classList.add('on', 'fast'); }
+    return true;
+  }
+
+  function finishExitHangar() {
+    var s = state.hangar.saved;
+    if (HANGAR) HANGAR.leave();
+    document.body.classList.remove('hangar-on');
+    if (s) {
+      cam.theta = s.theta; cam.pitch = s.pitch; cam.dist = s.dist; cam.target.copy(s.target);
+      goal.theta = s.gTheta; goal.pitch = s.gPitch; goal.dist = s.gDist; goal.target.copy(s.gTarget);
+      shift.x = s.shiftX; shift.y = s.shiftY; shift.tx = s.shiftX; shift.ty = s.shiftY;
+      applyViewOffset();
+    }
+    tween = null;
+    state.hangar.phase = 'idle';
+    state.hangar.saved = null;
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.add('out'); }
+    updateSceneMood();
+    updateLabels();
+    updateHangarCta();
   }
 
   /* ══════════════════════════════════════════════════════════════════
@@ -2796,7 +2896,23 @@
     requestAnimationFrame(animate);
     var rawDt = Math.max(0.001, (now - lastTs) / 1000);
     var dt = Math.min(ORBITAL.TUNING.MAX_REAL_DT, rawDt);
-    lastTs = now; elapsed += dt;
+    lastTs = now;
+
+    /* 격납고 — 성단 시뮬레이션을 멈추고(시간·배속·카메라 보존) 격납고 씬을 그린다 */
+    if (state.hangar.phase === 'hangar' || state.hangar.phase === 'ascend') {
+      if (state.hangar.phase === 'ascend' && (now - state.hangar.t0) >= HANGAR_ASCEND_MS) {
+        finishExitHangar();
+      } else if (HANGAR && HANGAR.isActive()) {
+        HANGAR.tick(Math.min(0.1, rawDt), now);
+        frames++;
+        return;
+      }
+    }
+    if (state.hangar.phase === 'descend' && (now - state.hangar.t0) >= HANGAR_DESCENT_MS) {
+      beginHangarScene();
+    }
+
+    elapsed += dt;
 
     /* ① 시간의 호흡 — 배속(⏸·1×·5×·30×)을 곱한 가상 시간 dtSim */
     var dtSim = timeFlow.tick(dt);
@@ -2927,7 +3043,10 @@
   flyToMode(0);
   setActivePill('overview');
   updateSceneMood();
+  updateHangarCta();
   buildGodbar();
+  var enterHangarBtn = $('#enterHangar');
+  if (enterHangarBtn) enterHangarBtn.addEventListener('click', function () { enterHangar(); });
   var awakenCloseBtn = $('#awakenClose');
   if (awakenCloseBtn) awakenCloseBtn.addEventListener('click', closeAwaken);
   var awakenReplayBtn = $('#awakenReplay');
@@ -2956,6 +3075,9 @@
   window.__arka = {
     state: state,
     select: function (k) { select(k); },
+    enterHangar: function () { return enterHangar(); },
+    exitHangar: function () { return exitHangar(); },
+    hangar: function () { return HANGAR ? HANGAR.stats() : null; },
     openMachine: openMachine,
     renderMachines: renderMachines,
     closeDrawer: closeDrawer,
@@ -2969,7 +3091,9 @@
         tris: renderer.info.render.triangles, points: renderer.info.render.points,
         geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
         programs: renderer.info.programs ? renderer.info.programs.length : 0,
-        lights: (keyLight ? 1 : 0) + (fillLight ? 1 : 0), envMap: !!scene.environment,
+        lights: (HANGAR && HANGAR.isActive()) ? 2 : ((keyLight ? 1 : 0) + (fillLight ? 1 : 0)), envMap: !!scene.environment,
+        hangarPhase: state.hangar.phase, hangarActive: !!(HANGAR && HANGAR.isActive()),
+        hangar: (HANGAR && HANGAR.isActive()) ? HANGAR.stats() : null,
         theta: +cam.theta.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2),
         shiftX: +shift.x.toFixed(1), shiftY: +shift.y.toFixed(1), tweening: !!tween,
         timeScale: timeFlow.scale(), simTime: +timeFlow.simTime().toFixed(2), day: +timeFlow.day().toFixed(2),

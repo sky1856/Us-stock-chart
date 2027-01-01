@@ -1,8 +1,8 @@
 # 《아르카 성단》 시스템 아키텍처 — DarkEngine Core 패스
 
-> 최신 코드 커밋: **`93800733`** (2027-01-02, 클로즈업 화보 UI 크롬 즉시 숨김 — 고스팅 0)
+> 최신 코드 커밋: **`HASH_TBD`** (2027-01-02, 아우렐리온 격납고 — 1호기 v4.3 + 콕핏 v2 + 파츠 조립/분해 + 흉부 해치 2분할 슬라이드)
 > DarkEngine 기능 커밋: **`08e9f4aa2498fe746b71e3c0944387cb8c8939ea`** (2027-01-02, `✨ DarkEngine Core 고급화 패스`)
-> 직전 기준: `cf117c15` (Living World v1 · 부하 12직위 · MUSE v2)
+> 직전 기준: `69a4c93a` (정본 원화 교체) · `93800733` (클로즈업 화보) · `cf117c15` (Living World v1)
 > 공개 주소: `https://sky1856.github.io/Us-stock-chart/arka-cluster/`
 
 ## 1. 격리 경계
@@ -12,12 +12,14 @@
 
 ## 2. 런타임 스택 (index.html 로드 순서)
 1. `vendor/three.min.js` — 렌더러.
-2. `data/world-data.js` · `data/staff-roster.js` — 정본 세계관·인물·기체·연표·직위 데이터.
-3. `living-world/*.js` — Living World v1 어댑터(교역 원장·시간 압축·기체 생애·재생 복원).
-4. `physics/*.js` — 케플러 궤도·실크 베일/서스펜션·속삭임.
-5. **`shaders/planet-shaders.js`** — DarkEngine Core 3D 셰이더 모음(신규).
-6. `app.js` — 씬 조립, 카메라 리그, 포인터/키보드, 드로어 UI, QA API.
-- 스타일: `styles.css` 단일 파일(하단 DarkEngine 아스트롤라베 UI 패스 포함).
+2. `vendor/GLTFLoader.js` — r147 GLTFLoader(격납고 실물 `.glb` 로드: `EXT_texture_webp` · `KHR_mesh_quantization` · `KHR_materials_emissive_strength` · `KHR_materials_unlit` · `KHR_texture_transform`).
+3. `data/world-data.js` · `data/staff-roster.js` — 정본 세계관·인물·기체·연표·직위 데이터.
+4. `living-world/*.js` — Living World v1 어댑터(교역 원장·시간 압축·기체 생애·재생 복원).
+5. `physics/*.js` — 케플러 궤도·실크 베일/서스펜션·속삭임.
+6. **`shaders/planet-shaders.js`** — DarkEngine Core 3D 셰이더 모음.
+7. **`hangar/hangar.js`** — 아우렐리온 격납고(별도 씬 · 같은 렌더러). `app.js` 가 `ARKA_HANGAR.init(renderer, canvas)` 호출.
+8. `app.js` — 씬 조립, 카메라 리그, 포인터/키보드, 드로어 UI, 격납고 진입/복귀 전환, QA API.
+- 스타일: `styles.css` + `hangar/hangar.css`(격납고 HUD · 진입 CTA · 대기권 글로우 커튼).
 
 ## 3. DarkEngine Core — 렌더링 파이프라인
 ### 3.1 예산과 불변식
@@ -70,16 +72,45 @@
 - `data/*` · `physics/cloth-suspension.js` · `physics/whisper-engine.js` · 기체 도감/로스터/연표 렌더 로직 **변경 없음.**
 - 새 렌더 루프는 `uTime` 을 `simT`(배속 곱)로 갱신하고, 행성 자전·구름 회전은 `spinObjects` 로 `dtSim` 을 따른다. `renderer.info` 통계 확장(geometries·textures·programs·lights·envMap).
 
+## 5.5 격납고 — 아우렐리온 · Hangar Bay 01 (`hangar/hangar.js` + `hangar/hangar.css`)
+### 5.5.1 진입 · 복귀 (app.js)
+- `state.hangar.phase`: `idle → descend(1.5s) → hangar → ascend(0.46s) → idle`.
+- `enterHangar()`: 아우렐리온 선택 보장 → 드로어 닫기 → 현재 카메라(`cam`/`goal`/shift)·모드를 `state.hangar.saved` 에 스냅샷 → `tween` 으로 아우렐리온 행성으로 급강하 + `#descentFx.on`(대기권 글로우 커튼, 1.05s ease-in) → 1.5s 후 `beginHangarScene()`: `body.hangar-on` · `ARKA_HANGAR.enter()` · 커튼 `out`(1.05s ease-out).
+- 격납고 체류 중 `animate()` 는 성단 시뮬레이션(`timeFlow.tick`·궤도·라벨)을 건너뛰고 `HANGAR.tick(min(0.1, rawDt))` 만 실행 → 시간·배속이 그대로 보존된다. 포인터·휠·키는 `state.hangar.phase !== 'idle'` 이면 성단 핸들러가 무시하고 격납고 핸들러가 처리.
+- `exitHangar()`: 커튼 `on.fast`(0.42s) → 0.46s 후 `finishExitHangar()`: `HANGAR.leave()` · `body.hangar-on` 제거 · 저장한 카메라/goal/shift 복원 · 곧바로 성단 렌더 재개. `Esc` 로도 복귀.
+- 진입 UI: 아우렐리온 드로어 상단 `◈ 행성 진입 — 격납고 1호기`(`[data-enter-hangar]`) + 드로어 닫힘 시 하단 중앙 `#enterHangar`(`body.enter-ready`).
+
+### 5.5.2 씬 구성 (별도 `THREE.Scene` · 같은 `WebGLRenderer`)
+- **예산**: 실광원 2개(Directional + Ambient) + PMREM 스튜디오 환경맵 1개 · 추가 FBO 0 · `transmission` 0. 한 프레임에 한 씬만 렌더(성단↔격납고).
+- **베이**: 260 m 금속 데크(절차 CanvasTexture 플레이트) · 회전 원반(R 15.4, 앰버 링 2 + 방사 눈금 36) · 아치 리브 5겹(R 33) · 후면 격벽 + 원형 베이 도어(R 16.6, 골드 프레임·아스트롤라베 눈금 48·장축 12) · 기둥·크레인 빔·작업등 포드 4기(이미시브 + 가산 글로우 + 원뿔 광선 셰이더) · 부유 성진 먼지 360개(64×64 원형 라디얼 `CanvasTexture` 포인트 스프라이트) · 접지 그림자.
+- **포털 배경 (`uArt`)**: 기본 `격납고` = 어두운 흑요석 성단 역광 + 픽셀 격자 없는 원형 별가루 + 은은한 골드 림라이트 + radial 비네트(원화 없음). `궁전/도시/풍경` 선택 시 `art/aurelion/*.webp` 를 밝기 `~0.40` tint + 9탭 소프트 DOF 블러 + 비네트로 깊게 눌러 표시.
+- **1호기 모델 (핫스왑 1곳 `CONFIG.BODY/SWORD/COCKPIT`)**:
+  - `models/golden_shadow_body_v4_3_hatch_sliced.glb` 7.71 MiB (v4.3 금박 문장 데칼 · `--preset high` · 166,797 tris) — 노드 `body_shell` · `hatch_door_L/R` · `hydraulic_rails` · `cockpit_interior`. **압축본은 KHR_mesh_quantization 로 노드마다 자체 위치·스케일이 있으므로 문짝은 `base ± 1.06·open`(기본 위치 보존)으로 슬라이드한다.**
+  - `models/golden_shadow_sword_v4_1.glb` 4.94 MiB — 오른손 소켓 `(x −3.52, z 0.62)` · `yaw −14°` · `tilt 0°` · `scale 0.50`.
+  - `models/golden_shadow_cockpit_v2.glb` 1.51 MiB (48,338 tris) — 몸체와 같은 부모(identity). 해치 `open > 0.02` 면 v1 좌석 6메시(`Cockpit_*` 머티리얼) 숨기고 v2 표시. 머티리얼 `extras.cockpitV2` 규칙 재적용(가산 홀로 3종 · `toneMapped=false` HUD/홀로 · `envMapIntensity`), `holo_aura.renderOrder=5`, `holo_gyro_0/1` 은 열려 있을 때만 선회.
+- **천문 광배**: 로컬 좌표(중심 `(0,16.55,−1.78)`) 3D 베벨 아치(R 2.42 · ±170° 두께 프로파일 · 300 세그) + 4성 맹글(Extrude) + **헤어라인 동심 링 6겹**(Torus 아크) + 소프트 오라 평면(`uOpacity 0.14` · `uSigma 0.46` · CustomBlending One/One).
+- **2톤 실크 날개천**: 5겹 오간자 페탈(NU 12~14 · NV 38~56). Verlet 1회 정착(84스텝 × 3이터 · 몸체 타원 콜라이더) 후 정점 셰이더 바람(`uTime`). 프래그먼트는 `gl_FrontFacing` 으로 **바깥 펄 아이보리 / 안쪽 허니골드** 팔레트를 전환, `uReveal` 로 펼침 마스킹, `uHi` 로 선택 하이라이트.
+- **로딩·프리웜**: 모델 3종은 첫 `enter()` 때 lazy 로드(진행률 오버레이). 파싱 후 로딩 오버레이 뒤에서 4프레임에 걸쳐 콕핏 v2 → 대검 → 광배·베일을 순서대로 노출하며 GPU 업로드 + `renderer.compile()` → 첫 등장 시 대량 업로드 히치 방지. 완료 후 `ready`.
+
+### 5.5.3 조립 상태 머신
+- `explode`(0..1) · `hatch`(0..1) · `hatchManual`(null=슬라이더 파생 · true/false=수동). `hatchTarget = hatchManual!==null ? hatchManual : explodeTarget`. 슬라이더 조작 시 `hatchManual=null`.
+- 파생 변환: 문짝 `x = base ± 1.06·easeInOut(hatch)` · 대검 `socket + explode.sword·e`(-6.4, +2.4, +2.4) + yaw +0.26e · 광배 `centre + explode.halo·e`(0, +3.6, −5.8) · 베일 `(0, 16.1+1.6e, −5.6)` · 부유 미세 진동. 이징은 `1−exp(−dt·9 / 5.2)`.
+- `playSequence()` 9.8 s: ① 몸체 착지(0–2.6s, y +30→0) → ② 흉부 해치 밀폐(2.6–4.4s) → ③ 천문 광배 점등(4.4–6.0s, 오라·스케일) → ④ 실크 베일 펼침(6.0–7.6s, `scale.y 0.06→1` + `uReveal`) → ⑤ 오른손 대검 장착(7.6–9.4s) + 도킹 플래시(9.25–9.85s). 재생 중 슬라이더 비활성 · 버튼 `■ 조립 중지`. 종료/중지 시 조립 0%·해치 닫힘으로 정착.
+- 파츠 토글 7종(`shell/hatch/rails/cockpit/sword/halo/veil`), 3D 탭 피킹(Raycaster → `userData.hgPart`) → 해당 파츠 머티리얼 emissive 하이라이트 + `#hgInfo` 카드.
+
 ## 6. QA API · 검증
 - 기존: `stats() · select() · openMachine() · physics() · verifyKepler() · godText() · setTimeScale() · toggleObserve() · livingState() · livingVerify() · sealChronicle() · restoreChronicle()`.
 - 추가: `closeUpPlanet(sysId, opts) · closeUpInfo()`.
-- 검증 기준: `scripts/check_invariants.py` **167/167 PASS** · `verifyKepler()` 12/12 PASS · `livingVerify()` PASS · 콘솔 error/warning 0 · `ctxLost 0`.
-- 라이브 캡처: `downloads/arka-de-upgrade-overview.png` · `arka-de-upgrade-aurelion.png` · `arka-de-upgrade-living-ui.png` · `arka-de-upgrade-mobile.png` · `arka-de-upgrade-before-after.png`.
+- 격납고: `__arka.enterHangar() · exitHangar() · hangar()` + `window.ARKA_HANGAR.setExplode(v,{immediate}) · setHatch(bool) · toggleHatch() · playSequence() · stopSequence() · setPart(id,on) · togglePart(id) · selectPart(id) · setBackdrop('hangar'|'palace'|'city'|'landscape') · setView({theta,pitch,dist,ty}) · resetView() · stats() · debugNodes()`.
+- 격납고 실측 (로컬 헤드리스 1440×900): 조립 0% `184 draw calls · 355,761 tris · 360 points · 19 textures · 43 programs · 2 lights` · 100% 분해+해치 개방 `549 calls · 398,399 tris (콕핏 v2 표시)`. 모바일 390×844: `144 calls · 355,281 tris`. HUD 중첩·화면 이탈 0, `scrollWidth 390`.
+- 격납고 시나리오: 진입/복귀 후 카메라(`theta 1.36 · pitch 0.22 · dist 21`)와 배속(`0×`) 완전 복원 · 슬라이더 100%에서 `hatchDoor L/R = ±1.060 m` · 해치 수동 토글 `open 0.996 / close 0.009` · 순차 조립 9.8s 전 구간(①~⑤·도킹 완료) 완주 후 0% 정착.
+- 라이브 캡처: `downloads/arka-de-upgrade-overview.png` · `arka-de-upgrade-aurelion.png` · `arka-de-upgrade-living-ui.png` · `arka-de-upgrade-mobile.png` · `arka-de-upgrade-before-after.png` · **`arka-hangar-live-entry.png` · `arka-hangar-live-assembled.png` · `arka-hangar-live-exploded.png` · `arka-hangar-live-mobile.png`**.
 - **한계**: 실제 iPhone Safari FPS·발열은 미측정(헤드리스 SwiftShader 캡처로 안정성만 확인). 데스크톱 1440×900 기준 개요 약 139 draw calls · 172k tris · 7,980 points · 텍스처 3 · 지오메트리 99 (모바일 390×844 약 139 calls · 140k tris). 셰이더는 WebGL1/GLSL1 호환으로 작성했으나 실기기 GPU 프로파일링은 미검증.
 
 ## 7. 변경 이력
 | 날짜 | 커밋 | 내용 |
 | --- | --- | --- |
+| 2027-01-02 | `HASH_TBD` | **아우렐리온 격납고** — 1호기 v4.3 해치 절단본(7.71 MiB) · 대검 v4.1 · 콕핏 v2(1.51 MiB) · 천문 광배(헤어라인 6겹 · 오라 0.14) · 2톤 실크 날개천 · 파츠 조립/분해 슬라이더 · 흉부 해치 좌우 2분할 슬라이드(1안) · 순차 조립 9.8s · 파츠 토글/선택 카드 · 배경 4종(기본 격납고) |
 | 2027-01-02 | `93800733` | 클로즈업 화보 모드 — UI 크롬 `visibility:hidden` 즉시 숨김(전환 고스팅 0) |
 | 2027-01-02 | `08e9f4aa` | DarkEngine Core 고급화 — 행성 4계층 PBR·고리 그림자·도시 불빛·대기 림, 항성 플라즈마·아나모픽 플레어, 게이트 금빛 시머·성진 입자, 아스트롤라베 글래스 UI |
 | 2027-01-02 | `cf117c15` | 살아 있는 성단 Living World v1 · 부하 12직위 로스터 · MUSE v2 화보 |
