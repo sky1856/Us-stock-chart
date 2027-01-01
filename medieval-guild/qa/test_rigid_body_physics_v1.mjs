@@ -1,4 +1,4 @@
-// QA for rigid_body_physics_v1 v1.1.0 — pure logic only.
+// QA for rigid_body_physics_v1 v1.2.0 — pure logic only.
 import assert from 'node:assert/strict';
 import {
   VERSION, BLOCK_META, createBody, createWorld, stepWorld, applyImpulse,
@@ -24,7 +24,7 @@ function world(bodies) {
 const body = (state, id) => state.bodies.find((b) => b.id === id);
 
 t('version/meta', () => {
-  assert.equal(VERSION, '1.1.0');
+  assert.equal(VERSION, '1.2.0');
   assert.equal(BLOCK_META.id, 'rigid_body_physics_v1');
   assert.equal(BLOCK_META.kind, 'pure');
 });
@@ -521,6 +521,171 @@ t('performance budget: 128 bodies broadphase+auto step bounded', () => {
   }
   const ms = performance.now() - t0;
   assert.ok(ms < 500, `10 steps took ${ms}ms`);
+});
+
+// --- v1.2.0 speculative contact: pair-relative closing/TOI + separation ---
+// Reviewer counterexample: an unrelated fast body must not create a
+// contact between two slow bodies separated by a real 0.5m gap.
+t('speculative: far fast body creates no fake contact (reviewer case)', () => {
+  const mk = (far) => world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.5, 0, 0], friction: 0 }),
+    ...(far ? [sphere('c', { position: [50, 0, 0], velocity: [100, 0, 0], friction: 0 })] : []),
+  ]);
+  for (const far of [false, true]) {
+    const r = stepWorld(mk(far), { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.equal(r.diagnostics.contactCount, 0, `far=${far}`);
+    assert.deepEqual(body(r.state, 'a').velocity, [1, 0, 0]);
+    assert.deepEqual(body(r.state, 'b').velocity, [0, 0, 0]);
+  }
+});
+t('speculative: common fast motion with tiny relative closing is no contact', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [5, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.04, 0, 0], velocity: [4.9, 0, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.contactCount, 0);
+  assert.deepEqual(body(r.state, 'a').velocity, [5, 0, 0]);
+  assert.deepEqual(body(r.state, 'b').velocity, [4.9, 0, 0]);
+});
+t('speculative: separating pair is no contact even with far fast body', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [-1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.005, 0, 0], friction: 0 }),
+    sphere('c', { position: [0, 50, 0], velocity: [0, 100, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.contactCount, 0);
+  assert.deepEqual(body(r.state, 'a').velocity, [-1, 0, 0]);
+});
+t('speculative: tangential sphere pass-by (TOI miss) is no contact', () => {
+  // Center distance shrinks and closing*dt exceeds the gap, but the
+  // trajectory misses (impact parameter 1.01 > rSum 1): exact TOI rejects.
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [20, 0, 0], friction: 0 }),
+    sphere('b', { position: [0.5, 1.01, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.contactCount, 0);
+  assert.deepEqual(body(r.state, 'a').velocity, [20, 0, 0]);
+  assert.deepEqual(body(r.state, 'b').velocity, [0, 0, 0]);
+});
+t('speculative: reachable gap caps closing at separation/dt, no overlap', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.005, 0, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.contactCount, 1);
+  assert.equal(r.diagnostics.speculativeContactCount, 1);
+  const a = body(r.state, 'a'); const b = body(r.state, 'b');
+  assert.ok(near(a.velocity[0], 0.75, 1e-9), `a.v=${a.velocity[0]}`);
+  assert.ok(near(b.velocity[0], 0.25, 1e-9), `b.v=${b.velocity[0]}`);
+  assert.ok(b.position[0] - a.position[0] >= 1 - 1e-9, 'no penetration');
+  assert.ok(near(r.diagnostics.momentum[0], 1, 1e-9));
+});
+t('speculative: head-on pair within TOI caps symmetric closing', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.015, 0, 0], velocity: [-1, 0, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.speculativeContactCount, 1);
+  assert.ok(near(body(r.state, 'a').velocity[0], 0.75, 1e-9));
+  assert.ok(near(body(r.state, 'b').velocity[0], -0.75, 1e-9));
+});
+t('speculative: fast approach does not tunnel through reachable gap', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [10, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.05, 0, 0], friction: 0 }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.speculativeContactCount, 1);
+  const a = body(r.state, 'a'); const b = body(r.state, 'b');
+  assert.ok(b.position[0] - a.position[0] >= 1 - 1e-9, 'no tunneling overlap');
+  assert.ok(b.velocity[0] - a.velocity[0] >= -5 - 1e-9, 'closing capped at gap/dt');
+});
+t('speculative: plane gap has no friction/restitution before touch', () => {
+  const s = world([plane(), sphere('a', {
+    position: [0, 0.505, 0], velocity: [2, -1, 0], friction: 1, restitution: 1,
+  })]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.speculativeContactCount, 1);
+  const a = body(r.state, 'a');
+  assert.ok(near(a.velocity[0], 2, 1e-9), 'no speculative friction');
+  assert.ok(near(a.velocity[1], -0.5, 1e-9), 'closing capped, no bounce');
+  assert.deepEqual(a.angularVelocity, [0, 0, 0]);
+  assert.ok(a.position[1] >= 0.5 - 1e-9);
+});
+t('speculative: box-box and sphere-box reachable gaps cap closing', () => {
+  const box = (id, x, v = 0) => ({
+    id, shape: { kind: 'box', halfExtents: [0.5, 0.5, 0.5] },
+    position: [x, 0, 0], velocity: [v, 0, 0], mass: 1, friction: 0,
+  });
+  const r1 = stepWorld(world([box('a', 0, 1), box('b', 1.005)]),
+    { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r1.diagnostics.speculativeContactCount, 1);
+  assert.ok(near(body(r1.state, 'a').velocity[0], 0.75, 1e-9));
+  const r2 = stepWorld(world([box('b', 1.005),
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 })]),
+  { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r2.diagnostics.speculativeContactCount, 1);
+  assert.ok(body(r2.state, 'b').velocity[0] > 0);
+  assert.ok(body(r2.state, 'a').velocity[0] < 1);
+});
+t('speculative: sleeping body is not woken before touch', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.005, 0, 0], friction: 0, sleeping: true }),
+  ]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], autoContacts: true });
+  assert.equal(r.diagnostics.speculativeContactCount, 1);
+  assert.equal(body(r.state, 'b').sleeping, true);
+  assert.deepEqual(body(r.state, 'b').velocity, [0, 0, 0]);
+  assert.ok(near(body(r.state, 'a').velocity[0], 0.5, 1e-9));
+});
+t('speculative: gravity closing toward plane still catches resting gap', () => {
+  const s = world([plane(), sphere('a', { position: [0, 0.501, 0], friction: 0.5 })]);
+  const r = stepWorld(s, { expectedTick: 0, dt: 1 / 60, autoContacts: true });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.ok(body(r.state, 'a').position[1] >= 0.5 - 0.002);
+  assert.ok(body(r.state, 'a').velocity[1] >= -0.07);
+});
+t('host separation contact: solver caps only, contradictory fields rejected', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.5, 0, 0], friction: 0 }),
+  ]);
+  const far = stepWorld(s, {
+    expectedTick: 0, dt: 0.01, gravity: [0, 0, 0],
+    contacts: [{ a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0, separation: 0.5, point: [0.5, 0, 0] }],
+  });
+  assert.deepEqual(body(far.state, 'a').velocity, [1, 0, 0]);
+  assert.deepEqual(body(far.state, 'b').velocity, [0, 0, 0]);
+  const bad = (c) => stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], contacts: [c] }).ok;
+  assert.equal(bad({ a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0.1, separation: 0.1 }), false);
+  assert.equal(bad({ a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0, separation: -0.1 }), false);
+  assert.equal(bad({ a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0, separation: 11 }), false);
+  assert.equal(bad({ a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0, separation: NaN }), false);
+  const getter = { a: 'a', b: 'b', normal: [1, 0, 0], penetration: 0 };
+  Object.defineProperty(getter, 'separation', { enumerable: true, get() { throw new Error('getter called'); } });
+  assert.equal(bad(getter), false);
+});
+t('generateContacts margin contact carries separation and round-trips safely', () => {
+  const s = world([
+    sphere('a', { position: [0, 0, 0], velocity: [1, 0, 0], friction: 0 }),
+    sphere('b', { position: [1.5, 0, 0], friction: 0 }),
+  ]);
+  const g = generateContacts(s, { margin: 1 });
+  assert.equal(g.contactCount, 1);
+  assert.ok(near(g.contacts[0].separation, 0.5, 1e-9));
+  assert.equal(g.contacts[0].penetration, 0);
+  const r = stepWorld(s, { expectedTick: 0, dt: 0.01, gravity: [0, 0, 0], contacts: g.contacts });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.deepEqual(body(r.state, 'a').velocity, [1, 0, 0]);
+  assert.deepEqual(body(r.state, 'b').velocity, [0, 0, 0]);
 });
 
 console.log(`rigid_body_physics_v1 QA ${passed}/${passed} PASS`);

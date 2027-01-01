@@ -1,4 +1,4 @@
-// Performance budget bench for rigid_body_physics_v1 v1.1.0.
+// Performance budget bench for rigid_body_physics_v1 v1.2.0.
 // Budget (Node, this machine class): 128-body auto-contact step < 8ms avg,
 // 256-body broadphase < 4ms avg. Prints measurements; exits 1 over budget.
 // Host/device FPS is separate and unverified here.

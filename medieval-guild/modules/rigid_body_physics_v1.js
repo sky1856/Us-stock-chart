@@ -1,5 +1,5 @@
 // rigid_body_physics_v1.js — Dark Muse Engine rigid-body pure logic.
-// Version 1.1.0. verified/applied=false: module QA is not host wiring,
+// Version 1.2.0. verified/applied=false: module QA is not host wiring,
 // render, merge, or real-device approval. Host (CHOCO) owns narrowphase
 // contact generation, rendering, and scene integration; this module only
 // integrates state and solves supplied contacts deterministically.
@@ -10,13 +10,14 @@
 // (expectedTick) makes a replayed step/impulse reject instead of applying
 // twice. The digest is a tamper-evident identifier, not authentication.
 export const MODULE_ID = 'rigid_body_physics_v1';
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 export const BLOCK_META = Object.freeze({ id: MODULE_ID, version: VERSION, kind: 'pure', deps: Object.freeze([]) });
 
 export const LIMITS = Object.freeze({
   maxBodies: 256, maxContacts: 1024, maxPairs: 8192, maxJoints: 256, maxDt: 0.05, maxSubstepDt: 1 / 120,
   maxPosition: 1e6, maxVelocity: 1e4, maxAngularVelocity: 1e3,
-  maxMass: 1e6, minMass: 1e-3, maxExtent: 1e3, maxPenetration: 10,
+  maxMass: 1e6, minMass: 1e-3, maxExtent: 1e3, maxPenetration: 10, maxSeparation: 10,
+  maxSpeculativeMargin: 2,
   sleepLinearSpeed: 0.05, sleepAngularSpeed: 0.05, sleepTime: 0.5,
   restitutionVelocityThreshold: 1.0, positionSlop: 0.001, positionPercent: 0.8,
 });
@@ -368,13 +369,20 @@ export function createWorld(input) {
 }
 
 function contactOf(raw, byId) {
-  const c = snap(raw, ['a', 'b', 'normal', 'penetration', 'point'], ['a', 'b', 'normal', 'penetration']);
+  const c = snap(raw, ['a', 'b', 'normal', 'penetration', 'point', 'separation'],
+    ['a', 'b', 'normal', 'penetration']);
   if (!c) return null;
   if (typeof c.a !== 'string' || typeof c.b !== 'string' || c.a === c.b) return null;
   if (!byId.has(c.a) || !byId.has(c.b)) return null;
   const normalRaw = vec(c.normal, 3, 1e6);
   const penetration = num(c.penetration, 0, LIMITS.maxPenetration);
-  if (!normalRaw || penetration === null) return null;
+  // separation > 0 marks a speculative (not yet touching) contact: the
+  // solver only caps closing speed at separation/dt, with no friction,
+  // restitution, or wake until real contact. Penetration and separation
+  // are mutually exclusive; both positive is contradictory evidence.
+  const separation = 'separation' in c ? num(c.separation, 0, LIMITS.maxSeparation) : 0;
+  if (!normalRaw || penetration === null || separation === null) return null;
+  if (penetration > 0 && separation > 0) return null;
   const nl = len3(normalRaw);
   if (!(nl > 0.5 && nl < 2)) return null; // must be (near-)unit already
   const normal = normalRaw.map((n) => nz(n / nl));
@@ -385,7 +393,7 @@ function contactOf(raw, byId) {
   } else {
     point = scale(add(byId.get(c.a).position, byId.get(c.b).position), 0.5);
   }
-  return { a: c.a, b: c.b, normal, penetration, point };
+  return { a: c.a, b: c.b, normal, penetration, separation, point };
 }
 
 function pointVelocity(body, r) {
@@ -440,11 +448,12 @@ export function stepWorld(state, input) {
   if ('autoContacts' in s && typeof s.autoContacts !== 'boolean') return fail('invalid_auto_contacts');
   let allRawContacts = rawContacts;
   if (s.autoContacts === true) {
-    // Speculative margin from fastest body: catches moderate tunneling
-    // before penetration; capped so resting gaps stay small.
-    const maxSpeed = bodies.reduce((m, b) => Math.max(m, len3(b.velocity)), 0);
-    const margin = Math.min(2, maxSpeed * dt);
-    const generated = generateContactsFrom(bodies, margin);
+    // Speculative candidates are per-pair: each body expands only by its
+    // own travel this tick, and a separated pair becomes a contact only
+    // if the pair's own relative closing (sphere-sphere: exact TOI) can
+    // close its separation within dt. An unrelated fast body elsewhere
+    // must never create a contact between two slow bodies.
+    const generated = generateSpeculativeContacts(bodies, dt, gravity);
     if (!generated) return fail('contact_budget_exceeded');
     allRawContacts = [...rawContacts, ...generated];
     if (allRawContacts.length > LIMITS.maxContacts) return fail('contact_budget_exceeded');
@@ -460,9 +469,10 @@ export function stepWorld(state, input) {
     contactKeys.add(key);
     contacts.push(c);
   }
+  const contactKey = new Map(contacts.map((c) => [c, JSON.stringify([c.a, c.b, c.normal, c.point])]));
   contacts.sort((x, y) => {
-    const kx = JSON.stringify([x.a, x.b, x.normal, x.point]);
-    const ky = JSON.stringify([y.a, y.b, y.normal, y.point]);
+    const kx = contactKey.get(x);
+    const ky = contactKey.get(y);
     return kx < ky ? -1 : kx > ky ? 1 : 0;
   });
 
@@ -483,14 +493,18 @@ export function stepWorld(state, input) {
     jointKeys.add(key);
     joints.push({ a: j.a, b: j.b, anchorA, anchorB, restLength });
   }
+  const jointKey = new Map(joints.map((j) => [j, JSON.stringify([j.a, j.b, j.anchorA, j.anchorB])]));
   joints.sort((x, y) => {
-    const kx = JSON.stringify([x.a, x.b, x.anchorA, x.anchorB]);
-    const ky = JSON.stringify([y.a, y.b, y.anchorA, y.anchorB]);
+    const kx = jointKey.get(x);
+    const ky = jointKey.get(y);
     return kx < ky ? -1 : kx > ky ? 1 : 0;
   });
 
   // Wake sleeping bodies touched by a moving awake body or deep overlap.
+  // Speculative (separation > 0) contacts never wake: the pair is not
+  // touching yet, and the velocity cap prevents penetration this tick.
   for (const c of contacts) {
+    if (c.separation > 0) continue;
     for (const [self, other] of [[byId.get(c.a), byId.get(c.b)], [byId.get(c.b), byId.get(c.a)]]) {
       if (self.sleeping && !self.isStatic
         && ((!other.sleeping && len3(other.velocity) > 0.1) || c.penetration > 0.02)) {
@@ -528,10 +542,17 @@ export function stepWorld(state, input) {
       const rb = sub(c.point, b.position);
       const vn0 = dot(sub(pointVelocity(b, rb), pointVelocity(a, ra)), c.normal);
       const e = Math.max(a.restitution, b.restitution);
+      // Speculative contact: only cap the closing speed so the pair can
+      // at most just touch by tick end (vn >= -separation/dt). No
+      // restitution bounce and no friction before real contact; closing
+      // slower than the cap produces no impulse at all.
+      const speculative = c.separation > 0;
       return {
         c, a, b, ra, rb,
-        targetVn: vn0 < -LIMITS.restitutionVelocityThreshold ? -e * vn0 : 0,
-        mu: Math.sqrt(a.friction * b.friction),
+        targetVn: speculative
+          ? -c.separation / dt
+          : (vn0 < -LIMITS.restitutionVelocityThreshold ? -e * vn0 : 0),
+        mu: speculative ? 0 : Math.sqrt(a.friction * b.friction),
         accNormal: 0, accTangent: [0, 0, 0],
       };
     });
@@ -665,6 +686,9 @@ export function stepWorld(state, input) {
   const kineticEnergy = nz(bodies.reduce((acc, b) => {
     if (b.isStatic) return acc;
     const lin = 0.5 * b.mass * dot(b.velocity, b.velocity);
+    if (b.inertia[0] === b.inertia[1] && b.inertia[1] === b.inertia[2]) {
+      return acc + lin + 0.5 * b.inertia[0] * dot(b.angularVelocity, b.angularVelocity);
+    }
     const c = quatColumns(b.orientation);
     const wl = [dot(c[0], b.angularVelocity), dot(c[1], b.angularVelocity), dot(c[2], b.angularVelocity)];
     const rot = 0.5 * (b.inertia[0] * wl[0] * wl[0] + b.inertia[1] * wl[1] * wl[1] + b.inertia[2] * wl[2] * wl[2]);
@@ -673,7 +697,7 @@ export function stepWorld(state, input) {
   const nextState = stateOf(v.tick + 1, bodies);
   return deepFreeze({
     ok: true, state: nextState, events,
-    diagnostics: { substeps, contactCount: contacts.length, jointCount: joints.length, totalNormalImpulse: nz(totalNormalImpulse), momentum, kineticEnergy },
+    diagnostics: { substeps, contactCount: contacts.length, speculativeContactCount: contacts.reduce((n, c) => n + (c.separation > 0 ? 1 : 0), 0), jointCount: joints.length, totalNormalImpulse: nz(totalNormalImpulse), momentum, kineticEnergy },
     verified: false, applied: false,
   });
 }
@@ -744,21 +768,26 @@ export function bodyAABBs(state) {
 }
 // Sweep-and-prune on x. Pairs where both bodies sleep (incl. static-static)
 // are skipped. Deterministic sorted output; pair budget is a hard cap.
-function broadphase(bodies, margin) {
-  const items = bodies.map((b) => ({ b, aabb: aabbOfBody(b) }));
-  items.sort((x, y) => (x.aabb.min[0] - y.aabb.min[0]) || (x.b.id < y.b.id ? -1 : 1));
+// marginOf(body) is that body's own expansion; a scalar public margin m
+// is split m/2 per body so a pair is a candidate iff its gap <= m, while
+// speculative generation expands each body only by its own travel.
+function broadphase(bodies, marginOf) {
+  const items = bodies.map((b) => ({ b, aabb: aabbOfBody(b), margin: marginOf(b) }));
+  items.sort((x, y) => ((x.aabb.min[0] - x.margin) - (y.aabb.min[0] - y.margin))
+    || (x.b.id < y.b.id ? -1 : 1));
   const pairs = [];
   const active = [];
   for (const item of items) {
     for (let i = active.length - 1; i >= 0; i--) {
-      if (active[i].aabb.max[0] + margin < item.aabb.min[0]) active.splice(i, 1);
+      if (active[i].aabb.max[0] + active[i].margin < item.aabb.min[0] - item.margin) active.splice(i, 1);
     }
     for (const other of active) {
       if (other.b.sleeping && item.b.sleeping) continue;
+      const pairMargin = other.margin + item.margin;
       let overlap = true;
       for (let axis = 1; axis < 3; axis++) {
-        if (other.aabb.max[axis] + margin < item.aabb.min[axis]
-          || item.aabb.max[axis] + margin < other.aabb.min[axis]) { overlap = false; break; }
+        if (other.aabb.max[axis] + pairMargin < item.aabb.min[axis]
+          || item.aabb.max[axis] + pairMargin < other.aabb.min[axis]) { overlap = false; break; }
       }
       if (!overlap) continue;
       const pair = [other.b, item.b].sort((x, y) => (x.id < y.id ? -1 : 1));
@@ -767,9 +796,10 @@ function broadphase(bodies, margin) {
     }
     active.push(item);
   }
+  const pairKey = new Map(pairs.map((p) => [p, `${p[0].id}\0${p[1].id}`]));
   pairs.sort((x, y) => {
-    const kx = `${x[0].id}\0${x[1].id}`;
-    const ky = `${y[0].id}\0${y[1].id}`;
+    const kx = pairKey.get(x);
+    const ky = pairKey.get(y);
     return kx < ky ? -1 : kx > ky ? 1 : 0;
   });
   return pairs;
@@ -781,7 +811,7 @@ export function broadphasePairs(state, input = {}) {
   if (!s) return fail('invalid_broadphase_input');
   const margin = 'margin' in s ? num(s.margin, 0, 10) : 0;
   if (margin === null) return fail('invalid_margin');
-  const pairs = broadphase(v.bodies, margin);
+  const pairs = broadphase(v.bodies, () => margin / 2);
   if (!pairs) return fail('pair_budget_exceeded');
   return deepFreeze({
     ok: true, pairs: pairs.map(([a, b]) => [a.id, b.id]),
@@ -810,7 +840,7 @@ function narrowphase(a, b, margin) {
     if (pen < -margin) return null;
     return {
       a: plane.id, b: other.id, normal: [...n],
-      penetration: nz(Math.max(0, pen)),
+      penetration: nz(Math.max(0, pen)), separation: nz(Math.max(0, -pen)),
       point: sub(other.position, scale(n, radius)).map(nz),
     };
   }
@@ -822,6 +852,7 @@ function narrowphase(a, b, margin) {
     const normal = dist > 1e-12 ? delta.map((n) => nz(n / dist)) : [1, 0, 0];
     return {
       a: a.id, b: b.id, normal, penetration: nz(Math.max(0, pen)),
+      separation: nz(Math.max(0, -pen)),
       point: add(a.position, scale(normal, a.shape.radius)).map(nz),
     };
   }
@@ -854,7 +885,7 @@ function narrowphase(a, b, margin) {
     return {
       a: box.id, b: sph.id,
       normal: toWorld(normalLocal).map(nz),
-      penetration: nz(Math.max(0, pen)),
+      penetration: nz(Math.max(0, pen)), separation: nz(Math.max(0, -pen)),
       point: add(box.position, toWorld(pointLocal)).map(nz),
     };
   }
@@ -880,11 +911,12 @@ function narrowphase(a, b, margin) {
     a: a.id, b: b.id,
     normal: best.axis.map((n) => nz(n * sign)),
     penetration: nz(Math.max(0, best.overlap)),
+    separation: nz(Math.max(0, -best.overlap)),
     point: scale(add(a.position, b.position), 0.5).map(nz),
   };
 }
 function generateContactsFrom(bodies, margin) {
-  const pairs = broadphase(bodies, margin);
+  const pairs = broadphase(bodies, () => margin / 2);
   if (!pairs) return null;
   const contacts = [];
   for (const [a, b] of pairs) {
@@ -893,6 +925,75 @@ function generateContactsFrom(bodies, margin) {
       contacts.push(c);
       if (contacts.length > LIMITS.maxContacts) return null;
     }
+  }
+  return contacts;
+}
+
+// Average center velocity over the tick (gravity included for awake
+// bodies; sleeping/static bodies do not move). Used only to decide
+// whether a separated pair can actually reach contact within dt.
+function averageVelocity(body, dt, gravity) {
+  if (body.sleeping || body.isStatic) return [0, 0, 0];
+  return add(body.velocity, scale(gravity, 0.5 * dt));
+}
+function boundingRadius(body) {
+  if (body.shape.kind === 'sphere') return body.shape.radius;
+  if (body.shape.kind === 'box') return len3(body.shape.halfExtents);
+  return 0; // plane
+}
+// How far this body's surface can travel in one tick, capped. This is a
+// candidate-discovery expansion only; it never by itself creates a
+// contact (the pair filter below decides that).
+function travelOf(body, dt, gravity) {
+  if (body.sleeping || body.isStatic) return 0;
+  const speed = len3(body.velocity) + len3(gravity) * dt
+    + len3(body.angularVelocity) * boundingRadius(body);
+  return Math.min(LIMITS.maxSpeculativeMargin, speed * dt);
+}
+// Can this separated pair reach contact within dt, by its OWN relative
+// motion? Sphere-sphere uses exact swept TOI (a tangential pass-by that
+// never touches is rejected even while the center distance shrinks);
+// other pairs use relative closing speed at the contact point against
+// the separation. Separating or too-slow pairs are not contacts.
+function canReachContact(ca, cb, contact, dt, gravity) {
+  if (contact.separation <= 0) return true;
+  const va = averageVelocity(ca, dt, gravity);
+  const vb = averageVelocity(cb, dt, gravity);
+  if (ca.shape.kind === 'sphere' && cb.shape.kind === 'sphere') {
+    const rel = sub(ca.position, cb.position);
+    const vel = sub(va, vb);
+    const rSum = ca.shape.radius + cb.shape.radius;
+    const c0 = dot(rel, rel) - rSum * rSum;
+    if (c0 <= 0) return true;
+    const aq = dot(vel, vel);
+    if (!(aq > 0)) return false;
+    const bq = 2 * dot(rel, vel);
+    const disc = bq * bq - 4 * aq * c0;
+    if (disc < 0) return false;
+    const toi = (-bq - Math.sqrt(disc)) / (2 * aq);
+    return toi >= 0 && toi <= dt;
+  }
+  const ra = sub(contact.point, ca.position);
+  const rb = sub(contact.point, cb.position);
+  const pva = add(va, ca.sleeping ? [0, 0, 0] : cross(ca.angularVelocity, ra));
+  const pvb = add(vb, cb.sleeping ? [0, 0, 0] : cross(cb.angularVelocity, rb));
+  const closing = -dot(sub(pvb, pva), contact.normal);
+  return closing > 0 && closing * dt >= contact.separation - 1e-9;
+}
+function generateSpeculativeContacts(bodies, dt, gravity) {
+  const travel = new Map(bodies.map((b) => [b.id, travelOf(b, dt, gravity)]));
+  const pairs = broadphase(bodies, (b) => travel.get(b.id));
+  if (!pairs) return null;
+  const contacts = [];
+  for (const [a, b] of pairs) {
+    const margin = travel.get(a.id) + travel.get(b.id);
+    const c = narrowphase(a, b, margin);
+    if (!c) continue;
+    const ca = c.a === a.id ? a : b;
+    const cb = c.a === a.id ? b : a;
+    if (!canReachContact(ca, cb, c, dt, gravity)) continue;
+    contacts.push(c);
+    if (contacts.length > LIMITS.maxContacts) return null;
   }
   return contacts;
 }
