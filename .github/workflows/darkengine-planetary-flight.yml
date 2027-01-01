@@ -6,6 +6,8 @@ on:
     paths:
       - 'medieval-guild/src/shared/darkengine_planetary_flight_v1.js'
       - 'medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs'
+      - 'medieval-guild/src/shared/darkengine_flight_*_v1.js'
+      - 'medieval-guild/qa/test_darkengine_flight_*_v1.mjs'
       - '.github/workflows/darkengine-planetary-flight.yml'
 permissions:
   contents: read
@@ -17,4 +19,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs medieval-guild/qa/test_darkengine_flight_session_v1.mjs medieval-guild/qa/test_darkengine_flight_stream_bridge_v1.mjs medieval-guild/qa/test_darkengine_flight_contact_v1.mjs medieval-guild/qa/test_darkengine_flight_precision_v1.mjs medieval-guild/qa/test_darkengine_flight_surface_adapter_v1.mjs medieval-guild/qa/test_darkengine_flight_terrain_contact_v1.mjs medieval-guild/qa/test_darkengine_flight_impact_v1.mjs medieval-guild/qa/test_darkengine_flight_support_polygon_v1.mjs medieval-guild/qa/test_darkengine_flight_balance_v1.mjs medieval-guild/qa/test_darkengine_flight_foot_placement_v1.mjs medieval-guild/qa/test_darkengine_flight_walker_bridge_v1.mjs medieval-guild/qa/test_darkengine_flight_hangar_v1.mjs
+      - run: node --test medieval-guild/qa/test_darkengine_planetary_flight_v1.mjs medieval-guild/qa/test_darkengine_flight_*_v1.mjs
