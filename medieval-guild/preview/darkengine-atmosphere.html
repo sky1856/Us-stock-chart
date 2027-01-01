@@ -11,7 +11,7 @@ svg{display:block}button,input,label,nav{pointer-events:auto}button{cursor:point
 button[aria-pressed=true]{background:#f6e8c9;color:#162533}
 button:focus-visible,input:focus-visible{outline:2px solid #ffde92;outline-offset:3px}
 nav,.controls{border-radius:12px;background:#0b1725c9;backdrop-filter:blur(14px);border:1px solid #fffcdf4d;padding:5px;gap:4px}
-nav button:hover:not([aria-pressed=true]),.controls button:hover{background:#ffffff18}
+nav button:hover:not([aria-pressed=true]),.controls>button:hover{background:#ffffff18}
 h1{margin:5px 0 8px;font-size:clamp(22px,3vw,44px);letter-spacing:-.04em;line-height:1.16;font-weight:650}
 p{margin:0;font-size:13px;color:#e2ebf1}section{filter:drop-shadow(0 2px 7px #0b1824)}
 small{font-size:12px;color:#f7d998;font-weight:650;letter-spacing:.12em}
@@ -34,7 +34,7 @@ label{font-size:13px;margin:0 10px;gap:9px}input{width:104px;margin:0;accent-col
 <nav aria-label="하늘색" style="background:none;border:none;backdrop-filter:none;padding:0">
 <button data-preset="clear">아침</button><button data-preset="sunset">노을</button><button data-preset="moonlit">달밤</button>
 </nav>
-<label>구름<input id="clouds" type="range" min="0" max="100" value="49" aria-label="구름 양"></label>
+<label>구름<input id="clouds" type="range" min="0" max="100" value="39" aria-label="구름 양"></label>
 <button id="pause">멈추기</button>
 </div></footer>
 </main>
@@ -49,7 +49,7 @@ if (!canvas.getContext('webgl2',{alpha:false,antialias:true})) {
 }
 const renderer=new THREE.WebGLRenderer({canvas,antialias:true});
 renderer.toneMapping=THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure=1.03;
+renderer.toneMappingExposure=1.01;
 const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(48,1,0.15,1200);
 const key=new THREE.DirectionalLight(0xffeccb,2.4);
 const hemi=new THREE.HemisphereLight(0xd5e7ff,0x7d7358,1.42);
@@ -57,20 +57,31 @@ scene.add(key,key.target,hemi);
 const motion=matchMedia('(prefers-reduced-motion: reduce)');
 const atmo=createDarkEngineAtmosphere({
   THREE,scene,tier:innerWidth<=850?'mobile':'high',light:key,radius:260,
-  coverage:0.49, reducedMotion:motion.matches
+  coverage:0.39, reducedMotion:motion.matches
 });
+// The independent lake host caches a mirrored view. This pass is local to
+// the demo and is not installed in the common module or the Arden renderer.
+const mirror = new THREE.PerspectiveCamera();
+const surface = new THREE.WebGLRenderTarget(1,1);
+const aboveWater = [new THREE.Plane(new THREE.Vector3(0,1,0),0)];
+let reflectionDirty=true, lastReflection=-Infinity;
 const uniforms={
+  uReflection:{value:surface.texture},
   uSunDir:{value:new THREE.Vector3()},uSunColor:{value:new THREE.Color()},
   uSkyHorizon:{value:new THREE.Color()},uSkyZenith:{value:new THREE.Color()},uClock:{value:0}
 };
 atmo.bindWater(uniforms);
 const lake=new THREE.Mesh(new THREE.PlaneGeometry(900,900),new THREE.ShaderMaterial({
   uniforms,
-  vertexShader:`varying vec3 vP;
-    void main(){ vec4 p=modelMatrix*vec4(position,1.0); vP=p.xyz; gl_Position=projectionMatrix*viewMatrix*p; }`,
+  vertexShader:`varying vec3 vP; varying vec3 reflectedUV;
+    void main(){ vec4 p=modelMatrix*vec4(position,1.0); vP=p.xyz; gl_Position=projectionMatrix*viewMatrix*p;
+      reflectedUV=vec3(gl_Position.x,-gl_Position.y,gl_Position.w);
+    }`,
   fragmentShader:`
     varying vec3 vP;
     uniform vec3 uSunDir,uSunColor,uSkyHorizon,uSkyZenith;
+    varying vec3 reflectedUV;
+    uniform sampler2D uReflection;
     uniform float uClock;
     float hash(vec2 p){
       vec3 a=fract(p.xyx*vec3(.1031,.1030,.0973));
@@ -94,8 +105,11 @@ const lake=new THREE.Mesh(new THREE.PlaneGeometry(900,900),new THREE.ShaderMater
       float glint=clamp(dot(r,uSunDir),0.,1.);
       vec3 body=mix(uSkyZenith,uSkyHorizon,.16)*vec3(.36,.61,.64);
       vec3 sky=mix(uSkyHorizon,uSkyZenith,smoothstep(.03,.76,r.y));
-      float f=.15+.66*pow(1.0-clamp(dot(n,eye),0.,1.),4.0);
-      vec3 col=mix(body,sky*.68,f);
+      vec2 uv=0.5+0.5*reflectedUV.xy/reflectedUV.z;
+      vec2 ripple=vec2(n.x*.16,n.z*.32)*(.17+.83*falloff);
+      vec3 reflection=texture2D(uReflection,clamp(uv+ripple,0.002,0.998)).rgb;
+      float f=.33+.54*pow(1.0-clamp(dot(n,eye),0.,1.),3.0);
+      vec3 col=mix(body,mix(sky*.57,reflection,.94),f);
       col+=uSunColor*(.15*pow(glint,18.)+1.35*pow(glint,400.0)+2.2*pow(glint,1500.0));
       gl_FragColor=vec4(col,1.);
       #include <tonemapping_fragment>
@@ -122,7 +136,7 @@ function pine(x,y,z,h) {
   logs.push([x,y+h*.38,z,h*.026,h*.76,h*.026,0x3d3227]);
   for(let k=0;k<4;k++) {
     const rad=h*(.18-k*.028);
-    trees.push([x,y+h*(.385+.154*k),z,rad,h*(.50-.045*k),rad,[0x18362c,0x214333,0x2b503d,0x395642][k],rnd()*3]);
+    trees.push([x,y+h*(.385+.154*k),z,rad,h*(.50-.045*k),rad,[0x244b3b,0x2a5645,0x376748,0x507c54][k],rnd()*3]);
   }
 }
 function isle(x,z,w,h,d,count) {
@@ -144,27 +158,31 @@ isle(-14,13,6.0,2.3,4,14);
 isle(62,-82,42,7.6,15,103);
 // Weathered stone signal tower and timber lantern room.
 stone.push([10,5,-13,1.72,8.2,1.72,0xc5ae88],[10,8.9,-13,1.99,.42,1.99,0x554e45],
+ [10,1.5,-13,2.1,1.38,2.1,0x756452],[10,6.9,-13,1.73,.22,1.73,0x89604c],
  [10,10.94,-13,1.96,.27,1.96,0x423d39],[10,9.1,-13,2.16,.16,2.16,0x6d5847]);
 glass.push([10,10,-13,1.45,1.74,1.45,0xffb14b]);
 for(let i=0;i<10;i++){
   const a=i*Math.PI/5;
   logs.push([10+1.47*Math.cos(a),10,-13+1.47*Math.sin(a),.086,1.87,.086,0x413430]);
+  logs.push([10+2.01*Math.cos(a),9.50,-13+2.01*Math.sin(a),.036,.79,.036,0x584637]);
 }
+const rail=new THREE.Mesh(new THREE.TorusGeometry(2.01,.046,5,30), new THREE.MeshStandardMaterial({color:0x744f3c}));
+rail.position.set(10,9.88,-13);rail.rotation.x=Math.PI/2;scene.add(rail);
 roofs.push([10,12.34,-13,2.5,2.8,2.5,0x34445a]);
 logs.push([10,13.7,-13,.04,1.7,.04,0x41302b]);
-for(let j=0;j<4;j++)logs.push([10.05,3.02+1.42*j,-11.31,.17,.67,.16,0x39322e]);
+for(let j=0;j<4;j++)logs.push([10.02,3.02+1.42*j,-11.34-.018*j,.17,.67,.16,0x39322e]);
 instances(new THREE.IcosahedronGeometry(1,1),ground);
 instances(new THREE.ConeGeometry(1,1,8),trees);
-instances(new THREE.CylinderGeometry(1,1,8),logs);
-instances(new THREE.CylinderGeometry(.85,1,12),stone);
+instances(new THREE.CylinderGeometry(1,1,1,8),logs);
+instances(new THREE.CylinderGeometry(.92,1,1,16),stone);
 instances(new THREE.ConeGeometry(1,1,12),roofs);
-instances(new THREE.CylinderGeometry(1,1,12),glass,{emissive:0xff9a36,emissiveIntensity:2.3});
+instances(new THREE.CylinderGeometry(1,1,1,16),glass,{emissive:0xff9a36,emissiveIntensity:2.3});
 const looks={
-  clear:['아침 호수',0xffeccb,2.2,0xcddffc,1.35,.33],
-  sunset:['황혼의 물결',0xffa450,1.55,0xc8acc2,.81,.154],
-  moonlit:['달빛 능선',0xb3d8ff,.51,0x5676ad,.44,.30]
+  clear:['아침 호수',0xffeccb,2.75,0xd5e6ff,2.28,.315],
+  sunset:['황혼의 물결',0xffa450,2.25,0xffd6c4,1.12,.222],
+  moonlit:['달빛 능선',0xb3d8ff,.76,0x9fbbec,.67,.328]
 };
-let yaw=0, tilt=0.035, moving=!motion.matches, drag=null;
+let yaw=0, tilt=-0.043, moving=!motion.matches, drag=null;
 const target=new THREE.Vector3();
 function applyView() {
   const narrow=innerWidth<innerHeight;
@@ -175,6 +193,11 @@ function applyView() {
   camera.rotation.order='YXZ';camera.rotation.set(-tilt,yaw,0,'YXZ');
   renderer.setPixelRatio(Math.min(atmo.stats.tier==='mobile'?1.15:1.65,devicePixelRatio||1));
   renderer.setSize(innerWidth,innerHeight,false);
+  const scale=Math.min(1,(atmo.stats.tier==='mobile'?384:768)/Math.max(innerWidth,innerHeight));
+  surface.setSize(Math.max(1,Math.round(innerWidth*scale)),Math.max(1,Math.round(innerHeight*scale)));
+  mirror.copy(camera);
+  mirror.position.y=-camera.position.y;
+  reflectionDirty=true;
 }
 function ui(){
   for(const el of document.querySelectorAll('[data-tier]'))el.setAttribute('aria-pressed',el.dataset.tier===atmo.stats.tier);
@@ -185,6 +208,7 @@ function ui(){
   $('#pause').textContent=moving?'멈추기':'재생';
 }
 function choose(name) {
+  reflectionDirty=true;
   atmo.setPreset(name,.85);
   const [,color,power,ambient,fill,h]=looks[name];
   key.color.setHex(color);key.intensity=power;
@@ -195,14 +219,14 @@ function choose(name) {
 }
 for(const el of document.querySelectorAll('[data-preset]'))el.onclick=()=>choose(el.dataset.preset);
 for(const el of document.querySelectorAll('[data-tier]'))el.onclick=()=>{atmo.setTier(el.dataset.tier);applyView();ui();};
-$('#clouds').oninput=e=>atmo.setCoverage(+e.target.value/100);
-function setMoving(value){moving=value;atmo.setReducedMotion(!moving);if(!moving)key.position.copy(target);ui();}
+$('#clouds').oninput=e=>{atmo.setCoverage(+e.target.value/100);reflectionDirty=true;};
+function setMoving(value){reflectionDirty=true;moving=value;atmo.setReducedMotion(!moving);if(!moving)key.position.copy(target);ui();}
 $('#pause').onclick=()=>setMoving(!moving);
 motion.addEventListener('change',()=>setMoving(!motion.matches));
 canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,yaw,tilt];canvas.setPointerCapture(e.pointerId);};
-canvas.onpointermove=e=>{if(drag){yaw=drag[2]-(e.clientX-drag[0])*.004;tilt=Math.min(.42,Math.max(-.52,drag[3]-(e.clientY-drag[1])*.003));}};
+canvas.onpointermove=e=>{if(drag){reflectionDirty=true;yaw=drag[2]-(e.clientX-drag[0])*.004;tilt=Math.min(.42,Math.max(-.52,drag[3]-(e.clientY-drag[1])*.003));}};
 canvas.onlostpointercapture=()=>{drag=null;};
-canvas.ondblclick=()=>{yaw=0;tilt=.035;};
+canvas.ondblclick=()=>{reflectionDirty=true;yaw=0;tilt=-.043;};
 window.addEventListener('resize',()=>{applyView();choose(atmo.preset);});
 applyView();choose('clear');key.position.copy(target);
 let last=0;
@@ -210,6 +234,22 @@ function frame(now) {
   const dt=Math.min(.08,Math.max(0,(now-last)*.001));last=now;
   if(moving){uniforms.uClock.value+=dt;key.position.lerp(target,1-Math.exp(-dt*5.5));}
   atmo.update(dt);
+  if (reflectionDirty || (moving && now-lastReflection>120)) {
+    // With a horizontal plane, zero roll and the same frustum, the reflected
+    // screen coordinates differ by a vertical flip. Clip submerged land.
+    mirror.rotation.set(tilt,yaw,0,'YXZ');
+    lake.visible=false;
+    const planes=renderer.clippingPlanes;
+    renderer.clippingPlanes=aboveWater;
+    renderer.setRenderTarget(surface);
+    try { renderer.render(scene,mirror); }
+    finally {
+      renderer.setRenderTarget(null);
+      renderer.clippingPlanes=planes;
+      lake.visible=true;
+    }
+    reflectionDirty=false;lastReflection=now;
+  }
   renderer.render(scene,camera);
 }
 if (new URLSearchParams(location.search).get('qa') === '1') {
@@ -218,7 +258,7 @@ if (new URLSearchParams(location.search).get('qa') === '1') {
 } else renderer.setAnimationLoop(frame);
 window.addEventListener('pagehide',e=>{
   if(e.persisted)return;
-  renderer.setAnimationLoop(null);atmo.dispose();
+  renderer.setAnimationLoop(null);atmo.dispose();surface.dispose();
   scene.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();if(o.isInstancedMesh)o.dispose();}});
   renderer.dispose();
 },{once:false});

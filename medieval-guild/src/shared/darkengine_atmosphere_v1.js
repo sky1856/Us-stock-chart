@@ -10,8 +10,8 @@ const TIERS = {
   high: { size: 256, rings: [[512, 8], [384, 7], [320, 6]] }
 };
 const PALETTES = {
-  clear:   [0x346bb1, 0xb5d6f2, 0xffefd1, 0xffe0aa, 0xf7fbff, 0x758eac, 0x2c4657, 0x8499aa],
-  sunset:  [0x404f8b, 0xd59b95, 0xffc074, 0xffaa55, 0xffc38c, 0x765b76, 0x302d4f, 0x876079],
+  clear:   [0x235994, 0x76a9dc, 0xffe2bb, 0xffd99b, 0xfbfaff, 0x738bae, 0x162d46, 0x688097],
+  sunset:  [0x232c65, 0xbc7790, 0xffa85a, 0xff9944, 0xffc38c, 0x765b76, 0x302d4f, 0x876079],
   moonlit: [0x070e2c, 0x243962, 0x6886a4, 0xbadfff, 0x55759a, 0x192541, 0x0b162d, 0x263954]
 };
 export const ATMOSPHERE_PRESETS = Object.freeze(Object.keys(PALETTES));
@@ -83,8 +83,8 @@ function makeRanges(T, noise, rings, radius) {
       const wide = noise(u, offset, 8);
       const ridge = 1 - Math.abs(2 * noise(u, offset, 16) - 1);
       const cliffs = noise(u, offset, 32)*0.52 + noise(u, offset, 64)*0.30 + noise(u, offset, 128)*0.18;
-      const peak = peakRadius * (0.022 + 0.075*depth +
-        (0.060 + 0.038*depth)*wide + 0.029*ridge + 0.064*cliffs);
+      const peak = peakRadius * (0.011 + 0.035*depth +
+        (0.050 + 0.046*depth)*wide + (0.025 + 0.032*depth)*ridge + (0.066+0.023*depth)*cliffs);
       const jag = noise(u, offset+0.25, 16) - 0.5;
       for (let j = 0; j <= rows; ++j) {
         const h = j / rows, foot = 1-h;
@@ -93,7 +93,7 @@ function makeRanges(T, noise, rings, radius) {
         const small = noise(t, offset+h*0.035, 128) - 0.5;
         const r = peakRadius * (1 - foot*(0.19 + 0.065*wide) + 0.075*jag +
           (0.055*fold + 0.013*small)*(1+foot));
-        const y = mix(-0.080*peakRadius, peak, h) + peakRadius*0.026*small*h;
+        const y = mix(-0.080*peakRadius, peak, h) + peakRadius*(0.032+0.034*depth)*small*h*h;
         positions.push(Math.cos(a)*r, y, Math.sin(a)*r);
         climate.push(h, depth, saturate(0.44 + small*0.66 + fold*0.57));
         if (j && i) {
@@ -140,10 +140,10 @@ uniform float uNight, uClouds, uRadius;
 uniform vec2 uWind;
 vec3 deDome(vec3 ray) {
   float h = max(0.0,ray.y);
-  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
-  col = mix(col, uZenith, smoothstep(0.10, 0.78, h));
+  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.215, h));
+  col = mix(col, uZenith, smoothstep(0.08, 0.57, h));
   float glow = max(dot(ray,uSunDir),0.0);
-  return col + uLight * (0.14 * pow(glow,5.0) + 0.48 * pow(glow,40.0)) * (1.0 - 0.50*uNight);
+  return col + uLight * (0.095 * pow(glow,5.0) + 0.37 * pow(glow,40.0)) * (1.0 - 0.50*uNight);
 }
 `;
 const output = /* glsl */`
@@ -158,8 +158,18 @@ void main() {
   float height = max(ray.y,0.0);
   float nl = clamp(dot(ray,uSunDir),0.0,1.0);
   vec3 col = deDome(ray);
-  float disc = 1.0 - smoothstep(0.010,0.014,length(ray-uSunDir));
-  col += uLight * (disc*3.8 + 0.78*pow(nl,440.0) + 0.28*pow(nl,1550.0));
+  float disc = 1.0 - smoothstep(0.014,0.017,length(ray-uSunDir));
+  if (uNight > 0.0) {
+    // A sparse, stable star field with a soft one-pixel falloff.
+    vec3 cell = ray*190.0;
+    vec3 p = fract(floor(cell)*vec3(0.1031,0.11369,0.13787));
+    p += dot(p,p.yzx+19.19);
+    float seed = fract((p.x+p.y)*p.z);
+    float point = 1.0 - smoothstep(0.025,0.25,length(fract(cell)-0.5));
+    col += vec3(0.81,0.90,1.0) * smoothstep(0.91,0.995,seed) * point *
+           smoothstep(0.11,0.39,height) * uNight * 1.8;
+  }
+  col += uLight * (0.78*pow(nl,440.0) + 0.28*pow(nl,1550.0));
 
   // Intersect the view ray with a curved layer to avoid stretching at the horizon.
   vec2 p = ray.xz * (0.46 / (height + sqrt(height*height + 0.048)));
@@ -167,7 +177,7 @@ void main() {
   vec4 shape = texture2D(uWeather,uv);
   vec4 fine = texture2D(uWeather,p*2.78 + uWind*2.0 + vec2(0.15,0.46));
   float mass = shape.r * 0.82 + fine.g * 0.18;
-  float edge = 0.66 - uClouds*0.36;
+  float edge = 0.682 - uClouds*0.36;
   float cloud = smoothstep(edge-0.046,edge+0.10,mass) * smoothstep(0.013,0.155,height) * min(1.0,uClouds*8.0);
   float light = 0.5 + 0.37*(shape.g-0.5) + 0.25*height;
   #ifndef DE_MOBILE
@@ -180,7 +190,9 @@ void main() {
   #endif
   vec3 vapor = mix(uShade,uBright,smoothstep(0.04,0.91,light));
   vapor += uLight * (1.0-cloud)*cloud * (0.42 + pow(nl,5.0)*2.05);
-  col = mix(col,vapor,cloud*0.94);
+  col = mix(col,vapor,cloud*0.92);
+  float veil = 1.0 - smoothstep(0.48,0.74,mass) * min(1.0,2.0*uClouds);
+  col += uLight * disc * 4.8 * veil;
   gl_FragColor = vec4(col,1.0);
 ` + output;
 
@@ -214,8 +226,8 @@ void main(){
   float cap = smoothstep(0.85,1.14,h+z*0.09+(strata-0.5)*0.64) * smoothstep(0.18,0.83,n.y) * z;
   rock = mix(rock, mix(uShade,uBright,light),cap*0.89);
   float distanceFog = smoothstep(0.3,1.73,length(deP-cameraPosition)/uRadius);
-  float haze = clamp(0.13 + 0.38*z + distanceFog*0.25 + 0.40*(1.0-smoothstep(0.34,1.0,h)),0.05,0.92);
-  vec3 air = mix(uMid, deDome(ray),0.46);
+  float haze = clamp(0.060 + 0.23*z + distanceFog*0.19 + 0.37*(1.0-smoothstep(0.32,1.0,h)),0.05,0.84);
+  vec3 air = mix(uMid, deDome(ray),0.42);
   gl_FragColor = vec4(mix(rock,air,haze),1.0);
 ` + output;
 

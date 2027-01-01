@@ -42,7 +42,7 @@ function unload() {
 - `origin`은 원경의 중심이다. 플레이 영역이 반경의 절반 안에 있도록 잡고 카메라의 원거리 클리핑 거리는 중심까지의 거리에 반경의 1.7배 이상을 더해 둔다. 하늘만 필요한 경우 `mountains: false`를 사용한다.
 - `light`는 방향광이다. 지정하면 매 프레임 광원과 타깃의 월드 좌표에서 방향을 계산한다. 생략 시 `direction` 또는 `setDirection({x,y,z})`을 사용한다. 색·강도·안개·그림자는 호스트가 제어한다.
 - `setPreset`은 `clear`, `sunset`, `moonlit`을 지원한다. 두 번째 인자는 전환 시간(초)이다. `update`는 긴 정지 후에도 한 번에 최대 0.1초만 반영한다. `setReducedMotion(true)`는 바람을 멈추고 색 전환을 즉시 마친다. `coverage`는 0~1, `wind`는 초당 텍스처 반복 횟수(−1~1)다.
-- `bindWater`는 `uSunDir`(Vector3), `uSunColor`, `uSkyHorizon`, `uSkyZenith`(Color) 중 한 개 이상을 받는다. 이름이 다른 경우 위 예제처럼 대응하는 `{value}` 슬롯을 매핑한다. 빛 방향과 반사색을 공유한다. 구름이나 지형을 거울처럼 복제하는 반사 패스는 사용하지 않는다. 연결 중 해당 값은 읽기 전용으로 취급한다.
+- `bindWater`는 `uSunDir`(Vector3), `uSunColor`, `uSkyHorizon`, `uSkyZenith`(Color) 중 한 개 이상을 받는다. 이름이 다른 경우 위 예제처럼 대응하는 `{value}` 슬롯을 매핑한다. 빛 방향과 반사색을 공유한다. 공통 모듈은 반사용 카메라를 추가하지 않는다. 호수 예제에 한해 자체 물 셰이더가 저해상도 반사 화면을 별도 캐시에 보관한다. 이는 아덴성에 적용되지 않으며 위 모듈 비용과 별개다. 연결 중 해당 값은 읽기 전용으로 취급한다.
 - `replace: [existingSky, existingRange]`에 명시한 장면 객체만 숨긴다. 한 장면에 인스턴스 한 개만 허용한다. `dispose()`로 원래 가시성과 물 슬롯을 복구한다. `setTier` 시 그룹이 바뀌므로 `sky.group`을 다시 읽는다. 매 프레임 품질 변경은 피한다.
 
 ## 자원 예산

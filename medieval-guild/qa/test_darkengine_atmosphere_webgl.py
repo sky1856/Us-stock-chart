@@ -79,14 +79,33 @@ def sample(page):
 def lake(browser, base):
     page, errors = tab(browser, base + '/preview/darkengine-atmosphere.html?qa=1', 1280, 720)
     page.wait_for_function('!!window.__ATMOSPHERE_TEST__')
+    # Every host instance is scaled by its supplied physical dimensions.
+    # A non-unit cylinder can otherwise stretch through the entire skyline.
+    bounds = page.evaluate("""() => {
+        const {scene} = window.__ATMOSPHERE_TEST__;
+        return scene.children.filter(o=>o.isInstancedMesh).map(o=>{
+            o.computeBoundingBox();
+            return [o.geometry.type, o.boundingBox.min.y, o.boundingBox.max.y];
+        });
+    }""")
+    assert bounds and all(-10 < y0 < y1 < 25 for _, y0, y1 in bounds), bounds
     frames = {}
     for preset in ('clear', 'sunset', 'moonlit'):
         page.locator('[data-preset="' + preset + '"]').click()
         frames[preset] = sample(page)
+        assert page.locator('[data-preset][aria-pressed=true]').evaluate(
+            "el=>getComputedStyle(el).backgroundColor==='rgb(246, 232, 201)'")
         page.screenshot(path=OUT / ('lake-' + preset + '.png'))
     assert len({f['signature'] for f in frames.values()}) == 3, frames
     assert frames['clear']['mean'] > frames['moonlit']['mean'] + 15, frames
     page.locator('[data-preset="clear"]').click()
+    page.mouse.move(600, 350)
+    page.mouse.down()
+    page.mouse.move(644, 368)
+    page.mouse.up()
+    assert sample(page)['signature'] != frames['clear']['signature']
+    page.mouse.dblclick(644, 368)
+    assert sample(page)['signature'] == frames['clear']['signature']
     page.locator('#clouds').fill('0')
     dry = sample(page)
     page.locator('#clouds').fill('100')
