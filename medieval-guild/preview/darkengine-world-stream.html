@@ -210,7 +210,7 @@ const nav=createWorldStream({world,sites:ports,revision:'arca.1',createStreamCoo
 });
 for(const s of sample.systems)$('site').add(new Option(s.name,s.id));
 for(const event of sample.events)$('date').add(new Option(event.day+'일 · '+event.title,event.day));
-let surveyReturn=null;
+let surveyView=null;
 let pins=[],pending=0,closed=false,lost=false,dirty=true,siteTitle='',infoLine='';
 const pointers=new Map(),pv=new T.Vector3();
 const stepButtons=[...document.querySelectorAll('nav button')];
@@ -232,11 +232,11 @@ function draw(dt=0){
   const {scene,camera,drive}=frame,state=nav.state;
   const w=canvas.clientWidth,h=canvas.clientHeight;
   if(!w||!h)return;
-  frame.draw(w,h,state.cameras[state.layer],nav.target?0:dt);
+  frame.draw(w,h,surveyView||state.cameras[state.layer],nav.target?0:dt);
   for(const {node,mark} of pins){
     const behind=mark.normal&&mark.normal.dot(camera.position)<=1.015;
     pv.copy(mark.point).project(camera);
-    node.hidden=!!surveyReturn||behind||pv.z>1||pv.z<-1||Math.abs(pv.x)>.94||Math.abs(pv.y)>.8;
+    node.hidden=!!surveyView||behind||pv.z>1||pv.z<-1||Math.abs(pv.x)>.94||Math.abs(pv.y)>.8;
     if(!node.hidden){
       node.style.left=clamp((pv.x+1)*50,46/w*100,100-46/w*100).toFixed(3)+'%';
       node.style.top=((1-pv.y)*50).toFixed(3)+'%';
@@ -260,16 +260,15 @@ function resize(){
   renderer.setPixelRatio(Math.min(devicePixelRatio||1,nav.state?.quality==='high'?1.65:1.18));
   renderer.setSize(w,h,false);dirty=true;
 }
-function show(){
+function show(nextSurvey){
   const s=nav.state,f=nav.current,i=layers.indexOf(s.layer);
   const system=f.sky.systems.find(a=>a.id===s.site),body=f.sky.planets.find(p=>p.id===f.port.planet);
   const owner=sample.factions.find(x=>x.id===system.owner);
   const rig=f.sky.rigs.find(r=>r.id==='gold');
   const pct=Number((100*rig.power/rig.base).toFixed(1));
   app.dataset.layer=s.layer;
-  surveyReturn=null;
   $('survey').hidden=s.layer!=='city';
-  $('survey').setAttribute('aria-pressed','false');put('surveyLabel','지형 보기');
+  terrainMode(s.layer==='city'?nextSurvey:null);
   siteTitle=system.name+' · '+owner.name;
   const captions=[
     [sample.name,'항성계 7개 · 별을 누르면 행성으로 이동합니다.'],
@@ -303,11 +302,11 @@ function busy(){
     $('site').value=nav.state.site;$('date').value=nav.state.day;
     $('quality').value=nav.state.quality;
   }
-  put('status',wait?keys[layers.indexOf(wait.layer)]+' 준비 중':surveyReturn?'등고선 간격 20 m · 해수면 기준':infoLine||'이동 대기');
+  put('status',wait?keys[layers.indexOf(wait.layer)]+' 준비 중':surveyView?'등고선 간격 20 m · 해수면 기준':infoLine||'이동 대기');
   dirty=true;
 }
 async function travel(change,restore=false){
-  const seq=++pending;pointers.clear();
+  const seq=++pending,previousSite=nav.state?.site;pointers.clear();
   clearTimeout(timer);$('note').hidden=true;
   const operation=restore?nav.restore(change):nav.go(change);
   busy();
@@ -315,7 +314,9 @@ async function travel(change,restore=false){
     const success=await operation;
     if(seq!==pending||closed)return false;
     if(success){
-      show();
+      const nextSurvey=restore?readSurvey(change.surveyView):
+        (previousSite===nav.state.site?surveyView:null);
+      show(nextSurvey);
       if(restore)notify('저장한 위치와 시점을 복원했습니다.');
     }
     return success;
@@ -345,7 +346,8 @@ $('move').onclick=()=>{
   dirty=true;
 };
 $('save').onclick=()=>{
-  cached=nav.save();$('recall').disabled=false;
+  cached=surveyView?{...nav.save(),surveyView:[...surveyView]}:nav.save();
+  $('recall').disabled=false;
   try{localStorage.setItem(storageKey,JSON.stringify(cached));notify('현재 위치와 시점을 이 브라우저에 저장했습니다.');}
   catch{notify('현재 창에서만 복원할 수 있습니다.');}
 };
@@ -371,25 +373,33 @@ $('close').onclick=()=>$('info').close();
 
 function shift(dx=0,dy=0,scale=1){
   if(!nav.state||nav.target)return;
-  const {layer,cameras}=nav.state,[a,b,z]=cameras[layer];
+  const {layer,cameras}=nav.state,[a,b,z]=surveyView||cameras[layer];
   const yaw=a+dx;
   const limit=layer==='cluster'?1.16:Math.PI;
-  nav.setView([layer==='cluster'?clamp(yaw,-limit,limit):Math.atan2(Math.sin(yaw),Math.cos(yaw)),
-    clamp(b+dy,-1.23,1.23),clamp(z*scale,.51,layer==='city'?2.5:1.67)]);
+  const view=[layer==='cluster'?clamp(yaw,-limit,limit):Math.atan2(Math.sin(yaw),Math.cos(yaw)),
+    clamp(b+dy,-1.23,1.23),clamp(z*scale,.51,layer==='city'?2.5:1.67)];
+  if(surveyView)surveyView=view;else nav.setView(view);
   dirty=true;
 }
-function terrainMode(enabled){
-  if(nav.target||nav.state?.layer!=='city')return;
-  const old=surveyReturn;
-  surveyReturn=enabled?nav.state.cameras.city:null;
+// Survey is an overlay. Its camera never replaces the normal city bookmark.
+function readSurvey(v){
+  if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))return null;
+  const [yaw,pitch,zoom]=v;
+  return Math.abs(yaw)<=Math.PI&&Math.abs(pitch)<=1.23&&zoom>=.51&&zoom<=2.5?[...v]:null;
+}
+function terrainMode(view){
+  surveyView=view;
+  const enabled=!!view;
+  if(nav.state.layer!=='city')return;
   nav.current.terrain.contours(enabled);
-  nav.setView(enabled?[-.45,.98,2.28]:(old||[0,0,1]));
   $('survey').setAttribute('aria-pressed',String(enabled));
   put('surveyLabel',enabled?'도시로 복귀':'지형 보기');
   put('status',enabled?'등고선 간격 20 m · 해수면 기준':infoLine);dirty=true;
 }
-$('survey').onclick=()=>terrainMode(!surveyReturn);
-$('home').onclick=()=>{if(surveyReturn)terrainMode(false);nav.setView([0,0,1]);dirty=true;};
+$('survey').onclick=()=>{
+  if(!nav.target&&nav.state?.layer==='city')terrainMode(surveyView?null:[-.45,.98,2.28]);
+};
+$('home').onclick=()=>{if(surveyView)terrainMode(null);nav.setView([0,0,1]);dirty=true;};
 $('closer').onclick=()=>shift(0,0,.82);
 $('farther').onclick=()=>shift(0,0,1/.82);
 canvas.onwheel=e=>{e.preventDefault();shift(0,0,Math.exp(clamp(e.deltaY,-400,400)*.001));};

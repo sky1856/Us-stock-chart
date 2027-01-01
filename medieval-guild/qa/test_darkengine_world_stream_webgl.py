@@ -130,28 +130,54 @@ def exercise(browser, url, mobile):
     assert 0<profile['triangles']<profile['reference']
     # A fixed view must not rewrite the tile index buffer or instance transforms.
     assert inspect()['terrain']==profile
+    def eye():
+        return evaluate('q.draw();return n.current.camera.position.toArray()')
+
     camera=evaluate('return n.save().cameras.city')
+    street_eye=eye()
     click('#survey')
     survey=inspect('relief')
     assert page.locator('#survey').get_attribute('aria-pressed')=='true'
     assert '20 m' in page.locator('#status').text_content()
     assert survey['terrain']['gridUpdates']>profile['gridUpdates']
     assert survey['terrain']['cityUpdates']>profile['cityUpdates']
-    click('#survey')
+    assert eye()!=street_eye
+    click('#closer')
+    survey_eye=eye()
+    click('#save')
     assert evaluate('return n.state.cameras.city') == camera
     click('#about')
     assert '표시 대상 건물' in page.locator('#details').inner_text()
     original='mobile' if mobile else 'high'
     page.locator('#quality').select_option('high' if mobile else 'mobile')
     wait('city')
+    assert page.locator('#survey').get_attribute('aria-pressed')=='true'
+    assert eye()==survey_eye
+    click('#survey')
+    assert eye()==street_eye
     other=inspect()
     assert [other['terrain'][k] for k in ['buildings','wards','seed']]==[profile[k] for k in ['buildings','wards','seed']]
     click('#about')
     page.locator('#quality').select_option(original)
     wait('city')
+    click('#recall')
+    wait('city')
+    assert page.locator('#survey').get_attribute('aria-pressed')=='true'
+    assert eye()==survey_eye
+    for day in ['360','0']:
+        page.locator('#date').select_option(day)
+        wait('city')
+        assert evaluate('return n.state.day')==int(day)
+        assert page.locator('#survey').get_attribute('aria-pressed')=='true'
+        assert eye()==survey_eye
+    click('#survey')
+    assert eye()==street_eye
+    print('PASS',name,'contours, camera return, quality, date changes and survey bookmark')
+    click('#survey')
     click('#next')
     wait('ground')
     ground=inspect('ground')
+    assert evaluate('return n.state.cameras.city')==camera
     assert ground['power']==.96
     assert ground['terrain']['buildings']==profile['buildings']
     assert ground['terrain']['visible']<ground['terrain']['buildings']
