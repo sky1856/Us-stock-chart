@@ -1,0 +1,49 @@
+name: DarkEngine stellar world checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_stellar_world_v1.js'
+      - 'medieval-guild/preview/darkengine-stellar-atlas.html'
+      - 'medieval-guild/preview/arca-stellar-world.json'
+      - 'medieval-guild/qa/test_darkengine_stellar*'
+      - '.github/workflows/darkengine-stellar.yml'
+permissions:
+  contents: read
+jobs:
+  atlas:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_stellar_world_v1.js
+            /medieval-guild/preview/darkengine-stellar-atlas.html
+            /medieval-guild/preview/arca-stellar-world.json
+            /medieval-guild/qa/test_darkengine_stellar*
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check world history, relative positions, fleet and routing
+        run: node --test medieval-guild/qa/test_darkengine_stellar_world_v1.mjs
+      - name: Check desktop and offline mobile atlas
+        run: |
+          python3 -m venv "$RUNNER_TEMP/stellar"
+          source "$RUNNER_TEMP/stellar/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          if [ -z "$(fc-list :lang=ko)" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-nanum
+          fi
+          python -u medieval-guild/qa/test_darkengine_stellar_atlas.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DarkEngine-Stellar-Atlas
+          path: gfx-evidence/
+          retention-days: 14
+          if-no-files-found: warn

@@ -1,0 +1,269 @@
+{
+  "schema": 1,
+  "name": "아르카 성단",
+  "daysPerYear": 360,
+  "factions": [
+    {
+      "id": "arcadia",
+      "name": "황혼 왕국 아르카디아",
+      "color": "#ffc783"
+    },
+    {
+      "id": "republic",
+      "name": "새벽 공화국",
+      "color": "#80d9ff"
+    },
+    {
+      "id": "free",
+      "name": "자유 항구 연맹",
+      "color": "#b59bff"
+    }
+  ],
+  "systems": [
+    {
+      "id": "vesper",
+      "name": "황혼항",
+      "pos": [
+        -4.45,
+        0.35,
+        0.2
+      ],
+      "owner": "arcadia"
+    },
+    {
+      "id": "rill",
+      "name": "유리해",
+      "pos": [
+        -2,
+        2.36,
+        -0.68
+      ],
+      "owner": "arcadia"
+    },
+    {
+      "id": "iris",
+      "name": "잔광문",
+      "pos": [
+        0,
+        0.16,
+        -0.2
+      ],
+      "owner": "free"
+    },
+    {
+      "id": "north",
+      "name": "북극등",
+      "pos": [
+        1.83,
+        2.18,
+        1.1
+      ],
+      "owner": "free"
+    },
+    {
+      "id": "dawn",
+      "name": "새벽항",
+      "pos": [
+        4.38,
+        -0.18,
+        -0.61
+      ],
+      "owner": "republic"
+    },
+    {
+      "id": "lyre",
+      "name": "은현",
+      "pos": [
+        -1.92,
+        -2.06,
+        0.9
+      ],
+      "owner": "free"
+    },
+    {
+      "id": "haven",
+      "name": "청람",
+      "pos": [
+        1.95,
+        -2.31,
+        -0.94
+      ],
+      "owner": "republic"
+    }
+  ],
+  "planets": [
+    {"id":"planet0","system":"vesper","name":"황금정원","au":0.72,"period":242,"phase":47,"tilt":12},
+    {"id":"planet1","system":"vesper","name":"저녁별","au":1.43,"period":561,"phase":141,"tilt":4},
+    {"id":"planet2","system":"vesper","name":"원환","au":2.4,"period":1192,"phase":248,"tilt":-22},
+    {"id":"planet3","system":"rill","name":"유리섬","au":1.1,"period":376,"phase":111,"tilt":-15},
+    {"id":"planet4","system":"iris","name":"등대","au":0.82,"period":233,"phase":272,"tilt":34},
+    {"id":"planet5","system":"iris","name":"수정원","au":1.22,"period":487,"phase":126,"tilt":-24},
+    {"id":"planet6","system":"north","name":"나침반","au":0.6,"period":140,"phase":130,"tilt":24},
+    {"id":"planet7","system":"dawn","name":"은빛 대지","au":0.91,"period":306,"phase":184,"tilt":-4},
+    {"id":"planet8","system":"dawn","name":"푸른 관문","au":1.44,"period":611,"phase":35,"tilt":28},
+    {"id":"planet9","system":"lyre","name":"공명","au":1.35,"period":513,"phase":135,"tilt":-27},
+    {"id":"planet10","system":"haven","name":"여울","au":0.43,"period":106,"phase":45,"tilt":7},
+    {"id":"planet11","system":"haven","name":"새물결","au":1.03,"period":392,"phase":147,"tilt":21}
+  ],
+  "lanes": [
+    {"id":"gate","a":"vesper","b":"iris","days":3,"period":60,"window":5,"offset":0,"blocked":false},
+    {"id":"r1","a":"vesper","b":"rill","days":5,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r2","a":"rill","b":"iris","days":6,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r3","a":"rill","b":"north","days":8,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r4","a":"north","b":"dawn","days":5,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r5","a":"north","b":"iris","days":4,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r6","a":"iris","b":"dawn","days":6,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r7","a":"iris","b":"lyre","days":4,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r8","a":"vesper","b":"lyre","days":5,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r9","a":"lyre","b":"haven","days":6,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r10","a":"haven","b":"dawn","days":4,"period":1,"window":1,"offset":0,"blocked":false},
+    {"id":"r11","a":"iris","b":"haven","days":3,"period":24,"window":3,"offset":4,"blocked":false}
+  ],
+  "people": [
+    {
+      "id": "kairos",
+      "name": "카이로스",
+      "role": "pilot"
+    },
+    {
+      "id": "serena",
+      "name": "세레나",
+      "role": "partner"
+    }
+  ],
+  "rigs": [
+    {
+      "id": "gold",
+      "name": "황금의 그림자",
+      "owner": "arcadia",
+      "pilot": "kairos",
+      "partner": "serena",
+      "sync": 96,
+      "hull": 100,
+      "base": 1000,
+      "cost": 45
+    },
+    {
+      "id": "silver",
+      "name": "백은의 새벽",
+      "owner": "republic",
+      "pilot": null,
+      "partner": null,
+      "sync": 0,
+      "hull": 100,
+      "base": 1000,
+      "cost": 45
+    }
+  ],
+  "events": [
+    {
+      "day": 0,
+      "title": "초제국 붕괴 이후",
+      "changes": []
+    },
+    {
+      "day": 120,
+      "title": "잔광문 항로 봉쇄",
+      "changes": [
+        {
+          "type": "passage",
+          "lane": "gate",
+          "blocked": true
+        },
+        {
+          "type": "hull",
+          "rig": "gold",
+          "hull": 67
+        }
+      ]
+    },
+    {
+      "day": 360,
+      "title": "새벽 공화국의 잔광문 점령",
+      "changes": [
+        {
+          "type": "control",
+          "system": "iris",
+          "owner": "republic"
+        },
+        {
+          "type": "treaty",
+          "a": "arcadia",
+          "b": "republic",
+          "relation": "war"
+        },
+        {
+          "type": "crew",
+          "rig": "gold",
+          "pilot": "kairos",
+          "partner": null,
+          "sync": 0
+        }
+      ]
+    },
+    {
+      "day": 720,
+      "title": "휴전과 귀환",
+      "changes": [
+        {
+          "type": "treaty",
+          "a": "arcadia",
+          "b": "republic",
+          "relation": "neutral"
+        },
+        {
+          "type": "crew",
+          "rig": "gold",
+          "pilot": "kairos",
+          "partner": "serena",
+          "sync": 88
+        },
+        {
+          "type": "hull",
+          "rig": "gold",
+          "hull": 90
+        }
+      ]
+    },
+    {
+      "day": 1080,
+      "title": "자유 항구의 관문 재개방",
+      "changes": [
+        {
+          "type": "control",
+          "system": "iris",
+          "owner": "free"
+        },
+        {
+          "type": "passage",
+          "lane": "gate",
+          "blocked": false
+        },
+        {
+          "type": "hull",
+          "rig": "gold",
+          "hull": 100
+        },
+        {
+          "type": "crew",
+          "rig": "gold",
+          "pilot": "kairos",
+          "partner": "serena",
+          "sync": 100
+        }
+      ]
+    },
+    {
+      "day": 1440,
+      "title": "황혼과 새벽의 연합 조약",
+      "changes": [
+        {
+          "type": "treaty",
+          "a": "arcadia",
+          "b": "republic",
+          "relation": "allied"
+        }
+      ]
+    }
+  ]
+}
