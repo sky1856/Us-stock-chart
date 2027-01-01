@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>다크엔진 · 황금의 그림자</title>
+<!--
+Three.js r169
+Copyright 2010-2024 Three.js Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+
+<style>
+:root{color-scheme:dark;--amber:#efbf78;--cyan:#85ecdd;--line:#b9d1dd29;--sub:#a4b5bf;--bg:#0d151c;font-family:system-ui,"Apple SD Gothic Neo","NanumGothic","Malgun Gothic",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#f5f6f6;font-size:14px;word-break:keep-all}
+#app{height:100dvh;min-height:620px;display:grid;grid-template-columns:minmax(0,1fr) clamp(302px,24vw,372px);grid-template-rows:64px minmax(0,1fr)}
+header,.row,.brand,.mode,.caption,button,.cam,.metric,footer{display:flex;align-items:center}
+header{grid-column:1/-1;justify-content:space-between;background:#0a1117;border-bottom:1px solid var(--line);padding:0 26px}
+.brand{gap:11px;font-weight:700;letter-spacing:2px;font-size:13px}
+svg{flex:none}
+.brand span{font-size:13px;color:var(--sub);font-weight:500;letter-spacing:.015em;margin-left:7px;border-left:1px solid var(--line);padding-left:19px}
+.mode{font-size:13px;gap:9px;color:var(--cyan)}
+.mode::before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%;box-shadow:0 0 9px currentColor}
+#stage{isolation:isolate;position:relative;overflow:hidden;background:#121d27}
+canvas,.shade{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+canvas{z-index:-2;cursor:grab}canvas:active{cursor:grabbing}
+.shade{z-index:-1;background:linear-gradient(110deg,#04090f94,transparent 35%),linear-gradient(0deg,#04090fd1,transparent 20%);pointer-events:none}
+.caption{position:absolute;left:32px;top:31px;flex-direction:column;align-items:flex-start;pointer-events:none;text-shadow:0 2px 8px #000a}
+.eyebrow{font:600 11px/1.3 system-ui;letter-spacing:.20em;color:var(--amber)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(25px,2.58vw,43px);line-height:1.18;letter-spacing:-.045em;margin:11px 0}
+.caption p{font-size:13px;color:#c8d2d9}
+.metric{position:absolute;left:32px;bottom:27px;gap:22px}
+.metric div{display:grid;gap:5px}
+small{font-size:12px;color:var(--sub)}
+.metric strong{font-size:22px;font-weight:540;font-variant-numeric:tabular-nums}
+.metric small{color:#c6d2d8}
+.metric div+div{border-left:1px solid var(--line);padding-left:22px}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--amber)}
+button{min-height:40px;justify-content:center;gap:7px;font-size:13px;border:1px solid var(--line);border-radius:7px;background:#1b2933;transition:background-color .16s}
+button:hover:not(:disabled){background:#2a3e49}
+button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true],button[aria-pressed=true]:hover{color:#151919;background:var(--amber);font-weight:700;border-color:var(--amber)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.cam{position:absolute;right:25px;bottom:29px;gap:7px}
+.cam button{background:#0a121bb3;backdrop-filter:blur(8px);padding:0 14px}
+#pause{color:var(--amber);min-width:44px}
+#direction{position:absolute;top:27px;right:25px;color:#c1d1d9;font-size:12px;display:flex;align-items:center;gap:8px;pointer-events:none}
+#fail{position:absolute;top:45%;width:100%;text-align:center;color:#ffcf9b}
+aside{min-width:0;border-left:1px solid var(--line);background:linear-gradient(152deg,#15232d,#0c151e 71%);overflow-y:auto;scrollbar-width:thin;padding:27px clamp(20px,2vw,33px) 24px}
+h2{font-size:21px;letter-spacing:-.03em}
+.block{margin-top:24px}
+.line{padding-top:24px;border-top:1px solid var(--line)}
+.row{justify-content:space-between;gap:8px}
+.label,.row label{display:block;font-size:13px;color:#c2cfd5;font-weight:600}
+.output{color:var(--amber);font-weight:600;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px}
+.grid.two{grid-template-columns:repeat(2,1fr)}
+select{width:100%;font-size:14px;height:42px;background:#101a23;border:1px solid #a9c3ce41;border-radius:7px;padding:0 9px;margin-top:10px}
+#speed{display:block;margin:11px 0 4px;width:100%}
+.status{line-height:1.6;font-size:12px;color:#a7b8c4;margin-top:11px;min-height:38px}
+progress{display:block;appearance:none;width:100%;height:4px;border:0;border-radius:4px;margin:9px 0;background:#30434f}
+progress::-webkit-progress-bar{background:#30434f;border-radius:4px}progress::-webkit-progress-value{background:var(--cyan);border-radius:4px}
+#power{color:var(--cyan)}
+#reset{background:none;border:0;padding:1px 0;min-height:28px;color:var(--sub)}
+#reset:hover{color:white}
+footer{border-top:1px solid var(--line);padding-top:17px;margin-top:23px;line-height:1.65;font-size:12px;color:#a3b4bf}
+@media(min-width:861px) and (max-height:765px){#app{grid-template-rows:55px 1fr}aside{padding:19px 22px}.block{margin-top:17px}.line{padding-top:15px}footer{margin-top:13px;padding-top:10px}.grid{margin-top:7px}button{min-height:36px}.status{margin-top:5px}}
+@media(max-width:1050px){.metric{gap:11px;left:18px;bottom:22px}.metric div+div{padding-left:12px}.metric strong{font-size:18px}.cam{right:14px;bottom:23px;gap:5px}.cam button{padding:0 10px}.caption{left:21px;top:22px}}
+@media(max-width:860px){#app{display:block;height:auto;min-height:100dvh}header{height:53px;padding:0 14px}.brand{font-size:11px;letter-spacing:1.6px;gap:7px}.brand span{display:none}.mode{font-size:12px}
+#stage{height:clamp(433px,60dvh,650px)}.caption{top:15px;left:16px}.eyebrow{font-size:9px;letter-spacing:1.5px}h1{font-size:21px;margin:4px 0 3px}.caption p,#direction{display:none}
+.metric{bottom:12px;left:15px;gap:10px}.metric div+div{padding-left:10px}.metric div{gap:1px}.metric strong{font-size:16px}.metric small{font-size:10px}
+.cam{bottom:15px;right:12px}.cam button{padding:0 9px;min-height:34px;font-size:11px}#pause{min-width:35px}
+aside{border-left:0;border-top:1px solid var(--line);padding:18px 18px max(20px,env(safe-area-inset-bottom));overflow:visible}
+.block{margin-top:16px}h2{font-size:18px}.line{padding-top:17px}.grid{margin-top:7px}.grid button{min-height:42px}footer{margin-top:15px;padding-top:10px}}
+@media(max-width:450px){.metric div:nth-child(3){display:none}.cam{gap:4px}.cam button{padding:0 8px}}
+@media(max-width:360px){.cam button{padding:0 6px}.metric div:nth-child(2){display:none}.cam button{font-size:12px}}
+</style></head>
+<body>
+<div id="app">
+<header>
+ <div class="brand"><svg width="30" height="35" viewBox="0 0 32 36" fill="none" stroke="#f3cd8e" stroke-width="1.6" aria-hidden="true"><path d="M16 2 30 10 30 25 16 34 2 25 2 10Z M2 10 16 18 30 10 M16 18v16M16 2v9M8 14v8l8 5 8-5v-8"/><path d="m16 9 4 4-4 4-4-4z" fill="#f3cd8e"/></svg>DARK ENGINE <span>기체 구동 시험실</span></div>
+ <div class="mode" role="status" id="state">기체 준비 중</div>
+</header>
+<section id="stage">
+ <canvas id="viewport" aria-label="드래그로 기체 회전, 휠로 확대"></canvas><div class="shade"></div>
+ <div class="caption"><div class="eyebrow">ARCA &nbsp; / &nbsp; FRAME 01</div><h1>황금의 그림자</h1><p>황혼 왕국 아르카디아 · 시험 기체</p></div>
+ <div id="direction"><svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M9 13V5a2 2 0 0 1 4 0v6c4 0 8 1 8 4l-2 7H9l-6-8c-1-2 1-3 3-2l3 2M3 2 1 5l3 2M2 5h4M18 2l4 3-3 2M17 5h5"/></svg>드래그로 회전</div>
+ <div id="fail" hidden>WebGL 2를 지원하는 브라우저에서 실행하세요.</div>
+ <div class="metric">
+  <div><small>이동 거리</small><strong id="distance">0.0 m</strong></div>
+  <div><small>착지 횟수</small><strong id="steps">0회</strong></div>
+  <div><small>지지 상태</small><strong id="support">양발</strong></div>
+ </div>
+ <div class="cam" aria-label="카메라 및 재생">
+  <button data-angle="0">정면</button><button data-angle="1.571">측면</button><button data-angle=".48">사선</button>
+  <button id="pause" aria-label="일시 정지"></button>
+ </div>
+</section>
+<aside>
+ <div class="row"><h2>구동 제어</h2><button id="reset">초기화 ↺</button></div>
+ <div class="block"><span class="label">동작</span><div class="grid"><button data-action="walk">보행</button><button data-action="stand">정지</button><button data-action="single">한 걸음</button></div></div>
+ <div class="block"><div class="row"><label for="speed">보행 속도</label><span class="output" id="rate">1.0×</span></div><input id="speed" type="range" min="0.4" max="1.6" value="1" step=".1"></div>
+ <div class="block"><span class="label">시험 지형</span><div class="grid"><button data-track="flat">평지</button><button data-track="ramp">경사로</button><button data-track="stairs">계단</button></div></div>
+ <div class="block"><span class="label">기체 표시</span><div class="grid two"><button data-shell="on">장갑 장착</button><button data-shell="off">관절 점검</button></div></div>
+ <div class="block line">
+  <div class="row"><label for="condition">성단 연표 상태</label><span id="power"></span></div>
+  <select id="condition">
+   <option value="0">정상 편성 · 카이로스와 세레나</option>
+   <option value="120">기체 손상 · 내구도 67%</option>
+   <option value="360">동반자 미배정 · 구동 차단</option>
+   <option value="720">귀환 · 내구도 90%</option>
+  </select>
+  <progress id="output" value="96" max="100"></progress>
+  <div class="status" id="hint"></div>
+ </div>
+ <div class="row"><span class="label">무릎 굽힘각</span><span id="knees"></span></div>
+ <footer>시연용 기체와 연표입니다. 지형을 바꾸면 출발점으로 돌아갑니다.</footer>
+</aside>
+</div>
+<script type="module">
+import * as T from '../vendor/three/three.module.min.js';
+import {createWalker,trackHeight,WALKER as C} from '../src/shared/darkengine_walker_v1.js';
+import {createWalkerRig} from '../src/shared/darkengine_walker_rig_v1.js';
+const $=id=>document.getElementById(id);
+const canvas=$('viewport');
+if(!canvas.getContext('webgl2',{antialias:true,alpha:false})){
+  $('fail').hidden=false;$('state').textContent='렌더링 불가';throw Error('WebGL 2 unavailable');
+}
+const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false});
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
+renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.09;
+const scene=new T.Scene(),camera=new T.PerspectiveCamera(31,1,.22,145);
+scene.background=new T.Color(0x142332);
+scene.fog=new T.FogExp2(0x243947,.022);
+const mobile=matchMedia('(max-width:860px)'),motion=matchMedia('(prefers-reduced-motion: reduce)');
+const model=createWalkerRig({THREE:T,scene});
+const assets=new Set();
+function owned(item){assets.add(item);return item;}
+function paint(w,h,draw){
+  const c=document.createElement('canvas');c.width=w;c.height=h;
+  draw(c.getContext('2d'),w,h);
+  const tex=owned(new T.CanvasTexture(c));tex.colorSpace=T.SRGBColorSpace;return tex;
+}
+// Diffuse skylight and narrow strip lights in a procedural studio environment.
+const env=paint(512,256,(c,w,h)=>{
+  const g=c.createLinearGradient(0,0,0,h);
+  for(const [p,col] of [[0,'#bed4e7'],[.42,'#516782'],[.54,'#253648'],[.86,'#26303a'],[1,'#53616c']])g.addColorStop(p,col);
+  c.fillStyle=g;c.fillRect(0,0,w,h);
+  for(const [x,y,a,b] of [[8,30,99,24],[152,23,27,98],[256,64,112,17],[434,17,61,61],[122,163,162,12]]){
+    c.fillStyle='#fff8ea';c.fillRect(x,y,a,b);
+  }
+});
+env.mapping=T.EquirectangularReflectionMapping;
+scene.environment=env;scene.environmentIntensity=1.45;
+scene.add(new T.HemisphereLight(0xdaeeff,0x627287,1.15));
+function direct(color,intensity,pos){
+  const l=new T.DirectionalLight(color,intensity);l.position.fromArray(pos);
+  l.target.position.set(0,5,0);scene.add(l,l.target);return l;
+}
+const key=direct(0xffedd2,3.15,[7,18,9]);
+key.castShadow=true;key.shadow.mapSize.setScalar(mobile.matches?1024:2048);
+Object.assign(key.shadow.camera,{left:-9,right:9,bottom:-9,top:9,near:1,far:46});
+key.shadow.normalBias=.022;key.shadow.bias=-.00025;
+direct(0x97d7ff,3.9,[-6,10,-6]);direct(0xf1b05f,1.35,[0,9,-9]);
+const track=owned(new T.BoxGeometry(15,.36,C.stride+.001));
+const deck=paint(1024,160,(c,w,h)=>{
+  c.fillStyle='#485964';c.fillRect(0,0,w,h);
+  for(let n=0;n<6;n++){
+    c.fillStyle=n%2?'#414e57':'#44535d';c.fillRect(n*w/6+1,1,w/6-2,h-2);
+    c.strokeStyle='#26313a';c.lineWidth=2;c.strokeRect(n*w/6+2,1,w/6-4,h-3);
+    for(const dx of [8,w/6-8])for(const dy of [10,h-10]){
+      c.fillStyle='#1d2931';c.beginPath();c.arc(n*w/6+dx,dy,2.3,0,Math.PI*2);c.fill();
+    }
+  }
+  for(const x of [230,787]){
+    c.fillStyle='#efaf50';c.fillRect(x,0,6,h);c.fillStyle='#b4c9d0';c.fillRect(x+12,0,2,h);
+  }
+  for(const x of [138,874]){c.fillStyle='#19262b';for(let i=0;i<15;i++)c.fillRect(x,7+i*10,23,6);}
+  c.fillStyle='#c7d9d9';c.fillRect(510,55,4,50);
+});
+deck.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+const deckMat=owned(new T.MeshStandardMaterial({map:deck,roughness:.55,metalness:.43}));
+const floor=new T.InstancedMesh(track,deckMat,32);
+floor.frustumCulled=false;floor.receiveShadow=true;floor.instanceMatrix.setUsage(T.DynamicDrawUsage);
+scene.add(floor);
+const form=new T.Object3D();
+function floorAt(p,groundY){
+  const index=Math.round(p.z/C.stride);
+  const pitch=terrain==='ramp'?Math.atan(.135):0;
+  for(let k=0;k<floor.count;k++){
+    const z=(index+k-16)*C.stride;
+    form.position.set(0,terrainFn(0,z)-groundY-.18*Math.cos(pitch),z-p.z+.18*Math.sin(pitch));
+    form.rotation.set(-pitch,0,0);form.scale.set(1,1,1/Math.cos(pitch));form.updateMatrix();
+    floor.setMatrixAt(k,form.matrix);
+  }
+  floor.instanceMatrix.needsUpdate=true;
+}
+
+const steel=owned(new T.MeshStandardMaterial({color:0x23303a,metalness:.54,roughness:.6}));
+const panel=owned(new T.MeshStandardMaterial({color:0x405766,metalness:.5,roughness:.42}));
+const dim=owned(new T.MeshBasicMaterial({color:0x63818d,toneMapped:false}));
+const strip=owned(new T.MeshBasicMaterial({color:0xc2eaff,toneMapped:false}));
+const amber=owned(new T.MeshBasicMaterial({color:0xf3ae58,toneMapped:false}));
+const blocks=new Map();
+function block(mat,x,y,z,w,h,d,rot=0){
+  form.position.set(x,y,z);form.scale.set(w,h,d);form.rotation.set(0,0,rot);form.updateMatrix();
+  if(!blocks.has(mat))blocks.set(mat,[]);
+  blocks.get(mat).push(form.matrix.clone());
+}
+function arc(mat,r,t,start=0,length=2*Math.PI){
+  const g=owned(new T.RingGeometry(r-t,r,144,1,start,length));
+  const mesh=new T.Mesh(g,mat);mesh.position.set(0,5.4,-7.2);scene.add(mesh);
+}
+arc(panel,6.7,.44);arc(dim,6.88,.027);arc(dim,6.05,.044);
+for(let i=0;i<6;i++)arc(i===1||i===4?amber:strip,6.48,.067,i*Math.PI/3+.12,.61);
+for(let i=0;i<72;i++){
+  const a=i*Math.PI/36;
+  block(dim,6.98*Math.sin(a),5.4+6.98*Math.cos(a),-7.19,.03,i%6===0?.4:.15,.03,-a);
+}
+block(steel,0,5,-13.3,38,32,.85);
+block(steel,0,6,24,46,42,.85);
+for(const s of [-1,1]){
+  block(steel,s*13.6,6,0,.8,43,55);
+  for(let i=-5;i<=5;i++){
+    block(panel,s*12.25,5,4*i,1.18,28,.64);
+    block(dim,s*11.6,6,4*i,.07,9,.1);
+    block(strip,s*11.6,8.6,4*i,.1,3,.23);
+  }
+  for(let j=0;j<5;j++){
+    const x=s*(2.6+j*2.7);
+    block(panel,x,4,-12.52,.37,30,.8);
+    block(steel,x,3,-11.7,1.06,20,.6);
+    block(dim,x,7,-11.34,.06,14,.1);
+    block(strip,x,10,-11.31,.1,5,.1);
+    block(amber,x,1,-11.31,.105,.94,.1);
+  }
+  for(let j=0;j<6;j++)block(panel,s*9.1,.45+j*2.7,-10.75,7,.24,.6);
+}
+for(const [mat,matrices] of blocks){
+  const m=new T.InstancedMesh(owned(new T.BoxGeometry()),mat,matrices.length);
+  matrices.forEach((v,i)=>m.setMatrixAt(i,v));scene.add(m);
+}
+const shadowMap=paint(128,128,(c)=>{
+  const g=c.createRadialGradient(64,64,4,64,64,64);
+  g.addColorStop(0,'#010309ed');g.addColorStop(.57,'#02040877');g.addColorStop(1,'#00000000');
+  c.fillStyle=g;c.fillRect(0,0,128,128);
+});
+const shadows=[0,1].map(()=>{
+  const m=new T.Mesh(owned(new T.PlaneGeometry(2.63,2.14)),owned(new T.MeshBasicMaterial({
+    map:shadowMap,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2
+  })));
+  scene.add(m);return m;
+});
+// Example telemetry values match the public rig snapshot fields, not a save slot.
+function example(day){
+  const [sync,hull,power]=({0:[96,100,960],120:[96,67,643],360:[0,67,0],720:[88,90,792]})[day];
+  return {pilot:'kairos',partner:day===360?null:'serena',ready:!!power,base:1000,power,sync,hull};
+}
+const query=new URLSearchParams(location.search);
+const manual=query.get('qa')==='1';
+let terrain='flat',terrainFn,walker,paused=false,requested='walk',diagnostic=false,condition=0;
+let yaw=.48,pitch=.063,zoom=1,drag=null,dirty=true,closed=false;
+function view(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  if(w<1||h<1)return;
+  camera.aspect=w/h;
+  const extent=Math.max(mobile.matches?13.7:12.58,9.2/camera.aspect);
+  const r=extent/(2*Math.tan(camera.fov*Math.PI/360))*zoom;
+  camera.position.set(r*Math.sin(yaw)*Math.cos(pitch),5.09+r*Math.sin(pitch),r*Math.cos(yaw)*Math.cos(pitch));
+  camera.lookAt(0,5.09,0);
+  camera.setViewOffset(w,h,mobile.matches?0:-w*.038,0,w,h);
+  camera.updateProjectionMatrix();dirty=true;
+}
+function resize(){
+  renderer.setPixelRatio(Math.min(devicePixelRatio||1,mobile.matches?1.4:1.65));
+  renderer.setSize(canvas.clientWidth,canvas.clientHeight,false);
+  view();
+}
+const put=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value;};
+function showStatus(){
+  const s=walker.status,p=walker.pose;
+  put('distance',p.z.toFixed(1)+' m');put('steps',s.steps+'회');
+  put('support',({left:'왼발',right:'오른발',both:'양발'})[p.support]);
+  put('knees',p.legs.map(l=>Math.round(l.bend*180/Math.PI)+'°').join('  /  '));
+  const text=s.fault?'구동 중단':paused?'일시 정지':({walking:'보행 중',idle:'대기 중',braking:'정지 중',offline:'구동 차단'})[s.mode];
+  put('state',text);
+  $('state').style.color=s.fault||s.mode==='offline'?'#ffb19d':paused?'var(--amber)':'';
+  put('power',+(100*s.power).toFixed(1)+'%');
+  $('output').value=s.power*100;
+  if(s.mode==='idle'&&requested==='single')requested='stand';
+  put('hint',s.fault?'지형 또는 관절 한도를 벗어나 멈췄습니다. 초기화해 주세요.':
+    !s.power?'동반자가 없어 새 걸음을 차단합니다. 진행 중인 동작을 마친 뒤 양발로 정지합니다.':
+    diagnostic?'청록색 선은 고관절·무릎·발목의 연결입니다. 외장 장갑만 숨겨 내부 구동부를 보여 줍니다.':
+    condition===120?'내구도가 낮아져 다음 걸음부터 속도가 줄어듭니다.':'출력과 보행 속도 변경은 다음 걸음부터 적용됩니다.');
+  for(const b of document.querySelectorAll('[data-action]')){
+    b.disabled=!!s.fault||!s.power;b.setAttribute('aria-pressed',b.dataset.action===requested);
+  }
+}
+function buttons(){
+  for(const b of document.querySelectorAll('[data-track]'))b.setAttribute('aria-pressed',b.dataset.track===terrain);
+  for(const b of document.querySelectorAll('[data-shell]'))b.setAttribute('aria-pressed',b.dataset.shell===(diagnostic?'off':'on'));
+  const pause=$('pause');
+  pause.setAttribute('aria-label',paused?'재생':'일시 정지');
+  pause.innerHTML=paused?'<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 1L15 8 3 15Z" fill="currentColor"/></svg>':
+    '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3 2h4v12H3zM10 2h4v12h-4z" fill="currentColor"/></svg>';
+  dirty=true;showStatus();
+}
+function replaceTrack(kind,action){
+  terrain=kind;terrainFn=trackHeight(kind);walker?.dispose();
+  walker=createWalker({heightAt:terrainFn,rig:example(condition),speed:+$('speed').value});
+  requested=walker.status.power?action:'stand';
+  if(requested==='walk')walker.command('walk');
+  buttons();
+}
+function draw(dt=0){
+  if(closed)return;
+  const p=walker.update(paused?0:dt);
+  const y=terrain==='stairs'?C.rise*p.z/C.stride:terrainFn(0,p.z);
+  model.apply(p,y);floorAt(p,y);
+  for(let i=0;i<2;i++){
+    const m=shadows[i],f=p.legs[i].foot,h=terrainFn(f.x,f.z);
+    m.position.set(f.x,h-y+.015,f.z-p.z);
+    m.rotation.x=-Math.PI*.5-(terrain==='ramp'?Math.atan(.135):0);
+    m.material.opacity=Math.max(0,.94-(f.y-h)*1.25);
+  }
+  renderer.render(scene,camera);showStatus();dirty=false;
+}
+for(const btn of document.querySelectorAll('[data-action]'))btn.onclick=()=>{
+  if(walker.command(btn.dataset.action)){requested=btn.dataset.action;paused=false;buttons();}
+};
+for(const btn of document.querySelectorAll('[data-shell]'))btn.onclick=()=>{
+  diagnostic=btn.dataset.shell==='off';model.inspect(diagnostic);buttons();
+};
+for(const btn of document.querySelectorAll('[data-track]'))btn.onclick=()=>{
+  if(terrain!==btn.dataset.track)replaceTrack(btn.dataset.track,requested==='walk'?'walk':'stand');
+};
+for(const btn of document.querySelectorAll('[data-angle]'))btn.onclick=()=>{yaw=+btn.dataset.angle;pitch=.063;zoom=1;view();};
+$('speed').oninput=e=>{walker.setSpeed(+e.target.value);put('rate',(+e.target.value).toFixed(1)+'×');};
+$('condition').onchange=e=>{
+  condition=+e.target.value;
+  if(!walker.setRig(example(condition))){requested='stand';paused=false;}
+  buttons();
+};
+$('pause').onclick=()=>{paused=!paused;buttons();};
+$('reset').onclick=()=>{
+  $('speed').value=1;put('rate','1.0×');$('condition').value='0';condition=0;
+  paused=false;yaw=.48;pitch=.063;zoom=1;diagnostic=false;model.inspect(false);
+  replaceTrack('flat',motion.matches?'stand':'walk');view();
+};
+canvas.onpointerdown=e=>{drag=[e.clientX,e.clientY,yaw,pitch];canvas.setPointerCapture(e.pointerId);};
+canvas.onlostpointercapture=()=>{drag=null;};
+canvas.onpointermove=e=>{
+  if(!drag)return;
+  yaw=drag[2]-(e.clientX-drag[0])*.009;
+  pitch=Math.max(-.108,Math.min(.61,drag[3]+(e.clientY-drag[1])*.005));view();
+};
+canvas.onwheel=e=>{e.preventDefault();zoom=Math.max(.56,Math.min(1.34,zoom*Math.exp(e.deltaY*.001)));view();};
+const observer=new ResizeObserver(resize);observer.observe($('stage'));
+function dispose(){
+  if(closed)return;closed=true;observer.disconnect();renderer.setAnimationLoop(null);
+  model.dispose();walker.dispose();scene.environment=null;
+  scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();});key.shadow.dispose();
+  for(const a of assets)a.dispose();
+  assets.clear();renderer.dispose();
+}
+window.addEventListener('pagehide',e=>{if(!e.persisted)dispose();});
+window.addEventListener('pageshow',()=>dirty=true);
+canvas.addEventListener('webglcontextrestored',()=>dirty=true);
+motion.addEventListener('change',e=>{if(e.matches){paused=true;buttons();}});
+resize();replaceTrack('flat',motion.matches?'stand':'walk');draw();
+if(manual){
+  window.__WALKER_QA__={renderer,scene,model,camera,draw,dispose,
+    get walker(){return walker;},get paused(){return paused;},
+    advance(n){for(let i=0;i<n&&!paused;i++)walker.update(1/120);draw();return walker.status;}};
+}else{
+  let last=null;
+  renderer.setAnimationLoop(now=>{
+    const dt=last===null?0:Math.min(.1,Math.max(0,(now-last)*.001));last=now;
+    if(dirty||(!paused&&['walking','braking'].includes(walker.status.mode)))draw(dt);
+  });
+  document.addEventListener('visibilitychange',()=>{last=null;dirty=true;});
+}
+</script>
+</body></html>

@@ -1,0 +1,67 @@
+name: DarkEngine walker checks
+on:
+  pull_request:
+    paths:
+      - 'medieval-guild/src/shared/darkengine_walker*_v1.js'
+      - 'medieval-guild/preview/darkengine-walker.html'
+      - 'medieval-guild/qa/test_darkengine_walker*'
+      - '.github/workflows/darkengine-walker.yml'
+permissions:
+  contents: read
+jobs:
+  walker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_walker*_v1.js
+            /medieval-guild/vendor/three/three.module.min.js
+            /medieval-guild/preview/darkengine-walker.html
+            /medieval-guild/qa/test_darkengine_walker*
+      # Two immutable interoperability fixtures, not application dependencies.
+      - uses: actions/checkout@v6
+        with:
+          ref: 36146fff4af2e52e0602f9c861dbbb66f3f5bed4
+          path: compat/ik
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/dungeon/darkchoco_waterfoam_decals_ik_v49.js
+            /medieval-guild/src/dungeon/darkchoco_water_v47.js
+      - uses: actions/checkout@v6
+        with:
+          ref: 3b2d94559fd205afc0cc10f9afaeb019572a2158
+          path: compat/stellar
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /medieval-guild/src/shared/darkengine_stellar_world_v1.js
+            /medieval-guild/preview/arca-stellar-world.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Check contact, plate separation, travel limits and interop
+        run: WALKER_COMPAT=compat node --test medieval-guild/qa/test_darkengine_walker_v1.mjs
+      - name: Chromium WebGL and offline preview
+        run: |
+          python3 -m venv "$RUNNER_TEMP/walker"
+          source "$RUNNER_TEMP/walker/bin/activate"
+          python -m pip install playwright==1.56.0
+          python -m playwright install chromium
+          if [ -z "$(fc-list :lang=ko)" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq fonts-nanum
+          fi
+          python -u medieval-guild/qa/test_darkengine_walker_webgl.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: DarkEngine-Walker
+          path: gfx-evidence/
+          retention-days: 14
+          if-no-files-found: warn
