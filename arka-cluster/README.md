@@ -18,10 +18,16 @@
 | `physics/orbital-engine.js` | **물리엔진 1단계** — 케플러 타원 궤도(`dθ/dt = h/r²`) · 게이트 위상 맥박 동기 · 시간의 호흡(⏸·1×·5×·30×) · 성진 관성 패럴랙스 · 항로 우물 가속 |
 | `physics/cloth-suspension.js` | Verlet 실크 베일(15×10) · 임계 감쇠 콕핏 서스펜션 스프링(ζ 1.00, 0.08초 침하) · 각성 기동 의식 2D 도해 시퀀스 |
 | `physics/whisper-engine.js` | ② 속삭임 — 항성계별 징조(비정본) · AI 주민 반응 풀 · 금지명 가드 |
+| `living-world/living-world-core.js` | **살아 있는 성단 코어** — DOT PR #1038 `DarkEngine Living World v1`(VERSION 1.0.0) 독립 어댑터. 일일 교역 원장(수지 보존 불변식) · 시간 압축 · 기체 생애 타임라인 · `save()`/`restoreLivingWorld()` 재생 복원 |
+| `living-world/arka-living-definition.js` | 승인 정의 — 거점 5(4대 항성계 + 아르카 게이트) · 교역로 8(외곽 순환 4 + 게이트 항로 4) · 기체 5 · 출처 3(정본 `user-reviewed` + 시뮬레이션 `fictional`) · 비정본 시뮬레이션 사건 8 |
+| `living-world/living-world-adapter.js` | 호스트 어댑터 — 자동 관측 운용 기록(상한 320건) · 수동 기록 · 출처/직위 연결 · 3대 검증(`verify()`) |
+| `data/staff-roster.js` | **부하 · 실무진 12개 직위 로스터(draft)** — `characters/relationships.md §2` 원문 그대로(고유 이름 미확정 → `draft · 이름 미확정`) · 교역/정비 로그 담당 슬롯 매핑 |
 | `laws/physics-contract.md` | MUSE `rigid_body_physics_v1` v1.1.0(#1030) · ASTRA 발 접지 IK(#1027/#1028/#1029) · Refiner v4/리타게터 **어댑터 계약** |
+| `laws/living-world-adapter.md` | DOT PR #1038 `Living World v1` 어댑터 계약 표면 · 출처/비정본 분리 · 검증 항목 |
 | `data/world-data.js` | 정본 세계 데이터 — 4대 항성계 · 오리지널 인물 7인(박물관 인물 도감 서술) · **기체 5기체(MACHINES)** · 세계관(WORLDVIEW) · 관계도 · 연표 · 법칙 · 제1화 · 완성 단계 · 성격 AI 슬롯 |
 | `vendor/three.min.js` | Three.js r147 (저장소 vendored 사본) |
 | `art/**/*.webp` | 정본 원화 경량 변환본 (기체 통일 화보 5 · 설정화 도감 보드 4 · 조종석 단면 1 포함) |
+| `art/muse-v2/*.webp` | **MUSE arka-roster-v2 대표 화보 3장** (#8283715165) — `machines-5-v2`(전체 성단·기체 도감 상단 파노라마) · `main-4-v2`(인물·관계도 상단 주역 4인) · `subordinates-4-v2`(12직위 로스터 옆 대표 부하 4인 세로 타로) |
 | `art/machines/archive/*.webp` | 구버전 기체 원화 보관 (정본 뷰 비노출 · 삭제 금지) |
 
 ## 4대 항성계 (세계 안의 무대)
@@ -77,9 +83,29 @@
 ## 완성 단계
 1차 창건 · 2차 목표 〈황혼의 서약〉 (#8281743737) · 3차 목표 〈새벽의 문〉 (#8281776942) — 1·2·3차 완성 단계.
 
+## 살아 있는 성단 — Living World v1 (DOT PR #1038 어댑터 · 2027-01-02)
+- 하단 필 바 **`살아 있는 성단`** 탭(관측 드로어)에서 3대 데이터 레이어를 본다. 게임 UI 아님 — 성좌주가 유리병 바깥에서 내려다보는 **관측 기록**.
+1. **① 살아 있는 성단 — 교역로 자원 수지**: 거점 5(4대 항성계 + 아르카 게이트) · 교역로 8(3D 씬의 외곽 순환 ①→②→③→④→① 4 + 게이트 항로 4) · 하루 생산 116 = 소비 116. 일일 원장은 `before + produced === after + consumed + overflow` 보존 불변식을 강제한다. 거점별 재고 · 생산/소비 · **부족(unmet)** 과 교역로 **개통/차단** 상태(차단 사유 포함)를 표시. 하루 생산 잔고의 잉여만 방향 수송하고 당일 재수출은 하지 않는다. 소유권 · 항로 개폐 · 기체 위치/관할은 **출처 고정 사건**만 바꾼다.
+2. **② 원거리 시간 압축**: 기존 **시간의 호흡**(`⏸·1×·5×·30×`)과 직접 연동 — 성단일 `floor(day)` 이 증가할 때마다 원장이 하루씩 전진한다(1× 0.5일/초 → 30× 15일/초). `집중 항성계`는 24시간 **시간별 시각 지표**(`trafficIndex`, 절차적·시각 전용 — 경제·정본 상태 불변), 원거리 항성계 + 게이트는 **일 단위 압축** 재고로만 관측.
+3. **③ 기체 생애 기록**: 기체 5기 탭 — **운용 시간 · 마모 · 정비 · 부품 교체 · 소유권/위치 이력**을 한 타임라인에 `고정 사건`(출처) / `가상 기록`(절차적) 출처 표기와 함께 보여 준다. 시간이 흐르면 자동 관측 운용(4~8h · 정기 정비 · 30일마다 부품 교체)이 결정적으로 쌓이고(상한 320건), `운용 8시간 기록 · 정비 −4.0% · 부품 교체 기록` 버튼으로 수동 기록을 더한다.
+4. **⑤ 기록 스냅샷 + 이벤트 재생 복원**: `기록`으로 봉인하면 연대기 스냅샷에 `living: {version, definitionId, day, serviceLog}`이 함께 저장되고, 카드의 **복원** 버튼이 `restoreLivingWorld()`로 출처 사건과 기록을 재생해 같은 상태를 되돌린다(임의의 소유권/항로 주장은 복원 시 무시됨).
+- **출처 분리 표기**: 정본 문서(`relationships.md §2` · `machines/*.md`) = `user-reviewed`, 시뮬레이션 사건(항로 차단/재개 · 시험기 이동) = `fictional · 비정본`. 생산·소비·재고 수치는 관측용 절차적 값이며 정본 설정 수치가 아니다.
+
+## 부하 · 실무진 12개 직위 로스터 (`draft`)
+- 정본 출처 `characters/relationships.md §2` — ① 아우렐리온 4직위(의장 근위대장 · 수석 기체 정비관 · 정비 보조원 2~3인 · 왕실 전령·궁정 서기) · ② 셀레네 3직위(공화국 기체 정비 총괄 · 의회 기술 서기·보좌관 · 고고도 관제사·통신원) · ③ 카르카도스 3직위(변경 공방 장인 · 공방 도제·부품 운반원 · 항로 관측지기) · ④ 이드라 2직위(아르카 게이트 기록관 · 기록 보조·사서).
+- 고유 이름이 미확정인 직위는 전부 **`draft · 이름 미확정`** 배지로 표기하며 임의 이름을 지어내지 않는다. 기존 가칭 인물 3인(`forge_master` · `route_keeper` · `gate_archivist`)은 성격 AI 슬롯과 연결된다.
+- **인물·관계도 탭** — 12직위 로스터(항성계별 그룹 · 소속/상관 · 일과/소문 역할 · 연계 기체 링크) + 대표 부하 4인 원화. **항성계 상세** — 해당 항성계 부하 슬롯. **기체 상세** — 정비·관측 담당 슬롯. **살아 있는 성단** 교역/정비 로그 — 거점별 교역 기록 슬롯 · 항로 관측 슬롯 · 기체별 정비·관측 슬롯(누르면 관계도 로스터의 해당 직위로 이동).
+
+## MUSE arka-roster-v2 대표 화보 (`art/muse-v2/`)
+- MUSE PR #1 `#8283715165` · `arka-roster-v2.zip`(SHA256 일치 검증) — 1980~90년대 일본 수채 아트북 화풍 · 100% 독립 창작. v1(`#8283665954`) 대신 v2 3장을 라이브 대표 화보로 연결하였다. 기존 `art/machines/*` 원본·구버전은 삭제하지 않았다.
+- `machines-5-v2.webp`(2288×1088) — **전체 성단** 상단 히어로 + **기체 도감** 상단 파노라마(좌→우: 〈황금의 그림자〉 · 〈백은의 새벽〉 · 〈황혼 근위 기사기〉 · 〈청옥의 공방기사기〉 · 〈자수정의 기록자〉).
+- `main-4-v2.webp` — **인물·관계도** 탭 상단 주역 4인(황금 아우렐리온 쌍 · 은빛 셀레네 쌍).
+- `subordinates-4-v2.webp` — **12직위 로스터 섹션** 옆 대표 부하 4인(4대 성계 세로 타로: 근위대장 · 의회 서기 · 공방 장인 · 기록관).
+
 ## QA 메모
 - 헤드리스(swiftshader) 1440×900 · 390×844 에서 console error/warning 0, WebGL 컨텍스트 손실 0.
-- URL 쿼리 `?view=overview|aurelion|selene|carcados|idra|relations|machines|episode`, `?machine=golden-shadow&plate=0`, `?awaken=1` 로 특정 화면을 바로 열 수 있다.
-- QA API: `window.__arka.openMachine(id)` · `select(key)` · `stats()` · `physics()` · `verifyKepler()` · `godText()` · `setTimeScale(i)` · `whisper()` · `toggleObserve()` · `openAwaken(id)` · `sealChronicle()`.
+- URL 쿼리 `?view=overview|aurelion|selene|carcados|idra|living|relations|machines|episode`, `?machine=golden-shadow&plate=0`, `?awaken=1` 로 특정 화면을 바로 열 수 있다.
+- QA API: `window.__arka.openMachine(id)` · `select(key)` · `stats()` · `physics()` · `verifyKepler()` · `godText()` · `setTimeScale(i)` · `whisper()` · `toggleObserve()` · `openAwaken(id)` · `sealChronicle()` · `restoreChronicle(id)` · **`livingState()` · `livingView(focus,hour)` · `livingAdvance(days)` · `livingFocus(sysId)` · `livingRig(rigId)` · `livingService(kind, rigId)` · `livingVerify()`**.
+- 살아 있는 성단 검증: `__arka.livingVerify()` → 500일 수지 보존 불변식 위반 0 · 재고 범위 이탈 0 · 90일 일괄 압축 = 90회 1일 스텝 = 7일 예산 재개(13배치) 완전 일치 · 시간별 시각 지표만 변할 때 경제/정본 상태 불변 · 생애 기록 재생 복원 일치 · 자동 기록 24일→40일 연속성 일치.
 - 물리 검증: `__arka.verifyKepler()` 12 궤도 전수 `pass` (periodRelErr ≤ 8e-8 · arealFluxVar ≤ 1.23e-3 · analyticMaxThetaErr ≤ 1e-6 rad).
 - 실기기 검증 한계: 실제 iPhone Safari FPS·발열은 미측정(헤드리스 swiftshader는 ~9–15 fps로 dt 클램프 0.05s에 걸려 시뮬레이션이 실시간보다 느리게 진행됨). 각성 타임라인은 실시간 dt(≤0.10s)로 진행해 느린 기기에서도 제때 완료. ASTRA `#1024/#1026/#1028`·MUSE `#1030` 모듈 연동 전의 독립 절차적 표현이다.

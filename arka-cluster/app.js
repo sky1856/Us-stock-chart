@@ -23,6 +23,11 @@
   var ORBITAL = window.ARKA_ORBITAL;
   var CLOTH = window.ARKA_CLOTH;
   var WHISPERS = window.ARKA_WHISPERS;
+  /* ── 살아 있는 성단 · 부하 12직위 (living-world/ · data/staff-roster.js) ── */
+  var LIVING = window.ARKA_LIVING_ADAPTER;
+  var LIVING_CORE = window.ARKA_LIVING_WORLD;
+  var STAFF = window.ARKA_STAFF;
+  var living = { world: LIVING.createWorld(), logCount: 0, autoDay: 0 };
   var timeFlow = ORBITAL.createTimeFlow();
   var inertia = ORBITAL.createInertia();
   var CHRON_KEY = 'arka.cluster.chronicles.v1';
@@ -60,7 +65,9 @@
     observe: { active: false, targetKey: null, cur: null, dir: 1 },
     whispers: [],
     whisperSeq: 0,
-    chronicles: []
+    chronicles: [],
+    /* 살아 있는 성단 관측 상태 */
+    living: { focus: null, rigId: 'golden-shadow', notice: '' }
   };
   try {
     var _chrRaw = window.localStorage.getItem(CHRON_KEY);
@@ -1102,6 +1109,10 @@
   }, { passive: false });
 
   window.addEventListener('keydown', function (e) {
+    if (rosterState.open) {
+      if (e.key === 'Escape') closeRoster();
+      return;
+    }
     if (awakenState.open) {
       if (e.key === 'Escape') closeAwaken();
       return;
@@ -1123,6 +1134,7 @@
   ].concat(W.systems.map(function (s) {
     return { key: s.id, glyph: s.glyph, label: s.nameKo, accent: s.palette.primary };
   })).concat([
+    { key: 'living', label: '살아 있는 성단', accent: '#9fe0c0' },
     { key: 'relations', label: '인물·관계도', accent: '#c9b7e2' },
     { key: 'machines', label: '기체 도감', accent: '#e8c47a' },
     { key: 'episode', label: '제1화', accent: '#f3cf8a' }
@@ -1145,6 +1157,9 @@
       var on = b.dataset.key === key;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on && b.scrollIntoView) {
+        try { b.scrollIntoView({ inline: 'center', block: 'nearest' }); } catch (e) { /* 구형 브라우저 — 무시 */ }
+      }
     });
   }
   buildPills();
@@ -1317,6 +1332,11 @@
       return '<div class="planet-row"><span class="pd"></span><span>' + esc(b) + '</span></div>';
     }).join('');
 
+    var staffList = STAFF.bySystem(sys.id);
+    var staffSec = '<div class="sec"><div class="sec-label">부하 · 실무진 슬롯 — ' + esc(sys.nameKo) + ' (' + staffList.length + '직위 · draft)</div>' +
+      '<ul class="staff-list compact">' + staffList.map(function (p) { return staffRowHtml(p, true); }).join('') + '</ul>' +
+      '<p class="art-note" style="margin-top:6px">고유 이름 미확정 직위는 <b>draft · 이름 미확정</b>으로 표기합니다. 교역·정비 로그의 담당 슬롯으로 연결됩니다.</p></div>';
+
     var machines = sys.machines.map(function (id) {
       var m = MACHINE_MAP[id];
       if (!m) return '';
@@ -1344,6 +1364,7 @@
           '세계 밖 제작자(초코·뮤즈·아스트라·닷)는 주민이 아니라 창작자입니다.</div>' +
       '</div>' +
 
+      staffSec +
       '<div class="sec"><div class="sec-label">대표 천체</div><div class="planet-list">' + bodies + '</div></div>' +
       '<div class="sec"><div class="sec-label">세력 · 진영</div>' +
         '<dl class="kv">' +
@@ -1413,6 +1434,12 @@
       '</button>';
     }).join('');
     var body = '' +
+      '<figure class="muse-pano">' +
+        '<button type="button" class="pano-btn" data-lb="0" aria-label="기체 5기 대표 파노라마 크게 보기">' +
+          '<img src="art/muse-v2/machines-5-v2.webp" alt="아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2">' +
+          '<span class="muse-cap">MUSE arka-roster-v2 대표 파노라마 — 좌→우: 〈황금의 그림자〉 · 〈백은의 새벽〉 · 〈황혼 근위 기사기〉 · 〈청옥의 공방기사기〉 · 〈자수정의 기록자〉</span>' +
+        '</button>' +
+      '</figure>' +
       '<p class="art-note">《아르카 성단》 5기체 도감 — <b>정본 확정 2기체 · 가칭 초안 3기체</b>. 카드를 누르면 통일 화보 컷 · 설정화 도감 보드 · 5기체 스케일 비교 · 조종석 단면과 통일 제원 표를 봅니다.</p>' +
       '<div class="mfilters">' + chips + '</div>' +
       '<div class="m-grid">' + cards + '</div>' +
@@ -1420,7 +1447,7 @@
     openDrawer('MACHINE CODEX · 5 UNITS', '기체 도감 <small>통일 화보 5기체 · 설정화 도감 보드 · 스케일 비교 · 조종석 단면</small>', body, '#e8c47a');
     state.drawer.type = 'machines';
     state.drawer.machineId = null;
-    state.drawer.lightboxItems = [];
+    state.drawer.lightboxItems = [{ src: 'art/muse-v2/machines-5-v2.webp', cap: '아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 (#8283715165)' }];
     if (keepScroll) { $('#drawerBody').scrollTop = 0; }
   }
 
@@ -1445,6 +1472,13 @@
     }
     if (!pilots) pilots = '<span class="chip">미확정 — 전담 조종사 · 별의 신부 조합 미지정 (가칭 초안)</span>';
     var plateFiles = m.plates.map(function (p) { return '<li><b>' + esc(p.type) + '</b> — <code>' + esc(p.src.replace('art/', '')) + '</code></li>'; }).join('');
+    var staffSlotHtml = (function () {
+      var list = LIVING.machineStaff(m.id);
+      if (!list.length) return '';
+      return '<div class="lv-staff-line" style="margin-top:8px">정비·관측 슬롯 (draft) ' + list.map(function (p) {
+        return '<button type="button" class="staff-link sm" data-staff="' + esc(p.id) + '">' + esc(p.title) + ' <i>draft · 이름 미확정</i></button>';
+      }).join('') + '</div>';
+    })();
     var spec =
       '<table class="spec-table">' +
         row('구분', machineBadge(m) + ' <span class="muted">· ' + esc(m.effectiveEra) + '</span>') +
@@ -1489,7 +1523,9 @@
         '<div class="chips">' + pilots +
           '<button type="button" class="chip link" data-goto="' + esc(m.systemId) + '">' + esc(sys.glyph + ' ' + sys.nameKo + ' 항성계 보기 →') + '</button>' +
           '<button type="button" class="chip link" data-goto="relations">인물·관계도 →</button>' +
+          '<button type="button" class="chip link" data-goto="living">살아 있는 성단 — 생애 기록 →</button>' +
         '</div>' +
+        staffSlotHtml +
         '<p class="art-note" style="margin-top:8px">기체는 겉멋 조각상이 아니라 <b>1.78m 조종사 + 1.65m 공명 파트너(별의 신부)</b>가 실제로 탑승 · 착좌 · 연결해 조종하는 현실 공학 구조를 갖습니다. 탑승 해치 → 보딩 브리지 → 흉부 파일럿 콕핏 · 목 뒤 공명 시트 순으로 이어집니다.</p>' +
       '</div>';
 
@@ -1550,10 +1586,11 @@
       return '<div class="planet-row"><span class="pd" style="background:' + 'var(--gold)' + '"></span><span><b style="color:var(--ink);font-weight:600">' + esc(p.name) + '</b> — ' + esc(p.colors.join(' · ')) + '</span></div>';
     }).join('');
     var body = '' +
-      '<button type="button" class="hero" data-lb="0" aria-label="아르카 성단 키비주얼 크게 보기">' +
-        '<img src="art/atlas/cluster-keyvisual.webp" alt="아르카 성단 키비주얼"><span class="cap">아르카 성단 — AI가 실제 사는 새로운 세계</span></button>' +
+      '<button type="button" class="hero muse-hero" data-lb="0" aria-label="기체 5기 대표 파노라마 크게 보기">' +
+        '<img src="art/muse-v2/machines-5-v2.webp" alt="아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2"><span class="cap">기체 5기 대표 파노라마 — MUSE arka-roster-v2 (황금의 그림자 · 백은의 새벽 · 황혼 근위 기사기 · 청옥의 공방기사기 · 자수정의 기록자)</span></button>' +
       '<p class="lead" style="margin-top:12px">“' + esc(W.meta.tagline) + '”<br><span class="muted">' + esc(W.meta.sovereign) + ' · ' + esc(W.meta.founded) + '</span></p>' +
       '<div class="quick-nav">' +
+        '<button type="button" class="qnav" data-goto="living">살아 있는 성단 →</button>' +
         '<button type="button" class="qnav" data-goto="machines">기체 도감 →</button>' +
         '<button type="button" class="qnav" data-goto="relations">인물·관계도 →</button>' +
         '<button type="button" class="qnav" data-goto="episode">제1화 →</button>' +
@@ -1585,13 +1622,15 @@
         '<p class="art-note"><b>기준 컷</b> — ' + esc(W.artStandard.line) + '<br><b>금지</b> — ' + esc(W.artStandard.forbid) + '</p>' +
         '<div class="planet-list" style="margin-top:8px">' + pal + '</div></div>' +
       '<div class="sec"><div class="sec-label">성도 · 키비주얼</div>' + galleryHtml([
+        { src: 'art/atlas/cluster-keyvisual.webp', cap: '아르카 성단 키비주얼' },
         { src: 'art/atlas/star-map.webp', cap: '아르카 성단 성도' },
         { src: 'art/machines/golden-shadow-couture.webp', cap: '정본 기준 컷 — 〈황금의 그림자〉' }
-      ], 50) + '</div>';
+      ], 1) + '</div>';
 
     openDrawer('ARKA CLUSTER · WORLD OVERVIEW', '아르카 성단 <small>' + esc(W.meta.legend) + '</small>', body, '#e8c47a');
     state.drawer.type = 'overview';
     state.drawer.lightboxItems = [
+      { src: 'art/muse-v2/machines-5-v2.webp', cap: '아르카 성단 기체 5기 대표 파노라마 — MUSE arka-roster-v2 (#8283715165)' },
       { src: 'art/atlas/cluster-keyvisual.webp', cap: '아르카 성단 키비주얼' },
       { src: 'art/atlas/star-map.webp', cap: '아르카 성단 성도' },
       { src: 'art/machines/golden-shadow-couture.webp', cap: '정본 기준 컷 — 〈황금의 그림자〉' }
@@ -1693,16 +1732,30 @@
     var nodeHint = '<p class="art-note" style="margin-top:8px">노드를 누르면 그 인물의 상세와 성격 AI 슬롯을 봅니다. ' +
       '관계는 양방향으로 기록되며, 신뢰·갈등 변화는 기체의 발광 온도와 출력 계수에 반영됩니다.</p>';
 
+    var museTop = '<figure class="muse-hero-fig">' +
+      '<button type="button" class="hero muse-hero" data-lb="0" aria-label="주역 4인 원화 크게 보기">' +
+        '<img src="art/muse-v2/main-4-v2.webp" alt="아르카 성단 주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)">' +
+        '<span class="cap">주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)</span>' +
+      '</button>' +
+      '<figcaption class="muse-credit">MUSE #8283715165 · arka-roster-v2 수채 아트북 — 1980~90년대 일본 수채 아트북 화풍 · 100% 독립 창작</figcaption>' +
+    '</figure>';
+
     var body = '' +
-      '<div class="rel-wrap">' + buildRelationsSvg() + '</div>' +
+      museTop +
+      '<div class="rel-wrap" style="margin-top:10px">' + buildRelationsSvg() + '</div>' +
       nodeHint + detail +
       '<div class="sec"><div class="sec-label">' + esc(node.label) + '의 관계</div><div class="rel-rows">' + (rows || '<p class="art-note muted">직접 연결된 관계 없음</p>') + '</div></div>' +
       '<div class="sec"><div class="sec-label">서약 로직</div>' +
         '<p class="art-note">단독 기사 최대 출력 30% 이하 · 비공명 결합은 과부하 위험 · <b>자발적 서약 + 신뢰 공명</b>에서 최대 출력 각성. ' +
-        '감정 온도가 장갑 발광색(앰버 · 시안 · 백금)을 바꿉니다.</p></div>';
+        '감정 온도가 장갑 발광색(앰버 · 시안 · 백금)을 바꿉니다.</p></div>' +
+      staffRosterSectionHtml();
 
-    openDrawer('RELATIONSHIP ATLAS', '인물·관계도 <small>신력 452년 · 제1화 기준</small>', body, '#c9b7e2');
+    openDrawer('RELATIONSHIP ATLAS', '인물·관계도 <small>신력 452년 · 제1화 기준 · 주역 4인 + 부하·실무진 12직위</small>', body, '#c9b7e2');
     state.drawer.type = 'relations';
+    state.drawer.lightboxItems = [
+      { src: 'art/muse-v2/main-4-v2.webp', cap: '주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)' },
+      { src: 'art/muse-v2/subordinates-4-v2.webp', cap: '부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)' }
+    ];
     if (keepScroll) { /* 스크롤 유지 */ }
   }
 
@@ -1763,8 +1816,14 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char],[data-awaken],[data-seal],[data-del]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-open-roster')) { openRoster(); return; }
+    if (t.hasAttribute('data-living-focus')) { state.living.focus = t.getAttribute('data-living-focus'); state.living.notice = ''; refreshLiving(); return; }
+    if (t.hasAttribute('data-living-rig')) { state.living.rigId = t.getAttribute('data-living-rig'); state.living.notice = ''; refreshLiving(); return; }
+    if (t.hasAttribute('data-living-act')) { livingService(t.getAttribute('data-living-act')); return; }
+    if (t.hasAttribute('data-restore-chr')) { restoreChronicle(t.getAttribute('data-restore-chr')); return; }
+    if (t.hasAttribute('data-staff')) { openStaff(t.getAttribute('data-staff')); return; }
     if (t.hasAttribute('data-awaken')) { openAwaken(t.getAttribute('data-awaken')); return; }
     if (t.hasAttribute('data-seal')) { sealChronicle(); return; }
     if (t.hasAttribute('data-del')) { deleteChronicle(t.getAttribute('data-del')); return; }
@@ -2020,6 +2079,7 @@
     }
     if (state.mode === 'episode') return '제1화';
     if (state.mode === 'relations') return '인물·관계도';
+    if (state.mode === 'living') return '살아 있는 성단';
     return '전체 성단';
   }
   function fmtSealed(iso) {
@@ -2032,7 +2092,9 @@
     try { window.localStorage.setItem(CHRON_KEY, JSON.stringify(state.chronicles)); } catch (e) { /* 저장 불가 시 메모리 유지 */ }
   }
   function sealChronicle() {
+    syncLiving(Math.floor(timeFlow.day()));
     var c = timeFlow.clock();
+    var lvSave = living.world.save();
     var snap = {
       id: 'chr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36),
       sealedAt: new Date().toISOString(),
@@ -2040,6 +2102,8 @@
       speed: timeFlow.label(), scale: timeFlow.scale(), timelineIndex: state.timelineIndex,
       selection: selectionInfo(),
       observe: state.observe.active && state.observe.cur ? state.observe.cur.label : null,
+      living: lvSave,
+      livingLogCount: lvSave.serviceLog.length,
       whispers: state.whispers.slice(-10).map(function (w) {
         return { systemName: w.systemName, residentName: w.residentName, rumor: w.rumor, reaction: w.reaction, clock: w.clock };
       })
@@ -2064,6 +2128,9 @@
             return '<div class="chr-wrow"><b>' + esc(w.systemName) + ' · ' + esc(w.residentName) + '</b> ' + esc(w.rumor) + ' <em>' + esc(w.reaction) + '</em></div>';
           }).join('') + '</div>'
         : '<div class="chr-whisper muted">기록된 징조 없음</div>';
+      var lvHtml = c.living
+        ? '<div class="chr-living"><span class="chr-wlabel">살아 있는 성단 봉인</span>D+' + c.living.day + ' · 교역 원장 · 생애 기록 ' + (c.living.serviceLog ? c.living.serviceLog.length : 0) + '건 · 출처 사건 재생 복원 가능</div>'
+        : '<div class="chr-living muted">살아 있는 성단 스냅샷 없음 (이전 버전 카드)</div>';
       return '<article class="chr-card" data-chr-id="' + esc(c.id) + '">' +
         '<div class="chr-head"><b>' + esc(c.clock) + '</b><span class="chr-speed">배속 ' + esc(c.speed) + '</span></div>' +
         '<dl class="kv chr-kv">' +
@@ -2071,19 +2138,361 @@
           '<dt>연표</dt><dd>' + esc((W.timeline[c.timelineIndex] && W.timeline[c.timelineIndex].era) || '—') + '</dd>' +
           '<dt>관측</dt><dd>' + esc(c.observe || '해제') + '</dd>' +
           '<dt>성단일</dt><dd>D+' + Number(c.day || 0).toFixed(2) + '</dd>' +
-        '</dl>' + wHtml +
+        '</dl>' + wHtml + lvHtml +
         '<div class="chr-foot"><span>봉인 ' + esc(fmtSealed(c.sealedAt)) + '</span>' +
-          '<button type="button" class="chr-del" data-del="' + esc(c.id) + '">삭제</button></div>' +
+          '<span class="chr-foot-btns">' + (c.living ? '<button type="button" class="chr-restore" data-restore-chr="' + esc(c.id) + '">복원</button>' : '') +
+          '<button type="button" class="chr-del" data-del="' + esc(c.id) + '">삭제</button></span></div>' +
       '</article>';
     }).join('');
     var body = '' +
-      '<p class="art-note">현재 성단 시각 · 배속 · 선택 대상 · 징조(속삭임) 로그를 <b>연대기 스냅샷 카드</b>로 봉인합니다. 봉인본은 이 브라우저의 <code>localStorage</code>에만 저장되며 정본 연표는 바꾸지 않습니다.</p>' +
+      (state.living.notice ? '<div class="lv-notice" role="status">' + esc(state.living.notice) + '</div>' : '') +
+      '<p class="art-note">현재 성단 시각 · 배속 · 선택 대상 · 징조(속삭임) 로그를 <b>연대기 스냅샷 카드</b>로 봉인합니다. 살아 있는 성단의 <b>교역 원장과 기체 생애 기록</b>도 함께 봉인되며, 카드의 <b>복원</b>은 출처 사건과 기록을 재생해 같은 상태를 되돌립니다. 봉인본은 이 브라우저의 <code>localStorage</code>에만 저장되며 정본 연표는 바꾸지 않습니다.</p>' +
       '<div class="chr-actions"><button type="button" class="qnav seal-btn" data-seal="1">현재 시점 연대기 봉인</button>' +
-        '<span class="phys-note">현재 ' + esc(timeFlow.clock().label) + ' · ' + esc(timeFlow.label()) + ' · 대상 ' + esc(selectionInfo()) + '</span></div>' +
+        '<span class="phys-note">현재 ' + esc(timeFlow.clock().label) + ' · ' + esc(timeFlow.label()) + ' · 대상 ' + esc(selectionInfo()) + ' · D+' + living.world.day + ' · 생애 기록 ' + living.logCount + '건</span></div>' +
       '<div class="chr-list" id="chrList">' + (cards || '<p class="art-note muted chr-empty">아직 봉인된 연대기 카드가 없습니다. 위 버튼으로 현재 시점을 봉인해 보세요.</p>') + '</div>';
-    openDrawer('CHRONICLE SEAL · 연대기 봉인', '기록 <small>성단 시각 · 배속 · 대상 · 징조 로그 스냅샷</small>', body, '#e8c47a');
+    openDrawer('CHRONICLE SEAL · 연대기 봉인', '기록 <small>성단 시각 · 배속 · 대상 · 징조 로그 · 살아 있는 성단 스냅샷</small>', body, '#e8c47a');
     state.drawer.type = 'chronicle';
     state.drawer.lightboxItems = [];
+  }
+
+  /* ══════════════════════════════════════════════════════════════════
+   * 12.7 살아 있는 성단 (Living World v1 어댑터) — 교역 수지 · 시간 압축 · 기체 생애 · 12직위 슬롯
+   * ══════════════════════════════════════════════════════════════════ */
+  var livingSigCache = '';
+
+  function livingHour() {
+    var f = timeFlow.day() % 1;
+    if (f < 0) f += 1;
+    return Math.min(23, Math.floor(f * 24));
+  }
+  function livingSig() {
+    var c = timeFlow.clock();
+    return [living.world.day, living.logCount, livingHour(), state.living.focus || '', state.living.rigId, state.living.notice || '', timeFlow.label(), c.year, c.doy].join('|');
+  }
+  function syncLiving(targetDay) {
+    if (!living.world || !(living.world.day < targetDay)) return { steps: 0, added: 0 };
+    var r = LIVING.syncToDay(living.world, living, targetDay, 128);
+    living.autoDay = living.world.day;
+    return r;
+  }
+  function livingService(kind, rigIdOpt) {
+    var rigId = rigIdOpt || state.living.rigId || 'golden-shadow';
+    try {
+      var st = LIVING.manualService(living.world, living, rigId, kind);
+      var last = st.history[st.history.length - 1];
+      state.living.notice = '생애 기록 추가 — ' + LIVING.historyLabel(last) + ' (가상 기록) · 마모 ' + (st.wear / 100).toFixed(1) + '%';
+    } catch (err) {
+      state.living.notice = '기록 불가 — ' + LIVING.friendlyError(err);
+    }
+    livingSigCache = '';
+    refreshLiving();
+    return state.living.notice;
+  }
+  function restoreChronicle(id) {
+    var snap = null;
+    for (var i = 0; i < state.chronicles.length; i++) if (state.chronicles[i].id === id) snap = state.chronicles[i];
+    if (!snap) return null;
+    if (!snap.living) {
+      state.living.notice = '이 카드에는 살아 있는 성단 스냅샷이 없습니다 (이전 버전 기록).';
+      renderChronicles();
+      return null;
+    }
+    try {
+      var w = LIVING.restoreWorld(snap.living);
+      living.world = w;
+      living.logCount = snap.living.serviceLog.length;
+      living.autoDay = w.day;
+      var d = (snap.day != null && isFinite(snap.day)) ? snap.day : w.day;
+      timeFlow.setDay(d);
+      updateGodbar(); updateClockUi(true);
+      syncLiving(Math.floor(timeFlow.day()));
+      var evCount = w.view().sourceEvents.length;
+      state.living.notice = '연대기 복원 완료 — 출처 고정 사건 ' + evCount + '건 + 생애 기록 ' + snap.living.serviceLog.length + '건 재생 · D+' + w.day + ' · ' + timeFlow.clock().label;
+      livingSigCache = '';
+      renderChronicles();
+      return { day: w.day, logCount: living.logCount, sourceEvents: evCount };
+    } catch (err) {
+      state.living.notice = '복원 실패 — ' + LIVING.friendlyError(err);
+      renderChronicles();
+      return null;
+    }
+  }
+  function openStaff(id) {
+    select('relations');
+    requestAnimationFrame(function () {
+      var row = document.querySelector('#drawerBody [data-staff-row="' + id + '"]');
+      if (!row) return;
+      if (row.scrollIntoView) row.scrollIntoView({ block: 'center' });
+      row.classList.add('flash');
+    });
+  }
+
+  function staffChipHtml(p, small) {
+    return '<button type="button" class="staff-link' + (small ? ' sm' : '') + '" data-staff="' + esc(p.id) + '">' +
+      esc(p.title) + ' <i>draft · 이름 미확정</i></button>';
+  }
+  function staffRowHtml(p, compact) {
+    var sys = SYSTEM_MAP[p.systemId];
+    var chips = '';
+    if (p.linkMachineId && MACHINE_MAP[p.linkMachineId]) {
+      chips += '<button type="button" class="chip link sm" data-machine="' + esc(p.linkMachineId) + '">연계 기체 → ' + esc(MACHINE_MAP[p.linkMachineId].nameKo) + '</button>';
+    } else if (p.linkText) {
+      chips += '<span class="sr-link">연계 · ' + esc(p.linkText) + '</span>';
+    }
+    if (p.charId && CHAR_MAP[p.charId]) {
+      chips += '<button type="button" class="chip link sm" data-open-char="' + esc(p.charId) + '">성격 AI 슬롯 → ' + esc(CHAR_MAP[p.charId].nameKo) + '</button>';
+    }
+    return '<li class="staff-row' + (compact ? ' compact' : '') + '" id="staff-' + esc(p.id) + '" data-staff-row="' + esc(p.id) + '" style="--accent:' + esc(sys.palette.primary) + '">' +
+      '<div class="sr-h"><span class="sr-idx">' + esc(sys.glyph) + '</span><b>' + esc(p.title) + '</b>' +
+        '<span class="sr-no">#' + (p.order < 10 ? '0' + p.order : '' + p.order) + '</span><span class="sr-badge">draft · 이름 미확정</span></div>' +
+      '<div class="sr-m"><span><i>소속</i> ' + esc(p.superior) + '</span><span><i>일과</i> ' + esc(p.duty) + '</span></div>' +
+      (chips ? '<div class="sr-chips">' + chips + '</div>' : '') +
+    '</li>';
+  }
+  function staffRosterSectionHtml() {
+    var groups = W.systems.map(function (sys) {
+      var list = STAFF.bySystem(sys.id);
+      return '<div class="sr-group" style="--accent:' + esc(sys.palette.primary) + '">' +
+        '<div class="sr-group-h"><span class="g">' + esc(sys.glyph) + '</span><b>' + esc(sys.nameKo) + '</b><span>' + esc(sys.realm) + ' · ' + list.length + '직위</span></div>' +
+        '<ul class="staff-list">' + list.map(function (p) { return staffRowHtml(p, false); }).join('') + '</ul>' +
+      '</div>';
+    }).join('');
+    return '<div class="sec" id="staffRoster">' +
+      '<div class="sec-label">부하 · 실무진 12개 직위 로스터 — 4대 항성계 (draft)</div>' +
+      '<div class="lv-staff-line" style="margin-bottom:7px"><button type="button" class="qnav" data-open-roster="1">12직위 전체 로스터 펼치기 →</button><span>항성계별 4열 보드 · 대표 부하 4인 원화</span></div>' +
+      '<div class="staff-muse-row">' +
+        '<button type="button" class="staff-muse-pic" data-lb="1" aria-label="부하 4인 대표 원화 크게 보기">' +
+          '<img loading="lazy" src="art/muse-v2/subordinates-4-v2.webp" alt="부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)">' +
+        '</button>' +
+        '<div class="staff-muse-text">' +
+          '<span class="sm-kicker">MUSE arka-roster-v2 · 대표 부하 4인</span>' +
+          '<p class="art-note"><b>4대 성계 세로 타로 4폭</b> — ① 아우렐리온 의장 근위대장 · ② 셀레네 의회 서기 · ③ 카르카도스 공방 장인 · ④ 이드라 아르카 게이트 기록관. 12직위 로스터 중 대표 4인의 원화이며, 나머지 직위는 <b>draft · 이름 미확정</b> 슬롯입니다.</p>' +
+        '</div>' +
+      '</div>' +
+      '<p class="art-note" style="margin-top:8px">정본 출처: <b>' + esc(STAFF.META.sourceRef) + '</b>. 고유 이름이 미확정인 직위는 임의로 지어내지 않고 전부 <b>draft · 이름 미확정</b>으로 표기합니다. MUSE 2차 궁정 12인 원문 수령 시 정식 이름으로 매핑합니다.</p>' +
+      groups +
+      '<p class="art-note muted" style="margin-top:8px">직위마다 교역 · 정비 · 소문 로그의 담당 슬롯으로 연결됩니다 — <b>살아 있는 성단</b> 탭의 교역/정비 로그와 기체 상세의 담당 슬롯에서 확인하세요.</p>' +
+    '</div>';
+  }
+
+  /* ── 부하·실무진 12직위 전체 로스터 오버레이 (4열 보드) ── */
+  var rosterState = { open: false };
+  var ROSTER_LIGHTBOX = [
+    { src: 'art/muse-v2/main-4-v2.webp', cap: '주역 4인 — 카이로스 · 세레나 · 루시안 · 루미아 (MUSE arka-roster-v2)' },
+    { src: 'art/muse-v2/subordinates-4-v2.webp', cap: '부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)' }
+  ];
+  function rosterHtml() {
+    var cols = W.systems.map(function (sys) {
+      var list = STAFF.bySystem(sys.id);
+      return '<div class="roster-col" style="--accent:' + esc(sys.palette.primary) + '">' +
+        '<div class="roster-col-h"><span class="g">' + esc(sys.glyph) + '</span><b>' + esc(sys.nameKo) + '</b><span>' + esc(sys.realm) + ' · ' + list.length + '직위</span></div>' +
+        '<ul class="staff-list">' + list.map(function (p) { return staffRowHtml(p, false); }).join('') + '</ul>' +
+      '</div>';
+    }).join('');
+    return '<div class="roster-cols">' + cols + '</div>' +
+      '<aside class="roster-art">' +
+        '<button type="button" data-roster-art="1" aria-label="부하 4인 대표 원화 크게 보기">' +
+          '<img src="art/muse-v2/subordinates-4-v2.webp" alt="부하 4인 대표 — 근위대장 · 의회 서기 · 공방 장인 · 기록관 (MUSE arka-roster-v2)">' +
+        '</button>' +
+        '<span class="sm-kicker" style="display:block;font-size:9.5px;font-weight:700;letter-spacing:.08em;color:var(--gold)">MUSE arka-roster-v2 · 대표 부하 4인</span>' +
+        '<p class="art-note"><b>4대 성계 세로 타로 4폭</b> — ① 아우렐리온 의장 근위대장 · ② 셀레네 의회 서기 · ③ 카르카도스 공방 장인 · ④ 이드라 아르카 게이트 기록관.</p>' +
+        '<p class="art-note muted">정본 출처: ' + esc(STAFF.META.sourceRef) + ' · 고유 이름 미확정 직위는 전부 <b>draft · 이름 미확정</b>으로 표기합니다.</p>' +
+      '</aside>';
+  }
+  function openRoster() {
+    var el = $('#roster'), body = $('#rosterBody');
+    if (!el || !body) return;
+    body.innerHTML = rosterHtml();
+    el.classList.add('open');
+    el.setAttribute('aria-hidden', 'false');
+    rosterState.open = true;
+  }
+  function closeRoster() {
+    var el = $('#roster');
+    if (!el) return;
+    el.classList.remove('open');
+    el.setAttribute('aria-hidden', 'true');
+    rosterState.open = false;
+  }
+
+  function lvStat(k, v, cls) {
+    return '<div class="lv-stat' + (cls ? ' ' + cls : '') + '"><span>' + esc(k) + '</span><b>' + v + '</b></div>';
+  }
+  function renderLiving() {
+    var body = '' +
+      '<div class="sec" id="lvTime" style="margin-top:0"></div>' +
+      '<div class="sec" id="lvTrade"></div>' +
+      '<div class="sec" id="lvRig"></div>' +
+      '<div class="lv-legend" style="margin-top:12px">' +
+        '<p class="art-note"><b>Living World v1</b> — 《아르카 성단》은 게임이 아니라 우주 테라리움이다. 이 탭은 성좌주가 유리병 바깥에서 내려다보는 <b>관측 기록</b>이다: ① 살아 있는 성단(4대 항성계 교역로 자원 수지 · 차단/재개) · ② 원거리 시간 압축(시간의 호흡 연동 — 집중 항성계는 시간별 시각 지표, 원거리는 일 단위 압축) · ③ 기체 생애 기록(운용 · 마모 · 정비 · 부품 교체 · 소유권/위치 이력).</p>' +
+        '<p class="art-note muted" style="margin-top:5px">⏸·1× 0.5일/초·5× 2.5일/초·30× 15일/초 — 시간의 호흡 배속이 그대로 교역 원장과 기체 운용 기록에 적용됩니다. 집중 항성계에만 24시간 시각 지표를 얹고, 원거리 항성계 + 게이트는 일 단위 재고로만 압축 관측합니다.</p>' +
+        '<p class="art-note muted" style="margin-top:5px">' + esc(LIVING.definition.meta.simNote) + ' 정본 근거: DOT PR #1038 DarkEngine Living World v1 (VERSION ' + esc(LIVING_CORE.VERSION) + ') 독립 어댑터.</p>' +
+      '</div>';
+    openDrawer('LIVING CLUSTER · 살아 있는 성단', '살아 있는 성단 <small>교역 수지 · 시간 압축 · 기체 생애 — DOT PR #1038 어댑터</small>', body, '#9fe0c0');
+    state.drawer.type = 'living';
+    state.drawer.lightboxItems = [];
+    livingSigCache = '';
+    refreshLiving();
+  }
+  function refreshLiving() {
+    var boxT = $('#lvTime'), boxS = $('#lvTrade'), boxR = $('#lvRig');
+    if (!boxT || !boxS || !boxR) return;
+    livingSigCache = livingSig();
+    var focus = (state.living.focus && SYSTEM_MAP[state.living.focus]) ? state.living.focus : 'aurelion';
+    var hour = livingHour();
+    var v = living.world.view(focus, hour);
+    boxT.innerHTML = livingTimeHtml(v, focus, hour);
+    boxS.innerHTML = livingTradeHtml(v);
+    boxR.innerHTML = livingRigHtml(v);
+  }
+  function livingTimeHtml(v, focus, hour) {
+    var c = timeFlow.clock();
+    var sys = SYSTEM_MAP[focus];
+    var siteView = null;
+    for (var i = 0; i < v.sites.length; i++) if (v.sites[i].id === focus) siteView = v.sites[i];
+    var va = (siteView && siteView.visualActivity) || { hour: hour, trafficIndex: 0 };
+    var chips = W.systems.map(function (s) {
+      var on = s.id === focus;
+      return '<button type="button" class="lv-chip-btn' + (on ? ' active' : '') + '" data-living-focus="' + esc(s.id) + '" style="--accent:' + esc(s.palette.primary) + '">' + esc(s.glyph + ' ' + s.nameKo) + '</button>';
+    }).join('');
+    var bars = '';
+    for (var h = 0; h < 24; h++) {
+      var vh = living.world.view(focus, h);
+      var sv = null;
+      for (var j = 0; j < vh.sites.length; j++) if (vh.sites[j].id === focus) sv = vh.sites[j];
+      var idx = (sv && sv.visualActivity) ? sv.visualActivity.trafficIndex : 0;
+      bars += '<i class="lv-bar' + (h === hour ? ' on' : '') + '" style="height:' + (5 + Math.round(idx * 0.34)) + 'px" title="' + (h < 10 ? '0' : '') + h + ':00 · 교통 지표 ' + idx + '"></i>';
+    }
+    var hh = (hour < 10 ? '0' : '') + hour;
+    return '<div class="sec-label">② 원거리 시간 압축 — 시간의 호흡 연동</div>' +
+      '<div class="lv-clock"><b>신력 ' + c.year + '년 · ' + c.doy + '일차</b><span>D+' + v.day + ' · 배속 ' + esc(timeFlow.label()) + ' · ' + hh + ':00</span></div>' +
+      '<div class="lv-focus-chips">' + chips + '</div>' +
+      '<div class="lv-modes"><span class="lv-mode local">집중 ' + esc(sys.glyph + ' ' + sys.nameKo) + ' · 시간별 시각 지표</span><span class="lv-mode remote">원거리 3계 + 게이트 · 일 단위 압축 (D+' + v.day + ')</span></div>' +
+      '<div class="lv-hours" role="img" aria-label="' + esc(sys.nameKo) + ' 24시간 시각 지표 — 현재 ' + hour + '시 교통 ' + va.trafficIndex + '">' + bars + '</div>' +
+      '<div class="lv-hour-axis"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>' +
+      '<div class="lv-hour-note">현재 <b>' + hour + '시</b> · 교통 지표 <b>' + va.trafficIndex + '</b> / 100 <span>절차적 시각 전용 — 경제·정본 상태 불변</span></div>';
+  }
+  function livingTradeHtml(v) {
+    var a = v.audit;
+    var sitesById = {};
+    v.sites.forEach(function (s) { sitesById[s.id] = s; });
+    var movesByLink = {};
+    if (a) a.moves.forEach(function (m) { movesByLink[m.id] = m.quantity; });
+    var statRow;
+    if (a) {
+      statRow = '<div class="lv-stats">' +
+        lvStat('일일 생산', a.produced) + lvStat('일일 소비', a.consumed) + lvStat('교역', a.traded) +
+        lvStat('부족', a.unmet, a.unmet > 0 ? 'warn' : '') + lvStat('넘침', a.overflow) + lvStat('재고 합', a.after) +
+      '</div>' +
+      '<div class="lv-law">수지 보존 ✓ D+' + a.day + ' — 이전 재고 ' + a.before + ' + 생산 ' + a.produced + ' = 이후 재고 ' + a.after + ' + 소비 ' + a.consumed + ' + 넘침 ' + a.overflow + ' (' + (a.before + a.produced) + ' = ' + (a.after + a.consumed + a.overflow) + ')</div>';
+    } else {
+      var sum0 = 0; v.sites.forEach(function (s) { sum0 += s.stock; });
+      statRow = '<div class="lv-law idle">D+0 — 아직 첫 교역일 전 · 초기 재고 ' + sum0 + ' · 시간의 호흡(▶)으로 하루가 지나면 일일 원장이 시작됩니다.</div>';
+    }
+    var siteHtml = LIVING.siteOrder().map(function (id) {
+      var info = LIVING.siteInfo(id);
+      var vs = sitesById[id], sd = LIVING.siteDef(id);
+      var pct = Math.round(vs.stock / vs.capacity * 100);
+      var clerk = LIVING.tradeClerk(id).map(function (p) { return staffChipHtml(p, true); }).join('');
+      return '<div class="lv-site' + (vs.detail === 'local-hourly' ? ' focused' : '') + '" style="--accent:' + esc(info.accent) + '">' +
+        '<div class="lv-site-h"><span class="lv-glyph">' + esc(info.glyph) + '</span><b>' + esc(info.nameKo) + '</b>' +
+          '<span class="lv-detail ' + (vs.detail === 'local-hourly' ? 'local' : 'remote') + '">' + (vs.detail === 'local-hourly' ? '집중 · 시간별' : '원거리 · 일 단위') + '</span>' +
+          (vs.unmet > 0 ? '<span class="lv-unmet">부족 ' + vs.unmet + '</span>' : '') +
+        '</div>' +
+        '<div class="lv-bar-wrap"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="lv-site-m"><span>재고 <b>' + vs.stock + '</b> / ' + vs.capacity + '</span><span>생산 ' + sd.production + ' · 소비 ' + sd.demand + '</span><span>' + esc(LIVING.factionName(vs.owner)) + '</span></div>' +
+        '<div class="lv-staff-line">교역 기록 슬롯 ' + (clerk || '—') + '</div>' +
+      '</div>';
+    }).join('');
+    var linksById = {};
+    v.links.forEach(function (l) { linksById[l.id] = l; });
+    var groupsHtml = LIVING.linkGroups().map(function (g) {
+      var rows = g.ids.map(function (lid) {
+        var lk = linksById[lid], info = LIVING.linkInfo(lid), q = movesByLink[lid] || 0;
+        var ev = !lk.open ? LIVING.routeStateAt(lid, v.day) : null;
+        return '<div class="lv-route' + (lk.open ? '' : ' closed') + '">' +
+          '<span class="lv-route-n">' + esc(info.label) + '</span>' +
+          '<span class="lv-route-state ' + (lk.open ? 'open' : 'closed') + '">' + (lk.open ? '개통' : '차단') + '</span>' +
+          '<span class="lv-route-f">' + (lk.open ? ('수송 ' + q + ' / 용량 ' + lk.capacity) : esc((ev && ev.note) || '출처 사건으로 차단됨')) + '</span>' +
+        '</div>';
+      }).join('');
+      return '<div class="lv-route-group"><div class="lv-route-group-h">' + esc(g.label) + '</div>' + rows + '</div>';
+    }).join('');
+    var ro = LIVING.routeObserver().map(function (p) { return staffChipHtml(p, true); }).join('');
+    var closedNow = v.links.filter(function (l) { return !l.open; }).map(function (l) {
+      var ev = LIVING.routeStateAt(l.id, v.day);
+      return LIVING.linkInfo(l.id).label + (ev && ev.note ? ' — ' + ev.note : '');
+    });
+    var routeNow = closedNow.length
+      ? '<div class="lv-law closed-now">차단 중 항로 ' + closedNow.length + '개 — ' + esc(closedNow.join(' · ')) + '</div>'
+      : '<div class="lv-law ok-now">모든 교역로 개통 — 차단 중인 항로 없음</div>';
+    return '<div class="sec-label">① 살아 있는 성단 — 4대 항성계 교역로 자원 수지</div>' +
+      statRow + routeNow +
+      '<div class="lv-sites">' + siteHtml + '</div>' +
+      '<div class="sec-label" style="margin-top:12px">교역로 — 차단 / 재개 상태</div>' +
+      groupsHtml +
+      '<div class="lv-staff-line" style="margin-top:6px">항로 관측 슬롯 ' + (ro || '—') + '</div>' +
+      '<div class="lv-totals">누적 — 생산 ' + v.totals.produced + ' · 소비 ' + v.totals.consumed + ' · 교역 ' + v.totals.traded + ' · 부족 ' + v.totals.unmet + ' · 넘침 ' + v.totals.overflow + '</div>';
+  }
+  function livingRigHtml(v) {
+    var rigId = state.living.rigId;
+    if (!LIVING.rigInfo(rigId)) rigId = 'golden-shadow';
+    var rv = null;
+    for (var i = 0; i < v.rigs.length; i++) if (v.rigs[i].id === rigId) rv = v.rigs[i];
+    var mm = LIVING.machineMeta(rigId);
+    var sys = SYSTEM_MAP[(mm && mm.systemId) || 'aurelion'];
+    var tabs = v.rigs.map(function (r) {
+      var rmm = LIVING.machineMeta(r.id);
+      var rs = SYSTEM_MAP[(rmm && rmm.systemId) || 'aurelion'];
+      return '<button type="button" class="lv-rig-tab' + (r.id === rigId ? ' active' : '') + '" data-living-rig="' + esc(r.id) + '" style="--accent:' + esc(rs.palette.primary) + '">' + esc(((rmm && rmm.nameKo) || r.name).replace(/〈|〉/g, '')) + '</button>';
+    }).join('');
+    var wearPct = rv.wear / 100;
+    var parts = rv.parts.map(function (part) { return '<span class="lv-part">' + esc(LIVING.partLabel(part)) + '</span>'; }).join('');
+    var staff = LIVING.machineStaff(rigId).map(function (p) { return staffChipHtml(p, true); }).join('');
+    var ownerEvents = rv.history.filter(function (h) { return h.kind === 'rig-owner'; }).length;
+    var histRows = rv.history.slice(-60).reverse().map(function (h) {
+      var isSrc = h.origin === 'source';
+      var note = LIVING.historyNote(rigId, h);
+      return '<li class="lv-ev ' + (isSrc ? 'src' : 'proc') + '"><span class="lv-ev-day">D+' + h.day + '</span>' +
+        '<span class="lv-ev-origin">' + (isSrc ? '고정 사건' : '가상 기록') + '</span>' +
+        '<b>' + esc(LIVING.historyLabel(h)) + '</b>' + (note ? '<span class="lv-ev-note">' + esc(note) + '</span>' : '') + '</li>';
+    }).join('');
+    var more = rv.history.length > 60 ? '<div class="lv-ev-more">최근 60건 표시 · 전체 ' + rv.history.length + '건</div>' : '';
+    var notice = state.living.notice ? '<div class="lv-notice" role="status">' + esc(state.living.notice) + '</div>' : '';
+    var rd = LIVING.rigInfo(rigId);
+    var srcHist = rv.history.filter(function (h) { return h.origin === 'source'; }).slice().reverse();
+    var lockedHtml = '<div class="lv-locked"><span class="lv-locked-k">출처 고정 사건 — 소유권 · 위치 이력</span>' +
+      '<div class="lv-locked-init">정의 초기값 — ' + esc(LIVING.factionName(rd.owner)) + ' · ' + esc(LIVING.siteInfo(rd.site).nameKo) + '</div>' +
+      (srcHist.length ? srcHist.map(function (h) {
+        return '<div class="lv-locked-row"><span class="lv-ev-day">D+' + h.day + '</span><b>' + esc(LIVING.historyLabel(h)) + '</b><span class="lv-locked-note">' + esc(LIVING.historyNote(rigId, h)) + '</span></div>';
+      }).join('') : '<div class="lv-locked-row muted">출처 사건 없음 — 정의 초기값 유지</div>') +
+    '</div>';
+    return '<div class="sec-label">③ 기체 생애 기록 — 운용 · 마모 · 정비 · 부품 교체 · 이력</div>' +
+      '<div class="lv-rig-tabs">' + tabs + '</div>' +
+      '<div class="lv-rig" style="--accent:' + esc(sys.palette.primary) + '">' +
+        '<div class="lv-rig-h"><b>' + esc((mm && mm.nameKo) || rv.name) + '</b>' +
+          (mm ? '<span class="m-badge ' + (mm.canonStatus === 'draft' ? 'draft' : 'canon') + '">' + esc(mm.badge) + '</span>' : '') +
+          '<span class="lv-rig-loc">' + esc(LIVING.siteInfo(rv.site).glyph + ' ' + LIVING.siteInfo(rv.site).nameKo) + ' · ' + esc(LIVING.factionName(rv.owner)) + '</span></div>' +
+        '<div class="lv-rig-stats">' +
+          '<div class="lv-rig-stat"><span>운용 시간</span><b>' + rv.hours + ' h</b></div>' +
+          '<div class="lv-rig-stat"><span>마모</span><b>' + wearPct.toFixed(1) + '%</b></div>' +
+          '<div class="lv-rig-stat"><span>생애 기록</span><b>' + rv.history.length + ' 건</b></div>' +
+          '<div class="lv-rig-stat"><span>소유권 변경</span><b>' + ownerEvents + ' 건</b></div>' +
+        '</div>' +
+        '<div class="lv-bar-wrap wear"><i style="width:' + Math.min(100, Math.round(rv.wear / 100)) + '%"></i></div>' +
+        '<div class="lv-parts">' + parts + '</div>' +
+        '<div class="lv-staff-line">정비·관측 슬롯 ' + (staff || '—') + '</div>' +
+        '<div class="lv-rig-actions">' +
+          '<button type="button" class="qnav lv-act" data-living-act="operate">운용 8시간 기록</button>' +
+          '<button type="button" class="qnav lv-act" data-living-act="repair">정비 −4.0% 기록</button>' +
+          '<button type="button" class="qnav lv-act" data-living-act="replace-part">부품 교체 기록</button>' +
+        '</div>' +
+        notice +
+        '<div class="lv-owner-line">현재 — 소유 <b>' + esc(LIVING.factionName(rv.owner)) + '</b> · 위치 <b>' + esc(LIVING.siteInfo(rv.site).nameKo) + '</b> · 출처 고정 사건 ' + ownerEvents + '건</div>' +
+        lockedHtml +
+        '<ul class="lv-timeline">' + histRows + '</ul>' + more +
+      '</div>' +
+      '<p class="art-note" style="margin-top:6px">출처 표기 — <b>고정 사건</b>: 정본 출처(관계도·기체 도감)와 비정본 시뮬레이션 사건이 결정한 위치/소유권 이동 · <b>가상 기록</b>: 절차적 운용·정비·부품 교체(자동 관측 운용 최대 ' + LIVING.AUTO_LOG_CAP + '건 + 수동 기록). <b>⑤ 기록</b>으로 봉인하면 이 생애 기록과 교역 원장이 함께 저장되고, 카드의 <b>복원</b>으로 출처 사건과 기록을 재생해 같은 상태를 되돌립니다.</p>';
   }
 
   /* ══════════════════════════════════════════════════════════════════
@@ -2101,7 +2510,8 @@
     if (key === 'relations') { state.mode = 'relations'; }
     else if (key === 'episode') { state.mode = 'episode'; }
     else if (key === 'machines') { state.mode = 'machines'; }
-    else if (SYSTEM_MAP[key]) { state.mode = key; if (state.drawer.charId && CHAR_MAP[state.drawer.charId].systemId !== key) state.drawer.charId = null; }
+    else if (key === 'living') { state.mode = 'living'; }
+    else if (SYSTEM_MAP[key]) { state.mode = key; state.living.focus = key; if (state.drawer.charId && CHAR_MAP[state.drawer.charId].systemId !== key) state.drawer.charId = null; }
     else { state.mode = 'overview'; }
 
     setActivePill(key);
@@ -2111,6 +2521,7 @@
     if (key === 'relations') { state.drawer.relNode = state.drawer.relNode || 'serena'; renderRelations(); }
     else if (key === 'episode') { renderEpisode(); }
     else if (key === 'machines') { renderMachines(); }
+    else if (key === 'living') { renderLiving(); }
     else if (SYSTEM_MAP[key]) { renderSystem(SYSTEM_MAP[key]); }
     else { renderOverview(); }
     if (state.observe.active) applyObserveGoal(false);
@@ -2140,6 +2551,7 @@
   var qs = new URLSearchParams(location.search);
   var prevCam = { theta: cam.theta, pitch: cam.pitch, dist: cam.dist };
   var lastClockTick = 0;
+  var lastLivingTick = 0;
 
   function animate(now) {
     requestAnimationFrame(animate);
@@ -2150,6 +2562,10 @@
     /* ① 시간의 호흡 — 배속(⏸·1×·5×·30×)을 곱한 가상 시간 dtSim */
     var dtSim = timeFlow.tick(dt);
     var simT = timeFlow.simTime();
+
+    /* 살아 있는 성단 — 성단일(floor)과 교역 원장·기체 생애 기록 동기화 (하루 단위) */
+    var lvTarget = Math.floor(timeFlow.day());
+    if (lvTarget > living.world.day) syncLiving(lvTarget);
 
     /* 케플러 타원 궤도 적분 (dθ/dt = h / r²) + 기체 궤도 표식 */
     for (var j = 0; j < planetOrbits.length; j++) {
@@ -2232,6 +2648,11 @@
       updateClockUi(false);
       if (awakenState.open) updateAwakenUi(false);
     }
+    /* 살아 있는 성단 탭 — 열려 있을 때만 · 서명이 바뀔 때만 갱신 */
+    if (now - lastLivingTick > 320) {
+      lastLivingTick = now;
+      if (state.drawerOpen && state.drawer.type === 'living' && livingSig() !== livingSigCache) refreshLiving();
+    }
 
     /* 실크 베일 Verlet · 콕핏 서스펜션 스프링 (2D Canvas · 경량)
      * 내부에서 dt 를 자체 클램프(시퀀스 0.10s · 적분 누적 0.05s · 고정 스텝 1/60s) */
@@ -2253,10 +2674,18 @@
   if (awakenReplayBtn) awakenReplayBtn.addEventListener('click', function () { CLOTH.replayAwaken(); updateAwakenUi(true); });
   var awakenEl = $('#awaken');
   if (awakenEl) awakenEl.addEventListener('click', function (e) { if (e.target === awakenEl) closeAwaken(); });
+  var rosterCloseBtn = $('#rosterClose');
+  if (rosterCloseBtn) rosterCloseBtn.addEventListener('click', closeRoster);
+  var rosterEl = $('#roster');
+  if (rosterEl) rosterEl.addEventListener('click', function (e) {
+    if (e.target === rosterEl) { closeRoster(); return; }
+    var art = e.target.closest ? e.target.closest('[data-roster-art]') : null;
+    if (art) openLightbox(ROSTER_LIGHTBOX, 1);
+  });
   if (qs.get('machine') && MACHINE_MAP[qs.get('machine')]) {
     openMachine(qs.get('machine'));
     if (qs.get('plate')) { state.drawer.machinePlate = Math.max(0, +qs.get('plate') || 0); renderMachineDetail(qs.get('machine')); }
-  } else if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'machines' || qs.get('view') === 'episode' || qs.get('view') === 'overview')) {
+  } else if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'machines' || qs.get('view') === 'episode' || qs.get('view') === 'living' || qs.get('view') === 'overview')) {
     select(qs.get('view'), { duration: 0 });
   }
   if (qs.get('awaken')) openAwaken(qs.get('machine') && MACHINE_MAP[qs.get('machine')] ? qs.get('machine') : currentAwakenMachine());
@@ -2299,6 +2728,35 @@
     sealChronicle: sealChronicle,
     openChronicles: renderChronicles,
     deleteChronicle: deleteChronicle,
+    restoreChronicle: restoreChronicle,
+    openRoster: openRoster,
+    closeRoster: closeRoster,
+    /* ── 살아 있는 성단 (Living World v1) QA API ── */
+    livingState: function () {
+      var c = timeFlow.clock();
+      return {
+        day: living.world.day, logCount: living.logCount, focus: (state.living.focus && SYSTEM_MAP[state.living.focus]) ? state.living.focus : 'aurelion',
+        rigId: state.living.rigId, notice: state.living.notice, definitionId: living.world.definitionId,
+        contractVersion: LIVING_CORE.VERSION, clock: c.label, hour: livingHour(), timeLabel: timeFlow.label()
+      };
+    },
+    livingView: function (focus, hour) {
+      var f = focus === undefined ? ((state.living.focus && SYSTEM_MAP[state.living.focus]) ? state.living.focus : 'aurelion') : focus;
+      return living.world.view(f, hour === undefined ? livingHour() : hour);
+    },
+    livingAdvance: function (days) {
+      var n = Number(days) || 0;
+      timeFlow.setDay(Math.floor(timeFlow.day()) + n);
+      syncLiving(Math.floor(timeFlow.day()));
+      livingSigCache = '';
+      refreshLiving();
+      return { worldDay: living.world.day, logCount: living.logCount, timeDay: timeFlow.day(), clock: timeFlow.clock().label };
+    },
+    livingFocus: function (sysId) { if (SYSTEM_MAP[sysId]) state.living.focus = sysId; livingSigCache = ''; refreshLiving(); return state.living.focus; },
+    livingRig: function (rigId) { if (LIVING.rigInfo(rigId)) state.living.rigId = rigId; livingSigCache = ''; refreshLiving(); return state.living.rigId; },
+    livingService: function (kind, rigId) { return livingService(kind, rigId); },
+    livingVerify: function () { return LIVING.verify(); },
+    livingAutoCap: LIVING.AUTO_LOG_CAP,
     verifyKepler: function () {
       var out = planetOrbits.map(function (po) {
         var v = ORBITAL.verifyKepler(po.spec);

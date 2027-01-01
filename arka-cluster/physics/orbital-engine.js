@@ -150,6 +150,8 @@
       scaleIdx: function () { return scaleIdx; },
       label: function () { return TUNING.TIME_LABELS[scaleIdx]; },
       setScaleIdx: function (i) { scaleIdx = clamp(i | 0, 0, TUNING.TIME_SCALES.length - 1); return scaleIdx; },
+      /* 기록(연대기) 복원용 — 성단일만 되돌리거나 앞당긴다 (음수 불가) */
+      setDay: function (d) { var v = Number(d); if (isFinite(v) && v >= 0) day = v; return day; },
       cycleScale: function () { scaleIdx = (scaleIdx + 1) % TUNING.TIME_SCALES.length; return scaleIdx; },
       day: function () { return day; },
       simTime: function () { return simTime; },

@@ -64,6 +64,20 @@
   </div>
 </div>
 
+<!-- 부하·실무진 12개 직위 로스터 오버레이 (4대 항성계 · draft) -->
+<div class="roster" id="roster" role="dialog" aria-modal="true" aria-label="부하·실무진 12직위 로스터" aria-hidden="true">
+  <div class="roster-panel">
+    <header class="roster-head">
+      <div>
+        <div class="roster-kicker">STAFF ROSTER · 4대 항성계 부하 · 실무진</div>
+        <h2 class="roster-title">부하 · 실무진 12개 직위 로스터 <small>draft · 이름 미확정 — 정본 characters/relationships.md §2</small></h2>
+      </div>
+      <button class="roster-close" id="rosterClose" aria-label="로스터 닫기">✕</button>
+    </header>
+    <div class="roster-body" id="rosterBody"></div>
+  </div>
+</div>
+
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="원화 크게 보기">
   <button class="lb-btn lb-close" id="lbClose" aria-label="닫기">✕</button>
   <button class="lb-btn lb-prev" id="lbPrev" aria-label="이전 원화">‹</button>
@@ -77,6 +91,10 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="data/world-data.js"></script>
+<script src="data/staff-roster.js"></script>
+<script src="living-world/living-world-core.js"></script>
+<script src="living-world/arka-living-definition.js"></script>
+<script src="living-world/living-world-adapter.js"></script>
 <script src="physics/orbital-engine.js"></script>
 <script src="physics/cloth-suspension.js"></script>
 <script src="physics/whisper-engine.js"></script>
