@@ -123,16 +123,22 @@ def main() -> int:
             return 3
         ok = True
         # 모델별로 따로 프로세스를 띄운다 — 한 프로세스에 lgb·xgb·cat 을 이어 학습하면 CatBoost 가
-        # used_ram_limit(1.2GB)을 넘겨 abort 된다(2027-01-01 확인). train_final 은 CPU 예산(≈235초)마다 rc=3 으로 멈춘다.
+        # used_ram_limit(1.2GB)을 넘겨 abort 된다(2027-01-01 확인). train_final 은 CPU 예산(≈235초)마다 rc=3 으로 멈추고,
+        # rc=3 은 "그 모델만 미완료"가 아니라 "3종 중 아직 끝나지 않은 게 있음"이므로 상태 파일로 해당 모델 완료를 확인한다.
+        sp = C.MODEL_DIR / f"{TAG}_state.json"
         for kind in KINDS:
             done = False
             for i in range(4):
                 args = ["--kind", kind] + (["--fresh"] if a.retrain and i == 0 else [])
                 rc = run("train_final.py", args)
-                if rc == 0:
-                    done = True
+                if rc not in (0, 3):
                     break
-                if rc != 3:
+                try:
+                    stt = json.loads(sp.read_text())
+                except Exception:
+                    break
+                if stt.get("models", {}).get(kind, {}).get("done"):
+                    done = True
                     break
             if not done:
                 ok = False

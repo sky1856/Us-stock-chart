@@ -115,6 +115,9 @@ def hit_rate_table() -> dict:
     `report/hit_rate_h20_A.json` 캐시를 쓰고, 폴드 재생성 뒤에는 자동으로 다시 계산한다.
     """
     files = sorted((C.DATA_DIR / "preds").glob("fold_*_h20_A.parquet"))
+    cached = _bucket_from_cache()
+    if cached and (not files or all(f.stat().st_mtime <= BUCKET_CACHE.stat().st_mtime for f in files)):
+        return cached                      # 폴드보다 새 캐시 — 매일 추론은 그대로 읽는다(빠름)
     if files:
         import predict_phase2 as P2
         hr = P2.hit_rate_table("h20_A")
@@ -123,7 +126,6 @@ def hit_rate_table() -> dict:
                for k, v in hr.iterrows()}
         BUCKET_CACHE.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
         return doc
-    cached = _bucket_from_cache()
     if cached:
         return cached
     base = OUT / "ai_latest_phase2.json"
