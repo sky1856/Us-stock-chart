@@ -27,6 +27,11 @@
   .status[data-tone="amber"] .dot{background:var(--warn);box-shadow:0 0 10px var(--warn)}
   .status[data-tone="crimson"] .dot{background:var(--risk);box-shadow:0 0 10px var(--risk)}
   .hint{font-size:13px; font-weight:700; color:#dbe7f7; opacity:.95}
+  .audiobtn{padding:8px 12px; font-size:16px; line-height:1; border-radius:14px; background:rgba(6,12,22,.78); border:1px solid rgba(255,255,255,.26); color:#f4f8ff; box-shadow:0 4px 18px rgba(0,0,0,.28); pointer-events:auto; transition:all .15s ease}
+  .audiobtn.on{border-color:rgba(255,217,138,.85); color:#ffe9b8; box-shadow:0 0 14px rgba(255,205,120,.30), 0 4px 18px rgba(0,0,0,.28)}
+  @media (max-width: 900px){
+    .audiobtn{position:fixed; top:50px; right:10px; z-index:22; padding:7px 10px; font-size:14px; border-radius:11px}
+  }
 
   /* ── 하단 HUD ── */
   .hud{position:fixed; z-index:30; left:50%; bottom:16px; transform:translateX(-50%);
@@ -251,6 +256,7 @@
 
 <div class="topbar">
   <div class="chip brand">🛸 <b>CHOKO QUANT AI</b><span class="brand-long"> · SPACESHIP LAB</span></div>
+  <button class="audiobtn" id="btnAudio" type="button" aria-label="사운드 켜기" aria-pressed="false" title="배경음 · 효과음 켜기/끄기"><span id="audioIcon">🔇</span></button>
   <div class="chip status" id="topStatus" data-tone="amber"><span class="dot"></span><span id="topStatusTxt">데이터 연결 중…</span><span class="hint" id="topHint">WASD · 드래그</span></div>
 </div>
 
