@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {evaluateLongSession,MODULE_VERSION} from '../modules/long_session_stability_guard_v1.js';
+let n=0;const t=(name,fn)=>{fn();n++;console.log('ok',name);};
+const base=(over={})=>({samples:[{tMs:0,frameMs:16,memoryMb:100,resources:10},{tMs:60000,frameMs:17,memoryMb:105,resources:12}],budget:{frameP95MaxMs:33,memoryGrowthMaxPct:25,resourceGrowthMax:64},...over});
+t('version',()=>assert.equal(MODULE_VERSION,'1.0.0'));
+t('stable',()=>{const r=evaluateLongSession(base());assert.equal(r.ok,true);assert.equal(r.verdict,'stable');assert.equal(r.verified,false);});
+t('frame degraded',()=>{const r=evaluateLongSession(base({samples:[{tMs:0,frameMs:50,memoryMb:100,resources:1},{tMs:1,frameMs:50,memoryMb:100,resources:1}]}));assert.equal(r.verdict,'degraded');});
+t('leak suspected',()=>{const r=evaluateLongSession(base({samples:[{tMs:0,frameMs:50,memoryMb:100,resources:1},{tMs:1,frameMs:50,memoryMb:200,resources:500}]}));assert.equal(r.verdict,'leak_suspected');assert.ok(r.recoveryPlan.length);});
+t('time order',()=>assert.equal(evaluateLongSession(base({samples:[{tMs:2,frameMs:1,memoryMb:1,resources:1},{tMs:1,frameMs:1,memoryMb:1,resources:1}]})).ok,false));
+t('sparse',()=>{const a=[];a.length=2;assert.equal(evaluateLongSession({samples:a,budget:{}}).ok,false);});
+t('getter',()=>{const o={budget:{}};Object.defineProperty(o,'samples',{get(){throw new Error('x')}});assert.equal(evaluateLongSession(o).ok,false);});
+t('proto',()=>assert.equal(evaluateLongSession(JSON.parse('{"samples":[{"tMs":0,"frameMs":1,"memoryMb":1,"resources":1},{"tMs":1,"frameMs":1,"memoryMb":1,"resources":1}],"budget":{},"__proto__":{}}')).ok,true));
+t('deterministic',()=>assert.equal(evaluateLongSession(base()).digest,evaluateLongSession(base()).digest));
+t('insufficient',()=>assert.equal(evaluateLongSession({samples:[{tMs:0,frameMs:1,memoryMb:1,resources:1}],budget:{}}).ok,false));
+console.log(`QA ${n}/${n} PASS`);
