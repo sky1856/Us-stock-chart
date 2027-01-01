@@ -23,10 +23,10 @@ This is an executable integration candidate, **not real-device or production app
 - M06 metric capture/device FPS not proven. Host tier setter/readback must reflect actual render settings; no synthetic metrics asserted to be hardware evidence.
 - M07 registry release callback must actually dispose resource; CAS protects references while disposal is in-flight. Checkpoint verification checks memory registry, not GPU driver memory.
 - M08 issued-save authority ledger is in-memory for this candidate; durable signed/host-authoritative storage and restart migration are a production requirement. This batch does not patch the independent #1040/#1041 Arca simulation files.
-- M09 test fixture executes 30 repeated scene transactions and asserts no retained handles; real 10-minute and multi-device soak is **HOLD**. M10 media event fixture exercises binding/cleanup but actual encoded media, decoded subtitle rendering, mixer output and mobile autoplay require device testing.
+- M09 test fixture executes 30 repeated scene transactions plus 30 real A10 walk/save/restore/layer cycles and replay cancellation, and asserts no retained handles; real 10-minute and multi-device soak is **HOLD**. M10 media event fixture exercises binding/cleanup but actual encoded media, decoded subtitle rendering, mixer output and mobile autoplay require device testing.
 - #1025 rollout contract and #1046 independent simulation core are not modified or claimed integrated. No real media included.
 
 ## QA
 Run Node 24, checkout pinned MUSE input heads into `inputs/muse/<PR>` (workflow pins exact refs).
 `node --test medieval-guild/qa/test_arca_muse_integration_v1.mjs`
-Local integration plus related A/flight tests executed separately. CI is configured; DOT exact-head review and production device acceptance required.
+Local Node 24: 26/26 integration, 75/75 including A/flight; 10/10 pinned MUSE test suites exited 0. CI is configured; DOT exact-head review and production device acceptance required.
