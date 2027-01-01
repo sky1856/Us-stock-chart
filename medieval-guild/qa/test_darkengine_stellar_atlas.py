@@ -165,13 +165,18 @@ def check(browser, url, mobile):
     select('partner', 'serena')
     fill('sync', 72)
     click('apply')
-    assert '배정' in text('editError')
+    assert page.locator('#newTitle').evaluate('n => n.validity.valueMissing')
+    fill('newTitle', '중복 탑승 시도')
+    click('apply')
+    assert '배정' in text('editError'), text('editError')
+    assert page.locator('#editor').is_visible() and text('duration') == '경로 없음'
     click('cancel')
     for kind in ['control', 'treaty', 'hull', 'crew']:
         click('edit')
         select('kind', kind)
         fill('newTitle', '시험')
         fill('newDay', 6)
+        page.locator('#newDay').blur()
         if kind == 'hull':
             fill('hp', 55)
         if kind == 'crew':
