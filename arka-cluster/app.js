@@ -15,6 +15,9 @@
   W.systems.forEach(function (s) { SYSTEM_MAP[s.id] = s; });
   var CHAR_MAP = {};
   W.characters.forEach(function (c) { CHAR_MAP[c.id] = c; });
+  var MACHINE_MAP = {};
+  (W.machines || []).forEach(function (m) { MACHINE_MAP[m.id] = m; });
+  var PLATE_TYPES = ['화보', '설정화', '스케일 비교', '단면도'];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -40,10 +43,10 @@
    * 1. 상태
    * ══════════════════════════════════════════════════════════════════ */
   var state = {
-    mode: 'overview',        // overview | aurelion | selene | carcados | idra | relations | episode
+    mode: 'overview',        // overview | aurelion | selene | carcados | idra | relations | machines | episode
     drawerOpen: false,
     timelineIndex: 4,
-    drawer: { type: null, sysId: null, charId: null, relNode: 'serena' },
+    drawer: { type: null, sysId: null, charId: null, relNode: 'serena', machineFilter: 'all', machineId: null, machinePlate: 0 },
     lightbox: { items: [], idx: 0, open: false }
   };
 
@@ -147,20 +150,39 @@
       'float noise(vec3 x){ vec3 i = floor(x); vec3 f = fract(x); f = f * f * (3.0 - 2.0 * f);',
       '  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),',
       '             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }',
+      'float fbm3(vec3 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++){ s += a * noise(p); p = p * 2.07 + vec3(0.3, 1.1, 0.7); a *= 0.5; } return s; }',
       'void main(){',
       '  vec3 d = normalize(vDir);',
-      '  vec3 base = mix(vec3(0.017, 0.026, 0.052), vec3(0.038, 0.058, 0.108), smoothstep(-0.85, 0.95, d.y));',
-      '  float axis = dot(d, normalize(vec3(0.46, 0.72, -0.52)));',
-      '  float band = exp(-axis * axis * 8.0);',
-      '  float n = noise(d * 2.3 + vec3(0.7, 1.9, 0.3)) * 0.55 + noise(d * 4.7 + vec3(3.1, 0.2, 1.4)) * 0.30 + noise(d * 9.3) * 0.15;',
-      '  float dust = smoothstep(0.30, 0.84, n) * band;',
-      '  vec3 col = base + vec3(0.095, 0.112, 0.172) * dust * 0.64;',
-      /* 항성계 방향의 아주 옅은 성운 색기 (금·청록·티얼·자수정) */
-      '  col += vec3(0.090, 0.062, 0.020) * pow(max(dot(d, normalize(vec3(-0.97, 0.20, 0.12))), 0.0), 4.0) * 0.50;',
-      '  col += vec3(0.028, 0.070, 0.100) * pow(max(dot(d, normalize(vec3(0.83, 0.25, -0.46))), 0.0), 4.0) * 0.50;',
-      '  col += vec3(0.020, 0.062, 0.070) * pow(max(dot(d, normalize(vec3(0.61, -0.34, 0.58))), 0.0), 4.0) * 0.50;',
-      '  col += vec3(0.058, 0.036, 0.096) * pow(max(dot(d, normalize(vec3(-0.67, -0.37, -0.61))), 0.0), 4.0) * 0.50;',
-      '  col += (hash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) * 0.0035;',
+      /* 흑요석 남색 우주 — 깊고 고요한 바탕 */
+      '  vec3 base = mix(vec3(0.008, 0.013, 0.030), vec3(0.020, 0.030, 0.062), smoothstep(-0.85, 0.95, d.y));',
+      /* 은하수 대원 좌표 (띠의 법선 · 긴 방향 · 높이) */
+      '  vec3 gN = normalize(vec3(0.46, 0.72, -0.52));',
+      '  float glat = dot(d, gN);',
+      '  vec3 gx = normalize(cross(gN, vec3(0.0, 1.0, 0.0)));',
+      '  vec3 gy = cross(gN, gx);',
+      '  vec3 q = vec3(dot(d, gx), dot(d, gy), glat);',
+      '  float cloud = fbm3(q * 2.6 + vec3(1.7, 0.3, 2.1));',
+      '  float fine  = noise(q * 11.0 + vec3(4.2, 1.9, 0.7));',
+      '  float dustN = fbm3(q * vec3(3.4, 3.4, 8.5) + vec3(5.1, 2.7, 0.4));',
+      /* 띠 단면: 단단한 중심대 + 넓은 은은한 후광 */
+      '  float core = exp(-(glat * glat) / 0.011);',
+      '  float halo = exp(-(glat * glat) / 0.090);',
+      '  float bulge = 0.55 + 0.75 * cloud + 0.30 * fine;',
+      /* 성간 먼지 띠의 미세한 어둠 */
+      '  float lane = smoothstep(0.40, 0.72, dustN) * exp(-(glat * glat) / 0.022);',
+      '  vec3 glow = vec3(0.34, 0.28, 0.195) * (core * bulge) * 0.62;',
+      '  glow += vec3(0.105, 0.130, 0.195) * (halo * (0.45 + 0.70 * cloud)) * 0.55;',
+      '  glow *= (1.0 - 0.58 * lane);',
+      /* 은하수 안의 미세 항성 먼지 입자 */
+      '  float grain = pow(noise(d * 165.0), 15.0) * (core * 0.9 + halo * 0.22);',
+      '  glow += vec3(0.84, 0.80, 0.70) * grain * 0.9;',
+      '  vec3 col = base + glow;',
+      /* 4대 항성계 방향의 아주 옅은 고유 색기 (과한 네온 금지) */
+      '  col += vec3(0.075, 0.052, 0.018) * pow(max(dot(d, normalize(vec3(-0.97, 0.20, 0.12))), 0.0), 5.0) * 0.42;',
+      '  col += vec3(0.026, 0.060, 0.088) * pow(max(dot(d, normalize(vec3(0.83, 0.25, -0.46))), 0.0), 5.0) * 0.42;',
+      '  col += vec3(0.018, 0.055, 0.062) * pow(max(dot(d, normalize(vec3(0.61, -0.34, 0.58))), 0.0), 5.0) * 0.42;',
+      '  col += vec3(0.050, 0.032, 0.086) * pow(max(dot(d, normalize(vec3(-0.67, -0.37, -0.61))), 0.0), 5.0) * 0.42;',
+      '  col += (hash(vec3(gl_FragCoord.xy, 1.0)) - 0.5) * 0.0032;',
       '  gl_FragColor = vec4(col, 1.0);',
       '}'
     ].join('\n')
@@ -173,11 +195,24 @@
   var starMats = [];
   function buildStars() {
     var rnd = mulberry32(20270101);
+    var bandN = new THREE.Vector3(0.46, 0.72, -0.52).normalize();
+    var bandX = new THREE.Vector3().crossVectors(bandN, new THREE.Vector3(0, 1, 0)).normalize();
+    var bandY = new THREE.Vector3().crossVectors(bandN, bandX).normalize();
+    function gauss() { return (rnd() + rnd() + rnd() + rnd() - 2) * 0.7; }
+    /* 별빛 온도 — 따뜻한 아이보리 · 옅은 금빛 · 쿨 실버 · 청백 */
+    var tints = [[0.90, 0.92, 1.00], [1.00, 0.93, 0.80], [0.80, 0.89, 1.00], [0.98, 0.88, 0.70], [0.97, 0.96, 0.94], [1.00, 0.90, 0.76]];
     var layers = [
-      { count: 3200, rMin: 96, rMax: 178, sMin: 0.9, sMax: 2.1, bMin: 0.42, bMax: 1.0, tw: 0.55 },
-      { count: 300, rMin: 78, rMax: 160, sMin: 1.7, sMax: 3.5, bMin: 0.7, bMax: 1.0, tw: 1.1 }
+      /* 원경 미세 항성 필드 */
+      { count: 3200, rMin: 96, rMax: 178, sMin: 0.85, sMax: 2.0, bMin: 0.40, bMax: 1.0, tw: 0.55 },
+      /* 중간 밝기 항성 */
+      { count: 340, rMin: 78, rMax: 160, sMin: 1.6, sMax: 3.2, bMin: 0.68, bMax: 1.0, tw: 1.0 },
+      /* 은하수 띠에 몰린 성진(星塵) 별무리 */
+      { count: 3000, rMin: 108, rMax: 196, sMin: 0.55, sMax: 1.55, bMin: 0.34, bMax: 0.98, tw: 0.75, band: 0.115 },
+      /* 띠 주변의 드문 성진 */
+      { count: 900, rMin: 112, rMax: 200, sMin: 0.6, sMax: 1.3, bMin: 0.30, bMax: 0.8, tw: 0.6, band: 0.30 },
+      /* 크고 작은 항성 광채 — 앵커 스타 (미세한 4방향 광선) */
+      { count: 120, rMin: 86, rMax: 190, sMin: 2.2, sMax: 4.3, bMin: 0.82, bMax: 1.15, tw: 0.95, band: 0.22, bandShare: 0.6 }
     ];
-    var tints = [[0.86, 0.90, 0.98], [1.0, 0.92, 0.78], [0.78, 0.88, 1.0], [0.92, 0.85, 1.0], [0.96, 0.96, 0.96]];
     layers.forEach(function (L) {
       var pos = new Float32Array(L.count * 3);
       var colA = new Float32Array(L.count * 3);
@@ -185,10 +220,22 @@
       var phaseA = new Float32Array(L.count);
       var speedA = new Float32Array(L.count);
       for (var i = 0; i < L.count; i++) {
-        var u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-        var r = L.rMin + rnd() * (L.rMax - L.rMin);
-        pos[i * 3] = Math.cos(th) * s * r; pos[i * 3 + 1] = u * r; pos[i * 3 + 2] = Math.sin(th) * s * r;
-        var t = tints[(rnd() * tints.length) | 0]; var b = L.bMin + Math.pow(rnd(), 2.0) * (L.bMax - L.bMin);
+        var dir, r = L.rMin + rnd() * (L.rMax - L.rMin);
+        if (L.band && (L.bandShare == null || rnd() < L.bandShare)) {
+          var phi = rnd() * Math.PI * 2;
+          var lat = gauss() * L.band;
+          dir = new THREE.Vector3(
+            Math.cos(phi) * bandX.x + Math.sin(phi) * bandY.x + lat * bandN.x,
+            Math.cos(phi) * bandX.y + Math.sin(phi) * bandY.y + lat * bandN.y,
+            Math.cos(phi) * bandX.z + Math.sin(phi) * bandY.z + lat * bandN.z
+          ).normalize();
+        } else {
+          var u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, s = Math.sqrt(1 - u * u);
+          dir = new THREE.Vector3(Math.cos(th) * s, u, Math.sin(th) * s);
+        }
+        pos[i * 3] = dir.x * r; pos[i * 3 + 1] = dir.y * r; pos[i * 3 + 2] = dir.z * r;
+        var t = tints[(rnd() * tints.length) | 0];
+        var b = L.bMin + Math.pow(rnd(), 2.0) * (L.bMax - L.bMin);
         colA[i * 3] = t[0] * b; colA[i * 3 + 1] = t[1] * b; colA[i * 3 + 2] = t[2] * b;
         sizeA[i] = L.sMin + Math.pow(rnd(), 2.2) * (L.sMax - L.sMin);
         phaseA[i] = rnd() * Math.PI * 2;
@@ -206,23 +253,28 @@
         vertexShader: [
           'attribute float aSize; attribute vec3 aColor; attribute float aPhase; attribute float aSpeed;',
           'uniform float uTime; uniform float uPixelRatio;',
-          'varying vec3 vColor; varying float vTw;',
+          'varying vec3 vColor; varying float vTw; varying float vBig;',
           'void main(){',
           '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
           '  gl_Position = projectionMatrix * mv;',
           '  float tw = 0.68 + 0.32 * sin(uTime * aSpeed + aPhase);',
-          '  vTw = tw; vColor = aColor;',
+          '  vTw = tw; vColor = aColor; vBig = smoothstep(2.0, 3.6, aSize);',
           '  float persp = clamp(64.0 / max(14.0, -mv.z), 0.55, 1.85);',
           '  gl_PointSize = aSize * uPixelRatio * persp * (0.85 + 0.30 * tw);',
           '}'
         ].join('\n'),
         fragmentShader: [
-          'varying vec3 vColor; varying float vTw;',
+          'varying vec3 vColor; varying float vTw; varying float vBig;',
           'void main(){',
           '  vec2 p = gl_PointCoord - 0.5;',
           '  float d = length(p);',
           '  float core = smoothstep(0.5, 0.03, d);',
           '  float a = pow(core, 2.1) * (0.55 + 0.45 * vTw);',
+          '  if (vBig > 0.01) {',
+          '    float sx = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 5.5);',
+          '    float sy = exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 5.5);',
+          '    a += (sx + sy) * 0.50 * vBig * (0.6 + 0.4 * vTw);',
+          '  }',
           '  if (a < 0.004) discard;',
           '  gl_FragColor = vec4(vColor * (0.92 + 0.55 * vTw), a);',
           '}'
@@ -915,6 +967,7 @@
     return { key: s.id, glyph: s.glyph, label: s.nameKo, accent: s.palette.primary };
   })).concat([
     { key: 'relations', label: '인물·관계도', accent: '#c9b7e2' },
+    { key: 'machines', label: '기체 도감', accent: '#e8c47a' },
     { key: 'episode', label: '제1화', accent: '#f3cf8a' }
   ]);
 
@@ -1016,16 +1069,50 @@
     var kv = '';
     kv += '<dt>소속</dt><dd>' + esc(ch.affiliation) + '</dd>';
     if (ch.age && ch.age !== '미확정') kv += '<dt>나이</dt><dd>' + esc(ch.age) + '</dd>';
+    if (ch.effectiveEra) kv += '<dt>시점</dt><dd>' + esc(ch.effectiveEra) + '</dd>';
     if (ch.partner && ch.partner !== '—') kv += '<dt>파트너</dt><dd>' + esc(ch.partner) + '</dd>';
     if (ch.machine && ch.machine !== '—') kv += '<dt>기체</dt><dd>' + esc(ch.machine) + '</dd>';
-    if (ch.provisional) kv += '<dt>비고</dt><dd>이름 미확정 — 2화에서 확정 예정</dd>';
+    if (ch.provisional) kv += '<dt>비고</dt><dd>이름 미확정 · 미확정 초안 (2화에서 확정 예정)</dd>';
+    if (ch.sourceRef) kv += '<dt>출처</dt><dd>' + esc(ch.sourceRef) + '</dd>';
+    var badge = ch.canonStatus === 'draft'
+      ? '<span class="m-badge draft">가칭 · 미확정 초안</span>'
+      : '<span class="m-badge canon">정본 확정</span>';
+    function para(label, body) {
+      return body ? '<div class="bio-block"><span class="bio-label">' + esc(label) + '</span><p class="bio-text">' + esc(body) + '</p></div>' : '';
+    }
+    var relChips = (ch.relations || []).map(function (r) {
+      var target = r.withId;
+      if (CHAR_MAP[target]) {
+        return '<button type="button" class="chip link" data-open-char="' + esc(target) + '">' + esc(r.label) + ' → ' + esc(CHAR_MAP[target].nameKo) + '</button>';
+      }
+      if (MACHINE_MAP[target]) {
+        return '<button type="button" class="chip link" data-machine="' + esc(target) + '">' + esc(r.label) + ' → ' + esc(MACHINE_MAP[target].nameKo) + '</button>';
+      }
+      if (SYSTEM_MAP[target]) {
+        return '<button type="button" class="chip link" data-goto="' + esc(target) + '">' + esc(r.label) + ' → ' + esc(SYSTEM_MAP[target].nameKo) + '</button>';
+      }
+      return '<span class="chip">' + esc(r.label) + '</span>';
+    }).join('');
+    var machineBtn = '';
+    if (ch.machineId && MACHINE_MAP[ch.machineId]) {
+      var mm = MACHINE_MAP[ch.machineId];
+      machineBtn = '<button type="button" class="m-link-btn" data-machine="' + esc(mm.id) + '">기체 도감에서 ' + esc(mm.nameKo) + ' 보기 →</button>';
+    }
     return '' +
-      '<div class="card">' +
+      '<div class="card char-card">' +
         '<h4>' + esc(ch.nameKo) + ' <small>' + esc(ch.nameEn) + '</small><span class="role">' + esc(ch.title) + '</span></h4>' +
+        '<div class="m-badges" style="margin-top:6px">' + badge + '</div>' +
         '<div class="chips" style="margin-top:8px">' + ch.traits.map(function (t) { return '<span class="chip">' + esc(t) + '</span>'; }).join('') + '</div>' +
-        '<p>' + esc(ch.detail) + '</p>' +
-        '<dl class="kv">' + kv + '</dl>' +
+        '<p class="lead" style="margin-top:9px">' + esc(ch.detail) + '</p>' +
+        para('성격 기질', ch.temperament) +
+        para('말투 · 신념', ch.creed) +
+        para('과거의 흔적', ch.past) +
+        para('공명 기체와의 인연', ch.machineBond) +
+        '<dl class="kv" style="margin-top:9px">' + kv + '</dl>' +
+        (relChips ? '<div class="bio-block"><span class="bio-label">핵심 관계</span><div class="chips" style="margin-top:5px">' + relChips + '</div></div>' : '') +
+        machineBtn +
         slotBlock(ch.slot) +
+        (ch.slotNote ? '<div class="bio-block"><span class="bio-label">성격 AI 슬롯 해설</span><p class="bio-text">' + esc(ch.slotNote) + '</p></div>' : '') +
       '</div>';
   }
 
@@ -1036,9 +1123,14 @@
   }
 
   function machineCard(m) {
+    var sw = (m.palette || []).map(function (p) {
+      return '<span class="sw" style="background:' + esc(p.hex) + '" title="' + esc(p.name + ' ' + p.hex) + '"></span>';
+    }).join('');
+    var badge = m.canonStatus === 'draft' ? '<span class="m-badge draft">가칭 초안</span>' : '<span class="m-badge canon">정본 확정</span>';
     return '' +
-      '<div class="card">' +
-        '<h4>' + esc(m.nameKo) + ' <small>' + esc(m.nameEn) + '</small></h4>' +
+      '<div class="card m-card-inline">' +
+        '<h4>' + esc(m.nameKo) + ' <small>' + esc(m.nameEn) + '</small>' + badge + '</h4>' +
+        '<div class="swatches" style="margin-top:6px">' + sw + '</div>' +
         '<dl class="kv">' +
           '<dt>소속</dt><dd>' + esc(m.faction) + '</dd>' +
           '<dt>분류</dt><dd>' + esc(m.klass) + '</dd>' +
@@ -1047,6 +1139,7 @@
           '<dt>외형</dt><dd>' + esc(m.look) + '</dd>' +
         '</dl>' +
         '<p>' + esc(m.note) + '</p>' +
+        '<button type="button" class="m-link-btn" data-machine="' + esc(m.id) + '">기체 도감 상세 보기 →</button>' +
       '</div>';
   }
 
@@ -1068,10 +1161,10 @@
     }).join('');
 
     var machines = sys.machines.map(function (id) {
-      var m = W.machines.filter(function (x) { return x.id === id; })[0];
+      var m = MACHINE_MAP[id];
       if (!m) return '';
       return '<div class="sec"><div class="sec-label">연계 기체</div>' + machineCard(m) + '</div>' +
-        '<div class="sec"><div class="sec-label">기체 원화</div>' + galleryHtml(m.gallery, 100 + sys.gallery.length) + '</div>';
+        '<div class="sec"><div class="sec-label">기체 원화</div>' + galleryHtml(m.plates.slice(0, 2), 100 + sys.gallery.length) + '</div>';
     }).join('');
 
     var galleryOffset = 0;
@@ -1107,8 +1200,8 @@
     /* 라이트박스 목록: 시스템 갤러리 + 연계 기체 갤러리 */
     var lbItems = sys.gallery.slice();
     sys.machines.forEach(function (id) {
-      var m = W.machines.filter(function (x) { return x.id === id; })[0];
-      if (m) m.gallery.forEach(function (g) { lbItems.push({ src: g.src, cap: g.cap }); });
+      var m = MACHINE_MAP[id];
+      if (m) m.plates.forEach(function (g) { lbItems.push({ src: g.src, cap: g.caption || g.label }); });
     });
 
     openDrawer(
@@ -1121,11 +1214,158 @@
     state.drawer.lightboxItems = lbItems;
   }
 
+  /* ── 기체 도감 (5기체 · 통일 화보/설정화/스케일/단면 + 제원 표) ── */
+  var MACHINE_FILTERS = [
+    { id: 'all', label: '전체', accent: '#e8c47a' },
+    { id: 'aurelion', label: '아우렐리온', accent: '#e8c47a' },
+    { id: 'selene', label: '셀레네', accent: '#b8e4f5' },
+    { id: 'carcados', label: '카르카도스', accent: '#5ea8b4' },
+    { id: 'idra', label: '이드라', accent: '#9b7cc4' }
+  ];
+
+  function machineBadge(m) {
+    return m.canonStatus === 'draft'
+      ? '<span class="m-badge draft">가칭 초안</span>'
+      : '<span class="m-badge canon">정본 확정</span>';
+  }
+  function swatchRow(palette, withNames) {
+    return (palette || []).map(function (p) {
+      return '<span class="sw-chip" title="' + esc(p.name + ' ' + p.hex) + '"><i class="sw" style="background:' + esc(p.hex) + '"></i>' +
+        (withNames ? '<em>' + esc(p.name) + '</em><code>' + esc(p.hex) + '</code>' : '') + '</span>';
+    }).join('');
+  }
+
+  function renderMachines(keepScroll) {
+    var f = state.drawer.machineFilter || 'all';
+    var list = (W.machines || []).filter(function (m) { return f === 'all' || m.systemId === f; });
+    var chips = MACHINE_FILTERS.map(function (x) {
+      return '<button type="button" class="mfilter' + (x.id === f ? ' active' : '') + '" data-filter="' + x.id + '" style="--accent:' + x.accent + '">' + esc(x.label) + '</button>';
+    }).join('');
+    var cards = list.map(function (m) {
+      var sys = SYSTEM_MAP[m.systemId];
+      var thumb = m.plates[0];
+      return '<button type="button" class="m-card" data-machine="' + esc(m.id) + '" style="--accent:' + esc(sys.palette.primary) + '">' +
+        '<span class="m-thumb"><img loading="lazy" src="' + esc(thumb.src) + '" alt="' + esc(m.nameKo + ' 통일 화보') + '">' +
+          '<span class="m-sys">' + esc(sys.glyph + ' ' + sys.nameKo) + '</span>' + machineBadge(m) + '</span>' +
+        '<span class="m-meta">' +
+          '<b class="m-name">' + esc(m.nameKo) + '</b><span class="m-en">' + esc(m.nameEn) + '</span>' +
+          '<span class="swatches">' + swatchRow(m.palette, false) + '</span>' +
+          '<span class="m-spec">전고 ' + esc(m.height) + ' · 출력 ' + esc(m.output.split('→')[0].split('—')[0].trim()) + '</span>' +
+          '<span class="m-spec">' + esc(m.contract) + '</span>' +
+        '</span>' +
+      '</button>';
+    }).join('');
+    var body = '' +
+      '<p class="art-note">《아르카 성단》 5기체 도감 — <b>정본 확정 2기체 · 가칭 초안 3기체</b>. 카드를 누르면 통일 화보 컷 · 설정화 도감 보드 · 5기체 스케일 비교 · 조종석 단면과 통일 제원 표를 봅니다.</p>' +
+      '<div class="mfilters">' + chips + '</div>' +
+      '<div class="m-grid">' + cards + '</div>' +
+      '<p class="art-note muted" style="margin-top:10px">가칭 초안 기체의 고유명 · 전담 조종사 · 최종 출력은 지어내지 않고 <b>미확정</b>으로 표기합니다. 정본 확정 시에는 새 사건으로만 갱신합니다.</p>';
+    openDrawer('MACHINE CODEX · 5 UNITS', '기체 도감 <small>통일 화보 5기체 · 설정화 도감 보드 · 스케일 비교 · 조종석 단면</small>', body, '#e8c47a');
+    state.drawer.type = 'machines';
+    state.drawer.machineId = null;
+    state.drawer.lightboxItems = [];
+    if (keepScroll) { $('#drawerBody').scrollTop = 0; }
+  }
+
+  function renderMachineDetail(id) {
+    var m = MACHINE_MAP[id];
+    if (!m) { renderMachines(); return; }
+    var sys = SYSTEM_MAP[m.systemId];
+    var plateIdx = Math.min(Math.max(0, state.drawer.machinePlate || 0), m.plates.length - 1);
+    var active = m.plates[plateIdx];
+    var tabs = m.plates.map(function (p, i) {
+      return '<button type="button" class="plate-tab' + (i === plateIdx ? ' active' : '') + '" data-plate="' + i + '">' + esc(p.type) + '</button>';
+    }).join('');
+    var row = function (k, v) { return '<tr><th>' + esc(k) + '</th><td>' + v + '</td></tr>'; };
+    var b = m.boarding || {};
+    var pilots = (m.pilotIds || []).map(function (cid) {
+      var c = CHAR_MAP[cid];
+      return c ? '<button type="button" class="chip link" data-open-char="' + esc(cid) + '">' + esc(c.nameKo + ' · ' + c.title) + ' →</button>' : '';
+    }).join('');
+    if (m.partnerId && CHAR_MAP[m.partnerId]) {
+      var pc = CHAR_MAP[m.partnerId];
+      pilots += '<button type="button" class="chip link" data-open-char="' + esc(pc.id) + '">' + esc(pc.nameKo + ' · ' + pc.title + ' (공명 파트너)') + ' →</button>';
+    }
+    if (!pilots) pilots = '<span class="chip">미확정 — 전담 조종사 · 별의 신부 조합 미지정 (가칭 초안)</span>';
+    var plateFiles = m.plates.map(function (p) { return '<li><b>' + esc(p.type) + '</b> — <code>' + esc(p.src.replace('art/', '')) + '</code></li>'; }).join('');
+    var spec =
+      '<table class="spec-table">' +
+        row('구분', machineBadge(m) + ' <span class="muted">· ' + esc(m.effectiveEra) + '</span>') +
+        row('소속 항성계 / 진영', '<button type="button" class="link-inline" data-goto="' + esc(m.systemId) + '">' + esc(sys.glyph + ' ' + sys.nameKo + ' · ' + sys.realm) + ' →</button><br>' + esc(m.faction)) +
+        row('분류', esc(m.klass)) +
+        row('전고', esc(m.height)) +
+        row('공명 출력', esc(m.output)) +
+        row('공명 조합', esc(m.contract)) +
+        row('주무장', esc(m.armament)) +
+        row('장갑 / 베일 재질', esc(m.material)) +
+        row('운용 환경', esc(m.environment)) +
+        row('디자인 모티프', esc(m.motif)) +
+        row('탑승 구조', '<b>승무 정원</b> ' + esc(b.crew) + '<br><b>조종석</b> ' + esc(b.pilotSeat) + '<br><b>공명 파트너석</b> ' + esc(b.partnerSeat) + '<br><b>탑승 해치</b> ' + esc(b.hatch) + '<br><b>서스펜션 · 캐노피</b> ' + esc(b.suspension) + '<br><b>전고 대비 인간 스케일</b> ' + esc(b.scale)) +
+        row('컬러 팔레트', '<span class="swatches large">' + swatchRow(m.palette, true) + '</span>') +
+        row('연계 원화 파일', '<ul class="plate-files">' + plateFiles + '</ul>') +
+        row('출처', esc(m.sourceRef)) +
+      '</table>';
+    var body = '' +
+      '<div class="m-detail-nav"><button type="button" class="m-back" data-machine-back="1">← 기체 도감</button>' +
+        '<div class="mfilters mini">' +
+          (W.machines || []).map(function (x) { return '<button type="button" class="mfilter' + (x.id === m.id ? ' active' : '') + '" data-machine="' + esc(x.id) + '">' + esc(x.nameKo.replace(/〈|〉/g, '')) + '</button>'; }).join('') +
+        '</div></div>' +
+      '<div class="plate-view">' +
+        '<button type="button" class="hero plate-hero" data-lb="' + plateIdx + '" aria-label="' + esc(active.caption || active.label) + ' 크게 보기">' +
+          '<img src="' + esc(active.src) + '" alt="' + esc(active.caption || active.label) + '">' +
+          '<span class="cap">' + esc(active.caption || active.label) + '</span>' +
+          '<span class="plate-zoom">⤢ 크게 보기</span>' +
+        '</button>' +
+        '<div class="plate-tabs">' + tabs + '</div>' +
+      '</div>' +
+      '<p class="lead" style="margin-top:10px">' + esc(m.note) + '</p>' +
+      '<div class="sec"><div class="sec-label">통일 제원 표</div>' + spec + '</div>' +
+      '<div class="sec"><div class="sec-label">관련 인물 · 진영</div>' +
+        '<div class="chips">' + pilots +
+          '<button type="button" class="chip link" data-goto="' + esc(m.systemId) + '">' + esc(sys.glyph + ' ' + sys.nameKo + ' 항성계 보기 →') + '</button>' +
+          '<button type="button" class="chip link" data-goto="relations">인물·관계도 →</button>' +
+        '</div>' +
+        '<p class="art-note" style="margin-top:8px">기체는 겉멋 조각상이 아니라 <b>1.78m 조종사 + 1.65m 공명 파트너(별의 신부)</b>가 실제로 탑승 · 착좌 · 연결해 조종하는 현실 공학 구조를 갖습니다. 탑승 해치 → 보딩 브리지 → 흉부 파일럿 콕핏 · 목 뒤 공명 시트 순으로 이어집니다.</p>' +
+      '</div>';
+
+    openDrawer(
+      sys.glyph + ' ' + sys.nameEn.toUpperCase() + ' SYSTEM · ' + (m.canonStatus === 'draft' ? 'PROVISIONAL DRAFT' : 'CANON'),
+      esc(m.nameKo) + ' <small>' + esc(m.nameEn) + '</small>',
+      body, sys.palette.primary
+    );
+    state.drawer.type = 'machines';
+    state.drawer.machineId = m.id;
+    state.drawer.lightboxItems = m.plates.map(function (p) { return { src: p.src, cap: p.caption || p.label }; });
+  }
+
+  function openMachine(id) {
+    var m = MACHINE_MAP[id];
+    if (!m) return;
+    state.drawer.machinePlate = 0;
+    state.drawer.machineId = id;
+    state.mode = 'machines';
+    setActivePill('machines');
+    updateSceneMood();
+    flyToMode(0.7);
+    renderMachineDetail(id);
+  }
+
   function renderOverview() {
+    var wv = W.worldview || {};
+    var idn = wv.identity || {};
     var grid = W.systems.map(function (s) {
       return '<button type="button" class="sys-btn" data-goto="' + esc(s.id) + '" style="--accent:' + esc(s.palette.primary) + '">' +
         '<span class="g">' + esc(s.glyph) + ' ' + esc(s.nameEn.toUpperCase()) + '</span>' +
         '<b>' + esc(s.nameKo) + '</b><span>' + esc(s.realm) + '</span><span class="t">' + esc(s.tone) + '</span></button>';
+    }).join('');
+    var vLaws = (wv.laws || []).map(function (l) {
+      return '<div class="law"><span class="n">' + esc(l.n) + '</span><div><b>' + esc(l.name) + '</b>' + esc(l.body) + '</div></div>';
+    }).join('');
+    var axis = (wv.conflictAxis || []).map(function (a) {
+      return '<div class="axis-row"><div class="ax-head"><b>' + esc(a.a) + '</b><i>↔</i><b>' + esc(a.b) + '</b><span class="ax-tag">' + esc(a.label) + '</span></div><p>' + esc(a.body) + '</p></div>';
+    }).join('');
+    var eras = (wv.eraSummary || []).map(function (e) {
+      return '<div class="era-row"><span class="era-k">' + esc(e.era) + '</span><span class="era-v">' + esc(e.text) + '</span></div>';
     }).join('');
     var stages = W.stages.map(function (st) {
       return '<div class="stage-card"><div class="sh"><span class="tier">' + esc(st.tier) + '</span><span class="ttl">' + esc(st.title) + '</span>' +
@@ -1143,12 +1383,34 @@
       '<button type="button" class="hero" data-lb="0" aria-label="아르카 성단 키비주얼 크게 보기">' +
         '<img src="art/atlas/cluster-keyvisual.webp" alt="아르카 성단 키비주얼"><span class="cap">아르카 성단 — AI가 실제 사는 새로운 세계</span></button>' +
       '<p class="lead" style="margin-top:12px">“' + esc(W.meta.tagline) + '”<br><span class="muted">' + esc(W.meta.sovereign) + ' · ' + esc(W.meta.founded) + '</span></p>' +
-      '<div class="sec"><div class="sec-label">4대 항성계</div><div class="sys-grid">' + grid + '</div></div>' +
+      '<div class="quick-nav">' +
+        '<button type="button" class="qnav" data-goto="machines">기체 도감 →</button>' +
+        '<button type="button" class="qnav" data-goto="relations">인물·관계도 →</button>' +
+        '<button type="button" class="qnav" data-goto="episode">제1화 →</button>' +
+      '</div>' +
+
+      '<div class="sec"><div class="sec-label">세계 정체성 — 우주 테라리움</div>' +
+        '<div class="museum-lead"><span class="ml-kicker">' + esc(idn.name || 'Cosmic Terrarium') + '</span>' +
+        '<p class="ml-lead">' + esc(idn.lead || '') + '</p>' +
+        '<p class="art-note" style="margin-top:8px">' + esc(idn.body || '') + '</p></div>' +
+      '</div>' +
+
+      '<div class="sec"><div class="sec-label">세계의 3대 법칙</div><div class="laws">' + vLaws + '</div></div>' +
+
+      '<div class="sec"><div class="sec-label">4대 항성계 구도와 갈등 축</div>' +
+        '<div class="sys-grid">' + grid + '</div>' +
+        (wv.gate ? '<div class="gate-card"><b>' + esc(wv.gate.name) + '</b><p>' + esc(wv.gate.body) + '</p></div>' : '') +
+        '<div class="axis-list">' + axis + '</div>' +
+      '</div>' +
+
+      '<div class="sec"><div class="sec-label">성단 연표 요약</div><div class="era-list">' + eras + '</div>' +
+        '<p class="art-note muted" style="margin-top:7px">서사 시계(제국력 · 신력)와 현실 연대(2027-01-01 창건)는 분리해 기록합니다.</p></div>' +
+
       '<div class="sec"><div class="sec-label">성단 완성 단계 (1·2·3차)</div><div class="stages">' + stages + '</div></div>' +
       '<div class="sec"><div class="sec-label">성격 AI 슬롯 (MUSE 모듈)</div>' +
         '<p class="art-note">세계의 인물 하나하나에 MUSE의 캐릭터 이식형 경량 AI를 꽂을 수 있는 독립 어댑터 슬롯이 준비되어 있습니다. ' +
         '각 인물 카드의 <b>“' + esc(W.museSlotMeta.label) + '”</b> 표시를 확인하세요. (참조: ' + esc(W.museSlotMeta.referenceModules.join(' · ')) + ')</p></div>' +
-      '<div class="sec"><div class="sec-label">세계 법칙</div><div class="laws">' + laws + '</div></div>' +
+      '<div class="sec"><div class="sec-label">세계 운영 4원칙</div><div class="laws">' + laws + '</div></div>' +
       '<div class="sec"><div class="sec-label">미술 기준</div>' +
         '<p class="art-note"><b>기준 컷</b> — ' + esc(W.artStandard.line) + '<br><b>금지</b> — ' + esc(W.artStandard.forbid) + '</p>' +
         '<div class="planet-list" style="margin-top:8px">' + pal + '</div></div>' +
@@ -1331,10 +1593,36 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char]') : null;
     if (!t) return;
     if (t.hasAttribute('data-lb')) {
       openLightbox(state.drawer.lightboxItems || [], +t.getAttribute('data-lb'));
+      return;
+    }
+    if (t.hasAttribute('data-machine')) {
+      openMachine(t.getAttribute('data-machine'));
+      return;
+    }
+    if (t.hasAttribute('data-machine-back')) {
+      renderMachines();
+      return;
+    }
+    if (t.hasAttribute('data-filter')) {
+      state.drawer.machineFilter = t.getAttribute('data-filter');
+      renderMachines();
+      return;
+    }
+    if (t.hasAttribute('data-plate')) {
+      state.drawer.machinePlate = +t.getAttribute('data-plate') || 0;
+      renderMachineDetail(state.drawer.machineId);
+      return;
+    }
+    if (t.hasAttribute('data-open-char')) {
+      var oc = CHAR_MAP[t.getAttribute('data-open-char')];
+      if (oc) {
+        state.drawer.charId = oc.id;
+        select(oc.systemId);
+      }
       return;
     }
     if (t.hasAttribute('data-char')) {
@@ -1370,6 +1658,7 @@
     opts = opts || {};
     if (key === 'relations') { state.mode = 'relations'; }
     else if (key === 'episode') { state.mode = 'episode'; }
+    else if (key === 'machines') { state.mode = 'machines'; }
     else if (SYSTEM_MAP[key]) { state.mode = key; if (state.drawer.charId && CHAR_MAP[state.drawer.charId].systemId !== key) state.drawer.charId = null; }
     else { state.mode = 'overview'; }
 
@@ -1379,6 +1668,7 @@
 
     if (key === 'relations') { state.drawer.relNode = state.drawer.relNode || 'serena'; renderRelations(); }
     else if (key === 'episode') { renderEpisode(); }
+    else if (key === 'machines') { renderMachines(); }
     else if (SYSTEM_MAP[key]) { renderSystem(SYSTEM_MAP[key]); }
     else { renderOverview(); }
   }
@@ -1471,7 +1761,10 @@
   flyToMode(0);
   setActivePill('overview');
   updateSceneMood();
-  if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'episode' || qs.get('view') === 'overview')) {
+  if (qs.get('machine') && MACHINE_MAP[qs.get('machine')]) {
+    openMachine(qs.get('machine'));
+    if (qs.get('plate')) { state.drawer.machinePlate = Math.max(0, +qs.get('plate') || 0); renderMachineDetail(qs.get('machine')); }
+  } else if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'machines' || qs.get('view') === 'episode' || qs.get('view') === 'overview')) {
     select(qs.get('view'), { duration: 0 });
   }
   requestAnimationFrame(animate);
@@ -1480,12 +1773,15 @@
   window.__arka = {
     state: state,
     select: function (k) { select(k); },
+    openMachine: openMachine,
+    renderMachines: renderMachines,
     closeDrawer: closeDrawer,
     setTimeline: setTimeline,
     openLightbox: openLightbox,
     stats: function () {
       return {
         frames: frames, ctxLost: ctxLost, mode: state.mode, drawerOpen: state.drawerOpen,
+        machineId: state.drawer.machineId, machineFilter: state.drawer.machineFilter,
         timelineIndex: state.timelineIndex, calls: renderer.info.render.calls,
         tris: renderer.info.render.triangles, points: renderer.info.render.points,
         theta: +cam.theta.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2),

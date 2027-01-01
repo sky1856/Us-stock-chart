@@ -7,17 +7,18 @@
 - 이 폴더(`arka-cluster/`)는 《다크 솔트》(`medieval-guild/`) · `ai-quant/` · `hq/` · 루트 `index.html` 과
   파일·스크립트·스타일·데이터를 일절 공유하지 않는다.
 - Three.js 는 저장소의 vendored r147 사본을 이 폴더 안 `vendor/three.min.js` 로만 두고 쓴다.
-- 원화는 정본 PNG 를 경량 `.webp`(약 92% 절감)로 변환해 `art/` 에 둔다.
+- 원화는 정본 PNG 를 1600×900 경량 `.webp` 로 변환해 `art/` 에 둔다.
 
 ## 파일 구성
 | 경로 | 역할 |
 | --- | --- |
 | `index.html` | 화면 골격 (배지 · 라벨 레이어 · 드로어 · 연표 · 필 바 · 라이트박스) |
-| `styles.css` | 박물관급 글래스 UI · 모바일 바텀시트 · 시네마틱 피니싱(비네트 18% · 그레인 3%) |
-| `app.js` | Three.js 씬(4대 항성계 · 아르카 게이트 · 항행 항로), 카메라 리그(0.7초 플라이), UI 렌더링 |
-| `data/world-data.js` | 정본 세계 데이터 — 4대 항성계 · 오리지널 인물 · 기체 · 관계도 · 연표 · 법칙 · 제1화 · 완성 단계 · 성격 AI 슬롯 |
+| `styles.css` | 박물관급 글래스 UI · 모바일 바텀시트 · 기체 도감/인물 도감/세계관 카드 · 시네마틱 피니싱 |
+| `app.js` | Three.js 씬(4대 항성계 · 아르카 게이트 · 항행 항로 · **은하수 띠 + 다층 별 필드**), 카메라 리그, UI 렌더링 |
+| `data/world-data.js` | 정본 세계 데이터 — 4대 항성계 · 오리지널 인물 7인(박물관 인물 도감 서술) · **기체 5기체(MACHINES)** · 세계관(WORLDVIEW) · 관계도 · 연표 · 법칙 · 제1화 · 완성 단계 · 성격 AI 슬롯 |
 | `vendor/three.min.js` | Three.js r147 (저장소 vendored 사본) |
-| `art/**/*.webp` | 정본 원화 10종 경량 변환본 (총 1.27MB, 원본 16.5MB 대비 92% 절감) |
+| `art/**/*.webp` | 정본 원화 경량 변환본 (기체 통일 화보 5 · 설정화 도감 보드 4 · 조종석 단면 1 포함) |
+| `art/machines/archive/*.webp` | 구버전 기체 원화 보관 (정본 뷰 비노출 · 삭제 금지) |
 
 ## 4대 항성계 (세계 안의 무대)
 | | 항성계 | 진영 | 광색 |
@@ -31,19 +32,36 @@
 변경 공방 장인 · 항로 관측지기(카르카도스), 아르카 게이트 기록관(이드라).
 세계 밖 제작자(초코 · 뮤즈 · 아스트라 · 닷)는 이 세계의 주민이 아니므로 항성계·주민 데이터에 넣지 않는다.
 
-## MUSE 성격 AI 독립 어댑터 슬롯
-- `data/world-data.js` 의 `museSlot()` 이 인물마다 독립 슬롯을 만든다.
-  `{ id, temperament, loyalty, curiosity, resonanceBias, status: 'slot_ready' }` (+ `mounted`, `meta`).
-- 참조 구조: `PR #926 dark_salt_light_ai_v1` (init/attach/update/swapProfile/detach/dispose · 성격 6축) ·
-  `PR #932 dark_salt_living_village_v1`. 코드 import·복사는 하지 않으며 데이터 계약만 맞춰 둔다.
-- 상세 패널에는 `성격 AI 슬롯: 연동 준비됨 (MUSE 모듈)` 문구와 파라미터를 표시한다. (`mounted: false`)
+## 기체 도감 (MACHINE CODEX · 5기체)
+| # | 기체 | 진영 | 구분 | 전고 | 공명 |
+| --- | --- | --- | --- | --- | --- |
+| ① | 〈황금의 그림자〉 Golden Shadow | 아우렐리온 | 정본 확정 | 19.0m | 카이로스 + 세레나 |
+| ② | 〈백은의 새벽〉 Silver Dawn | 셀레네 | 정본 확정 | 18.5m | 루시안 + 루미아 |
+| ① | 〈황혼 근위 기사기〉 Twilight Guard | 아우렐리온 | 가칭 초안 | 17.4m | 미확정 |
+| ③ | 〈청옥의 공방기사기〉 Carcados Artisan Frame | 카르카도스 | 가칭 초안 | 16.2m | 미확정 |
+| ④ | 〈자수정의 기록자〉 Amethyst Archivist | 이드라 | 가칭 초안 | 18.8m | 미확정 |
+
+- 하단 필 바 `기체 도감` 탭 → 프로스트 글래스 패널. 진영 필터(`전체 · 아우렐리온 · 셀레네 · 카르카도스 · 이드라`) · 5기체 카드(통일 16:9 화보 썸네일 · 정본/가칭 배지 · 5색 스와치 · 핵심 제원 2줄).
+- 기체 상세: `화보 ↔ 설정화 ↔ 스케일 비교 ↔ 단면도` 전환 갤러리(라이트박스 확대) · 통일 제원 표(구분·소속·분류·전고·공명 출력·공명 조합·주무장·재질·운용 환경·모티프·탑승 구조·컬러 팔레트·연계 원화·출처) · 디자인 노트 · 관련 인물/항성계 바로가기.
+- **탑승 구조**: 승무 2인 — 흉부 중앙 파일럿 콕핏(약 1.85~2.0m × 2.2~2.4m, 1.78m 조종사) + 목 뒤 공명 시트(1.65m 별의 신부) · 흉갑 도자기 패널 슬라이드 해치 → 보딩 브리지 · 3단 서스펜션 · 캐노피/광학 센서 어레이.
+- 데이터 계약(닷 `Issue #1027`): 인물·파트너·기체 독립 ID + `pilotIds`/`partnerId`/`relationIds`, `canonStatus: 'canon' | 'draft'`, `effectiveEra`, `sourceRef`, 연표 `inWorldEra` vs `realWorldDate` 분리.
+- 구버전 보관: `art/machines/archive/` (silver-dawn · imperial-guard-mech · golden-shadow-settei 구 화풍본).
+
+## 세계관 · 인물 도감 · MUSE 성격 AI 슬롯
+- `전체 성단` 패널: 세계 정체성(우주 테라리움) · 3대 법칙(유물 · 공명 · 선악 없는 진영 온도) · 4대 항성계 구도와 갈등 축 · 아르카 게이트 · 성단 연표 요약 · 완성 단계 · 운영 4원칙 · 미술 기준.
+- 인물 상세: 정본/가칭 배지 · 성격 기질 · 말투/신념 · 과거의 흔적 · 공명 기체와의 인연 · 핵심 관계(기체/인물/항성계 바로가기) · MUSE 슬롯 파라미터(`loyalty / curiosity / resonanceBias`) 해설. 미확정 3인(변경·기록소)은 이름·과거사를 지어내지 않고 "미확정 초안"으로 표기.
+- `data/world-data.js` 의 `museSlot()` 이 인물마다 독립 슬롯을 만든다 (`status: 'slot_ready'`, `mounted: false`).
+  참조 구조: `PR #926 dark_salt_light_ai_v1` · `PR #932 dark_salt_living_village_v1` — 코드 import 없이 데이터 계약만 맞춘다.
+
+## 3D 우주 배경 — 은하수
+- 흑요석 남색 바탕 위에 은은한 **은하수 밴드**(다중 옥타브 노이즈 성운 + 성간 먼지 띠 + 미세 항성 먼지)를 하늘 셰이더에 절차적으로 그린다. 과한 보라/네온 없음.
+- 별 필드 5층: 원경 3,200 + 중간 340 + 은하 띠 성진 3,000 + 띠 주변 900 + 앵커 광채 120(미세 4방향 광선) — 따뜻한 아이보리/금빛과 쿨 실버/청백의 별빛 온도 차이.
 
 ## 완성 단계
 1차 창건 · 2차 목표 〈황혼의 서약〉 (#8281743737) · 3차 목표 〈새벽의 문〉 (#8281776942) — 1·2·3차 완성 단계.
-연표 바 우측 `완성 1·2·3차` 배지와 `전체 성단` 패널의 `성단 완성 단계 (1·2·3차)` 카드에 반영한다.
 
 ## QA 메모
 - 헤드리스(swiftshader) 1440×900 · 390×844 에서 console error/warning 0, WebGL 컨텍스트 손실 0.
-- draw calls 약 35–92 · 삼각형 약 3.8만–10.6만 · 포인트 약 3,500.
+- URL 쿼리 `?view=overview|aurelion|selene|carcados|idra|relations|machines|episode`, `?machine=golden-shadow&plate=0` 로 특정 화면을 바로 열 수 있다.
+- QA API: `window.__arka.openMachine(id)` · `select(key)` · `stats()`.
 - 실제 iPhone Safari 실기기 FPS·발열은 미측정이며, ASTRA `#1024/#1026/#1028` 모듈 연동 전의 독립 절차적 표현이다.
-- URL 쿼리 `?view=overview|aurelion|selene|carcados|idra|relations|episode` 로 특정 화면을 바로 열 수 있다.
