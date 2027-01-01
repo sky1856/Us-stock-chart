@@ -300,6 +300,7 @@ function busy(){
 }
 async function travel(change,restore=false){
   const seq=++pending;pointers.clear();
+  clearTimeout(timer);$('note').hidden=true;
   const operation=restore?nav.restore(change):nav.go(change);
   busy();
   try{
@@ -344,7 +345,7 @@ $('recall').onclick=()=>{if(cached)travel(cached,true);};
 $('about').onclick=()=>{
   const f=nav.current,s=nav.state,p=f.sky.planets.find(o=>o.id===f.port.planet),m=renderer.info.memory;
   const data=[['현재 위치',siteTitle],['행성',p.name],['궤도 반경',p.au+' AU'],['기준 반지름',f.port.radius/1000+' km'],
-    ['착륙 지점',f.port.latitude+'°   /   '+f.port.longitude+'°'],['대역 내 위치',s.position.map(v=>v.toFixed(2)).join(' / ')+' m'],
+    ['착륙 지점',f.port.latitude+'°   /   '+f.port.longitude+'°'],['지상 위치',s.position.map(v=>v.toFixed(2)).join(' / ')+' m'],
     ['활성 장면',keys[layers.indexOf(s.layer)]],['형상 · 텍스처',m.geometries+' · '+m.textures]];
   $('details').replaceChildren(...data.map(([key,val])=>{
     const p=document.createElement('p'),b=document.createElement('b');b.textContent=val;p.append(key,b);return p;

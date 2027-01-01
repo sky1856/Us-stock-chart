@@ -59,7 +59,17 @@ function deepSky(env){
     if(r>.956)halo(c,x,y,3+rng()*5,'rgba(119,190,255,.46)');
   }
   const tex=env.take(new T.CanvasTexture(c.canvas));tex.colorSpace=T.SRGBColorSpace;
-  env.scene.background=tex;
+  // Use scene-owned screen and glow planes so all geometry can be released
+  // without touching Three's shared background or sprite buffers.
+  const bg=env.mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    uniforms:{starfield:{value:tex}},
+    vertexShader:'varying vec2 st;void main(){st=uv;gl_Position=vec4(position.xy,1.,1.);}',
+    fragmentShader:`varying vec2 st;uniform sampler2D starfield;
+      void main(){gl_FragColor=texture2D(starfield,st);
+        #include <colorspace_fragment>
+      }`,depthWrite:false
+  }));
+  bg.frustumCulled=false;bg.renderOrder=9000;
 }
 function glowTexture(env){
   const c=canvas(128,128);
@@ -69,8 +79,11 @@ function glowTexture(env){
   return env.take(new T.CanvasTexture(c.canvas));
 }
 function flare(e,tex,color,size,p){
-  const m=e.take(new T.SpriteMaterial({color,map:tex,depthWrite:false,blending:T.AdditiveBlending}));
-  const obj=new T.Sprite(m);obj.position.copy(p);obj.scale.setScalar(size);e.scene.add(obj);return obj;
+  const obj=e.mesh(new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({
+    color,map:tex,transparent:true,depthWrite:false,blending:T.AdditiveBlending}));
+  obj.position.copy(p);obj.scale.setScalar(size);
+  obj.onBeforeRender=(_,scene,camera)=>{obj.quaternion.copy(camera.quaternion);obj.updateMatrixWorld();};
+  return obj;
 }
 function path(env,points,color,opacity=1){
   const g=env.take(new T.BufferGeometry().setFromPoints(points));
@@ -108,7 +121,7 @@ function cluster(e){
 // Periodic longitude, layered height, cloud and night emission channels.
 // Yield between strips so cancelled high-detail images are never uploaded.
 async function bakeGlobe(e){
-  const w=e.low?640:1280,h=w/2;
+  const w=e.low?768:1536,h=w/2;
   const bytes=new Uint8Array(w*h*4),n=field(e.port.seed),rng=rand(e.port.seed*2);
   function fb(x,y,k){
     let v=0,a=.515;
@@ -126,15 +139,15 @@ async function bakeGlobe(e){
       const u=(i+.5)/w;
       const a=n(4*u,v*4,4)-.5,b=n(8*u,v*6,8)-.5;
       const dx=Math.min(Math.abs(u-cx),1-Math.abs(u-cx)),dy=v-cy;
-      const inland=.135*Math.exp(-480*(dx*dx+dy*dy));
-      const terrain=fb(u+.097*b,v*.56+.091*a,8)*.85+.15*n(u*4,v*2+15,4)+inland;
+      const inland=.123*Math.exp(-480*(dx*dx+dy*dy));
+      const terrain=fb(u+.097*b,v*.56+.091*a,8)*.78+.13*n(u*4,v*2+15,4)+.065*fb(u,v*.5,64)+inland;
       const twist=n(8*u,v*7+8,8)-.5;
       const vapor=fb(u+.08*twist+.026*sin(v*21),v*.72+.09*b+3,16);
       const k=(j*w+i)*4;
       bytes[k]=255*clamp(terrain);
-      bytes[k+1]=255*clamp((vapor-.43)*3.45);
+      bytes[k+1]=255*clamp((vapor-.485)*3.6);
       bytes[k+2]=255*clamp((terrain-.508)*90)*clamp((.61-terrain)*13)*pow(rng(),12);
-      bytes[k+3]=255*clamp(.38+.52*n(u*128,v*80,128));
+      bytes[k+3]=255*clamp(.34+.46*n(u*128,v*80,128)+.2*rng());
     }
   }
   const map=e.take(new T.DataTexture(bytes,w,h,T.RGBAFormat));
@@ -161,11 +174,11 @@ void main(){
   vec2 coord=vec2(.5+atan(n.x,n.z)/(2.*PI),.5+asin(clamp(n.y,-1.,1.))/PI);
   vec4 data=texture2D(map,coord);
   float cloud=texture2D(map,coord+vec2(clock,0.)).g;
-  float h=data.r;
+  float h=data.r+.025*(data.a-.59);
   float land=smoothstep(.489,.506,h);
   float shore=smoothstep(.407,.5,h);
   vec3 ocean=mix(vec3(.005,.042,.105),sea,shore);
-  vec3 biome=mix(vec3(.46,.42,.19),vec3(.079,.226,.114),smoothstep(.482,.568,h));
+  vec3 biome=mix(vec3(.47,.365,.182),vec3(.046,.182,.115),smoothstep(.482,.568,h));
   biome=mix(biome,vec3(.55,.424,.28),smoothstep(.56,.711,h));
   biome=mix(biome,vec3(.86,.87,.8),smoothstep(.707,.77,h));
   vec3 albedo=mix(ocean,biome*data.a*1.52,land);
@@ -224,9 +237,9 @@ async function planet(e){
     const s=flare(e,tx,j===0?0xffd794:0x99e9fa,j===0?.155:.09,where(a,1.43));
     e.ticks.push(t=>s.position.copy(where(a+t*.015,1.43)));
   }
-  const moon=e.mesh(new T.SphereGeometry(.147,40,26),
+  const moon=e.mesh(new T.SphereGeometry(.117,40,26),
     new T.MeshStandardMaterial({color:0x919aaa,roughness:.88,metalness:.14,bumpMap:map,bumpScale:.0014}));
-  moon.position.copy(U).multiplyScalar(1.49).addScaledVector(S,-.72).addScaledVector(up,-.8);
+  moon.position.copy(U).multiplyScalar(1.86).addScaledVector(S,-.83).addScaledVector(up,-.45);
   const rim=new T.DirectionalLight(0xffedd8,3.7);rim.position.copy(light);
   e.scene.add(rim,new T.AmbientLight(0xa4cdff,.18));
   const pin=up.clone().multiplyScalar(1.014);
@@ -288,7 +301,8 @@ void main(){
  float f=pow(1.-clamp(v.y,0.,1.),3.);
  float a=pos.x+.72*pos.z;
  float h=.5+.21*sin(pos.z*.8+clock+sin(.7*pos.x))+.13*sin(pos.z*2.7+clock*.84+sin(.4*a))+.16*sin(pos.z*6.2+sin(a)+clock*.76);
- vec3 col=mix(vec3(.014,.069,.109),vec3(.094,.31,.41),h);
+ h=mix(h,.42,smoothstep(.4,3.,fwidth(pos.z)));
+ vec3 col=mix(vec3(.006,.058,.107),vec3(.054,.27,.325),h);
  col=mix(col,vec3(.67,.58,.63),f*.8);
  float spec=pow(max(dot(normalize(vec3(-.6,.63,.32)),reflect(-v,normalize(vec3(h*.32-.1,1.,h*.34-.18)))),0.),24.);
  col+=vec3(.98,.65,.39)*spec;
@@ -307,7 +321,7 @@ function city(e,ground){
   const sky=createDarkEngineAtmosphere({THREE:T,scene:e.scene,tier:e.state.quality,
     preset:e.port.id==='dawn'?'clear':'sunset',radius:1930,seed:e.port.seed,light:key,coverage:.48});
   e.own(()=>sky.dispose());e.ticks.push((t,dt)=>sky.update(dt));
-  e.scene.fog=new T.FogExp2(0xc5aca4,ground?.00235:.00083);
+  e.scene.fog=new T.FogExp2(0xd8b9aa,ground?.00365:.00106);
   water(e);
   const rng=rand(e.port.seed),{add,finish}=shapes(e),box=(...a)=>add('box',...a);
   const ring=(paint,x,y,z,r,h,lit=false)=>add('round',paint,x,y,z,r,h,r,0,lit);
@@ -386,9 +400,9 @@ function city(e,ground){
   }
   finish();
   if(!ground){
-    e.marks.push({point:V(0,5,e.state.position[2]),label:'왕도 대로',next:'ground',hot:true});
-    return ([yaw,pitch,zoom],aspect)=>e.orbit(V(0,55,-81),max(441,317/aspect)*zoom,.69+yaw,
-      clamp(.47+pitch,.18,1.36),1,5000);
+    e.marks.push({point:V(0,5,54+e.state.position[2]),label:'왕도 대로',next:'ground',hot:true});
+    return ([yaw,pitch,zoom],aspect)=>e.orbit(V(0,73,-81),max(547,303/aspect)*zoom,.63+yaw,
+      clamp(.268+pitch,.12,1.36),1,5000);
   }
 }
 
@@ -443,14 +457,14 @@ function machine(e,inside){
     if(!inside&&e.position[2]>42&&drive.status.mode==='walking')drive.command('stand');
     const p=drive.update(dt);
     model.apply(p);
-    const z=inside?0:start+p.z;
-    if(!inside)e.position[2]=z;
+    const z=inside?0:54+start+p.z;
+    if(!inside)e.position[2]=start+p.z;
     model.root.position.z=z;shade.position.set(p.x,.052,z);
   });
   return ([yaw,pitch,zoom],aspect)=>{
-    const target=V(0,5.1,inside?0:e.position[2]);
+    const target=V(0,5.1,inside?0:54+e.position[2]);
     const d=max(11,max(20.8,14/aspect)*zoom);
-    e.orbit(target,d,(inside?.47:.28)+yaw,clamp((inside?.1:.047)+pitch,-Math.min(.095,4.5/d),.99),inside?max(.1,d-6.6):.2,inside?125:4500);
+    e.orbit(target,d,(inside?.47:.28)+yaw,clamp((inside?.1:-.024)+pitch,-Math.min(.095,4.5/d),.99),inside?max(.1,d-6.6):.2,inside?125:4500);
   };
 }
 
