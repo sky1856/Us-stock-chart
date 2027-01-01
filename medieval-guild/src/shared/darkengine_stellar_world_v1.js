@@ -305,5 +305,23 @@ export function createStellarWorld(input) {
       events:d.events.filter(ev=>ev.day<=day).map(({day,title})=>({day,title}))
     });
   }
-  return Object.freeze({definition:d,at,relativeAU,relation,transit,plan});
+  // Edits are functional. The caller swaps worlds only after the entire future
+  // timeline passes validation, and can keep the previous instance for undo.
+  function withEvent(event) {
+    fields(event,'day title changes');
+    dayNumber(event.day);
+    const events=d.events.slice();
+    const i=events.findIndex(e=>e.day>=event.day);
+    requireValue(i<0 || events[i].day!==event.day,'date already occupied');
+    events.splice(i<0?events.length:i,0,event);
+    return createStellarWorld({...d,events});
+  }
+  function withSystem(system,{planets:children=[],lanes:connections=[]}={}) {
+    requireValue(system && Array.isArray(children) && Array.isArray(connections) &&
+      children.every(p=>p?.system===system.id) &&
+      connections.every(l=>l?.a===system.id||l?.b===system.id),'new system linkage');
+    return createStellarWorld({...d,systems:[...d.systems,system],
+      planets:[...d.planets,...children],lanes:[...d.lanes,...connections]});
+  }
+  return Object.freeze({definition:d,at,relativeAU,relation,transit,plan,withEvent,withSystem});
 }

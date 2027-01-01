@@ -123,11 +123,72 @@ def check(browser, url, mobile):
     assert text('ready') == '미등록'
     load(raw)
     page.wait_for_function("document.getElementById('world').textContent==='아르카 성단'")
+    # Create a connected system, add an event, round-trip the result and undo.
+    fill = lambda sel, value: page.locator('#' + sel).fill(str(value))
+    click('edit')
+    fill('newName', '시연항')
+    fill('firstPlanet', '정원')
+    page.screenshot(path=OUT / (title+'-editor.png'), full_page=True)
+    click('apply')
+    assert page.locator('.star').count() == 8 and text('duration') == '5일'
+    assert text('focus') == '시연항'
+    click('edit')
+    select('kind', 'passage')
+    fill('newTitle', '국경 폐쇄')
+    select('newLane', 'lane1')
+    fill('newDay', 120)
+    click('apply')
+    assert '이미' in text('editError') and page.locator('#editor').is_visible()
+    fill('newDay', 2)
+    click('apply')
+    assert text('duration') == '경로 없음'
+    with page.expect_download() as modified:
+        click('save')
+    custom = json.loads(Path(modified.value.path()).read_text('utf-8'))
+    assert len(custom['systems']) == 8 and custom['planets'][-1]['name'] == '정원'
+    assert custom['events'][1]['day'] == 2
+    click('edit')
+    click('undo')
+    assert text('focus') == '시연항' and text('duration') == '5일'
+    click('edit')
+    click('undo')
+    assert len(page.locator('.star').all()) == 7
+    load(custom)
+    page.wait_for_function("document.querySelectorAll('.star').length===8")
+    select('from', 'dawn')
+    select('to', 'system1')
+    assert text('duration') == '경로 없음'  # entering the lane would span the closure
+    click('edit')
+    select('kind', 'crew')
+    select('machine', 'silver')
+    select('pilot', 'kairos')
+    select('partner', 'serena')
+    fill('sync', 72)
+    click('apply')
+    assert '배정' in text('editError')
+    click('cancel')
+    for kind in ['control', 'treaty', 'hull', 'crew']:
+        click('edit')
+        select('kind', kind)
+        fill('newTitle', '시험')
+        fill('newDay', 6)
+        if kind == 'hull':
+            fill('hp', 55)
+        if kind == 'crew':
+            select('partner', '-')
+        click('apply')
+        assert not page.locator('#editor').is_visible(), text('editError')
+        if kind == 'hull':
+            assert text('power') == '528'
+        if kind == 'crew':
+            assert text('power') == '0'
+        click('edit')
+        click('undo')
     assert not errors, errors
     if mobile:
         assert not requests, requests
     page.close()
-    print('PASS', title, 'atlas, orbital selection, dates, routes, rigs, import and export')
+    print('PASS', title, 'atlas, orbital selection, dates, routes, rigs, editor, rollback, import and export')
     return {'width': w, 'height': h, 'httpRequests': len(requests), 'errors': errors}
 
 

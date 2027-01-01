@@ -192,3 +192,26 @@ test('definition can represent a single unrelated system without pilots or lore'
   assert.equal(w.at(2).year,2);
   assert.equal(w.plan('s','s',2).days,0);
 });
+
+test('adding a system atomically binds its own orbits and connections',()=>{
+  const system={id:'nova',name:'N',owner:'free',pos:[3,5,8]};
+  const planet={...sample.planets[0],id:'nova1',system:'nova'};
+  const lane={...sample.lanes[1],id:'novo',b:'nova'};
+  const revised=world.withSystem(system,{planets:[planet],lanes:[lane]});
+  assert.equal(revised.plan('vesper','nova',0).days,lane.days);
+  assert.equal(revised.at(100).planets.at(-1).system,'nova');
+  assert.throws(()=>world.withSystem(system,{lanes:[sample.lanes[0]]}),/linkage/);
+  assert.throws(()=>world.withSystem(system,{planets:[sample.planets[0]]}),/linkage/);
+  assert.equal(world.definition.systems.length,7);
+  assert.equal(world.at(0).planets.length,12);
+});
+test('editing history validates future conflicts and keeps the original usable',()=>{
+  const next=world.withEvent(change(2,close(true)));
+  assert.equal(trip(next,2).days,15);
+  assert.equal(trip(next,1).days,15); // even the prior launch would hit the blockade
+  assert.equal(trip(world,1).days,9);
+  assert.throws(()=>world.withEvent(change(120,close(false))),/occupied/);
+  assert.throws(()=>world.withEvent(change(500,swap('gold',false),swap('silver',true))),/day 720/);
+  assert.equal(world.at(720).rigs[0].ready,true);
+  assert.deepEqual(next.definition.events.map(e=>e.day),[0,2,120,360,720,1080,1440]);
+});

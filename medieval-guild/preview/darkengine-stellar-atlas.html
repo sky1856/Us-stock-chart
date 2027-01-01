@@ -96,6 +96,18 @@ footer{order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:12px 
 #notice{bottom:32px;min-width:260px}
 }
 @media(max-width:365px){.brand{letter-spacing:.06em}.tools button{padding:0 6px}.event select{width:36vw}.date b{font-size:13px}.view button{font-size:11px}.legend{font-size:9px}.tools svg{display:none}}
+dialog{padding:0;width:min(480px,calc(100vw - 28px));max-height:92dvh;overflow:auto;background:#0f1b2c;color:var(--ink);border:1px solid #35475d;border-radius:15px;box-shadow:0 18px 80px #0008}
+dialog::backdrop{background:#030a15b8;backdrop-filter:blur(5px)}
+#editForm{padding:22px;display:grid;gap:16px}
+#editForm h2{font-size:20px}
+#fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#fields input{display:block;margin-top:6px;width:100%;min-height:38px;background:#111f31;color:var(--ink);font:14px var(--font);border:1px solid var(--rule);border-radius:7px;padding:0 9px;cursor:text}
+#fields input::placeholder{font-size:11px}
+#editForm .primary{margin:0;width:auto;padding:0 20px}
+#editError{color:#ffbfc0;font-size:13px}#editError:empty{display:none}
+#edit,#undo{color:var(--gold)}
+#undo{font-size:12px;border:1px solid var(--rule)}
+@media(max-width:460px){.brand span{display:none}.tools button{padding:0 8px}#fields input,#fields select,#kind{font-size:16px}#editForm{padding:17px}#editForm h2{font-size:18px}#editForm .primary{padding:0 12px}}
 </style>
 </head>
 <body>
@@ -103,6 +115,7 @@ footer{order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:12px 
 <header>
  <div class="brand"><svg width="36" height="38" viewBox="0 0 40 44" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 2 24 16 38 22 24 26 20 42 16 26 2 22 16 16Z"/><path d="M20 9 33 22 20 34 7 22Z"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="m8 10 5 4m19-4-5 4M8 34l5-4m19 4-5-4"/></svg><span>DARK ENGINE</span><small>성단 기록관</small></div>
  <div class="tools"><span id="mode">시연 데이터</span>
+ <button id="edit">세계 편집</button>
  <button id="save"><svg width="14" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M8 1v9m-4-4 4 4 4-4M1 10v4h14v-4"/></svg>내보내기</button>
  <button id="load"><svg width="15" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M1 13V3h5l2 2h7v8z"/></svg>불러오기</button>
  <input id="file" type="file" accept=".json,application/json" hidden></div>
@@ -141,6 +154,16 @@ footer{order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:12px 
  <div class="event"><button id="prev" aria-label="이전 사건">‹</button><select id="event" aria-label="연표 사건"></select><button id="next" aria-label="다음 사건">›</button></div>
 </footer>
 </div>
+<dialog id="editor" aria-labelledby="editorHeading">
+ <form id="editForm">
+  <div class="between"><h2 id="editorHeading">세계 편집</h2><button type="button" id="undo">직전 변경 취소</button></div>
+  <label>추가할 항목<select id="kind"></select></label>
+  <div id="fields"></div>
+  <p class="note" id="editHelp"></p>
+  <p role="alert" id="editError"></p>
+  <div class="between"><button id="cancel" type="button">닫기</button><button id="apply" class="primary">지도에 반영</button></div>
+ </form>
+</dialog>
 <div id="notice" role="status" hidden></div>
 <script type="module">
 import {createStellarWorld} from '../src/shared/darkengine_stellar_world_v1.js';
@@ -364,6 +387,11 @@ function render(){
     drawSpot(x,y,color,r,s,focus);
     const btn=buttons[i];
     btn.style.left=x+'px';btn.style.top=y+'px';
+    if(local && btn.firstElementChild){
+      const label=btn.firstElementChild;
+      label.style.top=i===0?'100%':y<=midY?'auto':'100%';
+      label.style.bottom=i!==0&&y<=midY?'100%':'auto';
+    }
     if(!local&&n.id===$('from').value){
       ctx.strokeStyle='#f9d39cbb';ctx.beginPath();ctx.arc(x,y,r+7,0,tau);ctx.stroke();
     }
@@ -405,7 +433,7 @@ function navigation(){
   put('arrive',journey?.days?label(journey.arrive)+' 도착일로 이동':'도착일로 이동');
   const problems=state.lanes.filter(l=>['blocked','war','unsafe'].includes(l.status));
   const gate=state.lanes.filter(l=>l.period>1 && l.status==='window').length;
-  put('reason',!journey?'현재 연표에서 통과할 수 있는 경로가 없습니다.':
+  put('reason',journey?.days===0?'다른 항성계를 선택하면 예상 이동 시간이 표시됩니다.':!journey?'현재 연표에서 통과할 수 있는 경로가 없습니다.':
     (problems.length?'통행 제한 '+problems.length+'개  ·  ':'')+
     (gate?'개방 대기 '+gate+'개  ·  ':'')+
     (journey.wait?'연표에 기록된 개방일까지 대기합니다.':'금색 화살표는 최단 시간 항로입니다.'));
@@ -452,11 +480,10 @@ function update(){
   $('next').disabled=!def.events.some(e=>e.day>day);
   navigation();roster();refreshTargets();render();
 }
-function install(data,builtin=false){
-  const candidate=createStellarWorld(data);
+function install(data,builtin=false,candidate=createStellarWorld(data)){
   world=candidate;def=candidate.definition;
   sampleActive=builtin;
-  put('mode',builtin?'시연 데이터':'불러온 세계');put('clockLabel',builtin?'시연 연표':'세계 연표');
+  put('mode',builtin?'시연 데이터':'사용자 세계');put('clockLabel',builtin?'시연 연표':'세계 연표');
   systems=new Map(def.systems.map(s=>[s.id,s]));
   factions=new Map(def.factions.map(f=>[f.id,f]));
   people=new Map(def.people.map(p=>[p.id,p]));
@@ -521,9 +548,156 @@ $('file').onchange=async e=>{
   $('load').disabled=true;
   try{
     if(f.size>4*1024*1024)throw new Error('파일 크기 제한은 4 MiB입니다.');
-    install(JSON.parse(await f.text()));panel(false);tell('새 세계를 불러왔습니다.');
+    const previous=capture();install(JSON.parse(await f.text()));remember(previous);panel(false);tell('새 세계를 불러왔습니다.');
   }catch(error){tell('불러오기 실패 · '+String(error.message).slice(0,110));}
   finally{$('load').disabled=false;}
+};
+
+// Editor transactions operate on independent definitions. Keep a bounded undo
+// stack in memory only. A failed import or edit leaves the current world live.
+const historyStack=[];
+function capture(){
+  return {world,day,builtin:sampleActive,from:$('from').value,to:$('to').value,rig:$('rig').value,
+    local,selected,angle,elevation,tab:$('routes').hidden};
+}
+function restore(view){
+  install(view.world.definition,view.builtin,view.world);
+  $('from').value=view.from;$('to').value=view.to;$('rig').value=view.rig;
+  local=view.local;selected=view.selected;angle=view.angle;elevation=view.elevation;
+  panel(view.tab);seek(view.day);
+}
+function remember(view){
+  historyStack.push(view);
+  if(historyStack.length>6)historyStack.shift();
+}
+function fresh(prefix){
+  const ids=new Set([...def.factions,...def.systems,...def.planets,...def.lanes,...def.people,...def.rigs].map(o=>o.id));
+  let n=1;while(ids.has(prefix+n))n++;return prefix+n;
+}
+function editorFields(){
+  const kind=$('kind').value,box=$('fields');
+  box.replaceChildren();put('editError','');
+  function field(id,label,items,initial,min,max,step=1){
+    const row=make('label',label),input=document.createElement(items?'select':'input');
+    input.id=id;
+    if(items){
+      for(const [key,title] of items)input.add(new Option(title,key));
+    }else if(min!=null){
+      Object.assign(input,{type:'number',min,max,step});
+    }else input.maxLength=100;
+    if(initial!=null)input.value=initial;
+    input.required=true;row.append(input);box.append(row);return input;
+  }
+  const sf=def.factions.map(f=>[f.id,f.name]);
+  const ss=def.systems.map(s=>[s.id,s.name]);
+  const rr=def.rigs.map(r=>[r.id,r.name]);
+  const activeId=active().id;
+  if(kind==='system'){
+    field('newName','항성계 이름').placeholder='새 항성계';
+    field('newOwner','초기 소속',sf,active().owner);
+    field('link','연결할 항성계',ss,activeId);
+    field('flight','양방향 비행 일수',null,5,1,1000000);
+    const avg=k=>def.systems.reduce((v,s)=>v+s.pos[k],0)/ss.length;
+    const edge=Math.max(...def.systems.map(s=>s.pos[0]));
+    const gap=Math.max(1,(edge-avg(0))*.55);
+    const x=edge+gap<=1e7?edge+gap:Math.min(...def.systems.map(s=>s.pos[0]))-gap;
+    for(const [i,k] of ['X','Y','Z'].entries())
+      field('pos'+i,k+' 좌표 (광년)',null,Number((i?avg(i):clamp(x,-1e7,1e7)).toFixed(3)),-1e7,1e7,'any');
+    const planet=field('firstPlanet','첫 행성 이름 (선택)');
+    planet.required=false;planet.placeholder='공전 반경 1 AU · 주기 365일';
+    put('editHelp','항성계와 항로는 연표 시작일부터 존재합니다. 추가한 세계는 내보내기로 파일에 저장하세요.');
+    return;
+  }
+  let t=day;
+  while(t<1e9 && def.events.some(e=>e.day===t))t++;
+  field('newTitle','사건 이름').placeholder='새 사건';
+  const when=field('newDay','시작일부터 지난 일수',null,t,0,1e9);
+  function explain(){
+    put('editHelp',label(+when.value)+'에 적용됩니다. 기존 사건과 겹치지 않는 날짜를 선택하세요. 내보내기로 보관할 수 있습니다.');
+  }
+  when.oninput=explain;explain();
+  if(kind==='control'){
+    field('territory','항성계',ss,activeId);
+    field('newOwner','새 소속',sf,sf.find(([id])=>id!==active().owner)?.[0]);
+  }else if(kind==='passage'){
+    field('newLane','항로',def.lanes.map(l=>[l.id,systems.get(l.a).name+' ↔ '+systems.get(l.b).name]));
+    field('closed','통행 제한',[['yes','봉쇄'],['no','봉쇄 해제']]);
+  }else if(kind==='treaty'){
+    field('sideA','세력 A',sf);field('sideB','세력 B',sf,sf[1]?.[0]);
+    field('relation','새 관계',[['neutral','중립'],['war','교전'],['allied','동맹']]);
+  }else{
+    field('machine','그림자 기사',rr,$('rig').value);
+    if(kind==='hull')field('hp','변경 후 내구도 (%)',null,100,0,100);
+    if(kind==='crew'){
+      const seat=role=>[['-','미배정'],...def.people.filter(p=>p.role===role).map(p=>[p.id,p.name])];
+      field('pilot','별의 기사',seat('pilot'));
+      field('partner','별의 신부',seat('partner'));
+      field('sync','동조율 (%)',null,0,0,100);
+      const fillCrew=()=>{
+        const r=world.at(+when.value).rigs.find(r=>r.id===$('machine').value);
+        $('pilot').value=r.pilot??'-';$('partner').value=r.partner??'-';$('sync').value=r.sync;
+      };
+      when.onchange=()=>{if(when.checkValidity())fillCrew();};
+      $('machine').onchange=fillCrew;fillCrew();
+      for(const role of ['pilot','partner'])$(role).onchange=()=>{
+        if($('pilot').value==='-'||$('partner').value==='-')$('sync').value=0;
+      };
+    }
+  }
+}
+$('edit').onclick=()=>{
+  const kinds=[['system','항성계 추가'],['control','영유권 변경']];
+  if(def.lanes.length)kinds.push(['passage','항로 봉쇄·해제']);
+  if(def.factions.length>1)kinds.push(['treaty','세력 관계']);
+  if(def.rigs.length)kinds.push(['hull','기체 손상·수리'],['crew','기사·동반자 배정']);
+  options('kind',kinds);$('undo').disabled=!historyStack.length;
+  editorFields();$('editor').showModal();
+};
+$('cancel').onclick=()=>$('editor').close();
+$('undo').onclick=()=>{
+  if(historyStack.length){restore(historyStack.pop());$('editor').close();tell('직전 변경을 취소했습니다.');}
+};
+$('kind').onchange=editorFields;
+$('editForm').onsubmit=e=>{
+  e.preventDefault();
+  const val=id=>$(id).value.trim(),type=val('kind'),before=capture();
+  const after={...before,builtin:false,local:false,selected:null,angle:0,elevation:0};
+  try{
+    if(type==='system'){
+      const id=fresh('system'),link=val('link'),planet=val('firstPlanet');
+      const planets=planet?[{id:fresh('body'),name:planet,system:id,au:1,period:365,phase:0,tilt:0}]:[];
+      const lanes=[{id:fresh('lane'),a:link,b:id,days:+val('flight'),period:1,window:1,offset:0,blocked:false}];
+      after.world=world.withSystem({id,name:val('newName'),owner:val('newOwner'),
+        pos:[0,1,2].map(i=>+val('pos'+i))},{planets,lanes});
+      after.to=id;after.from=link;after.tab=false;
+    }else{
+      const change={type};
+      if(type==='control'){
+        Object.assign(change,{system:val('territory'),owner:val('newOwner')});after.to=change.system;
+      }
+      if(type==='passage'){
+        Object.assign(change,{lane:val('newLane'),blocked:val('closed')==='yes'});
+        const l=def.lanes.find(l=>l.id===change.lane);after.from=l.a;after.to=l.b;
+      }
+      if(type==='treaty')Object.assign(change,{a:val('sideA'),b:val('sideB'),relation:val('relation')});
+      if(type==='hull')Object.assign(change,{rig:val('machine'),hull:+val('hp')});
+      if(type==='crew'){
+        const seat=id=>val(id)==='-'?null:val(id);
+        Object.assign(change,{rig:val('machine'),pilot:seat('pilot'),partner:seat('partner'),sync:+val('sync')});
+      }
+      after.tab=!!change.rig;if(change.rig)after.rig=change.rig;
+      after.day=+val('newDay');
+      after.world=world.withEvent({day:after.day,title:val('newTitle'),changes:[change]});
+    }
+    restore(after);remember(before);$('editor').close();tell('지도에 반영했습니다. 내보내기로 보관하세요.');
+  }catch(error){
+    const messages=[['occupied','같은 날짜에 이미 사건이 있습니다. 다른 날짜를 선택하세요.'],
+      ['double assignment','다른 기체와 탑승자 배정이 겹칩니다. 이후의 연표도 확인하세요.'],
+      ['both seats','빈 자리가 있으면 동조율을 0으로 입력하세요.'],
+      ['position','다른 항성계와 좌표가 겹칩니다.'],['relation','서로 다른 두 세력을 선택하세요.'],
+      ['name','이름을 입력하세요.']];
+    put('editError',messages.find(([k])=>error.message.includes(k))?.[1]||'입력값과 세계 설정 한도를 확인하세요.');
+  }
 };
 install(sample,true);
 resize();
