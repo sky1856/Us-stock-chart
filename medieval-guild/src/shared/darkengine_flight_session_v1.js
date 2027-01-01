@@ -3,7 +3,8 @@ const finite=Number.isFinite;
 const vec=v=>{if(!Array.isArray(v)||v.length!==3||!Array.from(v).every(finite))throw new RangeError('vector');return [...v];};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 export function createFlightSession(config,{position,velocity=[0,0,0]}){
- const core=createFlightCore(config);
+ const settings=Object.freeze({radius:config?.radius,atmosphere:config?.atmosphere,groundBand:config?.groundBand,hysteresis:config?.hysteresis});
+ const core=createFlightCore(settings);
  let p=vec(position),v=vec(velocity),phase=core.sample(p).phase;
  const snapshot=()=>Object.freeze({position:Object.freeze([...p]),velocity:Object.freeze([...v]),...core.sample(p,phase)});
  function step(dt,acceleration=[0,0,0]){
@@ -21,7 +22,7 @@ export function createFlightSession(config,{position,velocity=[0,0,0]}){
  }
  function atmosphere(){
   const h=core.locate(p).altitude;
-  const densityRatio=h>=config.atmosphere?0:Math.exp(-Math.max(0,h)/(config.atmosphere/12));
+  const densityRatio=h>=settings.atmosphere?0:Math.exp(-Math.max(0,h)/(settings.atmosphere/12));
   return Object.freeze({densityRatio,entryVisual:clamp(densityRatio*Math.pow(Math.hypot(...v)/8000,2),0,1)});
  }
  function landingGate({terrainHeight,clearance=2,maxSpeed=3}={}){
