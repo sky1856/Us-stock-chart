@@ -13,7 +13,7 @@ const R = (id, kind, bytes, over = {}) =>
 const S = (used, budget = 1000, tick = 100) => ({ usedBytes: used, budgetBytes: budget, tick });
 
 // --- 메타/단계 경계 ---
-t('version+meta', () => { assert.equal(MODULE_VERSION, '1.0.0'); assert.equal(BLOCK_META.verified, false); assert.equal(BLOCK_META.applied, false); });
+t('version+meta', () => { assert.equal(MODULE_VERSION, '1.1.0'); assert.equal(BLOCK_META.verified, false); assert.equal(BLOCK_META.applied, false); });
 t('stage boundaries', () => {
   assert.equal(classifyPressure(S(700)).stage, 'normal');
   assert.equal(classifyPressure(S(701)).stage, 'elevated');
@@ -189,6 +189,23 @@ t('readback plan mismatch/duplicate/order', () => {
   assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 999, order: 0 }], before: pool, after: pool }).reason, 'plan_mismatch_before');
   assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 0 }, { id: 'cache1', kind: 'cache', bytes: 200, order: 1 }], before: pool, after: pool }).reason, 'plan_duplicate_id');
   assert.equal(verifyReleaseReadback({ plan: [{ id: 'cache1', kind: 'cache', bytes: 200, order: 5 }], before: pool, after: pool }).reason, 'plan_order_not_contiguous');
+});
+
+t('readback survivor attribute/generation/bytes change rejected', () => {
+  const rel = planRelease({ sample: S(1000), resources: pool });
+  const base = pool.filter((r) => !rel.plan.some((p) => p.id === r.id));
+  for (const mut of [{bytes:999},{kind:'cache'},{pinned:true},{refCount:9},{lastUsedTick:99},{ownerAlive:false},{generation:1}]) {
+    const after = base.map((r) => r.id === 'ess1' ? { ...r, ...mut } : r);
+    const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+    assert.equal(v.ok, false, JSON.stringify(mut));
+    assert.equal(v.changedSurvivors[0].id, 'ess1');
+  }
+});
+t('readback appeared resource rejected', () => {
+  const rel = planRelease({ sample: S(1000), resources: pool });
+  const after = [...pool.filter((r) => !rel.plan.some((p) => p.id === r.id)), R('new1','cache',10)];
+  const v = verifyReleaseReadback({ plan: rel.plan, before: pool, after });
+  assert.equal(v.ok, false); assert.deepEqual(v.appeared, ['new1']);
 });
 
 // --- 추세 ---

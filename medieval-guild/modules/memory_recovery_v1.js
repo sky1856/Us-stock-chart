@@ -3,7 +3,7 @@
 // 렌더/호스트 실행 없음. 실제 해제·측정은 호스트(초코) 몫, 검수는 닷.
 // verified/applied 는 실제 호스트 증거 전까지 항상 false.
 export const MODULE_ID = 'memory_recovery_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 export const BLOCK_META = Object.freeze({
   id: MODULE_ID, version: MODULE_VERSION, kind: 'pure', deps: Object.freeze([]),
   verified: false, applied: false,
@@ -80,7 +80,7 @@ function digest(str) {
 }
 
 function snapResource(raw) {
-  const r = snapPlain(raw, ['id', 'kind', 'bytes', 'refCount', 'pinned', 'lastUsedTick', 'ownerAlive']);
+  const r = snapPlain(raw, ['id', 'kind', 'bytes', 'refCount', 'pinned', 'lastUsedTick', 'ownerAlive', 'generation']);
   if (typeof r.id !== 'string' || !ID_RE.test(r.id)) throw 0;
   if (!RESOURCE_KINDS.includes(r.kind)) throw 0;
   if (!isBytes(r.bytes)) throw 0;
@@ -88,6 +88,8 @@ function snapResource(raw) {
   if (typeof r.pinned !== 'boolean') throw 0;
   if (!isTick(r.lastUsedTick)) throw 0;
   if (typeof r.ownerAlive !== 'boolean') throw 0;
+  if (r.generation === undefined) r.generation = 0;
+  if (!Number.isSafeInteger(r.generation) || r.generation < 0 || r.generation > MAX_TICK) throw 0;
   return r;
 }
 function snapResources(raw) {
@@ -175,7 +177,7 @@ export function createCheckpoint(input) {
     const totalBytes = sorted.reduce((sum, r) => sum + r.bytes, 0);
     if (!Number.isSafeInteger(totalBytes) || totalBytes > MAX_BYTES * 4) return bad('total_overflow');
     const resourcesDigest = digest(sorted.map((r) =>
-      [r.id, r.kind, r.bytes, r.refCount, r.pinned ? 1 : 0, r.lastUsedTick, r.ownerAlive ? 1 : 0].join(':')).join('\n'));
+      [r.id, r.kind, r.bytes, r.refCount, r.pinned ? 1 : 0, r.lastUsedTick, r.ownerAlive ? 1 : 0, r.generation].join(':')).join('\n'));
     const cp = {
       id: o.id, tick: s.tick, revision: o.revision,
       stage: stageFor(s.usedBytes, s.budgetBytes).stage,
@@ -335,11 +337,23 @@ export function verifyReleaseReadback(input) {
     const stillPresent = planRows.filter((p) => afterIds.has(p.id)).map((p) => p.id).sort();
     const unexpectedGone = before.filter((r) => !planIds.has(r.id) && !afterIds.has(r.id)).map((r) => r.id).sort();
     const appeared = after.filter((r) => !beforeById.has(r.id)).map((r) => r.id).sort();
+    const afterById = new Map(after.map((r) => [r.id, r]));
+    const changedSurvivors = [];
+    for (const b of before) {
+      if (planIds.has(b.id)) continue;
+      const a = afterById.get(b.id);
+      if (!a) continue;
+      const fields = ['kind', 'bytes', 'refCount', 'pinned', 'lastUsedTick', 'ownerAlive', 'generation']
+        .filter((f) => a[f] !== b[f]);
+      if (fields.length) changedSurvivors.push({ id: b.id, fields });
+    }
+    changedSurvivors.sort((a, b) => (a.id < b.id ? -1 : 1));
     const freedBytes = planRows.filter((p) => !afterIds.has(p.id)).reduce((sum, p) => sum + p.bytes, 0);
-    const ok = stillPresent.length === 0 && unexpectedGone.length === 0;
+    const ok = stillPresent.length === 0 && unexpectedGone.length === 0
+      && appeared.length === 0 && changedSurvivors.length === 0;
     return deepFreeze({
       ok, reason: ok ? 'release_exact' : 'release_mismatch',
-      freedBytes, stillPresent, unexpectedGone, appeared,
+      freedBytes, stillPresent, unexpectedGone, appeared, changedSurvivors,
       verified: false, applied: false,
     });
   } catch { return bad('hostile_or_invalid_input'); }
@@ -358,7 +372,7 @@ export function verifyCheckpointRestore(input) {
     const sorted = [...resources].sort((a, b) => (a.id < b.id ? -1 : 1));
     const totalBytes = sorted.reduce((sum, r) => sum + r.bytes, 0);
     const resourcesDigest = digest(sorted.map((r) =>
-      [r.id, r.kind, r.bytes, r.refCount, r.pinned ? 1 : 0, r.lastUsedTick, r.ownerAlive ? 1 : 0].join(':')).join('\n'));
+      [r.id, r.kind, r.bytes, r.refCount, r.pinned ? 1 : 0, r.lastUsedTick, r.ownerAlive ? 1 : 0, r.generation].join(':')).join('\n'));
     const match = sorted.length === cp.resourceCount && totalBytes === cp.totalBytes
       && resourcesDigest === cp.resourcesDigest;
     return deepFreeze({
