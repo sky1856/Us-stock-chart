@@ -39,6 +39,31 @@
 
 <nav class="pills" id="pills" aria-label="성단 항행"></nav>
 
+<!-- 신의 버튼 5종 — 시간의 호흡 · 속삭임 · 관측 · 각성 · 기록 -->
+<nav class="godbar" id="godbar" aria-label="신의 버튼 · 성단 제어"></nav>
+
+<!-- 속삭임 징조 토스트 (일시 표시) -->
+<div class="wtoast" id="wtoast" role="status" aria-live="polite" aria-atomic="true"></div>
+
+<!-- 각성 · 기동 의식 오버레이 -->
+<div class="awaken" id="awaken" role="dialog" aria-modal="true" aria-label="각성 · 기동 의식" aria-hidden="true">
+  <div class="awaken-panel">
+    <header class="awaken-head">
+      <div>
+        <div class="awaken-kicker" id="awakenKicker">AWAKENING · 기동 의식</div>
+        <h2 class="awaken-title" id="awakenTitle">각성</h2>
+      </div>
+      <button class="awaken-close" id="awakenClose" aria-label="각성 오버레이 닫기">✕</button>
+    </header>
+    <div class="awaken-stage"><canvas id="awakenCanvas" aria-label="각성 기동 의식 시뮬레이션 — Verlet 실크 베일 · 콕핏 서스펜션"></canvas></div>
+    <div class="awaken-strip" id="awakenStrip" aria-live="off"></div>
+    <footer class="awaken-foot">
+      <button type="button" class="awaken-btn" id="awakenReplay">↻ 다시 재생</button>
+      <span class="awaken-metrics" id="awakenMetrics">Verlet 실크 베일 · 임계 감쇠 스프링 ζ 1.00</span>
+    </footer>
+  </div>
+</div>
+
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="원화 크게 보기">
   <button class="lb-btn lb-close" id="lbClose" aria-label="닫기">✕</button>
   <button class="lb-btn lb-prev" id="lbPrev" aria-label="이전 원화">‹</button>
@@ -52,6 +77,9 @@
 
 <script src="vendor/three.min.js"></script>
 <script src="data/world-data.js"></script>
+<script src="physics/orbital-engine.js"></script>
+<script src="physics/cloth-suspension.js"></script>
+<script src="physics/whisper-engine.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

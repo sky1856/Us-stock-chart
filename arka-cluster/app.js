@@ -19,6 +19,14 @@
   (W.machines || []).forEach(function (m) { MACHINE_MAP[m.id] = m; });
   var PLATE_TYPES = ['화보', '설정화', '스케일 비교', '단면도'];
 
+  /* ── 물리엔진 1단계 모듈 (physics/ · 비강체 표현 레이어) ── */
+  var ORBITAL = window.ARKA_ORBITAL;
+  var CLOTH = window.ARKA_CLOTH;
+  var WHISPERS = window.ARKA_WHISPERS;
+  var timeFlow = ORBITAL.createTimeFlow();
+  var inertia = ORBITAL.createInertia();
+  var CHRON_KEY = 'arka.cluster.chronicles.v1';
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c];
@@ -47,8 +55,17 @@
     drawerOpen: false,
     timelineIndex: 4,
     drawer: { type: null, sysId: null, charId: null, relNode: 'serena', machineFilter: 'all', machineId: null, machinePlate: 0 },
-    lightbox: { items: [], idx: 0, open: false }
+    lightbox: { items: [], idx: 0, open: false },
+    /* 신의 버튼 5종 상태 */
+    observe: { active: false, targetKey: null, cur: null, dir: 1 },
+    whispers: [],
+    whisperSeq: 0,
+    chronicles: []
   };
+  try {
+    var _chrRaw = window.localStorage.getItem(CHRON_KEY);
+    if (_chrRaw) { var _chrArr = JSON.parse(_chrRaw); if (Array.isArray(_chrArr)) state.chronicles = _chrArr.slice(0, 30); }
+  } catch (e) { /* 저장소 비활성(사생활 보호 모드 등) — 메모리 목록으로 동작 */ }
 
   var size = { w: window.innerWidth, h: window.innerHeight };
   var isMobile = function () { return size.w / size.h < 0.9 || size.w <= 900; };
@@ -203,15 +220,15 @@
     var tints = [[0.90, 0.92, 1.00], [1.00, 0.93, 0.80], [0.80, 0.89, 1.00], [0.98, 0.88, 0.70], [0.97, 0.96, 0.94], [1.00, 0.90, 0.76]];
     var layers = [
       /* 원경 미세 항성 필드 */
-      { count: 3200, rMin: 96, rMax: 178, sMin: 0.85, sMax: 2.0, bMin: 0.40, bMax: 1.0, tw: 0.55 },
+      { count: 3200, rMin: 96, rMax: 178, sMin: 0.85, sMax: 2.0, bMin: 0.40, bMax: 1.0, tw: 0.55, par: 0.55 },
       /* 중간 밝기 항성 */
-      { count: 340, rMin: 78, rMax: 160, sMin: 1.6, sMax: 3.2, bMin: 0.68, bMax: 1.0, tw: 1.0 },
+      { count: 340, rMin: 78, rMax: 160, sMin: 1.6, sMax: 3.2, bMin: 0.68, bMax: 1.0, tw: 1.0, par: 0.80 },
       /* 은하수 띠에 몰린 성진(星塵) 별무리 */
-      { count: 3000, rMin: 108, rMax: 196, sMin: 0.55, sMax: 1.55, bMin: 0.34, bMax: 0.98, tw: 0.75, band: 0.115 },
+      { count: 3000, rMin: 108, rMax: 196, sMin: 0.55, sMax: 1.55, bMin: 0.34, bMax: 0.98, tw: 0.75, band: 0.115, par: 1.00 },
       /* 띠 주변의 드문 성진 */
-      { count: 900, rMin: 112, rMax: 200, sMin: 0.6, sMax: 1.3, bMin: 0.30, bMax: 0.8, tw: 0.6, band: 0.30 },
+      { count: 900, rMin: 112, rMax: 200, sMin: 0.6, sMax: 1.3, bMin: 0.30, bMax: 0.8, tw: 0.6, band: 0.30, par: 1.15 },
       /* 크고 작은 항성 광채 — 앵커 스타 (미세한 4방향 광선) */
-      { count: 120, rMin: 86, rMax: 190, sMin: 2.2, sMax: 4.3, bMin: 0.82, bMax: 1.15, tw: 0.95, band: 0.22, bandShare: 0.6 }
+      { count: 120, rMin: 86, rMax: 190, sMin: 2.2, sMax: 4.3, bMin: 0.82, bMax: 1.15, tw: 0.95, band: 0.22, bandShare: 0.6, par: 1.32 }
     ];
     layers.forEach(function (L) {
       var pos = new Float32Array(L.count * 3);
@@ -249,18 +266,23 @@
       geo.setAttribute('aSpeed', new THREE.BufferAttribute(speedA, 1));
       var mat = new THREE.ShaderMaterial({
         transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: true,
-        uniforms: { uTime: { value: 0 }, uPixelRatio: { value: renderer.getPixelRatio() } },
+        uniforms: {
+          uTime: { value: 0 }, uPixelRatio: { value: renderer.getPixelRatio() },
+          /* 성진 관성 패럴랙스: 카메라 각속도 지연(NDC) × 층별 깊이 계수 + 줌 미세 스케일 */
+          uInertia: { value: new THREE.Vector2(0, 0) }, uZoom: { value: 0 }, uLayer: { value: L.par || 1 }
+        },
         vertexShader: [
           'attribute float aSize; attribute vec3 aColor; attribute float aPhase; attribute float aSpeed;',
-          'uniform float uTime; uniform float uPixelRatio;',
+          'uniform float uTime; uniform float uPixelRatio; uniform vec2 uInertia; uniform float uZoom; uniform float uLayer;',
           'varying vec3 vColor; varying float vTw; varying float vBig;',
           'void main(){',
           '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
           '  gl_Position = projectionMatrix * mv;',
+          '  gl_Position.xy += uInertia * uLayer * gl_Position.w;',
           '  float tw = 0.68 + 0.32 * sin(uTime * aSpeed + aPhase);',
           '  vTw = tw; vColor = aColor; vBig = smoothstep(2.0, 3.6, aSize);',
           '  float persp = clamp(64.0 / max(14.0, -mv.z), 0.55, 1.85);',
-          '  gl_PointSize = aSize * uPixelRatio * persp * (0.85 + 0.30 * tw);',
+          '  gl_PointSize = aSize * uPixelRatio * persp * (0.85 + 0.30 * tw) * (1.0 + uZoom * uLayer);',
           '}'
         ].join('\n'),
         fragmentShader: [
@@ -388,15 +410,34 @@
     return inst;
   }
 
+  /* ── 케플러 타원 궤도 링 메쉬 (orbit-local XZ 평면 · 근점 인수 ω 회전 포함) ── */
+  function makeOrbitTubeGeometry(a, e, omega, tube, seg) {
+    var p = a * (1 - e * e);
+    var pts = [];
+    var N = 72;
+    for (var i = 0; i < N; i++) {
+      var nu = i / N * Math.PI * 2;
+      var r = p / (1 + e * Math.cos(nu));
+      var ang = nu + omega;
+      pts.push(new THREE.Vector3(r * Math.cos(ang), 0, -r * Math.sin(ang)));
+    }
+    var curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5);
+    return new THREE.TubeGeometry(curve, seg || 180, tube, 5, true);
+  }
+
   /* ══════════════════════════════════════════════════════════════════
    * 5. 4대 항성계
    * ══════════════════════════════════════════════════════════════════ */
   var sysRefs = {};
-  var orbiters = [];    // { pivot, speed }
+  var planetOrbits = [];   // { orbit, pivot, holder, systemId, index, name, resonance, spec }
+  var primaryPlanets = {}; // sysId → 대표 행성 holder (관측 대상)
+  var beaconList = [];     // 기체 궤도 표식
+  var machineRefs = {};    // machineId → 표식 ref
   var spinObjects = []; // { obj, speed, phase }
 
   function buildSystem(sys) {
     var sc = sys.scene, pal = sys.palette;
+    var sysIdx = W.systems.indexOf(sys);
     var g = new THREE.Group();
     g.position.fromArray(sc.pos);
     var starPos = new THREE.Vector3().fromArray(sc.pos);
@@ -443,19 +484,32 @@
       orbit.rotation.z = p.incl * 0.42;
       g.add(orbit);
 
-      var ringGeo = new THREE.TorusGeometry(p.r, i === 0 ? 0.020 : 0.014, 6, 160);
-      var ringLine = new THREE.Mesh(ringGeo, i === 0 ? ringMetal : ringMetalDim);
-      ringLine.rotation.x = Math.PI / 2;
+      /* 케플러 타원 궤도 — 이심률 e · 장반경 a · 각운동량 보존 dθ/dt = h / r²
+       * 공전 주기는 아르카 게이트 위상 맥박(8초)의 정수배로 양자화(궤도 공명). */
+      var dirSign = p.speed < 0 ? -1 : 1;
+      var basePeriod = Math.PI * 2 / Math.abs(p.speed);
+      var q = ORBITAL.quantizePeriod(basePeriod, ORBITAL.TUNING.GATE_PULSE_PERIOD);
+      var ecc = 0.055 + 0.032 * ((sysIdx * 3 + i * 2) % 5);          // 0.055 ~ 0.183
+      var argPeri = (sysIdx * 1.37 + i * 2.11 + 0.6) % (Math.PI * 2); // 근점 방위
+      var orbitK = ORBITAL.createKepler({ a: p.r, e: ecc, period: q.period, dir: dirSign, periapsis: argPeri, phase: p.phase });
+
+      var ringLine = new THREE.Mesh(makeOrbitTubeGeometry(p.r, ecc, argPeri, i === 0 ? 0.020 : 0.014, 180), i === 0 ? ringMetal : ringMetalDim);
       orbit.add(ringLine);
 
       var pivot = new THREE.Object3D();
-      pivot.rotation.y = p.phase;
+      pivot.rotation.y = orbitK.alpha();
       orbit.add(pivot);
-      orbiters.push({ pivot: pivot, speed: p.speed });
 
       var holder = new THREE.Object3D();
-      holder.position.x = p.r;
+      holder.position.x = orbitK.r();
       pivot.add(holder);
+
+      planetOrbits.push({
+        orbit: orbitK, pivot: pivot, holder: holder, systemId: sys.id, index: i, name: p.name,
+        resonance: q.resonance,
+        spec: { a: p.r, e: ecc, period: q.period, dir: dirSign, periapsis: argPeri, phase: p.phase }
+      });
+      if (i === 0) primaryPlanets[sys.id] = holder;
 
       var mat = planetMaterial(p, starPos, sc.atmo);
       var ball = new THREE.Mesh(new THREE.SphereGeometry(p.size, 40, 26), mat);
@@ -535,7 +589,7 @@
         spinObjects.push({ obj: veilG, speed: -0.22, axis: 'y' });
       }
 
-      planets.push({ pivot: pivot, mat: mat, speed: p.speed });
+      planets.push({ pivot: pivot, mat: mat, speed: p.speed, orbit: orbitK, holder: holder, name: p.name });
     });
 
     /* 시스템 외곽 아스트롤라베 황동 링 (눈금 포함) */
@@ -632,16 +686,20 @@
   ].join('\n');
   var LANE_FS = [
     'varying vec2 vUv;',
-    'uniform float uTime; uniform float uSpeed; uniform float uDots; uniform float uOpacity; uniform float uActive;',
+    'uniform float uTime; uniform float uSpeed; uniform float uDots; uniform float uOpacity; uniform float uActive; uniform float uWell; uniform float uWellK;',
     'uniform vec3 uColor;',
     'void main(){',
     '  float x = vUv.x;',
-    '  float travel = fract(x * uDots - uTime * uSpeed * (1.0 + uActive * 1.35));',
+    /* 아르카 게이트 중력 우물 좌표: D(x) = x − (well/k)(1 − e^{−k x}), D′ = 1 − well·e^{−k x}
+     * 광자 펄스는 게이트 부근에서 빠르고(우물이 깊은 곳) 항성계 끝으로 갈수록 느려진다. */
+    '  float D = x - (uWell / uWellK) * (1.0 - exp(-uWellK * x));',
+    '  float travel = fract(D * uDots - uTime * uSpeed * (1.0 + uActive * 1.35));',
     '  float bead = pow(max(0.0, 1.0 - abs(travel - 0.5) * 2.0), 5.0);',
     '  float ends = smoothstep(0.0, 0.055, x) * smoothstep(1.0, 0.945, x);',
     '  float base = 0.16 + 0.20 * uActive;',
-    '  float a = (base + bead * (0.70 + 0.62 * uActive)) * ends * uOpacity;',
-    '  vec3 c = uColor * (0.58 + 2.10 * bead * (0.72 + 0.55 * uActive));',
+    '  float well = 1.0 + 0.40 * uWell * exp(-uWellK * x);',
+    '  float a = (base + bead * (0.70 + 0.62 * uActive) * well) * ends * uOpacity;',
+    '  vec3 c = uColor * (0.58 * well + 2.10 * bead * (0.72 + 0.55 * uActive) * well);',
     '  gl_FragColor = vec4(c, a);',
     '}'
   ].join('\n');
@@ -655,7 +713,8 @@
       uniforms: {
         uTime: { value: 0 }, uColor: { value: new THREE.Color(hex) },
         uSpeed: { value: opt.speed || 0.14 }, uDots: { value: opt.dots || 6 },
-        uOpacity: { value: opt.opacity || 0.9 }, uActive: { value: 0 }
+        uOpacity: { value: opt.opacity || 0.9 }, uActive: { value: 0 },
+        uWell: { value: opt.well != null ? opt.well : 0 }, uWellK: { value: ORBITAL.TUNING.LANE_WELL_K }
       },
       vertexShader: LANE_VS, fragmentShader: LANE_FS
     });
@@ -676,7 +735,7 @@
     var end = dir.clone().sub(dirN.clone().multiplyScalar(2.1));
     var p1 = start.clone().lerp(end, 0.30).addScaledVector(perp, 2.0).add(new THREE.Vector3(0, 1.7, 0));
     var p2 = start.clone().lerp(end, 0.68).addScaledVector(perp, -1.5).add(new THREE.Vector3(0, -1.2, 0));
-    var lane = makeLane([start, p1, p2, end], sys.palette.primary, { dots: 6, speed: 0.13, radius: 0.028, opacity: 1.0, ownerId: sys.id });
+    var lane = makeLane([start, p1, p2, end], sys.palette.primary, { dots: 6, speed: 0.13, radius: 0.028, opacity: 1.0, ownerId: sys.id, well: ORBITAL.TUNING.LANE_WELL_GATE });
     gateLanes[sys.id] = lane;
   });
   /* 외곽 순환 항로 (① → ② → ③ → ④ → ①, 옅게) */
@@ -689,8 +748,37 @@
     var e0 = b.clone().add(b.clone().normalize().multiplyScalar(2.6));
     var q = new THREE.Vector3().crossVectors(a, b).normalize().multiplyScalar(2.4);
     var pts = [s0, m.clone().add(q).add(new THREE.Vector3(0, 1.6, 0)), m.clone().sub(q).add(new THREE.Vector3(0, -1.2, 0)), e0];
-    makeLane(pts, sys.palette.secondary, { dots: 9, speed: 0.075, radius: 0.008, opacity: 0.52, seg: 160 });
+    makeLane(pts, sys.palette.secondary, { dots: 9, speed: 0.075, radius: 0.008, opacity: 0.52, seg: 160, well: ORBITAL.TUNING.LANE_WELL_RING });
   });
+
+  /* ── 기체 궤도 표식 — 관측(시선 동행) 대상이 되는 작은 공명 표식 (5기체) ── */
+  (function buildMachineBeacons() {
+    (W.machines || []).forEach(function (m, i) {
+      var ref = sysRefs[m.systemId];
+      var sys = SYSTEM_MAP[m.systemId];
+      if (!ref || !sys) return;
+      var sysIdx = W.systems.indexOf(sys);
+      var orbitG = new THREE.Group();
+      orbitG.rotation.x = 0.20 + (i % 3) * 0.14;
+      orbitG.rotation.z = (i - 2) * 0.085;
+      ref.group.add(orbitG);
+      var a = 2.02 + (i % 3) * 0.24;
+      var e = 0.07 + 0.025 * (i % 3);
+      var argPeri = 0.7 + i * 1.13;
+      var q = ORBITAL.quantizePeriod(Math.PI * 2 / (0.16 + (i % 3) * 0.03), ORBITAL.TUNING.GATE_PULSE_PERIOD);
+      var orbitK = ORBITAL.createKepler({ a: a, e: e, period: q.period, dir: (i % 2 ? -1 : 1), periapsis: argPeri, phase: 1.1 * i });
+      var pivot = new THREE.Object3D(); pivot.rotation.y = orbitK.alpha(); orbitG.add(pivot);
+      var holder = new THREE.Object3D(); holder.position.x = orbitK.r(); pivot.add(holder);
+      var glow = makeSprite(sys.palette.primary, 0.60, 0.88, true); holder.add(glow);
+      var core = makeSprite('#ffffff', 0.22, 0.95, true); holder.add(core);
+      var ring = new THREE.Mesh(makeOrbitTubeGeometry(a, e, argPeri, 0.006, 120), new THREE.MeshBasicMaterial({ color: new THREE.Color(sys.palette.primary), transparent: true, opacity: 0.34, depthWrite: false, toneMapped: false }));
+      ring.visible = false;
+      orbitG.add(ring);
+      var entry = { id: m.id, nameKo: m.nameKo, systemId: m.systemId, sysIdx: sysIdx, orbit: orbitK, pivot: pivot, holder: holder, ring: ring, color: sys.palette.primary, resonance: q.resonance };
+      beaconList.push(entry);
+      machineRefs[m.id] = entry;
+    });
+  })();
 
   /* ══════════════════════════════════════════════════════════════════
    * 8. 카메라 리그 — 오비트 · 0.7초 플라이 투 · 드로어 시프트
@@ -767,7 +855,71 @@
     }
   }
 
+  var _obsV = new THREE.Vector3();
+  function observeDist(base) { return base * (isMobile() ? 1.55 : 1); }
+  function resolveObserveTarget() {
+    var mode = state.mode;
+    if (mode === 'machines' && state.drawer.machineId && machineRefs[state.drawer.machineId]) {
+      var mr = machineRefs[state.drawer.machineId];
+      return { key: 'machine:' + mr.id, kind: 'machine', id: mr.id, holder: mr.holder, label: mr.nameKo, base: 9.5 };
+    }
+    if (SYSTEM_MAP[mode]) {
+      var chId = state.drawer.charId;
+      var ch = chId && CHAR_MAP[chId];
+      if (ch && ch.machineId && machineRefs[ch.machineId]) {
+        var mr2 = machineRefs[ch.machineId];
+        return { key: 'machine:' + mr2.id, kind: 'machine', id: mr2.id, holder: mr2.holder, label: ch.nameKo + ' · ' + mr2.nameKo, base: 9.5 };
+      }
+      if (primaryPlanets[mode]) {
+        return { key: 'planet:' + mode, kind: 'planet', id: mode, holder: primaryPlanets[mode], label: SYSTEM_MAP[mode].nameKo + ' 대표 행성', base: 10.5 };
+      }
+    }
+    if (mode === 'episode' && machineRefs['golden-shadow']) {
+      var mr3 = machineRefs['golden-shadow'];
+      return { key: 'machine:' + mr3.id, kind: 'machine', id: mr3.id, holder: mr3.holder, label: mr3.nameKo, base: 9.5 };
+    }
+    return { key: 'gate', kind: 'gate', id: 'gate', holder: null, label: '아르카 게이트', base: 22 };
+  }
+  function applyObserveGoal(resetDist) {
+    if (!state.observe.active) return;
+    var t = resolveObserveTarget();
+    state.observe.cur = t;
+    if (resetDist || state.observe.targetKey !== t.key) {
+      state.observe.targetKey = t.key;
+      goal.dist = observeDist(t.base);
+      goal.pitch = isMobile() ? 0.42 : 0.30;
+    }
+    tween = null;
+  }
+  function stopObserve() {
+    if (!state.observe.active) return;
+    state.observe.active = false;
+    state.observe.cur = null;
+    state.observe.targetKey = null;
+    updateGodbar();
+  }
+  function toggleObserve() {
+    if (state.observe.active) { stopObserve(); return; }
+    state.observe.active = true;
+    state.observe.targetKey = null;
+    applyObserveGoal(true);
+    updateGodbar();
+  }
+
   function updateCamera(dt) {
+    /* ③ 관측 — 선택한 항성계/인물/기체 궤도를 카메라가 부드럽게 동행 */
+    if (state.observe.active) {
+      var ot = state.observe.cur || resolveObserveTarget();
+      if (ot) {
+        state.observe.cur = ot;
+        if (ot.holder) ot.holder.getWorldPosition(_obsV); else _obsV.set(0, 0, 0);
+        goal.target.lerp(_obsV, 1 - Math.exp(-dt * 4.6));
+        cam.target.lerp(_obsV, 1 - Math.exp(-dt * 7.5));
+        if (!userDragging) goal.theta += 0.045 * dt * state.observe.dir;
+        goal.pitch += ((isMobile() ? 0.42 : 0.30) - goal.pitch) * (1 - Math.exp(-dt * 2.4));
+        tween = null;
+      }
+    }
     if (tween) {
       tween.t += dt;
       var k = easeInOut(Math.min(1, tween.t / tween.dur));
@@ -912,6 +1064,7 @@
         canvas.classList.add('dragging');
         hideHint();
         lastInteract = performance.now() / 1000;
+        if (state.observe.active) stopObserve();   // 드래그 시 관측 자동 해제
         goal.theta -= dx * 0.0052;
         goal.pitch = Math.max(-0.85, Math.min(1.22, goal.pitch + dy * 0.0042));
         cam.theta -= dx * 0.0022;
@@ -949,6 +1102,10 @@
   }, { passive: false });
 
   window.addEventListener('keydown', function (e) {
+    if (awakenState.open) {
+      if (e.key === 'Escape') closeAwaken();
+      return;
+    }
     if (state.lightbox.open) {
       if (e.key === 'Escape') closeLightbox();
       else if (e.key === 'ArrowLeft') stepLightbox(-1);
@@ -1319,6 +1476,14 @@
         '<div class="plate-tabs">' + tabs + '</div>' +
       '</div>' +
       '<p class="lead" style="margin-top:10px">' + esc(m.note) + '</p>' +
+      '<div class="sec"><div class="sec-label">실시간 물리 미리보기 — 실크 베일 · 콕핏 서스펜션</div>' +
+        '<div class="phys-card">' +
+          '<canvas class="phys-canvas" id="physPreview" aria-label="실시간 Verlet 실크 베일과 임계 감쇠 서스펜션 미리보기"></canvas>' +
+          '<div class="phys-row">' +
+            '<button type="button" class="qnav" data-awaken="' + esc(m.id) + '">④ 각성 · 기동 의식 열기 →</button>' +
+            '<span class="phys-note">탭 = 착지 충격 · 드래그 = 돌풍</span>' +
+          '</div>' +
+        '</div></div>' +
       '<div class="sec"><div class="sec-label">통일 제원 표</div>' + spec + '</div>' +
       '<div class="sec"><div class="sec-label">관련 인물 · 진영</div>' +
         '<div class="chips">' + pilots +
@@ -1336,6 +1501,10 @@
     state.drawer.type = 'machines';
     state.drawer.machineId = m.id;
     state.drawer.lightboxItems = m.plates.map(function (p) { return { src: p.src, cap: p.caption || p.label }; });
+    var pv = $('#physPreview');
+    if (pv && CLOTH) {
+      try { CLOTH.mount(pv, { mode: 'preview', palette: paletteForCloth(m, sys), label: m.id }); } catch (err) { /* 2D context 불가 환경 — 미리보기만 생략 */ }
+    }
   }
 
   function openMachine(id) {
@@ -1346,8 +1515,9 @@
     state.mode = 'machines';
     setActivePill('machines');
     updateSceneMood();
-    flyToMode(0.7);
+    if (state.observe.active) applyObserveGoal(false); else flyToMode(0.7);
     renderMachineDetail(id);
+    if (state.observe.active) applyObserveGoal(false);
   }
 
   function renderOverview() {
@@ -1593,8 +1763,11 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-open-char],[data-awaken],[data-seal],[data-del]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-awaken')) { openAwaken(t.getAttribute('data-awaken')); return; }
+    if (t.hasAttribute('data-seal')) { sealChronicle(); return; }
+    if (t.hasAttribute('data-del')) { deleteChronicle(t.getAttribute('data-del')); return; }
     if (t.hasAttribute('data-lb')) {
       openLightbox(state.drawer.lightboxItems || [], +t.getAttribute('data-lb'));
       return;
@@ -1631,6 +1804,7 @@
         var sys = SYSTEM_MAP[state.drawer.sysId];
         renderSystem(sys);
       }
+      if (state.observe.active) applyObserveGoal(false);
       return;
     }
     if (t.hasAttribute('data-goto')) {
@@ -1643,6 +1817,274 @@
       return;
     }
   });
+
+  /* ══════════════════════════════════════════════════════════════════
+   * 12.5 신의 버튼 5종 — 시간의 호흡 · 속삭임 · 관측 · 각성 · 기록
+   * ══════════════════════════════════════════════════════════════════ */
+  var GOD_ICONS = {
+    time: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.5v4.5l3 1.8"/></svg>',
+    whisper: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h9M4 13h13M4 16.5h6"/><circle cx="18.6" cy="7.2" r="1.1"/></svg>',
+    observe: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.6"/><path d="M12 3.5v3.8M12 16.7v3.8M3.5 12h3.8M16.7 12h3.8"/></svg>',
+    awaken: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17.5h16M7.2 17.5a4.8 4.8 0 0 1 9.6 0M12 5.5v3M5.7 8.7l1.9 1.9M18.3 8.7l-1.9 1.9"/></svg>',
+    chronicle: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M8.5 9h7M8.5 12.5h7M8.5 16h4"/></svg>'
+  };
+  var GOD_BTNS = [
+    { key: 'time', label: '1×', tip: '① 시간의 호흡 — ⏸ · 1× · 5× · 30× 배속' },
+    { key: 'whisper', label: '속삭임', tip: '② 속삭임 — 항성계에 징조 한 줄 띄우기' },
+    { key: 'observe', label: '관측', tip: '③ 관측 — 선택 대상 시선 동행 (드래그 시 자동 해제)' },
+    { key: 'awaken', label: '각성', tip: '④ 각성 — 기동 의식 미리보기' },
+    { key: 'chronicle', label: '기록', tip: '⑤ 기록 — 연대기 봉인 스냅샷' }
+  ];
+
+  function buildGodbar() {
+    var root = $('#godbar'); if (!root) return;
+    var html = '<div class="god-clock" aria-hidden="true"><b id="godClockY">신력 452년</b><span id="godClockD">1일차</span></div>';
+    GOD_BTNS.forEach(function (g) {
+      html += '<button type="button" class="god-btn" data-god="' + g.key + '" data-tip="' + esc(g.tip) + '" aria-label="' + esc(g.tip) + '">' +
+        '<span class="gb-ic">' + GOD_ICONS[g.key] + '</span>' +
+        '<span class="gb-lb">' + esc(g.label) + '</span>' +
+        (g.key === 'whisper' ? '<i class="gb-count" style="display:none"></i>' : '') +
+      '</button>';
+    });
+    root.innerHTML = html;
+    root.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-god]') : null;
+      if (b) onGod(b.getAttribute('data-god'));
+    });
+    updateGodbar();
+    updateClockUi(true);
+  }
+
+  function updateGodbar() {
+    var root = $('#godbar'); if (!root) return;
+    var tBtn = root.querySelector('[data-god="time"]');
+    if (tBtn) {
+      var lb = tBtn.querySelector('.gb-lb');
+      if (lb) lb.textContent = timeFlow.label();
+      tBtn.classList.toggle('active', timeFlow.scaleIdx() !== 1);
+      tBtn.setAttribute('aria-label', '① 시간의 호흡 — 현재 배속 ' + timeFlow.label() + ' (누르면 배속 전환)');
+      tBtn.setAttribute('data-tip', '① 시간의 호흡 — ' + timeFlow.label() + ' (⏸ · 1× · 5× · 30×)');
+    }
+    var oBtn = root.querySelector('[data-god="observe"]');
+    if (oBtn) {
+      oBtn.classList.toggle('active', !!state.observe.active);
+      oBtn.setAttribute('aria-pressed', state.observe.active ? 'true' : 'false');
+      oBtn.setAttribute('data-tip', state.observe.active ? '③ 관측 중 — ' + (state.observe.cur ? state.observe.cur.label : '시선 동행') + ' (드래그 시 해제)' : '③ 관측 — 선택 대상 시선 동행 (드래그 시 자동 해제)');
+    }
+    var wBtn = root.querySelector('[data-god="whisper"]');
+    if (wBtn) {
+      var cnt = wBtn.querySelector('.gb-count');
+      if (cnt) { cnt.textContent = state.whispers.length ? String(state.whispers.length) : ''; cnt.style.display = state.whispers.length ? '' : 'none'; }
+    }
+    document.body.classList.toggle('time-paused', timeFlow.scale() === 0);
+  }
+
+  var clockTextCache = '';
+  function updateClockUi(force) {
+    var c = timeFlow.clock();
+    var key = c.year + '|' + c.doy;
+    if (!force && key === clockTextCache) return;
+    clockTextCache = key;
+    var y = $('#godClockY'), d = $('#godClockD');
+    if (y) y.textContent = '신력 ' + c.year + '년';
+    if (d) d.textContent = c.doy + '일차';
+  }
+
+  function onGod(key) {
+    if (key === 'time') { timeFlow.cycleScale(); updateGodbar(); updateClockUi(true); }
+    else if (key === 'whisper') { triggerWhisper(); }
+    else if (key === 'observe') { toggleObserve(); }
+    else if (key === 'awaken') { openAwaken(currentAwakenMachine()); }
+    else if (key === 'chronicle') { renderChronicles(); }
+  }
+
+  /* ── ② 속삭임 · 징조 전파 + AI 주민 반응 로그/토스트 ── */
+  var whisperToastTimer = null, whisperMarkTimers = {};
+  function triggerWhisper(systemIdOpt) {
+    var focus = SYSTEM_MAP[state.mode] ? state.mode : null;
+    var sysId = systemIdOpt || focus || W.systems[state.whisperSeq % W.systems.length].id;
+    var c = timeFlow.clock();
+    var entry = WHISPERS.create({ world: W, systemId: sysId, index: state.whisperSeq, day: +timeFlow.day().toFixed(2), clock: c.label });
+    state.whisperSeq++;
+    state.whispers.push(entry);
+    if (state.whispers.length > 30) state.whispers.shift();
+    showWhisperToast(entry);
+    var el = labelEls[entry.systemId];
+    if (el) {
+      el.classList.add('whisper');
+      if (whisperMarkTimers[entry.systemId]) clearTimeout(whisperMarkTimers[entry.systemId]);
+      whisperMarkTimers[entry.systemId] = setTimeout(function () { el.classList.remove('whisper'); }, 9000);
+    }
+    updateGodbar();
+    return entry;
+  }
+  function showWhisperToast(e) {
+    var el = $('#wtoast'); if (!el) return;
+    el.style.setProperty('--accent', e.accent);
+    el.innerHTML = '<div class="wt-head"><span class="wt-k">징조 · ' + esc(e.systemGlyph + ' ' + e.systemName) + '</span><span class="wt-d">' + esc(e.clock) + '</span></div>' +
+      '<p class="wt-rumor">' + esc(e.rumor) + '</p>' +
+      '<p class="wt-react"><b>' + esc(e.residentName) + '</b><span>' + esc(e.reaction) + '</span></p>' +
+      '<div class="wt-foot">' + esc(WHISPERS.META.seal) + '</div>';
+    el.classList.add('on');
+    if (whisperToastTimer) clearTimeout(whisperToastTimer);
+    whisperToastTimer = setTimeout(function () { el.classList.remove('on'); }, 7500);
+  }
+
+  /* ── ④ 각성 · 기동 의식 오버레이 ── */
+  var awakenState = { open: false, inst: null, machineId: null, uiLast: 0 };
+  function paletteForCloth(m, sys) {
+    var p = (m && m.palette) || [];
+    return {
+      armor: (p[1] && p[1].hex) || (p[0] && p[0].hex) || '#f4e6c2',
+      line: (p[0] && p[0].hex) || sys.palette.primary,
+      glow: (p[2] && p[2].hex) || sys.palette.glow,
+      halo: (p[2] && p[2].hex) || sys.palette.accent,
+      silk: sys.palette.secondary
+    };
+  }
+  function currentAwakenMachine() {
+    if (state.drawer.machineId && MACHINE_MAP[state.drawer.machineId]) return state.drawer.machineId;
+    if (SYSTEM_MAP[state.mode]) {
+      var ch = state.drawer.charId && CHAR_MAP[state.drawer.charId];
+      if (ch && ch.machineId && MACHINE_MAP[ch.machineId]) return ch.machineId;
+      var sm = (SYSTEM_MAP[state.mode].machines || [])[0];
+      if (sm && MACHINE_MAP[sm]) return sm;
+    }
+    return 'golden-shadow';
+  }
+  function renderAwakenStrip() {
+    var strip = $('#awakenStrip'); if (!strip) return;
+    var marks = ['①', '②', '③', '④', '⑤', '⑥'];
+    strip.innerHTML = CLOTH.TUNING.SEQ.map(function (s, i) {
+      return '<span class="aw-chip" data-phase="' + s.key + '"><i>' + marks[i] + '</i>' + esc(s.label) + '</span>';
+    }).join('');
+  }
+  function updateAwakenUi(force) {
+    if (!awakenState.open) return;
+    var now = performance.now();
+    if (!force && now - awakenState.uiLast < 100) return;
+    awakenState.uiLast = now;
+    var aw = CLOTH.getAwaken();
+    if (!aw) return;
+    var st = aw.state, sp = aw.spring;
+    $$('#awakenStrip .aw-chip').forEach(function (chip) {
+      var key = chip.getAttribute('data-phase');
+      var idx = -1, curIdx = -1;
+      CLOTH.TUNING.SEQ.forEach(function (s, i) { if (s.key === key) idx = i; if (s.key === st.phase) curIdx = i; });
+      chip.classList.toggle('active', key === st.phase);
+      chip.classList.toggle('done', idx < curIdx || st.phase === 'hold');
+    });
+    var met = $('#awakenMetrics');
+    if (met) {
+      met.textContent = 't ' + st.t.toFixed(2) + 's · ζ ' + sp.zeta.toFixed(2) + ' · 서스펜션 ' + (sp.x * 100).toFixed(1) + 'cm' +
+        (sp.maxSink > 0 ? ' (최대 침하 ' + (sp.maxSink * 100).toFixed(1) + 'cm @' + sp.tPeak.toFixed(2) + 's)' : '') +
+        ' · Verlet ' + aw.veil.cols + '×' + aw.veil.rows;
+    }
+  }
+  function openAwaken(machineId) {
+    var m = MACHINE_MAP[machineId] || (W.machines || [])[0];
+    if (!m) return;
+    var sys = SYSTEM_MAP[m.systemId];
+    var el = $('#awaken');
+    $('#awakenTitle').innerHTML = esc(m.nameKo) + ' <small>' + esc(m.nameEn) + ' · ' + esc(sys.nameKo) + '</small>';
+    $('#awakenKicker').textContent = 'AWAKENING · 기동 의식 — ' + sys.nameEn.toUpperCase() + ' SYSTEM';
+    el.style.setProperty('--accent', sys.palette.primary);
+    el.classList.add('open');
+    el.setAttribute('aria-hidden', 'false');
+    awakenState.open = true;
+    awakenState.machineId = m.id;
+    if (awakenState.inst) { CLOTH.dispose(awakenState.inst); awakenState.inst = null; }
+    var canvas = $('#awakenCanvas');
+    awakenState.inst = CLOTH.mount(canvas, { mode: 'awaken', palette: paletteForCloth(m, sys), label: m.id });
+    renderAwakenStrip();
+    updateAwakenUi(true);
+  }
+  function closeAwaken() {
+    if (!awakenState.open) return;
+    awakenState.open = false;
+    if (awakenState.inst) { CLOTH.dispose(awakenState.inst); awakenState.inst = null; }
+    var el = $('#awaken');
+    el.classList.remove('open');
+    el.setAttribute('aria-hidden', 'true');
+  }
+
+  /* ── ⑤ 기록 · 연대기 봉인 스냅샷 (localStorage) ── */
+  function selectionInfo() {
+    if (state.mode === 'machines') {
+      return state.drawer.machineId && MACHINE_MAP[state.drawer.machineId] ? '기체 도감 · ' + MACHINE_MAP[state.drawer.machineId].nameKo : '기체 도감';
+    }
+    if (SYSTEM_MAP[state.mode]) {
+      var s = SYSTEM_MAP[state.mode];
+      var ch = state.drawer.charId && CHAR_MAP[state.drawer.charId];
+      return s.nameKo + (ch && ch.systemId === s.id ? ' · ' + ch.nameKo : '');
+    }
+    if (state.mode === 'episode') return '제1화';
+    if (state.mode === 'relations') return '인물·관계도';
+    return '전체 성단';
+  }
+  function fmtSealed(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    function p(n) { return n < 10 ? '0' + n : '' + n; }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function saveChronicles() {
+    try { window.localStorage.setItem(CHRON_KEY, JSON.stringify(state.chronicles)); } catch (e) { /* 저장 불가 시 메모리 유지 */ }
+  }
+  function sealChronicle() {
+    var c = timeFlow.clock();
+    var snap = {
+      id: 'chr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36),
+      sealedAt: new Date().toISOString(),
+      clock: c.label, year: c.year, doy: c.doy, day: +timeFlow.day().toFixed(2),
+      speed: timeFlow.label(), scale: timeFlow.scale(), timelineIndex: state.timelineIndex,
+      selection: selectionInfo(),
+      observe: state.observe.active && state.observe.cur ? state.observe.cur.label : null,
+      whispers: state.whispers.slice(-10).map(function (w) {
+        return { systemName: w.systemName, residentName: w.residentName, rumor: w.rumor, reaction: w.reaction, clock: w.clock };
+      })
+    };
+    state.chronicles.unshift(snap);
+    if (state.chronicles.length > 30) state.chronicles.length = 30;
+    saveChronicles();
+    renderChronicles();
+    return snap;
+  }
+  function deleteChronicle(id) {
+    state.chronicles = state.chronicles.filter(function (c) { return c.id !== id; });
+    saveChronicles();
+    renderChronicles();
+  }
+  function renderChronicles() {
+    var list = state.chronicles;
+    var cards = list.map(function (c) {
+      var ws = c.whispers || [];
+      var wHtml = ws.length
+        ? '<div class="chr-whisper"><span class="chr-wlabel">징조 로그 ' + ws.length + '건</span>' + ws.slice(-3).reverse().map(function (w) {
+            return '<div class="chr-wrow"><b>' + esc(w.systemName) + ' · ' + esc(w.residentName) + '</b> ' + esc(w.rumor) + ' <em>' + esc(w.reaction) + '</em></div>';
+          }).join('') + '</div>'
+        : '<div class="chr-whisper muted">기록된 징조 없음</div>';
+      return '<article class="chr-card" data-chr-id="' + esc(c.id) + '">' +
+        '<div class="chr-head"><b>' + esc(c.clock) + '</b><span class="chr-speed">배속 ' + esc(c.speed) + '</span></div>' +
+        '<dl class="kv chr-kv">' +
+          '<dt>대상</dt><dd>' + esc(c.selection || '—') + '</dd>' +
+          '<dt>연표</dt><dd>' + esc((W.timeline[c.timelineIndex] && W.timeline[c.timelineIndex].era) || '—') + '</dd>' +
+          '<dt>관측</dt><dd>' + esc(c.observe || '해제') + '</dd>' +
+          '<dt>성단일</dt><dd>D+' + Number(c.day || 0).toFixed(2) + '</dd>' +
+        '</dl>' + wHtml +
+        '<div class="chr-foot"><span>봉인 ' + esc(fmtSealed(c.sealedAt)) + '</span>' +
+          '<button type="button" class="chr-del" data-del="' + esc(c.id) + '">삭제</button></div>' +
+      '</article>';
+    }).join('');
+    var body = '' +
+      '<p class="art-note">현재 성단 시각 · 배속 · 선택 대상 · 징조(속삭임) 로그를 <b>연대기 스냅샷 카드</b>로 봉인합니다. 봉인본은 이 브라우저의 <code>localStorage</code>에만 저장되며 정본 연표는 바꾸지 않습니다.</p>' +
+      '<div class="chr-actions"><button type="button" class="qnav seal-btn" data-seal="1">현재 시점 연대기 봉인</button>' +
+        '<span class="phys-note">현재 ' + esc(timeFlow.clock().label) + ' · ' + esc(timeFlow.label()) + ' · 대상 ' + esc(selectionInfo()) + '</span></div>' +
+      '<div class="chr-list" id="chrList">' + (cards || '<p class="art-note muted chr-empty">아직 봉인된 연대기 카드가 없습니다. 위 버튼으로 현재 시점을 봉인해 보세요.</p>') + '</div>';
+    openDrawer('CHRONICLE SEAL · 연대기 봉인', '기록 <small>성단 시각 · 배속 · 대상 · 징조 로그 스냅샷</small>', body, '#e8c47a');
+    state.drawer.type = 'chronicle';
+    state.drawer.lightboxItems = [];
+  }
 
   /* ══════════════════════════════════════════════════════════════════
    * 13. 선택(select) — 카메라 플라이 + 드로어 + 라이트 상태
@@ -1664,13 +2106,14 @@
 
     setActivePill(key);
     updateSceneMood();
-    flyToMode(opts.duration != null ? opts.duration : 0.7);
+    if (!state.observe.active) flyToMode(opts.duration != null ? opts.duration : 0.7);
 
     if (key === 'relations') { state.drawer.relNode = state.drawer.relNode || 'serena'; renderRelations(); }
     else if (key === 'episode') { renderEpisode(); }
     else if (key === 'machines') { renderMachines(); }
     else if (SYSTEM_MAP[key]) { renderSystem(SYSTEM_MAP[key]); }
     else { renderOverview(); }
+    if (state.observe.active) applyObserveGoal(false);
   }
 
   /* ══════════════════════════════════════════════════════════════════
@@ -1695,39 +2138,68 @@
 
   var frames = 0, elapsed = 0, lastTs = performance.now();
   var qs = new URLSearchParams(location.search);
+  var prevCam = { theta: cam.theta, pitch: cam.pitch, dist: cam.dist };
+  var lastClockTick = 0;
 
   function animate(now) {
     requestAnimationFrame(animate);
-    var dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    var rawDt = Math.max(0.001, (now - lastTs) / 1000);
+    var dt = Math.min(ORBITAL.TUNING.MAX_REAL_DT, rawDt);
     lastTs = now; elapsed += dt;
 
-    /* 카메라 */
-    updateCamera(dt);
+    /* ① 시간의 호흡 — 배속(⏸·1×·5×·30×)을 곱한 가상 시간 dtSim */
+    var dtSim = timeFlow.tick(dt);
+    var simT = timeFlow.simTime();
 
-    /* 별 · 하늘 */
-    if (skyMat) skyMat.uniforms.uTime.value = elapsed;
-    for (var i = 0; i < starMats.length; i++) starMats[i].uniforms.uTime.value = elapsed;
-
-    /* 항성계 공전 */
-    for (var j = 0; j < orbiters.length; j++) {
-      var o = orbiters[j];
-      o.pivot.rotation.y += o.speed * dt;
+    /* 케플러 타원 궤도 적분 (dθ/dt = h / r²) + 기체 궤도 표식 */
+    for (var j = 0; j < planetOrbits.length; j++) {
+      var po = planetOrbits[j];
+      po.orbit.step(dtSim);
+      po.pivot.rotation.y = po.orbit.alpha();
+      po.holder.position.x = po.orbit.r();
+    }
+    for (var bi = 0; bi < beaconList.length; bi++) {
+      var bc = beaconList[bi];
+      bc.orbit.step(dtSim);
+      bc.pivot.rotation.y = bc.orbit.alpha();
+      bc.holder.position.x = bc.orbit.r();
+      bc.ring.visible = !!(state.observe.active && state.observe.cur && state.observe.cur.kind === 'machine' && state.observe.cur.id === bc.id);
     }
     for (var k = 0; k < spinObjects.length; k++) {
       var s = spinObjects[k];
-      if (s.axis === 'y') s.obj.rotation.y += s.speed * dt; else s.obj.rotation.z += s.speed * dt;
+      if (s.axis === 'y') s.obj.rotation.y += s.speed * dtSim; else s.obj.rotation.z += s.speed * dtSim;
     }
-    /* 항성 호흡 */
+
+    /* 카메라 (관측 동행 포함) */
+    updateCamera(dt);
+
+    /* 성진 관성 패럴랙스 — 카메라 각속도/줌 속도를 임계 감쇠 스프링으로 지연 */
+    var dThetaCam = cam.theta - prevCam.theta;
+    var dPitchCam = cam.pitch - prevCam.pitch;
+    var dDistCam = cam.dist - prevCam.dist;
+    prevCam.theta = cam.theta; prevCam.pitch = cam.pitch; prevCam.dist = cam.dist;
+    var par = inertia.update(dt, dThetaCam, dPitchCam, dDistCam);
+    for (var si = 0; si < starMats.length; si++) {
+      starMats[si].uniforms.uInertia.value.set(par.x, par.y);
+      starMats[si].uniforms.uZoom.value = par.z;
+    }
+
+    /* 별 · 하늘 (배경의 미세 반짝임은 실시간 기준) */
+    if (skyMat) skyMat.uniforms.uTime.value = elapsed;
+    for (var i = 0; i < starMats.length; i++) starMats[i].uniforms.uTime.value = elapsed;
+
+    /* 항성 호흡 — 아르카 게이트 위상 맥박에 동기화(모든 항성계 · 게이트가 같은 위상) */
+    var gateA = timeFlow.gateAngle();
     W.systems.forEach(function (sys, idx) {
       var r = sysRefs[sys.id];
-      var pulse = 1 + 0.045 * Math.sin(elapsed * 0.9 + idx * 1.7);
+      var pulse = 1 + 0.045 * Math.sin(gateA + idx * 1.7);
       r.halo.scale.set(4.8 * pulse, 4.8 * pulse, 1);
       r.haloWide.scale.set(12.0 * (2 - pulse), 12.0 * (2 - pulse), 1);
     });
     /* 게이트 역회전 · 항성계에 포커스하면 게이트는 부드럽게 물러난다 */
     for (var m = 0; m < gateRefs.rings.length; m++) {
       var g = gateRefs.rings[m];
-      g.rotation.y += g.userData.speed * dt;
+      g.rotation.y += g.userData.speed * dtSim;
     }
     var gateTargetScale = focusSystemId() ? 0.0001 : 1;
     var gs = gateRefs.group.scale.x;
@@ -1735,23 +2207,36 @@
     if (Math.abs(gateTargetScale - gs) < 0.002) gs = gateTargetScale;
     gateRefs.group.scale.setScalar(gs);
     gateRefs.group.visible = gs > 0.01;
-    var gp = 1 + 0.05 * Math.sin(elapsed * 1.2);
+    var gp = 1 + 0.05 * Math.sin(gateA + 0.6);
     gateRefs.halo.scale.set(3.4 * gp, 3.4 * gp, 1);
     gateRefs.haloWide.scale.set(9.5 * (2 - gp), 9.5 * (2 - gp), 1);
-    gateRefs.core.rotation.y += 0.25 * dt;
+    gateRefs.core.rotation.y += 0.25 * dtSim;
 
-    /* 항로 맥박 · 포커스 시 해당 항성계 항로만 밝게 남기고 나머지 항로는 옅게 */
+    /* 항로 광자 펄스 · 포커스 시 해당 항성계 항로만 밝게 남기고 나머지 항로는 옅게
+     * uTime 은 배속이 곱해진 simT → ⸸ 정지, 30× 가속. 우물 가속/감속은 shader 의 uWell. */
     var foc = focusSystemId();
     var lk = 1 - Math.exp(-dt * 4.5);
     for (var n = 0; n < laneList.length; n++) {
       var L = laneList[n];
-      L.mat.uniforms.uTime.value = elapsed;
+      L.mat.uniforms.uTime.value = simT;
       var targetOp = L.base * (foc ? (L.ownerId === foc ? 1.0 : 0.10) : 1.0);
       var curOp = L.mat.uniforms.uOpacity.value;
       L.mat.uniforms.uOpacity.value = curOp + (targetOp - curOp) * lk;
     }
 
     updateLabels();
+
+    /* 성단 시계 · 각성 오버레이 UI (저빈도 갱신) */
+    if (now - lastClockTick > 120) {
+      lastClockTick = now;
+      updateClockUi(false);
+      if (awakenState.open) updateAwakenUi(false);
+    }
+
+    /* 실크 베일 Verlet · 콕핏 서스펜션 스프링 (2D Canvas · 경량)
+     * 내부에서 dt 를 자체 클램프(시퀀스 0.10s · 적분 누적 0.05s · 고정 스텝 1/60s) */
+    CLOTH.tick(rawDt);
+
     renderer.render(scene, camera);
     frames++;
   }
@@ -1761,12 +2246,20 @@
   flyToMode(0);
   setActivePill('overview');
   updateSceneMood();
+  buildGodbar();
+  var awakenCloseBtn = $('#awakenClose');
+  if (awakenCloseBtn) awakenCloseBtn.addEventListener('click', closeAwaken);
+  var awakenReplayBtn = $('#awakenReplay');
+  if (awakenReplayBtn) awakenReplayBtn.addEventListener('click', function () { CLOTH.replayAwaken(); updateAwakenUi(true); });
+  var awakenEl = $('#awaken');
+  if (awakenEl) awakenEl.addEventListener('click', function (e) { if (e.target === awakenEl) closeAwaken(); });
   if (qs.get('machine') && MACHINE_MAP[qs.get('machine')]) {
     openMachine(qs.get('machine'));
     if (qs.get('plate')) { state.drawer.machinePlate = Math.max(0, +qs.get('plate') || 0); renderMachineDetail(qs.get('machine')); }
   } else if (qs.get('view') && (SYSTEM_MAP[qs.get('view')] || qs.get('view') === 'relations' || qs.get('view') === 'machines' || qs.get('view') === 'episode' || qs.get('view') === 'overview')) {
     select(qs.get('view'), { duration: 0 });
   }
+  if (qs.get('awaken')) openAwaken(qs.get('machine') && MACHINE_MAP[qs.get('machine')] ? qs.get('machine') : currentAwakenMachine());
   requestAnimationFrame(animate);
 
   /* 디버그 · QA API */
@@ -1786,12 +2279,73 @@
         tris: renderer.info.render.triangles, points: renderer.info.render.points,
         theta: +cam.theta.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2),
         shiftX: +shift.x.toFixed(1), shiftY: +shift.y.toFixed(1), tweening: !!tween,
-        w: size.w, h: size.h
+        timeScale: timeFlow.scale(), simTime: +timeFlow.simTime().toFixed(2), day: +timeFlow.day().toFixed(2),
+        observe: state.observe.active, w: size.w, h: size.h
       };
     },
     project: function (id) {
       var v = id === 'gate' ? new THREE.Vector3(0, 0, 0) : sysRefs[id].starPos;
       return projectToScreen(v);
+    },
+    /* ── 신의 버튼 5종 · 물리 QA API ── */
+    setTimeScale: function (i) { timeFlow.setScaleIdx(i); updateGodbar(); updateClockUi(true); return timeFlow.snapshot(); },
+    cycleTime: function () { timeFlow.cycleScale(); updateGodbar(); updateClockUi(true); return timeFlow.snapshot(); },
+    whisper: function (sysId) { return triggerWhisper(sysId); },
+    clearWhispers: function () { state.whispers = []; updateGodbar(); },
+    toggleObserve: function () { toggleObserve(); return { active: state.observe.active, target: state.observe.cur ? state.observe.cur.label : null }; },
+    openAwaken: openAwaken,
+    closeAwaken: closeAwaken,
+    replayAwaken: function () { CLOTH.replayAwaken(); },
+    sealChronicle: sealChronicle,
+    openChronicles: renderChronicles,
+    deleteChronicle: deleteChronicle,
+    verifyKepler: function () {
+      var out = planetOrbits.map(function (po) {
+        var v = ORBITAL.verifyKepler(po.spec);
+        v.systemId = po.systemId; v.name = po.name; v.resonance = po.resonance;
+        return v;
+      });
+      var pass = out.every(function (x) { return x.pass; });
+      var maxPeriod = 0, maxFlux = 0, maxAna = 0;
+      out.forEach(function (x) {
+        maxPeriod = Math.max(maxPeriod, x.periodRelErr);
+        maxFlux = Math.max(maxFlux, x.arealFluxVar);
+        maxAna = Math.max(maxAna, x.analyticMaxThetaErr);
+      });
+      return { count: out.length, pass: pass, maxPeriodRelErr: maxPeriod, maxArealFluxVar: maxFlux, maxAnalyticThetaErr: maxAna, orbits: out };
+    },
+    physics: function () {
+      return {
+        time: timeFlow.snapshot(),
+        inertia: inertia.state(),
+        lanes: {
+          gateSpeedAtGate: +ORBITAL.laneSpeedFactor(0, ORBITAL.TUNING.LANE_WELL_GATE).toFixed(3),
+          gateSpeedMid: +ORBITAL.laneSpeedFactor(0.5, ORBITAL.TUNING.LANE_WELL_GATE).toFixed(3),
+          gateSpeedEnd: +ORBITAL.laneSpeedFactor(1, ORBITAL.TUNING.LANE_WELL_GATE).toFixed(3),
+          ringWell: ORBITAL.TUNING.LANE_WELL_RING
+        },
+        orbits: planetOrbits.map(function (po) {
+          return {
+            systemId: po.systemId, name: po.name, a: po.orbit.a, e: po.orbit.e, period: po.orbit.period,
+            resonance: po.resonance, theta: +po.orbit.theta().toFixed(4), r: +po.orbit.r().toFixed(4), substeps: po.orbit.substepsLast()
+          };
+        }),
+        beacons: beaconList.map(function (b) { return { id: b.id, a: b.orbit.a, e: b.orbit.e, period: b.orbit.period, resonance: b.resonance }; }),
+        cloth: CLOTH.stats(),
+        observe: { active: state.observe.active, target: state.observe.cur ? state.observe.cur.label : null },
+        whispers: state.whispers.length,
+        awakenOpen: awakenState.open,
+        chronicles: state.chronicles.length
+      };
+    },
+    godText: function () {
+      return {
+        clockY: ($('#godClockY') || {}).textContent || '', clockD: ($('#godClockD') || {}).textContent || '',
+        timeLabel: ($('#godbar [data-god="time"] .gb-lb') || {}).textContent || '',
+        whisperCount: ($('#godbar .gb-count') || {}).textContent || '',
+        observeActive: !!($('#godbar [data-god="observe"]') && $('#godbar [data-god="observe"]').classList.contains('active')),
+        toastOn: !!($('#wtoast') && $('#wtoast').classList.contains('on'))
+      };
     }
   };
 })();
