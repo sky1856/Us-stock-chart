@@ -31,7 +31,7 @@ def standalone():
     return path.as_uri()
 
 
-def tab(browser, url, width, height):
+def tab(browser, url, width, height, before_load=None):
     page = browser.new_page(viewport={'width': width, 'height': height},
                             device_scale_factor=1, reduced_motion='reduce')
     page.set_default_timeout(90000)
@@ -48,6 +48,8 @@ def tab(browser, url, width, height):
     page.on('pageerror', lambda error: (errors.append(str(error)[:800]), print('Page:', str(error)[:800])))
     page.on('console', log)
     page.route('https://**/*', lambda route: route.fulfill(content_type='text/css', body=''))
+    if before_load:
+        before_load(page)
     page.goto(url, wait_until='load')
     return page, errors
 
@@ -222,6 +224,32 @@ def arden(browser, base):
     return {'state': state, 'draws': result}
 
 
+def check_default_and_fallback(browser, base):
+    # An unavailable optional module must not stop the original game.
+    for option in ('', '&atmosphere=high'):
+        requests = []
+
+        def intercept(route):
+            requests.append(route.request.url)
+            route.fulfill(content_type='text/javascript',
+                          body="throw new Error('atmosphere unavailable in test');")
+
+        url = base + '/act2_arden.html?preview=1&manual=1&clean=1' + option
+        page, errors = tab(browser, url, 640, 360, lambda p: p.route(
+            '**/darkengine_atmosphere_v1.js*', intercept))
+        page.wait_for_function('window.__ARDEN__?.ready', timeout=150000)
+        check = page.evaluate("""() => ({
+            restored: !__ARDEN_INFO__().atmosphere && !__ARDEN_SCENE__.getObjectByName('DarkEngine.Atmosphere') &&
+                ['ArdenOuterSkyDome','ArdenOuterDistantRidge'].every(n=>__ARDEN_SCENE__.getObjectByName(n).visible),
+            failure: __ARDEN__.atmosphereError || '', errors:__ARDEN__.errors
+        })""")
+        assert len(requests) == int(bool(option)), (requests, option)
+        assert check['restored'] and not check['errors'] and not errors, (check, errors)
+        assert check['failure'] == ('atmosphere unavailable in test' if option else ''), check
+        page.close()
+    print('PASS Arden default bypass and injected optional-module failure')
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     with ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=str(ROOT))) as server:
@@ -235,6 +263,8 @@ def main():
                            'lake': lake(browser, base)}
                 portrait(browser)
                 results['arden'] = arden(browser, base)
+                check_default_and_fallback(browser, base)
+                results['arden']['defaultAndFallback'] = True
                 (OUT / 'checks.json').write_text(json.dumps(results, indent=2), encoding='utf-8')
                 browser.close()
         finally:
