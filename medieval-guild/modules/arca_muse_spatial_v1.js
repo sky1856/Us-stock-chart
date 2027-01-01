@@ -57,13 +57,14 @@ export function buildRouteNetwork({siteId,patch,sites,waterY=-6,width=4,maxGrade
 // CCD (MUSE #1030 analytic solver). World coordinates, per-sweep displacement.
 export function createArcaSweep({readColliders,sweptSphereTOI}){
  check(typeof readColliders==='function'&&typeof sweptSphereTOI==='function','sweep dependencies');
- return (from,to,radius)=>{
-  check(vec(from,3)&&vec(to,3)&&F(radius)&&radius>0,'sweep');let best=null;const d=to.map((x,i)=>x-from[i]),ids=new Set(),rows=readColliders();
+ return (from,to,radius,{dt=1,expectedTick}={})=>{
+  check(vec(from,3)&&vec(to,3)&&F(radius)&&radius>0&&F(dt)&&dt>=0&&dt<=1,'sweep');let best=null;const d=to.map((x,i)=>x-from[i]),ids=new Set(),rows=readColliders({dt,expectedTick});
+  check(dt!==0||d.every(x=>x===0),'occupancy sweep');
   check(Array.isArray(rows)&&rows.length<=10000,'colliders');
-  for(const c of rows){check(typeof c.id==='string'&&!ids.has(c.id)&&vec(c.center,3),'collider');ids.add(c.id);let hit=null;
-   if(c.kind==='sphere'){const v=c.displacement??[0,0,0];check(vec(v,3)&&F(c.radius)&&c.radius>0,'sphere');const r=sweptSphereTOI({position:from,velocity:d,radius,targetPosition:c.center,targetVelocity:v,targetRadius:c.radius,dt:1});check(r.ok,'TOI');if(r.hit)hit={t:r.toi,normal:r.normal,id:c.id};}
-   else if(c.kind==='box'){check(vec(c.half,3)&&c.half.every(x=>x>0),'box');let lo=0,hi=1,normal=[0,0,0],valid=true;const h=c.half.map(x=>x+radius);
-    for(let i=0;i<3;i++){const a=c.center[i]-h[i],b=c.center[i]+h[i];if(d[i]===0){if(from[i]<a||from[i]>b)valid=false;continue;}let t1=(a-from[i])/d[i],t2=(b-from[i])/d[i];if(t1>t2)[t1,t2]=[t2,t1];if(t1>lo){lo=t1;normal=[0,0,0];normal[i]=-Math.sign(d[i]);}hi=Math.min(hi,t2);if(lo>hi)valid=false;}
+  for(const c of rows){check(typeof c.id==='string'&&!ids.has(c.id)&&vec(c.center,3),'collider');ids.add(c.id);let hit=null;const v=dt===0?[0,0,0]:(c.displacement??[0,0,0]);check(vec(v,3),'collider displacement');
+   if(c.kind==='sphere'){check(F(c.radius)&&c.radius>0,'sphere');const r=sweptSphereTOI({position:from,velocity:d,radius,targetPosition:c.center,targetVelocity:v,targetRadius:c.radius,dt:1});check(r.ok,'TOI');if(r.hit)hit={t:r.toi,normal:r.normal,id:c.id};}
+   else if(c.kind==='box'){check(vec(c.half,3)&&c.half.every(x=>x>0),'box');let lo=0,hi=1,normal=[0,0,0],valid=true;const h=c.half.map(x=>x+radius),relative=d.map((x,i)=>x-v[i]);
+    for(let i=0;i<3;i++){const a=c.center[i]-h[i],b=c.center[i]+h[i];if(relative[i]===0){if(from[i]<a||from[i]>b)valid=false;continue;}let t1=(a-from[i])/relative[i],t2=(b-from[i])/relative[i];if(t1>t2)[t1,t2]=[t2,t1];if(t1>lo){lo=t1;normal=[0,0,0];normal[i]=-Math.sign(relative[i]);}hi=Math.min(hi,t2);if(lo>hi)valid=false;}
     if(valid&&hi>=0&&lo<=1){if(!normal.some(Boolean)){const k=h.map((v,i)=>v-Math.abs(from[i]-c.center[i])).reduce((a,v,i,arr)=>v<arr[a]?i:a,0);normal[k]=Math.sign(from[k]-c.center[k])||1;}hit={t:lo,normal,id:c.id};}
    }else throw Error('collider kind');
    if(hit&&(!best||hit.t<best.t||hit.t===best.t&&cmp(hit.id,best.id)<0))best=hit;
@@ -74,9 +75,10 @@ export function createArcaSweep({readColliders,sweptSphereTOI}){
 // internal; render only receives transform snapshots and CCD queries are read-only.
 export function createRigidBodyHost({core,bodies,gravity=[0,-9.81,0]}){
  const initial=core.createWorld({bodies});check(initial.ok,'rigid world');let state=initial.state;
- const sweep=createArcaSweep({sweptSphereTOI:core.sweptSphereTOI,readColliders:()=>{
+ const sweep=createArcaSweep({sweptSphereTOI:core.sweptSphereTOI,readColliders:({dt,expectedTick})=>{
+  check(expectedTick===undefined||expectedTick===state.tick,'stale sweep tick');
   const boxes=core.bodyAABBs(state);check(boxes.ok,'aabbs');
-  return boxes.aabbs.filter(a=>state.bodies.find(b=>b.id===a.id).shape.kind!=='plane').map(a=>{const b=state.bodies.find(b=>b.id===a.id);return b.shape.kind==='sphere'?{id:b.id,kind:'sphere',center:b.position,radius:b.shape.radius}:{id:b.id,kind:'box',center:a.min.map((v,i)=>(v+a.max[i])/2),half:a.min.map((v,i)=>(a.max[i]-v)/2)};});
+  return boxes.aabbs.filter(a=>state.bodies.find(b=>b.id===a.id).shape.kind!=='plane').map(a=>{const b=state.bodies.find(b=>b.id===a.id),displacement=b.velocity.map(v=>v*dt);return b.shape.kind==='sphere'?{id:b.id,kind:'sphere',center:b.position,radius:b.shape.radius,displacement}:{id:b.id,kind:'box',center:a.min.map((v,i)=>(v+a.max[i])/2),half:a.min.map((v,i)=>(a.max[i]-v)/2),displacement};});
  }});
  return {step(dt){const r=core.stepWorld(state,{expectedTick:state.tick,dt,gravity,autoContacts:true});check(r.ok,'rigid step');state=r.state;return core.renderSnapshot(state);},snapshot:()=>core.renderSnapshot(state),sweep};
 }
