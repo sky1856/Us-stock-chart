@@ -1,8 +1,8 @@
-// 아르카 성단 세계 시뮬 고급화 — 다크뮤즈엔진 순수 로직 모듈 v2.0.0
+// 아르카 성단 세계 시뮬 고급화 — 다크뮤즈엔진 순수 로직 모듈 v2.0.1
 // 관계 그래프 · 다차원 감정 · 세대교체 · 사건 연쇄 · 관찰자 연대기.
 // v1(생활/시대/외교)과 영역 분리: 이 모듈은 인물 관계와 그 귀결만 담당한다.
 // 결정적 시드 RNG, 호스트/렌더/네트워크 없음. verified/applied=false.
-export const VERSION = '2.0.0';
+export const VERSION = '2.0.1';
 export const VERIFIED = false;
 export const APPLIED = false;
 
@@ -51,6 +51,30 @@ function snapshotPlain(value, depth=0){
 }
 const freezeDeep=v=>{ if(v&&typeof v==='object'&&!Object.isFrozen(v)){for(const x of Object.values(v))freezeDeep(x);Object.freeze(v);} return v; };
 function hashStr(s){let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return(h>>>0).toString(16).padStart(8,'0');}
+// 저장 무결성: revision/day/연대기(checkpoint·recordSeq·lastHash)·전체 상태를
+// 하나의 해시로 결합한다. 변조 탐지용이며 인증/권위가 아니다(호스트 권위 별도).
+function canonical(v){
+  if(Array.isArray(v)) return '['+v.map(canonical).join(',')+']';
+  if(v&&typeof v==='object')
+    return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+canonical(v[k])).join(',')+'}';
+  return JSON.stringify(v);
+}
+function hashWide(str){ // cyrb53 ×2 시드 — 32 hex
+  const one=seed=>{
+    let h1=0xdeadbeef^seed,h2=0x41c6ce57^seed;
+    for(let i=0;i<str.length;i++){const ch=str.charCodeAt(i);
+      h1=Math.imul(h1^ch,2654435761);h2=Math.imul(h2^ch,1597334677);}
+    h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);
+    h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+    return (h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0');
+  };
+  return one(0)+one(1);
+}
+const integrityOf=payload=>hashWide(canonical(payload));
+const SAVE_KEYS=['bonds','checkpointHash','day','definitionId','integrity',
+  'lastHash','pending','recordSeq','records','revision','state','version'];
+const RECORD_KINDS=new Set(['genesis','succession','year',
+  ...[...EVENT_KINDS].map(k=>'event:'+k)]);
 function rand01(seed,day,salt){let h=(seed^Math.imul(day+1,2654435761)^Math.imul(salt+1,40503))>>>0;h^=h>>>15;h=Math.imul(h,2246822519);h^=h>>>13;return(h>>>0)/4294967296;}
 
 function parseDefinition(raw){
@@ -225,15 +249,19 @@ export function createArkaWorldSimV2(rawDefinition){
       records:records.map(r=>({...r,actors:[...r.actors]})),
       checkpointHash,lastHash,recordSeq});
   }
-  function save(){
-    return freezeDeep({version:VERSION,definitionId:def.definitionId,day,revision,
+  function buildSavePayload(){
+    return {version:VERSION,definitionId:def.definitionId,day,revision,
       state:agentIds.map(aid=>({id:aid,generation:state.get(aid).generation,
         ageDays:state.get(aid).ageDays,alive:state.get(aid).alive,
         emotion:{...state.get(aid).emotion}})),
       bonds:[...bonds.entries()].sort().map(([k,v])=>[k,{...v}]),
       pending:pending.map(p=>({...p})),
       records:records.map(r=>({...r,actors:[...r.actors]})),
-      recordSeq,lastHash,checkpointHash});
+      recordSeq,lastHash,checkpointHash};
+  }
+  function save(){
+    const payload=buildSavePayload();
+    return freezeDeep({...payload,integrity:integrityOf(payload)});
   }
   function restoreFrom(saved,expectedRevision){
     return guard(()=>{
@@ -241,13 +269,25 @@ export function createArkaWorldSimV2(rawDefinition){
       if(!s||typeof s!=='object'||Array.isArray(s)) die('save');
       if(s.version!==VERSION) die('save version');
       if(s.definitionId!==def.definitionId) die('save definition mismatch');
+      // 알 수 없는/누락 필드는 거부 — 무결성 결합에서 빠지는 필드를 만들지 않는다.
+      const keys=Object.keys(s).sort();
+      if(keys.length!==SAVE_KEYS.length||keys.some((k,i)=>k!==SAVE_KEYS[i]))
+        die('save fields');
       int(s.day,0,MAX_DAY,'save day');
       int(s.revision,0,Number.MAX_SAFE_INTEGER-1,'save revision');
+      // revision과 day는 한 몸: genesis(day=0,rev=0) 후 매일 둘 다 +1.
+      // 같은 revision으로 day만 되돌리는 시간 롤백은 여기서 닫힌다.
+      if(s.revision!==s.day) die('save revision/day mismatch');
       if(expectedRevision!==undefined){
         int(expectedRevision,0,Number.MAX_SAFE_INTEGER-1,'expectedRevision');
         if(s.revision!==expectedRevision) die('save revision mismatch');
       }
-      if(s.revision<revision) die('save rollback forbidden');
+      // 최신 권위는 현재 인스턴스: revision/day 어느 쪽도 뒤로 못 간다.
+      if(s.revision<revision||s.day<day) die('save rollback forbidden');
+      if(typeof s.integrity!=='string'||!/^[0-9a-f]{32}$/.test(s.integrity))
+        die('save integrity hash format');
+      const {integrity,...payload}=s;
+      if(integrityOf(payload)!==integrity) die('save integrity hash mismatch');
       if(!Array.isArray(s.state)||s.state.length!==agentIds.length) die('save state');
       const nextState=new Map();
       for(const row of s.state){
@@ -265,28 +305,39 @@ export function createArkaWorldSimV2(rawDefinition){
         if(!Array.isArray(pair)||pair.length!==2) die('save bond pair');
         const[k,b]=pair;
         if(nextBonds.has(k)||!def.agents.has(b.a)||!def.agents.has(b.b)||
-           def.bondKey(b.a,b.b)!==k||!BOND_KINDS.has(b.kind)) die('save bond');
+           cmp(b.a,b.b)>=0||def.bondKey(b.a,b.b)!==k||!BOND_KINDS.has(b.kind))
+          die('save bond');
         nextBonds.set(k,{a:b.a,b:b.b,kind:b.kind,strength:int(b.strength,-100,100,'strength')});
       }
       if(!Array.isArray(s.pending)||s.pending.length>MAX_PENDING) die('save pending');
+      int(s.recordSeq,0,Number.MAX_SAFE_INTEGER-1,'recordSeq');
       const nextPending=s.pending.map(p=>{
         if(!EVENT_KINDS.has(p.kind)||!def.agents.has(p.a)||!def.agents.has(p.b)) die('save pending event');
-        return{day:int(p.day,0,MAX_DAY,'pending day'),kind:p.kind,a:p.a,b:p.b,
-          causeSeq:int(p.causeSeq,-1,Number.MAX_SAFE_INTEGER-1,'causeSeq'),
-          depth:int(p.depth,0,8,'depth')};
+        // 예정 사건은 항상 미래(오늘 것은 이미 실행됨), cause는 기존 기록만 가리킨다.
+        // 지평은 최대 200일이라 MAX_DAY 근처 저장도 자기 복원이 가능해야 한다.
+        const causeSeq=int(p.causeSeq,-1,Number.MAX_SAFE_INTEGER-1,'causeSeq');
+        if(causeSeq>=s.recordSeq) die('save pending causeSeq');
+        return{day:int(p.day,s.day+1,MAX_DAY+200,'pending day'),kind:p.kind,a:p.a,b:p.b,
+          causeSeq,depth:int(p.depth,0,8,'depth')};
       });
-      if(!Array.isArray(s.records)||s.records.length>MAX_RECORDS) die('save records');
-      int(s.recordSeq,0,Number.MAX_SAFE_INTEGER-1,'recordSeq');
+      // genesis 기록이 항상 있으므로 연대기는 비어 있을 수 없다.
+      if(!Array.isArray(s.records)||s.records.length<1||s.records.length>MAX_RECORDS)
+        die('save records');
       if(!/^[0-9a-f]{8}$/.test(s.lastHash??'')||!/^[0-9a-f]{8}$/.test(s.checkpointHash??'')) die('save hash');
-      let prev=null,prevSeq=-1; const nextRecords=[];
+      let prev=null,prevSeq=-1,prevDay=0; const nextRecords=[];
       for(const r of s.records){
         int(r.seq,0,Number.MAX_SAFE_INTEGER-1,'seq'); int(r.day,0,s.day,'record day');
-        if(r.seq<=prevSeq) die('record order');
+        // append-only: seq는 빈틈 없이 연속, day는 단조 비감소.
+        if(prev!==null&&r.seq!==prevSeq+1) die('record order');
+        if(r.day<prevDay) die('record day order');
+        prevDay=r.day;
         if(!Array.isArray(r.actors)||r.actors.length>MAX_AGENTS) die('actors');
-        for(const actor of r.actors) id(actor,'actor');
-        label(r.kind,'kind'); label(r.note,'note');
+        for(const actor of r.actors) if(!def.agents.has(actor)) die('actor');
+        if(!RECORD_KINDS.has(r.kind)) die('kind');
+        label(r.note,'note');
         int(r.significance,0,100,'significance');
         int(r.causeSeq,-1,Number.MAX_SAFE_INTEGER-1,'causeSeq');
+        if(r.causeSeq>=r.seq) die('causeSeq order');
         const expect=hashStr([r.seq,r.day,r.kind,r.actors.join(','),r.note,r.significance,r.causeSeq,r.prev].join('|'));
         if(expect!==r.hash) die('record hash mismatch');
         if(prev!==null&&r.prev!==prev) die('chain broken');
@@ -294,8 +345,39 @@ export function createArkaWorldSimV2(rawDefinition){
         nextRecords.push({seq:r.seq,day:r.day,kind:r.kind,actors:[...r.actors],note:r.note,
           significance:r.significance,causeSeq:r.causeSeq,prev:r.prev,hash:r.hash});
       }
-      if(nextRecords.length&&prev!==s.lastHash) die('lastHash mismatch');
-      if(nextRecords.length&&s.recordSeq!==prevSeq+1) die('recordSeq mismatch');
+      // checkpoint/recordSeq/보유 구간 결합: 밀려난 역사가 있으면 보유 구간은
+      // 정확히 상한만큼이고 첫 seq가 그만큼 밀려 있으며, 없으면 genesis부터다.
+      if(prev!==s.lastHash) die('lastHash mismatch');
+      if(s.recordSeq!==prevSeq+1) die('recordSeq mismatch');
+      const firstSeq=nextRecords[0].seq;
+      if(firstSeq!==Math.max(0,s.recordSeq-MAX_RECORDS)||
+         nextRecords.length!==Math.min(s.recordSeq,MAX_RECORDS))
+        die('chronicle checkpoint mismatch');
+      if(firstSeq===0&&(nextRecords[0].prev!=='00000000'||nextRecords[0].day!==0||
+         s.checkpointHash!=='00000000'))
+        die('chronicle checkpoint mismatch');
+      // 기록 하한 결합: genesis + 연례 기록은 반드시 있다. 무결성 해시를
+      // 재계산해 연대기를 비우거나 genesis만 남겨도 여기서 닫힌다.
+      const fullYears=Math.floor(s.day/DAYS_PER_YEAR);
+      if(s.recordSeq<1+fullYears||
+         nextRecords[nextRecords.length-1].day<fullYears*DAYS_PER_YEAR)
+        die('chronicle checkpoint mismatch');
+      // day=0 저장은 정의가 정한 초기 상태와 정확히 같아야 한다.
+      if(s.day===0){
+        const initialState=agentIds.map(aid=>({id:aid,generation:1,
+          ageDays:def.agents.get(aid).ageYears*DAYS_PER_YEAR,alive:true,
+          emotion:{joy:0,anger:0,fear:0,trust:0}}));
+        if(nextRecords.length!==1||nextRecords[0].kind!=='genesis'||
+           nextPending.length!==0||
+           canonical(s.state)!==canonical(initialState)||
+           canonical([...nextBonds.entries()].sort())!==
+             canonical([...def.bonds.entries()].sort()))
+          die('save initial state mismatch');
+      }
+      // 같은 revision이면 현재 상태와 바이트 단위로 같은 저장만 허용한다.
+      // 같은 revision의 다른 상태로 교체하는 것은 최신 권위 위반이다.
+      if(s.revision===revision&&canonical(payload)!==canonical(buildSavePayload()))
+        die('save same-revision state mismatch');
       day=s.day;revision=s.revision;
       for(const[k,v]of nextState) state.set(k,v);
       bonds.clear();for(const[k,v]of nextBonds)bonds.set(k,v);
