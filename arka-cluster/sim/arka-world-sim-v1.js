@@ -1,9 +1,9 @@
-// 아르카 성단 세계 시뮬 — 다크뮤즈엔진 순수 로직 모듈 v1.0.0
+// 아르카 성단 세계 시뮬 — 다크뮤즈엔진 순수 로직 모듈 v1.0.1
 // AI 생활(일과·기분·에너지) · 시대 흐름(연/계절/시대) · 기록(연대기 해시체인)
 // · 외교/전쟁/축제. 결정적(deterministic) 시드 RNG, 호스트/렌더/네트워크 없음.
 // 닷 #1038(경제·교역·기체 생애)과 영역이 다르며 중복 권위를 만들지 않는다.
 // verified/applied=false — 본편 배선·실기기 검증 전에는 true가 되지 않는다.
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export const VERIFIED = false;
 export const APPLIED = false;
 
@@ -87,6 +87,37 @@ function hashStr(s) { // FNV-1a — 변조 탐지용, 권위/인증 아님
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16).padStart(8, '0');
 }
+// 저장 무결성: revision/day/연대기(checkpoint·recordSeq·lastHash)·전체 상태를
+// 하나의 해시로 결합한다. 변조 탐지용이며 인증/권위가 아니다(호스트 권위 별도).
+function canonical(v) {
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  if (v && typeof v === 'object')
+    return '{' + Object.keys(v).sort().map((k) =>
+      JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}';
+  return JSON.stringify(v);
+}
+function hashWide(str) { // cyrb53 ×2 시드 — 32 hex
+  const one = (seed) => {
+    let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(16).padStart(8, '0') +
+           (h1 >>> 0).toString(16).padStart(8, '0');
+  };
+  return one(0) + one(1);
+}
+const integrityOf = (payload) => hashWide(canonical(payload));
+const SAVE_KEYS = ['version', 'definitionId', 'day', 'revision', 'agentState',
+  'relations', 'wars', 'records', 'recordSeq', 'lastHash', 'checkpointHash',
+  'integrity'];
+const RECORD_KINDS = new Set(['era', 'festival', 'war-start', 'war-end', 'year']);
+const ACTIVITY_SET = new Set([...Object.values(ACTIVITIES).flat(), 'festival']);
+
 // 결정적 RNG: (seed, day, salt) 순수 함수 — 같은 입력은 언제나 같은 결과.
 function rand01(seed, day, salt) {
   let h = (seed ^ Math.imul(day + 1, 2654435761) ^ Math.imul(salt + 1, 40503)) >>> 0;
@@ -307,15 +338,19 @@ export function createArkaWorldSim(rawDefinition) {
     });
   }
 
-  function save() {
-    return freezeDeep({
+  function buildSavePayload() {
+    return {
       version: VERSION, definitionId: def.definitionId, day, revision,
       agentState: agentIds.map((aid) => ({ id: aid, ...agentState.get(aid) })),
       relations: [...relations.entries()].sort(),
-      wars: [...wars.entries()].sort(),
+      wars: [...wars.entries()].sort().map(([k, w]) => [k, { ...w }]),
       records: records.map((r) => ({ ...r, actors: [...r.actors] })),
       recordSeq, lastHash, checkpointHash,
-    });
+    };
+  }
+  function save() {
+    const payload = buildSavePayload();
+    return freezeDeep({ ...payload, integrity: integrityOf(payload) });
   }
 
   // 복원은 내부 전용: 전체 검증 후 한 번에 커밋, 실패 시 상태 불변.
@@ -325,20 +360,31 @@ export function createArkaWorldSim(rawDefinition) {
       if (!s || typeof s !== 'object' || Array.isArray(s)) die('save');
       if (s.version !== VERSION) die('save version');
       if (s.definitionId !== def.definitionId) die('save definition mismatch');
+      // 알 수 없는/누락 필드는 거부 — 무결성 결합에서 빠지는 필드를 만들지 않는다.
+      const keys = Object.keys(s).sort();
+      if (keys.length !== SAVE_KEYS.length ||
+          keys.some((k, i) => k !== [...SAVE_KEYS].sort()[i])) die('save fields');
       int(s.day, 0, MAX_DAY, 'save day');
       int(s.revision, 0, Number.MAX_SAFE_INTEGER - 1, 'save revision');
+      // revision과 day는 한 몸: genesis(day=0,rev=0) 후 매일 둘 다 +1.
+      // 같은 revision으로 day만 되돌리는 시간 롤백은 여기서 닫힌다.
+      if (s.revision !== s.day) die('save revision/day mismatch');
       if (expectedRevision !== undefined) {
         int(expectedRevision, 0, Number.MAX_SAFE_INTEGER - 1, 'expectedRevision');
         if (s.revision !== expectedRevision) die('save revision mismatch');
       }
-      if (s.revision < revision) die('save rollback forbidden');
+      // 최신 권위는 현재 인스턴스: revision/day 어느 쪽도 뒤로 못 간다.
+      if (s.revision < revision || s.day < day) die('save rollback forbidden');
+      if (typeof s.integrity !== 'string' || !/^[0-9a-f]{32}$/.test(s.integrity))
+        die('save integrity hash format');
+      const { integrity, ...payload } = s;
+      if (integrityOf(payload) !== integrity) die('save integrity hash mismatch');
       if (!Array.isArray(s.agentState) || s.agentState.length !== agentIds.length)
         die('save agents');
       const nextAgents = new Map();
       for (const row of s.agentState) {
         if (!def.agents.has(row.id) || nextAgents.has(row.id)) die('save agent id');
-        if (typeof row.activity !== 'string' || row.activity.length > 32)
-          die('save activity');
+        if (!ACTIVITY_SET.has(row.activity)) die('save activity');
         nextAgents.set(row.id, {
           mood: int(row.mood, -100, 100, 'save mood'),
           energy: int(row.energy, 0, 100, 'save energy'),
@@ -360,26 +406,34 @@ export function createArkaWorldSim(rawDefinition) {
         if (!Array.isArray(pair) || pair.length !== 2) die('save war pair');
         const [k, w] = pair;
         if (!relations.has(k) || nextWars.has(k)) die('save war key');
-        if (!w || def.relKey(w.a, w.b) !== k) die('save war parties');
+        if (!w || cmp(w.a, w.b) >= 0 || def.relKey(w.a, w.b) !== k)
+          die('save war parties');
         nextWars.set(k, { sinceDay: int(w.sinceDay, 0, s.day, 'save war day'),
                           a: w.a, b: w.b });
         if (nextRelations.get(k) !== -100) die('war relation must be -100');
       }
-      if (!Array.isArray(s.records) || s.records.length > MAX_RECORDS) die('save records');
+      // genesis 기록이 항상 있으므로 연대기는 비어 있을 수 없다.
+      if (!Array.isArray(s.records) || s.records.length < 1 ||
+          s.records.length > MAX_RECORDS) die('save records');
       int(s.recordSeq, 0, Number.MAX_SAFE_INTEGER - 1, 'save recordSeq');
       if (typeof s.lastHash !== 'string' || !/^[0-9a-f]{8}$/.test(s.lastHash) ||
           typeof s.checkpointHash !== 'string' ||
           !/^[0-9a-f]{8}$/.test(s.checkpointHash)) die('save hash');
       // 연대기 해시체인 전체 재검증 — 중간 변조/순서 바꿈은 여기서 닫힌다.
-      let prev = null, prevSeq = -1;
+      let prev = null, prevSeq = -1, prevDay = 0;
       const nextRecords = [];
       for (const r of s.records) {
         int(r.seq, 0, Number.MAX_SAFE_INTEGER - 1, 'record seq');
         int(r.day, 0, s.day, 'record day');
-        if (r.seq <= prevSeq) die('record order');
+        // append-only: seq는 빈틈 없이 연속, day는 단조 비감소.
+        if (prev !== null && r.seq !== prevSeq + 1) die('record order');
+        if (r.day < prevDay) die('record day order');
+        prevDay = r.day;
         if (!Array.isArray(r.actors) || r.actors.length > MAX_FACTIONS) die('record actors');
-        for (const actor of r.actors) id(actor, 'record actor');
-        label(r.kind, 'record kind'); label(r.note, 'record note');
+        for (const actor of r.actors)
+          if (!def.factions.has(actor)) die('record actor');
+        if (!RECORD_KINDS.has(r.kind)) die('record kind');
+        label(r.note, 'record note');
         const expect = hashStr([r.seq, r.day, r.kind, r.actors.join(','),
                                 r.note, r.prev].join('|'));
         if (expect !== r.hash) die('record hash mismatch');
@@ -389,8 +443,40 @@ export function createArkaWorldSim(rawDefinition) {
                            actors: [...r.actors], note: r.note,
                            prev: r.prev, hash: r.hash });
       }
-      if (nextRecords.length && prev !== s.lastHash) die('save lastHash mismatch');
-      if (nextRecords.length && s.recordSeq !== prevSeq + 1) die('save recordSeq mismatch');
+      // checkpoint/recordSeq/보유 구간 결합: 밀려난 역사가 있으면 보유 구간은
+      // 정확히 상한만큼이고 첫 seq가 그만큼 밀려 있으며, 없으면 genesis부터다.
+      if (prev !== s.lastHash) die('save lastHash mismatch');
+      if (s.recordSeq !== prevSeq + 1) die('save recordSeq mismatch');
+      const firstSeq = nextRecords[0].seq;
+      if (firstSeq !== Math.max(0, s.recordSeq - MAX_RECORDS) ||
+          nextRecords.length !== Math.min(s.recordSeq, MAX_RECORDS))
+        die('save chronicle checkpoint mismatch');
+      if (firstSeq === 0 &&
+          (nextRecords[0].prev !== '00000000' || nextRecords[0].day !== 0 ||
+           s.checkpointHash !== '00000000'))
+        die('save chronicle checkpoint mismatch');
+      // 기록 하한 결합: genesis + 연례 기록 + 세력별 연례 축제는 반드시 있다.
+      // 무결성 해시를 재계산해 연대기를 비우거나 genesis만 남겨도 여기서 닫힌다.
+      const fullYears = Math.floor(s.day / DAYS_PER_YEAR);
+      if (s.recordSeq < 1 + fullYears + factionIds.length * fullYears ||
+          nextRecords[nextRecords.length - 1].day < fullYears * DAYS_PER_YEAR)
+        die('save chronicle checkpoint mismatch');
+      // day=0 저장은 정의가 정한 초기 상태와 정확히 같아야 한다.
+      if (s.day === 0) {
+        const initialAgents = agentIds.map((aid) =>
+          ({ id: aid, mood: 0, energy: 80, activity: 'rest' }));
+        if (nextRecords.length !== 1 || nextRecords[0].kind !== 'era' ||
+            nextWars.size !== 0 ||
+            canonical(s.agentState) !== canonical(initialAgents) ||
+            canonical([...nextRelations.entries()].sort()) !==
+              canonical([...def.relations.entries()].sort()))
+          die('save initial state mismatch');
+      }
+      // 같은 revision이면 현재 상태와 바이트 단위로 같은 저장만 허용한다.
+      // 같은 revision의 다른 상태로 교체하는 것은 최신 권위 위반이다.
+      if (s.revision === revision &&
+          canonical(payload) !== canonical(buildSavePayload()))
+        die('save same-revision state mismatch');
       // 검증 완료 — 한 번에 커밋
       day = s.day; revision = s.revision;
       for (const [k, v] of nextAgents) agentState.set(k, v);

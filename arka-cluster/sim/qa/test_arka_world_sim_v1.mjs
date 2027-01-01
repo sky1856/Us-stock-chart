@@ -27,7 +27,7 @@ const DEF = {
 const mk = () => createArkaWorldSim(structuredClone(DEF));
 
 test('version and unverified flags', () => {
-  assert.equal(VERSION, '1.0.0');
+  assert.equal(VERSION, '1.0.1');
   assert.equal(VERIFIED, false);
   assert.equal(APPLIED, false);
   const v = mk().view();
@@ -229,4 +229,99 @@ test('long run: 100 years within caps, chronicle chain intact', () => {
   const b = restoreArkaWorldSim(structuredClone(DEF),
     JSON.parse(JSON.stringify(a.save())));
   assert.deepEqual(b.view(), v);
+});
+
+// 닷 HOLD #1040: 같은 revision으로 day=0/records=[] 복원이 성공해
+// 시간 롤백 + 연대기 소실이 일어나던 반례 가족 전체를 닫는다.
+test('HOLD #1040: same-revision day/records rollback rejected, state intact', () => {
+  const a = mk(); a.advanceTo(720);
+  const before = JSON.stringify(a.save());
+  const save = JSON.parse(before);
+  assert.ok(save.records.length > 0);
+  const variants = {
+    'exact counterexample day=0 records=[]': (s) => { s.day = 0; s.records = []; },
+    'records emptied only': (s) => { s.records = []; },
+    'day rewound only': (s) => { s.day = 0; },
+    'records truncated': (s) => { s.records = s.records.slice(0, 2); },
+    'recordSeq rewound': (s) => { s.recordSeq = 0; },
+    'checkpointHash forged': (s) => { s.checkpointHash = 'deadbeef'; },
+    'lastHash forged': (s) => { s.lastHash = 'deadbeef'; },
+    'agent state flipped same revision': (s) => {
+      s.agentState[0].mood = s.agentState[0].mood === 100 ? 99 : 100; },
+    'relation flipped same revision': (s) => { s.relations[0][1] = 100; },
+    'revision/day unbound': (s) => { s.revision = s.day + 1; },
+    'integrity removed': (s) => { delete s.integrity; },
+    'integrity forged': (s) => { s.integrity = 'deadbeefdeadbeefdeadbeefdeadbeef'; },
+    'extra top-level field': (s) => { s.verified = true; },
+  };
+  for (const [name, mutate] of Object.entries(variants)) {
+    const tampered = structuredClone(save); mutate(tampered);
+    assert.throws(() => a.restoreFrom(tampered), undefined, name);
+    assert.throws(() => restoreArkaWorldSim(structuredClone(DEF), tampered),
+      undefined, name + ' (fresh restore)');
+    assert.equal(JSON.stringify(a.save()), before, name + ': state byte-identical');
+    assert.equal(a.day, 720, name);
+    assert.ok(a.view().records.length > 0, name);
+  }
+  // 동일 revision + 동일 상태는 멱등 복원 허용, 다른 상태는 위에서 전부 거부
+  const ok = a.restoreFrom(structuredClone(save));
+  assert.equal(ok.restored, true);
+  assert.equal(JSON.stringify(a.save()), before);
+  // 더 최신 저장을 구 인스턴스에 복원하는 전진 복원은 유지
+  const older = mk(); older.advanceTo(100);
+  assert.equal(older.restoreFrom(structuredClone(save)).day, 720);
+  assert.deepEqual(older.view(), a.view());
+});
+
+test('HOLD #1040: recomputed-integrity forgery still rejected', () => {
+  // 공격자가 무결성 알고리즘을 알아 재계산해도 구조 바인딩이 막아야 한다.
+  const canonical = (v) => Array.isArray(v)
+    ? '[' + v.map(canonical).join(',') + ']'
+    : v && typeof v === 'object'
+      ? '{' + Object.keys(v).sort().map((k) =>
+          JSON.stringify(k) + ':' + canonical(v[k])).join(',') + '}'
+      : JSON.stringify(v);
+  const hashWide = (str) => {
+    const one = (seed) => {
+      let h1 = 0xdeadbeef ^ seed, h2 = 0x41c6ce57 ^ seed;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^
+           Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^
+           Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (h2 >>> 0).toString(16).padStart(8, '0') +
+             (h1 >>> 0).toString(16).padStart(8, '0');
+    };
+    return one(0) + one(1);
+  };
+  const reseal = (s) => { const { integrity, ...rest } = s;
+    return { ...rest, integrity: hashWide(canonical(rest)) }; };
+  const a = mk(); a.advanceTo(720);
+  const before = JSON.stringify(a.save());
+  const save = JSON.parse(before);
+  // fresh=true: 새 인스턴스 복원에서도 구조 바인딩으로 거부돼야 하는 위조.
+  // 상태값만 바꾼 재봉인은 무키 해시의 한계로 fresh에서는 구분 불가 —
+  // 같은 revision의 살아있는 인스턴스(최신 권위)가 거부하는 것이 계약이다.
+  const forgeries = [
+    { fresh: true, forge: (s) => { s.records = []; } },
+    { fresh: true, forge: (s) => { s.records = s.records.slice(0, 1);
+        s.recordSeq = 1; s.lastHash = s.records[0].hash; } },
+    { fresh: false, forge: (s) => { s.agentState[0].mood =
+        s.agentState[0].mood === 100 ? 99 : 100; } },
+    { fresh: true, forge: (s) => { s.day = 0; s.revision = 0;
+        s.records = [s.records[0]]; s.recordSeq = 1;
+        s.lastHash = s.records[0].hash; } },
+  ];
+  for (const { fresh, forge } of forgeries) {
+    const tampered = structuredClone(save); forge(tampered);
+    const sealed = reseal(tampered);
+    assert.throws(() => a.restoreFrom(sealed));
+    if (fresh)
+      assert.throws(() => restoreArkaWorldSim(structuredClone(DEF), sealed));
+    assert.equal(JSON.stringify(a.save()), before);
+  }
 });
