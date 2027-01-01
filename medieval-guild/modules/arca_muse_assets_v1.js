@@ -6,7 +6,9 @@ const releaseAll=async handles=>{const failed=[];while(handles.length){const h=h
 // Inspection uses decoded mesh data and pixel bytes, not just filenames.
 // Expected pin weights: one finite value [0,1] per cloth vertex; material IDs
 // are single-channel decoded bytes, not normalized or color-corrected RGB.
-export function inspectModel({meshes,materialId}){
+export function inspectModel(decoded){
+ if(!decoded||typeof decoded!=='object')return {ok:false,errors:['decoded-missing']};
+ const {meshes,materialId}=decoded;
  const errors=[],seen=new Set();if(!Array.isArray(meshes)||!meshes.length)return {ok:false,errors:['mesh-list']};
  let armor=0,cloth=0;
  for(const m of meshes){
@@ -27,6 +29,7 @@ export function createSceneHost({createAssetLoadContract,evaluateCatalogGate,eva
   const g=++generation,controller=new AbortController(),attempt={controller,g};pending=attempt;const handles=[],core=createAssetLoadContract();
   const alive=()=>!closed&&pending===attempt&&!controller.signal.aborted;const ensure=()=>check(alive(),'cancelled');
   try{
+   ({catalog,allowlist,assets}=structuredClone({catalog,allowlist,assets}));
    const gate=evaluateCatalogGate({assets:catalog,allowlist});check(gate.ok,'catalog gate');
    const normal=new Set(catalog.filter(x=>x.status==='normal').map(x=>x.id));
    const place=gate.decisions.filter(x=>x.place).map(x=>x.id),approved=new Set(place);
@@ -47,9 +50,11 @@ export function createSceneHost({createAssetLoadContract,evaluateCatalogGate,eva
     ensure(); // One actual launch for one result. Each token can settle once.
     const h=await host.load(id,{generation:g,attemptId:bind.attemptId,attemptNo,signal:controller.signal});
     check(h&&typeof h.release==='function','invalid handle');
-    handles.push(h);ensure();
-    if(h.id!==id){try{await h.release();handles.pop();}catch{throw Error('inspection-cleanup');}throw Error('wrong asset');}
-    if(asset.inspect===true&&!inspectModel(h.decoded).ok){try{await h.release();handles.pop();}catch{throw Error('inspection-cleanup');}throw Error('inspection');}
+    handles.push(h);
+    // All validation exceptions, including malformed decoder output, must
+    // release this exact acquisition before retry or fallback.
+    try{ensure();check(h.id===id,'wrong asset');if(asset.inspect===true)check(inspectModel(h.decoded).ok,'inspection');}
+    catch(e){try{await h.release();handles.pop();}catch{throw Error('inspection-cleanup');}throw e;}
     return h;
    }
    for(const a of assets){
