@@ -7,7 +7,7 @@ import {
   createSession, decideFallback, decideRetry, decideSkip,
   evaluateAccessibility, evaluateEvidence, mapHostError,
   planLetterbox, planPreloadGate, planQueueHandoff, planWiring,
-  redactTelemetry, restoreSession, serializeSession, stepSession,
+  redactTelemetry, restoreSession, serializeSession, sessionAuthority, stepSession,
   validateCueTimeline, validatePlan,
 } from '../modules/video_host_wiring_contract_v1.js';
 
@@ -22,6 +22,7 @@ const req = (over = {}) => ({
   ...over,
 });
 const plan = planWiring(req());
+const step = (sess, ev) => stepSession(sess, ev, sessionAuthority(sess));
 const evidence = (over = {}) => ({
   sceneId: plan.sceneId, attemptId: plan.attemptId, generation: plan.generation,
   assetId: plan.assetId, sha256: plan.sha256, planDigest: plan.planDigest,
@@ -150,12 +151,12 @@ check('session happy path exactly-once terminal', () => {
     eventId, type, attemptId: plan.attemptId,
     generation: plan.generation, planDigest: plan.planDigest,
   });
-  s = stepSession(s, ev('e1', 'duck')); assert.equal(s.state, 'ducking');
-  s = stepSession(s, ev('e2', 'play')); assert.equal(s.state, 'playing');
-  s = stepSession(s, ev('e3', 'ended')); assert.equal(s.state, 'lingering');
-  s = stepSession(s, ev('e4', 'lingerDone'));
+  s = step(s, ev('e1', 'duck')); assert.equal(s.state, 'ducking');
+  s = step(s, ev('e2', 'play')); assert.equal(s.state, 'playing');
+  s = step(s, ev('e3', 'ended')); assert.equal(s.state, 'lingering');
+  s = step(s, ev('e4', 'lingerDone'));
   assert.equal(s.state, 'done'); assert.equal(s.terminal, true);
-  assert.equal(stepSession(s, ev('e5', 'duck')).status, 'rejected');
+  assert.equal(step(s, ev('e5', 'duck')).status, 'rejected');
 });
 check('session replay/out-of-order/stale-gen rejected, state unchanged', () => {
   let s = createSession(plan);
@@ -163,12 +164,12 @@ check('session replay/out-of-order/stale-gen rejected, state unchanged', () => {
     eventId, type, attemptId: plan.attemptId,
     generation: plan.generation, planDigest: plan.planDigest, ...over,
   });
-  assert.equal(stepSession(s, ev('e1', 'play')).reason, 'out-of-order');
-  s = stepSession(s, ev('e1', 'duck'));
-  const replay = stepSession(s, ev('e1', 'play'));
+  assert.equal(step(s, ev('e1', 'play')).reason, 'out-of-order');
+  s = step(s, ev('e1', 'duck'));
+  const replay = step(s, ev('e1', 'play'));
   assert.equal(replay.reason, 'replay'); assert.equal(replay.state, 'ducking');
-  assert.equal(stepSession(s, ev('e2', 'play', { generation: 2 })).reason, 'stale-generation');
-  assert.equal(stepSession(s, ev('e2', 'play', { attemptId: 'attempt-9' })).reason, 'attempt-binding');
+  assert.equal(step(s, ev('e2', 'play', { generation: 2 })).reason, 'stale-generation');
+  assert.equal(step(s, ev('e2', 'play', { attemptId: 'attempt-9' })).reason, 'attempt-binding');
 });
 check('session failure path reaches done via fallback', () => {
   let s = createSession(plan);
@@ -176,8 +177,8 @@ check('session failure path reaches done via fallback', () => {
     eventId, type, attemptId: plan.attemptId,
     generation: plan.generation, planDigest: plan.planDigest,
   });
-  s = stepSession(s, ev('e1', 'fail')); assert.equal(s.state, 'fallback');
-  s = stepSession(s, ev('e2', 'fallbackDone')); assert.equal(s.state, 'done');
+  s = step(s, ev('e1', 'fail')); assert.equal(s.state, 'fallback');
+  s = step(s, ev('e2', 'fallbackDone')); assert.equal(s.state, 'done');
 });
 check('skip policy thresholds first-view vs repeat', () => {
   assert.equal(decideSkip({ elapsedMs: 2000, firstView: true, userRequested: true }).status, 'skip-held');
@@ -245,16 +246,17 @@ check('telemetry redaction strips paths and unknown keys', () => {
 });
 check('session serialize/restore roundtrip; tamper and rollback rejected', () => {
   let s = createSession(plan);
-  s = stepSession(s, {
+  s = step(s, {
     eventId: 'e1', type: 'duck', attemptId: plan.attemptId,
     generation: plan.generation, planDigest: plan.planDigest,
   });
   const saved = serializeSession(s);
-  const exp = { attemptId: plan.attemptId, planDigest: plan.planDigest, minGeneration: 3 };
+  const exp = sessionAuthority(s);
   const restored = restoreSession(saved, exp);
   assert.equal(restored.state, 'ducking'); assert.equal(restored.revision, 1);
   assert.equal(restoreSession({ ...saved, state: 'done' }, exp).status, 'hold');
-  assert.equal(restoreSession(saved, { ...exp, minGeneration: 4 }).status, 'hold');
+  assert.equal(restoreSession(saved, { ...exp, expectedRevision: 2 }).status, 'hold');
+  assert.equal(restoreSession(saved, { attemptId: plan.attemptId, planDigest: plan.planDigest, minGeneration: 3 }).status, 'hold');
   assert.equal(restoreSession({ ...saved, verified: true }, exp).status, 'hold');
 });
 check('queue handoff requires terminal, increasing generation, fresh attempt', () => {
@@ -265,7 +267,7 @@ check('queue handoff requires terminal, increasing generation, fresh attempt', (
   });
   const nextReq = req({ sceneId: 'goddess_descent', attemptId: 'attempt-2', generation: 4 });
   assert.equal(planQueueHandoff(s, nextReq).status, 'hold');
-  s = stepSession(s, ev('e1', 'fail')); s = stepSession(s, ev('e2', 'fallbackDone'));
+  s = step(s, ev('e1', 'fail')); s = step(s, ev('e2', 'fallbackDone'));
   assert.equal(planQueueHandoff(s, nextReq).status, 'handoff-planned');
   assert.equal(planQueueHandoff(s, req({ attemptId: 'attempt-2', generation: 3 })).status, 'hold');
   assert.equal(planQueueHandoff(s, req({ attemptId: 'attempt-1', generation: 4 })).status, 'hold');
@@ -275,6 +277,41 @@ check('every public result keeps verified/applied false', () => {
     decideFallback({ kind: 'load-error', retriesUsed: 0 }),
     decideSkip({ elapsedMs: 9999, firstView: false, userRequested: true }),
     planLetterbox({ aspect: '16:9', viewportWidth: 1280, viewportHeight: 720 })]) flagsFalse(r);
+});
+
+check('HOLD: idle/lingering duplication and forged proof blocked', () => {
+  const ev = (eventId, type) => ({ eventId, type, attemptId: plan.attemptId, generation: plan.generation, planDigest: plan.planDigest });
+  const idle = createSession(plan);
+  const auth0 = sessionAuthority(idle);
+  const ducking = stepSession(idle, ev('e1', 'duck'), auth0);
+  assert.equal(ducking.state, 'ducking');
+  // authority 전진 후 같은 idle 복제 재사용 차단
+  const auth1 = sessionAuthority(ducking);
+  assert.equal(stepSession(idle, ev('e9', 'duck'), auth1).reason, 'stale-session-branch');
+  assert.equal(stepSession(idle, ev('e9', 'duck')).reason, 'authority-required');
+  // lingering 위조: history/proof 없이 state만 주장
+  const forged = { ...idle, state: 'lingering', revision: 3, seenEventIds: ['a1','a2','a3'] };
+  assert.equal(step(forged, ev('e4', 'lingerDone')).status, 'rejected');
+  assert.equal(serializeSession(forged).status, 'hold');
+  // idle인데 revision/history 불일치
+  assert.equal(step({ ...idle, revision: 1 }, ev('e1', 'duck')).reason, 'state-revision-mismatch');
+  // 정상 lingering은 history 재생으로만 도달
+  let s = idle; s = step(s, ev('e1','duck')); s = step(s, ev('e2','play')); s = step(s, ev('e3','ended'));
+  assert.equal(s.state, 'lingering'); assert.equal(s.revision, 3);
+  assert.deepEqual([...s.transitionHistory], ['duck','play','ended']);
+  // proof 변조
+  assert.equal(step({ ...s, transitionProof: '0'.repeat(16) }, ev('e4','lingerDone')).reason, 'transition-proof-mismatch');
+});
+check('HOLD: restore authority exact-match, forged digest blocked', () => {
+  const ev = (eventId, type) => ({ eventId, type, attemptId: plan.attemptId, generation: plan.generation, planDigest: plan.planDigest });
+  let s = createSession(plan); s = step(s, ev('e1','duck'));
+  const saved = serializeSession(s); const exp = sessionAuthority(s);
+  assert.equal(restoreSession(saved, exp).state, 'ducking');
+  assert.equal(restoreSession(saved).status, 'hold');
+  assert.equal(restoreSession({ ...saved, state: 'lingering' }, exp).status, 'hold');
+  assert.equal(restoreSession(saved, { ...exp, expectedState: 'lingering' }).status, 'hold');
+  assert.equal(restoreSession(saved, { ...exp, expectedProof: '0'.repeat(16) }).status, 'hold');
+  assert.equal(restoreSession({ ...saved, transitionHistory: ['fail'] }, exp).status, 'hold');
 });
 
 console.log(`\n${passed}/${passed} passed`);

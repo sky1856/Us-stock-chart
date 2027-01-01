@@ -1,4 +1,4 @@
-// video_host_wiring_contract_v1.js — 다크뮤즈 영상엔진 호스트 배선 계약 v1.0.0
+// video_host_wiring_contract_v1.js — 다크뮤즈 영상엔진 호스트 배선 계약 v1.1.0
 //
 // 개발계획 6번. 기존 블록과 역할 분리(중복 금지):
 // - #759 dark_muse_video_engine_v1: 컷신 계획/템플릿/인코딩 래더 (계획)
@@ -19,7 +19,7 @@
 // hold를 반환한다. 거부 시 세션 상태는 변하지 않는다(원자성).
 
 export const MODULE_ID = 'video_host_wiring_contract_v1';
-export const MODULE_VERSION = '1.0.0';
+export const MODULE_VERSION = '1.1.0';
 
 function deepFreeze(value) {
   try {
@@ -302,6 +302,16 @@ export function evaluateEvidence(plan, evidence) {
 }
 
 // ---------- 세션 상태기계 (exactly-once 종료, replay 거부) ----------
+// v1.1.0 HOLD 수정: 세션은 자기신고 state만으로 신뢰하지 않는다.
+// - transitionHistory를 idle부터 재생해 state/revision/seen 길이가
+//   정확히 일치할 때만 유효하다(idle=rev0, lingering=duck>play>ended rev3).
+// - transitionProof는 genesis부터 이벤트마다 체이닝되며, step/restore/
+//   serialize/handoff 전 경로에서 재계산 대조한다.
+// - 복제(같은 idle 스냅샷 재사용으로 lingering 두 개 생성) 차단은
+//   호스트 authority(CAS 원장 최신값: expectedState/Revision/Proof)와의
+//   exact match를 step마다 요구한다. authority가 전진한 뒤 옛 idle을
+//   다시 쓰면 stale-session-branch로 거부된다. authority 자체의 CAS
+//   소비·보관은 호스트 몫이며, 이 모듈은 바인딩만 검증한다.
 const TRANSITIONS = deepFreeze({
   idle: { duck: 'ducking', fail: 'fallback' },
   ducking: { play: 'playing', fail: 'fallback' },
@@ -311,19 +321,88 @@ const TRANSITIONS = deepFreeze({
   done: {},
 });
 
-export function createSession(plan) {
-  const check = validatePlan(plan);
-  if (check.status !== 'plan-valid-unverified') return check;
-  const p = safeSnapshot(plan).value;
+function genesisProof(s) {
+  return digestOf(['genesis', s.sceneId, s.attemptId, s.generation, s.planDigest].join('|'));
+}
+function stepProof(prevProof, eventId, type, from, to, revision) {
+  return digestOf([prevProof, eventId, type, from, to, revision].join('|'));
+}
+// 세션 내부 일관성 전수 검증. 유효하면 null, 아니면 reason.
+function sessionProofError(s) {
+  if (!isObj(s) || s.status !== 'session') return 'session-state';
+  if (!TRANSITIONS[s.state] || !isId(s.sceneId) || !isId(s.attemptId)
+    || !isSafePosInt(s.generation)
+    || typeof s.planDigest !== 'string' || !/^[0-9a-f]{16}$/.test(s.planDigest)) {
+    return 'session-binding';
+  }
+  if (!Array.isArray(s.seenEventIds) || !Array.isArray(s.transitionHistory)
+    || s.seenEventIds.length > 64
+    || s.seenEventIds.length !== s.transitionHistory.length
+    || s.revision !== s.seenEventIds.length
+    || !s.seenEventIds.every(isId)
+    || new Set(s.seenEventIds).size !== s.seenEventIds.length) {
+    return 'state-revision-mismatch';
+  }
+  let state = 'idle'; let proof = genesisProof(s);
+  for (let i = 0; i < s.transitionHistory.length; i += 1) {
+    const type = s.transitionHistory[i];
+    const next = TRANSITIONS[state] ? TRANSITIONS[state][type] : null;
+    if (!next) return 'transition-history-invalid';
+    proof = stepProof(proof, s.seenEventIds[i], type, state, next, i + 1);
+    state = next;
+  }
+  if (state !== s.state) return 'state-history-mismatch';
+  if (s.transitionProof !== proof) return 'transition-proof-mismatch';
+  if (s.terminal !== undefined && s.terminal !== (s.state === 'done')) {
+    return 'terminal-mismatch';
+  }
+  if (s.verified === true || s.applied === true || s.releaseReady === true) {
+    return 'forged-authority-claim';
+  }
+  return null;
+}
+function authorityError(s, authority) {
+  const snap = safeSnapshot(authority);
+  if (!snap.ok || !isObj(snap.value)) return 'authority-required';
+  const a = snap.value;
+  if (a.attemptId !== s.attemptId || a.planDigest !== s.planDigest
+    || a.generation !== s.generation || a.sceneId !== s.sceneId) {
+    return 'authority-binding';
+  }
+  if (a.expectedState !== s.state || a.expectedRevision !== s.revision
+    || a.expectedProof !== s.transitionProof) {
+    return 'stale-session-branch';
+  }
+  return null;
+}
+export function sessionAuthority(session) {
+  const snap = safeSnapshot(session);
+  if (!snap.ok || sessionProofError(snap.value)) return hold(['session-invalid']);
+  const s = snap.value;
   return deepFreeze({
-    status: 'session', state: 'idle',
-    sceneId: p.sceneId, attemptId: p.attemptId, generation: p.generation,
-    planDigest: p.planDigest, seenEventIds: [], revision: 0,
+    status: 'session-authority', sceneId: s.sceneId, attemptId: s.attemptId,
+    generation: s.generation, planDigest: s.planDigest,
+    expectedState: s.state, expectedRevision: s.revision,
+    expectedProof: s.transitionProof,
     verified: false, applied: false, releaseReady: false,
   });
 }
 
-export function stepSession(session, event) {
+export function createSession(plan) {
+  const check = validatePlan(plan);
+  if (check.status !== 'plan-valid-unverified') return check;
+  const p = safeSnapshot(plan).value;
+  const base = {
+    status: 'session', state: 'idle',
+    sceneId: p.sceneId, attemptId: p.attemptId, generation: p.generation,
+    planDigest: p.planDigest, seenEventIds: [], transitionHistory: [],
+    revision: 0, terminal: false,
+    verified: false, applied: false, releaseReady: false,
+  };
+  return deepFreeze({ ...base, transitionProof: genesisProof(base) });
+}
+
+export function stepSession(session, event, authority) {
   const sSnap = safeSnapshot(session);
   const eSnap = safeSnapshot(event);
   if (!sSnap.ok || !isObj(sSnap.value) || !eSnap.ok || !isObj(eSnap.value)) {
@@ -334,7 +413,10 @@ export function stepSession(session, event) {
     status: 'rejected', reason, state: s.state, revision: s.revision,
     verified: false, applied: false, releaseReady: false,
   });
-  if (s.status !== 'session' || !TRANSITIONS[s.state]) return reject('session-state');
+  const proofErr = sessionProofError(s);
+  if (proofErr) return reject(proofErr);
+  const authErr = authorityError(s, authority);
+  if (authErr) return reject(authErr);
   if (!isId(e.eventId)) return reject('event-id');
   if (s.seenEventIds.includes(e.eventId)) return reject('replay');
   if (e.attemptId !== s.attemptId) return reject('attempt-binding');
@@ -343,12 +425,15 @@ export function stepSession(session, event) {
   const next = TRANSITIONS[s.state][e.type];
   if (!next) return reject('out-of-order');
   if (s.seenEventIds.length >= 64) return reject('event-cap');
+  const revision = s.revision + 1;
   return deepFreeze({
     status: 'session', state: next,
     sceneId: s.sceneId, attemptId: s.attemptId, generation: s.generation,
     planDigest: s.planDigest,
     seenEventIds: [...s.seenEventIds, e.eventId],
-    revision: s.revision + 1,
+    transitionHistory: [...s.transitionHistory, e.type],
+    transitionProof: stepProof(s.transitionProof, e.eventId, e.type, s.state, next, revision),
+    revision,
     terminal: next === 'done',
     verified: false, applied: false, releaseReady: false,
   });
@@ -549,20 +634,23 @@ export function redactTelemetry(input) {
   });
 }
 
-// 세션 직렬화/복원: 다이제스트 바인딩, 세대 역행·변조 복원 거부.
+// 세션 직렬화/복원: proof/history 일관성 + 호스트 authority exact match.
+// authority 없는 복원, minGeneration만으로의 복원, digest 재계산 위조는
+// 전부 hold다. expectation은 호스트 원장의 최신 authority여야 한다.
 export function serializeSession(session) {
   const snap = safeSnapshot(session);
-  if (!snap.ok || !isObj(snap.value) || snap.value.status !== 'session') {
-    return hold(['session-invalid']);
-  }
+  if (!snap.ok || sessionProofError(snap.value)) return hold(['session-invalid']);
   const s = snap.value;
   const body = [s.state, s.sceneId, s.attemptId, s.generation,
-    s.planDigest, s.revision, s.seenEventIds.join(',')].join('|');
+    s.planDigest, s.revision, s.seenEventIds.join(','),
+    s.transitionHistory.join(','), s.transitionProof].join('|');
   return deepFreeze({
     status: 'session-serialized', state: s.state, sceneId: s.sceneId,
     attemptId: s.attemptId, generation: s.generation,
     planDigest: s.planDigest, revision: s.revision,
-    seenEventIds: [...s.seenEventIds], sessionDigest: digestOf(body),
+    seenEventIds: [...s.seenEventIds],
+    transitionHistory: [...s.transitionHistory],
+    transitionProof: s.transitionProof, sessionDigest: digestOf(body),
     verified: false, applied: false, releaseReady: false,
   });
 }
@@ -573,17 +661,22 @@ export function restoreSession(saved, expectation) {
     return hold(['hostile-or-invalid-input']);
   }
   const s = sSnap.value; const e = eSnap.value; const reasons = [];
-  if (!TRANSITIONS[s.state]) reasons.push('state');
-  if (s.attemptId !== e.attemptId || s.planDigest !== e.planDigest) reasons.push('binding');
-  if (!isSafePosInt(s.generation) || s.generation < e.minGeneration) reasons.push('generation-rollback');
-  if (!Number.isSafeInteger(s.revision) || s.revision < 0) reasons.push('revision');
-  if (!Array.isArray(s.seenEventIds) || s.seenEventIds.length > 64
-    || !s.seenEventIds.every(isId)
-    || new Set(s.seenEventIds).size !== s.seenEventIds.length) reasons.push('seen-events');
-  if (s.verified === true || s.applied === true) reasons.push('forged-authority-claim');
+  // 저장본을 세션 형태로 proof 검증(idle/lingering 위조 차단)
+  const asSession = { ...s, status: 'session', terminal: s.state === 'done' };
+  const proofErr = sessionProofError(asSession);
+  if (proofErr) reasons.push(proofErr);
+  if (s.status !== 'session-serialized') reasons.push('serialized-status');
+  // authority: 전 필드 exact match 필수(누락=불일치)
+  if (e.sceneId !== s.sceneId || e.attemptId !== s.attemptId
+    || e.generation !== s.generation || e.planDigest !== s.planDigest
+    || e.expectedState !== s.state || e.expectedRevision !== s.revision
+    || e.expectedProof !== s.transitionProof) {
+    reasons.push('restore-authority-mismatch');
+  }
   if (!reasons.length) {
     const body = [s.state, s.sceneId, s.attemptId, s.generation,
-      s.planDigest, s.revision, s.seenEventIds.join(',')].join('|');
+      s.planDigest, s.revision, s.seenEventIds.join(','),
+      s.transitionHistory.join(','), s.transitionProof].join('|');
     if (s.sessionDigest !== digestOf(body)) reasons.push('session-digest');
   }
   if (reasons.length) return hold(reasons);
@@ -591,6 +684,8 @@ export function restoreSession(saved, expectation) {
     status: 'session', state: s.state, sceneId: s.sceneId,
     attemptId: s.attemptId, generation: s.generation,
     planDigest: s.planDigest, seenEventIds: [...s.seenEventIds],
+    transitionHistory: [...s.transitionHistory],
+    transitionProof: s.transitionProof,
     revision: s.revision, terminal: s.state === 'done',
     verified: false, applied: false, releaseReady: false,
   });
@@ -601,6 +696,7 @@ export function planQueueHandoff(previousSession, nextRequest) {
   const snap = safeSnapshot(previousSession);
   if (!snap.ok || !isObj(snap.value)) return hold(['hostile-or-invalid-input']);
   const prev = snap.value;
+  if (sessionProofError(prev)) return hold(['previous-session-invalid']);
   if (prev.state !== 'done') return hold(['previous-not-terminal']);
   const next = planWiring(nextRequest);
   if (next.status === 'hold') return next;
