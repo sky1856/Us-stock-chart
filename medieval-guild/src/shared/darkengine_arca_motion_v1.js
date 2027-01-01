@@ -1,5 +1,6 @@
 import {createCockpitCamera} from './darkengine_flight_camera_v1.js';
-// A02/A04/A08. M02 supplies a read-only sweep (from,to,radius) -> first hit or null.
+// A02/A04/A08. M02 supplies a read-only sweep (from,to,radius,{dt}) -> first hit or null.
+// dt=0 is occupancy only; movement dt is the actual simulation interval.
 const F=Number.isFinite,freeze=Object.freeze;
 const vec=(p,n)=>Array.isArray(p)&&p.length===n&&Array.from(p).every(F);
 const check=(ok,e)=>{if(!ok)throw RangeError(e);};
@@ -9,7 +10,8 @@ const mix=(a,b,t)=>a.map((x,i)=>x+(b[i]-x)*t);
 export function createArcaMotion({surface,sweep,position,yaw=0,speed=4,turnRate=2,radius=.5,routeRevision,maxSlopeRad=Math.PI/4,maxStep=.45}={}){
  check(typeof surface?.sample==='function'&&typeof surface?.trace==='function'&&typeof sweep==='function'&&vec(position,2)&&[yaw,speed,turnRate,radius,maxSlopeRad,maxStep].every(F)&&speed>0&&speed<=100&&turnRate>0&&radius>0&&typeof routeRevision==='string'&&routeRevision.length>0,'motion config');
  let p=[...position],angle=wrap(yaw),motion='idle',revision=0,reason=null,velocity=[0,0];
- check(pass(surface.sample(...p)),'spawn');
+ const spawn=surface.sample(...p);check(pass(spawn)&&F(spawn.y),'spawn');
+ const start=[p[0],spawn.y,p[1]];check(sweep(start,start,radius,{dt:0})===null,'occupied spawn');
  function snapshot(){const h=surface.sample(...p);return freeze({version:2,routeRevision,revision,position:freeze([...p]),y:h?.y??null,yaw:angle,motion,reason,velocity:freeze([...velocity])});}
  function step(dt,input={}){
   check(F(dt)&&dt>0&&dt<=.25,'dt');
@@ -20,7 +22,7 @@ export function createArcaMotion({surface,sweep,position,yaw=0,speed=4,turnRate=
   const dest=[p[0]+dx,p[1]+dz],ground=surface.trace(p,dest,{maxSlopeRad,maxStep});
   check(ground&&typeof ground.ok==='boolean'&&F(ground.t)&&ground.t>=0&&ground.t<=1,'surface response');
   const startY=surface.sample(...p).y,endY=surface.sample(...dest)?.y??startY;
-  const hit=sweep(freeze([p[0],startY,p[1]]),freeze([dest[0],endY,dest[1]]),radius);
+  const hit=sweep(freeze([p[0],startY,p[1]]),freeze([dest[0],endY,dest[1]]),radius,{dt});
   if(hit!==null)check(hit&&F(hit.t)&&hit.t>=0&&hit.t<=1&&vec(hit.normal,3)&&typeof hit.id==='string','collision response');
   const groundedT=ground.ok?1:ground.t,collision=hit!==null&&hit.t<=groundedT,blocked=collision||!ground.ok;
   const t=collision?hit.t:groundedT;
@@ -34,7 +36,7 @@ export function createArcaMotion({surface,sweep,position,yaw=0,speed=4,turnRate=
   // Intentional gameplay restore, not authority over online world revisions.
   if(s?.version===1&&allowLegacy===true)s={version:2,routeRevision,revision:0,position:s.position.length===3?[s.position[0],s.position[2]]:s.position,yaw:0,motion:'idle'};
   check(s?.version===2&&s.routeRevision===routeRevision&&Number.isSafeInteger(s.revision)&&s.revision>=0&&vec(s.position,2)&&F(s.yaw)&&Math.abs(s.yaw)<=Math.PI&&['idle','moving','blocked'].includes(s.motion)&&pass(surface.sample(...s.position)),'incompatible motion save');
-  const h=surface.sample(...s.position),hit=sweep([s.position[0],h.y,s.position[1]],[s.position[0],h.y,s.position[1]],radius);check(hit===null,'occupied restore');
+  const h=surface.sample(...s.position),hit=sweep([s.position[0],h.y,s.position[1]],[s.position[0],h.y,s.position[1]],radius,{dt:0});check(hit===null,'occupied restore');
   p=[...s.position];angle=s.yaw;revision=s.revision;motion='idle';reason=null;velocity=[0,0];return snapshot();
  }
  function replay(records,{cancel=()=>false}={}){
