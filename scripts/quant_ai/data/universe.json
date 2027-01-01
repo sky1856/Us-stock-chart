@@ -168,13 +168,6 @@
   "sector_etf":"XLI"
  },
  {
-  "ticker":"ALNY",
-  "name":"Alnylam Pharmaceuticals",
-  "sector":"Health Care",
-  "source":"NDX",
-  "sector_etf":"XLV"
- },
- {
   "ticker":"AMAT",
   "name":"Applied Materials",
   "sector":"Information Technology",
@@ -238,6 +231,13 @@
   "sector_etf":"XLK"
  },
  {
+  "ticker":"ANT",
+  "name":"Anthropic",
+  "sector":"Information Technology",
+  "source":"NDX",
+  "sector_etf":"XLK"
+ },
+ {
   "ticker":"AON",
   "name":"Aon plc",
   "sector":"Financials",
@@ -292,13 +292,6 @@
   "sector":"Consumer Discretionary",
   "source":"SP500",
   "sector_etf":"XLY"
- },
- {
-  "ticker":"ARE",
-  "name":"Alexandria Real Estate Equities",
-  "sector":"Real Estate",
-  "source":"SP500",
-  "sector_etf":"XLRE"
  },
  {
   "ticker":"ARES",
@@ -840,13 +833,6 @@
   "sector_etf":"XLK"
  },
  {
-  "ticker":"CRWV",
-  "name":"CoreWeave",
-  "sector":"Information Technology",
-  "source":"NDX",
-  "sector_etf":"XLK"
- },
- {
   "ticker":"CSCO",
   "name":"Cisco",
   "sector":"Information Technology",
@@ -1074,7 +1060,7 @@
   "ticker":"DXCM",
   "name":"Dexcom",
   "sector":"Health Care",
-  "source":"SP500+NDX",
+  "source":"SP500",
   "sector_etf":"XLV"
  },
  {
@@ -1494,7 +1480,7 @@
   "ticker":"GM",
   "name":"General Motors",
   "sector":"Consumer Discretionary",
-  "source":"SP500",
+  "source":"SP500+NDX",
   "sector_etf":"XLY"
  },
  {
@@ -1606,7 +1592,7 @@
   "ticker":"HLT",
   "name":"Hilton Worldwide",
   "sector":"Consumer Discretionary",
-  "source":"SP500",
+  "source":"SP500+NDX",
   "sector_etf":"XLY"
  },
  {
@@ -1928,7 +1914,7 @@
   "ticker":"KMB",
   "name":"Kimberly-Clark",
   "sector":"Consumer Staples",
-  "source":"SP500",
+  "source":"SP500+NDX",
   "sector_etf":"XLP"
  },
  {
@@ -2021,6 +2007,13 @@
   "sector":"Industrials",
   "source":"SP500",
   "sector_etf":"XLI"
+ },
+ {
+  "ticker":"LNG",
+  "name":"Cheniere Energy",
+  "sector":"Energy",
+  "source":"SP500",
+  "sector_etf":"XLE"
  },
  {
   "ticker":"LNT",
@@ -2117,7 +2110,7 @@
   "ticker":"MCHP",
   "name":"Microchip Technology",
   "sector":"Information Technology",
-  "source":"SP500+NDX",
+  "source":"SP500",
   "sector_etf":"XLK"
  },
  {
@@ -2133,6 +2126,13 @@
   "sector":"Financials",
   "source":"SP500",
   "sector_etf":"XLF"
+ },
+ {
+  "ticker":"MDLN",
+  "name":"Medline Inc.",
+  "sector":"Health Care",
+  "source":"NDX",
+  "sector_etf":"XLV"
  },
  {
   "ticker":"MDLZ",
@@ -2210,13 +2210,6 @@
   "sector":"Consumer Staples",
   "source":"SP500",
   "sector_etf":"XLP"
- },
- {
-  "ticker":"MOS",
-  "name":"Mosaic Company (The)",
-  "sector":"Materials",
-  "source":"SP500",
-  "sector_etf":"XLB"
  },
  {
   "ticker":"MPC",
@@ -2474,7 +2467,7 @@
   "ticker":"ODFL",
   "name":"Old Dominion",
   "sector":"Industrials",
-  "source":"SP500+NDX",
+  "source":"SP500",
   "sector_etf":"XLI"
  },
  {
@@ -2823,6 +2816,13 @@
  {
   "ticker":"RMD",
   "name":"ResMed",
+  "sector":"Health Care",
+  "source":"SP500",
+  "sector_etf":"XLV"
+ },
+ {
+  "ticker":"ROIV",
+  "name":"Roivant Sciences",
   "sector":"Health Care",
   "source":"SP500",
   "sector_etf":"XLV"

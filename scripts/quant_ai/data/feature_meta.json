@@ -1,8 +1,8 @@
 {
- "rows": 1435842,
- "tickers": 528,
+ "rows": 1438083,
+ "tickers": 527,
  "date_min": "2015-08-14",
- "date_max": "2026-12-11",
+ "date_max": "2026-12-31",
  "features": [
   "ret_1",
   "ret_5",
@@ -79,5 +79,5 @@
   "breadth200_chg20",
   "fear_greed_proxy"
  ],
- "panel_dir": "/workspace/tmp/wt-ai-quant-phase2/scripts/quant_ai/data/panel"
+ "panel_dir": "/workspace/work/stock-push-wt/scripts/quant_ai/data/panel"
 }

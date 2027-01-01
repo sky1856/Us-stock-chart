@@ -1,12 +1,12 @@
 # `ai-quant/data/ai_latest.json` — AI 퀀트 실데이터 (schema v0.2)
 
-`ai-quant/index.html`이 읽는 화면 연동용 파일. 생성기는 **`scripts/quant_ai/predict_phase2.py`**
-(채택안 A · `--tag h20_A --horizon 20`)이고, 시세·규칙 상태판(`data/rules_state.json`)과
+`ai-quant/index.html`이 읽는 화면 연동용 파일. 생성기는 **`scripts/quant_ai/infer_daily.py`**
+(매일 07:15 KST 자동 추론 · 채택안 A `nomkt` 46피처 · 20거래일 타겟 · 최종 모델 3종)이고, 시세·규칙 상태판(`data/rules_state.json`)과
 **파일·경로·생성기가 완전히 분리**되어 있다. 둘 중 하나가 깨져도 다른 하나는 그대로 뜬다.
 
 **숫자는 실제 모델 출력이며 미래 수익을 보장하지 않는다. 화면 고정 문구 `참고 지표이며 투자 권유 아님`은 유지한다.**
 
-## 실제 파일 (2026-12-12 16:12 KST 생성 · 기준일 2026-12-11)
+## 실제 파일 (2027-01-01 13:15 KST 생성 · 기준일 2026-12-31)
 
 ```jsonc
 {
@@ -77,7 +77,7 @@
 | 선택 종목 | `picks[]` + `../scripts/data.js` | 종가·기준일 칩, 가격 차트(수록 종목만, 120봉), 없으면 `—` |
 | AI 판단 근거 | `model_split` (+ `top_features` 있으면 함께) | 모델별 예측 분해 3행, 피처 기여도는 없으면 문구로 고지 |
 | 표본외 성적표 | `validation.*.port.total/mdd` · `trade.excess_mean/profit_factor/hit` | ×배수·MDD, 거래당 초과·PF·승률 |
-| 푸터 | `as_of` · `generated_at` | `AI 후보 기준일 …` + `매일 자동 재추론은 미연결` |
+| 푸터 | `as_of` · `generated_at` | `AI 후보 기준일 …` + `매일 자동 재추론은 미연결` (2027-01-01부터 07:15 자동 추론이 연결됨 — 문구 교체는 UI 작업 몫) |
 
 - **점수 표기 원칙**: `score`·`expected_20d_excess_pct`는 **보정 전 순위용**이다. 리스트 하단에 그 문구를 고정한다.
 - **적중률 표기 원칙**: `hist_hit_rate`는 **그 종목이 오를 확률이 아니라, 같은 점수 구간이 과거에 SPY를 이긴 비율**이다(표 전체에서 같은 값 — 예: 상위 1% 구간 0.524). 화면에는 표 헤더 `구간 적중률`, 상세 칩 `과거 구간 적중률(vs SPY)`, 하단 안내 `동일 점수 구간 과거 SPY 초과 적중률(종목별 확률 아님)`로만 적는다.
@@ -88,13 +88,23 @@
 
 ## 갱신 경로 — 지금 / 다음
 
-- **지금**: `ai_latest.json` 은 **2026-12-11 기준 스냅샷**이다. 07:15 러너(`work/stock_daily_update.sh`)는
-  `scripts/data.js` · `index.html` · `hq/ckq_market.js` · `ai-quant/data/rules_state.json` 만 갱신하고 **이 파일은 건드리지 않는다**(깨뜨릴 위험 없음).
-- **07:15 연결이 아직 안 되는 이유**: `predict_phase2.py` 는 저장된 예측(`scripts/quant_ai/data/preds/final_h20_A.parquet`)을
-  읽어 파일을 다시 쓸 뿐이고, 학습된 모델 객체를 디스크에 저장하지 않는다(`train_wf.py` 는 예측·중요도 parquet 만 저장).
-  즉 오늘 시세로 새 추론을 하려면 LightGBM·XGBoost·CatBoost **재학습**이 필요해 07:15 무인 실행에 넣을 수 없다.
-- **다음 단계(분리 트랙)**: ① 최종 모델 저장(`lgb.txt` · `xgb.json` · `cat.cbm`) ② 일봉 갱신 뒤 46피처 계산 → 추론 스크립트
-  ③ `ai_latest.json` 원자적 교체 + `check_invariants.py` 통과 + 실패 시 직전 파일 유지 ④ 그때 러너 커밋 목록에 추가.
+- **매일 자동 재추론은 연결되어 있다** — 매일 07:15 KST `work/stock_daily_update.sh` 가 AI 퀀트 3종 앙상블 추론을 돌려 이 파일을 원자적으로 갈아 끼운다.
+  실패하면 `WARN` 만 남기고 직전 기준일 파일을 유지하며, 같은 러너의 `data.js`·`index.html`·`hq/ckq_market.js`·`rules_state.json` 갱신은 막지 않는다.
+  화면의 `스냅샷 생성` 시각(`generated_at`)과 `AI 후보 기준일`(`as_of`)이 이 자동 추론의 결과다.
+- **일일 추론 경로** (실제 동작):
+  1. `scripts/quant_ai/collect_universe.py --force` — 유니버스 갱신 + 전 종목 11년 일별 일봉(오늘 종가까지, 약 65초)
+  2. `scripts/quant_ai/infer_daily.py` — `features.build(cutoff=기준일, last_only=True)` 로 **학습과 같은 코드 경로**에서 오늘 46피처 계산(약 10초) → 저장된 최종 모델 3종(`data/models/final_h20_A_{lgb.txt,xgb.json,cat.cbm}`)으로 점수 → 앙상블 평균 → `ai_latest.json` 원자적 교체
+  3. `scripts/quant_ai/run_daily.py` 가 1·2 를 순서대로 호출하고, 모델이 없거나 학습 기준일이 30일을 넘으면 `features.py` → `labels.py` → `train_final.py` 로 재학습 후 추론한다.
+- **최종 모델**: `scripts/quant_ai/train_final.py` — `train_wf.py --final` 과 같은 분할(전 기간, `label_end ≤ 기준일`, 유동성 필터)로 400라운드씩 학습해 `data/models/` 에 저장한다.
+  모델마다 프로세스를 따로 띄우고(LightGBM·XGBoost 는 400라운드 한 번에, CatBoost 는 메모리 한도 때문에 100트리씩 이어 학습), CPU 예산(≈235초)을 넘기면 상태를 남기고 멈춰 다음 호출에서 이어진다. 상태는 `final_h20_A_state.json`. 3종 합쳐 약 2분 30초.
+  LightGBM·XGBoost 예측은 `train_wf.py --final` + `predict_phase2.py` 결과와 소수 넷째 자리까지 일치함을 확인했다(2027-01-01). CatBoost 는 스레드 수 차이로 소수 넷째 자리에서 조금 갈린다.
+- **검증 기준선(표본외)**: 워크포워드 폴드 2017~2026(`fold_*_h20_A.parquet`·`imp_*_h20_A.parquet`)와 봉인 모델(2022~2026)을 같은 데이터 기준일로 다시 학습해
+  `report/hit_rate_h20_A.json`·`report/phase2_matrix.json`(`A_h20_WF`/`A_h20_SEALED`)을 갱신했다(2027-01-01).
+  `validation`·`hit_rate_by_score_bucket` 은 이 연구 기준선에서 오고, 매일 추론은 캐시(`report/hit_rate_h20_A.json`)를 읽는다.
+- **대용량 산출물 위치**: `prices.parquet`·`panel/`·`preds/`·`models/`·`labels_h*.parquet` 는 저장소 밖 영속 스토어 `/workspace/work/quant_ai_store/` 에 있고
+  `scripts/quant_ai/data/` 에서 심링크로 잇는다(작업트리 `git reset --hard` 로는 지워지지 않음 · git 무시).
+- **LightGBM 환경**: 기본 이미지에 `libgomp.so.1` 이 없어 `pip` 판 lightgbm 이 실패했다. `/workspace/.local/lib/libgomp.so.1`(Debian libgomp1)을
+  사용자 영역에 두고 `site-packages/_preload_libgomp.pth` 로 전역 선로드한다(루트 권한 없이 해결).
 - **검증**: `python3 scripts/check_invariants.py` — 위 스키마 2꼭지 + 화면 연결 1꼭지를 함께 검사한다
   (일부러 `rank` 를 깨뜨리면 1 fail 로 잡히는 것까지 확인).
 
