@@ -73,8 +73,8 @@
     chronicles: [],
     /* 살아 있는 성단 관측 상태 */
     living: { focus: null, rigId: 'golden-shadow', notice: '' },
-    /* 격납고 진입/복귀 상태 (idle | descend | hangar | ascend) */
-    hangar: { phase: 'idle', t0: 0, saved: null }
+    /* 격납고 진입/복귀 상태 (idle | descend | hangar | ascend) — bay: aurelion(사일로) | selene(수면 도크) */
+    hangar: { phase: 'idle', t0: 0, saved: null, bay: null }
   };
   try {
     var _chrRaw = window.localStorage.getItem(CHRON_KEY);
@@ -1457,11 +1457,16 @@
     }).join('');
 
     var hangarCta = sys.id === 'aurelion'
-      ? '<button type="button" class="hg-enter-inline" data-enter-hangar aria-label="아우렐리온 격납고 1호기 진입">' +
+      ? '<button type="button" class="hg-enter-inline" data-enter-hangar="aurelion" aria-label="아우렐리온 격납고 1호기 진입">' +
           '<span>◈ 행성 진입 — 격납고 1호기 〈황금의 그림자〉</span>' +
-          '<i>대기권 글로우 통과 → 격납고 베이 01 · 파츠 조립 도크</i>' +
+          '<i>대기권 글로우 통과 → 지하 원형 왕실 사일로 · 파츠 조립 도크</i>' +
         '</button>'
-      : '';
+      : (sys.id === 'selene'
+        ? '<button type="button" class="hg-enter-inline hg-enter-selene" data-enter-hangar="selene" aria-label="셀레네 격납고 2호기 진입">' +
+            '<span>◈ 행성 진입 — 격납고 2호기 〈백은의 새벽〉</span>' +
+            '<i>대기권 글로우 통과 → 빙하 대리석 수면 도크 · 파츠 조립 도크</i>' +
+          '</button>'
+        : '');
 
     var galleryOffset = 0;
     var body = '' +
@@ -2025,7 +2030,7 @@
   $('#drawerBody').addEventListener('click', function (e) {
     var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster],[data-enter-hangar]') : null;
     if (!t) return;
-    if (t.hasAttribute('data-enter-hangar')) { enterHangar(); return; }
+    if (t.hasAttribute('data-enter-hangar')) { enterHangar(t.getAttribute('data-enter-hangar') || null); return; }
     if (t.hasAttribute('data-char-art-lb')) {
       var clc = CHAR_MAP[t.getAttribute('data-char-art-lb')];
       if (clc) openLightbox(charArtLightboxItems(clc), 0);
@@ -2793,30 +2798,45 @@
   /* ══════════════════════════════════════════════════════════════════
    * 13.5 격납고 진입 · 복귀 — 대기권 글로우 전환 + 원래 카메라·배속 보존
    * ══════════════════════════════════════════════════════════════════ */
+  function hangarBayForMode() { return state.mode === 'selene' ? 'selene' : 'aurelion'; }
   function updateHangarCta() {
-    document.body.classList.toggle('enter-ready', !!HANGAR && state.mode === 'aurelion' && state.hangar.phase === 'idle' && !state.closeUp);
+    var bay = hangarBayForMode();
+    var eligible = (state.mode === 'aurelion' || state.mode === 'selene');
+    document.body.classList.toggle('enter-ready', !!HANGAR && eligible && state.hangar.phase === 'idle' && !state.closeUp);
+    var btn = document.getElementById('enterHangar');
+    if (btn) {
+      var isSel = bay === 'selene';
+      btn.setAttribute('aria-label', isSel ? '셀레네 행성 진입 — 격납고 2호기' : '아우렐리온 행성 진입 — 격납고 1호기');
+      btn.classList.toggle('selene', isSel);
+      var bEl = document.getElementById('enterHangarB');
+      var iEl = document.getElementById('enterHangarI');
+      if (bEl) bEl.textContent = isSel ? '행성 진입 · 격납고 2호기' : '행성 진입 · 격납고 1호기';
+      if (iEl) iEl.textContent = isSel ? '셀레네 · 2호기 〈백은의 새벽〉' : '아우렐리온 · 1호기 〈황금의 그림자〉';
+    }
   }
   function descentFxEl() { return document.getElementById('descentFx'); }
 
-  function enterHangar() {
+  function enterHangar(bayArg) {
     if (!HANGAR || state.hangar.phase !== 'idle') return false;
+    var bay = (bayArg === 'selene' || bayArg === 'aurelion') ? bayArg : hangarBayForMode();
     if (state.closeUp) setCloseUp(false);
     if (state.observe.active) stopObserve();
-    if (state.mode !== 'aurelion') select('aurelion', { duration: 0 });
+    if (state.mode !== bay) select(bay, { duration: 0 });
     closeDrawer();
     var planetPos = new THREE.Vector3();
-    if (primaryPlanets['aurelion']) primaryPlanets['aurelion'].getWorldPosition(planetPos);
-    else planetPos.fromArray(SYSTEM_MAP['aurelion'].scene.pos);
+    if (primaryPlanets[bay]) primaryPlanets[bay].getWorldPosition(planetPos);
+    else planetPos.fromArray(SYSTEM_MAP[bay].scene.pos);
     state.hangar.saved = {
       theta: cam.theta, pitch: cam.pitch, dist: cam.dist, target: cam.target.clone(),
       gTheta: goal.theta, gPitch: goal.pitch, gDist: goal.dist, gTarget: goal.target.clone(),
       shiftX: shift.x, shiftY: shift.y
     };
+    state.hangar.bay = bay;
     state.hangar.phase = 'descend';
     state.hangar.t0 = performance.now();
     document.body.classList.add('descending');
     document.body.classList.remove('enter-ready');
-    var fx = descentFxEl(); if (fx) { fx.classList.remove('out', 'fast'); fx.classList.add('on'); }
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('out', 'fast'); fx.classList.toggle('selene', bay === 'selene'); fx.classList.add('on'); }
     var toTheta = Math.atan2(-planetPos.x, -planetPos.z) + 0.55;
     if (!isFinite(toTheta)) toTheta = cam.theta;
     var toDist = isMobile() ? 6.0 : 5.0;
@@ -2833,7 +2853,7 @@
     state.hangar.phase = 'hangar';
     document.body.classList.remove('descending');
     document.body.classList.add('hangar-on');
-    if (HANGAR) HANGAR.enter();
+    if (HANGAR) HANGAR.enter(state.hangar.bay || 'aurelion');
     var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.add('out'); }
   }
 
@@ -2858,7 +2878,8 @@
     tween = null;
     state.hangar.phase = 'idle';
     state.hangar.saved = null;
-    var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.add('out'); }
+    state.hangar.bay = null;
+    var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.remove('selene'); fx.classList.add('out'); }
     updateSceneMood();
     updateLabels();
     updateHangarCta();
@@ -2903,7 +2924,7 @@
       if (state.hangar.phase === 'ascend' && (now - state.hangar.t0) >= HANGAR_ASCEND_MS) {
         finishExitHangar();
       } else if (HANGAR && HANGAR.isActive()) {
-        HANGAR.tick(Math.min(0.1, rawDt), now);
+        HANGAR.tick(Math.min(0.25, rawDt), now);
         frames++;
         return;
       }
@@ -3075,7 +3096,7 @@
   window.__arka = {
     state: state,
     select: function (k) { select(k); },
-    enterHangar: function () { return enterHangar(); },
+    enterHangar: function (bay) { return enterHangar(bay); },
     exitHangar: function () { return exitHangar(); },
     hangar: function () { return HANGAR ? HANGAR.stats() : null; },
     openMachine: openMachine,
@@ -3092,7 +3113,7 @@
         geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
         programs: renderer.info.programs ? renderer.info.programs.length : 0,
         lights: (HANGAR && HANGAR.isActive()) ? 2 : ((keyLight ? 1 : 0) + (fillLight ? 1 : 0)), envMap: !!scene.environment,
-        hangarPhase: state.hangar.phase, hangarActive: !!(HANGAR && HANGAR.isActive()),
+        hangarPhase: state.hangar.phase, hangarBay: state.hangar.bay, hangarActive: !!(HANGAR && HANGAR.isActive()),
         hangar: (HANGAR && HANGAR.isActive()) ? HANGAR.stats() : null,
         theta: +cam.theta.toFixed(3), pitch: +cam.pitch.toFixed(3), dist: +cam.dist.toFixed(2),
         shiftX: +shift.x.toFixed(1), shiftY: +shift.y.toFixed(1), tweening: !!tween,

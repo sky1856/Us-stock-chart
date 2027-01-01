@@ -92,19 +92,19 @@
 
 <!-- 아우렐리온 행성 진입 CTA (아우렐리온 선택 시 하단 표시) -->
 <button type="button" class="enter-hangar" id="enterHangar" aria-label="아우렐리온 행성 진입 — 격납고 1호기">
-  <span class="eh-ic">◈</span><b>행성 진입 · 격납고</b><i>아우렐리온 · 1호기 〈황금의 그림자〉</i>
+  <span class="eh-ic">◈</span><b id="enterHangarB">행성 진입 · 격납고</b><i id="enterHangarI">아우렐리온 · 1호기 〈황금의 그림자〉</i>
 </button>
 
 <!-- 대기권 글로우 전환 커튼 (합성만 · 3D 패스 0) -->
 <div id="descentFx" aria-hidden="true"></div>
 
-<!-- 격납고 HUD — 아우렐리온 · Hangar Bay 01 -->
+<!-- 격납고 HUD — 행성별 정본 건축 2종 (① 아우렐리온 지하 원형 사일로 · ② 셀레네 빙하 대리석 수면 도크) -->
 <div class="hangar" id="hangar" aria-hidden="true">
   <header class="hg-top">
     <div class="hg-title">
-      <div class="hg-kicker">AURELION · HANGAR BAY 01</div>
-      <h2>1호기 <b>〈황금의 그림자〉</b></h2>
-      <p>격납고 1번 베이 · 파츠 조립 도크 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택</p>
+      <div class="hg-kicker" id="hgKicker">AURELION · UNDERGROUND ROYAL SILO</div>
+      <h2 id="hgTitle">1호기 <b>〈황금의 그림자〉</b></h2>
+      <p id="hgSub">지하 원형 왕실 사일로 · 유압 정비 암 4대 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택</p>
     </div>
     <button type="button" class="hg-back" id="hgBack" aria-label="성단으로 복귀">← 성단으로 복귀</button>
   </header>
