@@ -1,7 +1,7 @@
 {
   "asOf": "2026-12-31",
-  "generatedAt": "2027-01-01T07:23:46+09:00",
-  "generatedAtKst": "2027-01-01 07:23 KST",
+  "generatedAt": "2027-01-01T13:23:57+09:00",
+  "generatedAtKst": "2027-01-01 13:23 KST",
   "lagDays": 1,
   "staleDays": 3,
   "runner": "stock_daily_update.sh · 매일 07:15 KST",
@@ -13,7 +13,7 @@
     "fearGreed": {
       "file": "hq/ckq_market.js",
       "field": "fg.observedAt",
-      "observedAt": "2026-12-31T22:07:20+00:00",
+      "observedAt": "2026-12-31T23:59:57+00:00",
       "asOf": "2026-12-31"
     },
     "index": {
@@ -98,7 +98,7 @@
       "tone": "warn",
       "asOf": "2026-12-31",
       "source": "hq/ckq_market.js · 공포탐욕 점수 · 관측시각(fg.observedAt ← CNN Fear & Greed timestamp)",
-      "observedAt": "2026-12-31T22:07:20+00:00",
+      "observedAt": "2026-12-31T23:59:57+00:00",
       "detail": "40.8 공포 · 관측 2026-12-31 · 0~100 (25 이하 공포 / 75 이상 탐욕)",
       "action": "심리가 얼어붙은 구간입니다. 신규 진입은 나눠서, 손절선은 미리 정해두세요.",
       "rule": "공포탐욕지수는 시장 참여 심리를 0~100으로 나타냅니다. 25 이하는 극단적 공포, 75 이상은 탐욕(과열)로 봅니다.",
