@@ -1055,6 +1055,18 @@
     M.ledWarm = new THREE.MeshBasicMaterial({ color: 0xffc46b, toneMapped: true });
     M.ledSoft = new THREE.MeshBasicMaterial({ color: 0xffe2bd, toneMapped: true, transparent: true, opacity: 0.72 });
     M.ledCool = new THREE.MeshBasicMaterial({ color: 0x86c9ff, toneMapped: true });
+
+    // ── (v5) 연구소 콘솔 — 아노다이즈드 다크 티타늄 (브러시드 · #1e232d–#2a313e · metalness 0.74–0.78 · roughness 0.30–0.42) ──
+    //    · 상판 = tiAnod(#2a303d 브러시드) · 하부 구조/페시아 = tiAnodDeep(#1e232d) · 베벨 트림 = M.deskTrim/M.frameV(창 멀리언과 동일 계열의 마하이닝 브러시드)
+    var tiAnod = makeBrushedTextures(47, 54, 67, 53, 0.30, 0.42);
+    var tiAnodDeep = makeBrushedTextures(30, 35, 45, 71, 0.32, 0.42);
+    var tiTrim = makeBrushedTextures(96, 106, 124, 83, 0.26, 0.36);
+    M.anodTop = new THREE.MeshPhysicalMaterial({ map: tiAnod.map, roughnessMap: tiAnod.rough, bumpMap: tiAnod.bump, bumpScale: 0.007, color: 0xffffff, roughness: 1.0, metalness: 0.78, clearcoat: 0.24, clearcoatRoughness: 0.26, envMapIntensity: 1.35 });
+    M.anodTop.userData.uvTile = 0.8;
+    M.anodBody = new THREE.MeshPhysicalMaterial({ map: tiAnodDeep.map, roughnessMap: tiAnodDeep.rough, bumpMap: tiAnodDeep.bump, bumpScale: 0.007, color: 0xffffff, roughness: 1.0, metalness: 0.74, clearcoat: 0.10, clearcoatRoughness: 0.36, envMapIntensity: 1.15 });
+    M.anodBody.userData.uvTile = 0.8;
+    M.deskTrim = new THREE.MeshPhysicalMaterial({ map: tiTrim.map, roughnessMap: tiTrim.rough, bumpMap: tiTrim.bump, bumpScale: 0.008, color: 0xffffff, roughness: 1.0, metalness: 0.84, clearcoat: 0.22, clearcoatRoughness: 0.24, envMapIntensity: 1.55 });
+    M.deskTrim.userData.uvTile = 0.8;
     return M;
   }
 
@@ -1734,20 +1746,115 @@
     if (core.plasma) { core.plasma.material.uniforms.colA.value.setHex(pal.main); core.plasma.material.uniforms.colB.value.setHex(pal.inner); }
   }
 
-  /* ── 분석 워크스테이션 (곡면 화이트 데스크 + 다크 모니터) ── */
+  /* ── (v5) 챔퍼드 슬래브 지오메트리 — 45° 모따기 코너/엣지 (ExtrudeGeometry · 플랫 페싯 노멀) ── */
+  function chamferSlabGeo(w, d, h, chPlan, chEdge, tile) {
+    var hw = w / 2, hd = d / 2, s = new THREE.Shape();
+    s.moveTo(-hw + chPlan, -hd); s.lineTo(hw - chPlan, -hd); s.lineTo(hw, -hd + chPlan);
+    s.lineTo(hw, hd - chPlan); s.lineTo(hw - chPlan, hd); s.lineTo(-hw + chPlan, hd);
+    s.lineTo(-hw, hd - chPlan); s.lineTo(-hw, -hd + chPlan); s.closePath();
+    var depth = Math.max(0.002, h - chEdge * 2);
+    var geo = new THREE.ExtrudeGeometry(s, { depth: depth, bevelEnabled: true, bevelSegments: 1, bevelSize: chEdge, bevelThickness: chEdge, curveSegments: 1, steps: 1 });
+    geo.translate(0, 0, -depth / 2);
+    geo.rotateX(-Math.PI / 2);           // 압출 z → 수직(y) : shape y → −z
+    var k = 1 / (tile || 0.8), uv = geo.attributes.uv;
+    for (var i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * k, uv.getY(i) * k);
+    uv.needsUpdate = true;
+    geo.computeVertexNormals();          // 비인덱스 → 페싯 플랫 노멀 (챔퍼 하이라이트 크리스프)
+    return geo;
+  }
+
+  /* ── (v5) 콘솔 접지 AO 데칼 — 부드러운 풋프린트 섀도 + 풋 러너 접지 블롭 (1회 생성 캐시) ── */
+  var DESK_AO_MAT = null;
+  function deskAOMat() {
+    if (DESK_AO_MAT) return DESK_AO_MAT;
+    var W = 512, H = 256, c = document.createElement('canvas'); c.width = W; c.height = H; var g = c.getContext('2d');
+    // 상판 풋프린트 아래 앰비언트 섀도 (소프트 블러)
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.95)'; g.shadowBlur = 42; g.fillStyle = 'rgba(0,0,0,0.66)';
+    roundRect(g, 96, 62, W - 192, H - 124, 28); g.fill(); g.restore();
+    // 상판 바로 아래 코어 오클루전 한 겹 더
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.88)'; g.shadowBlur = 16; g.fillStyle = 'rgba(0,0,0,0.46)';
+    roundRect(g, 126, 82, W - 252, H - 164, 18); g.fill(); g.restore();
+    // 양끝 풋 러너 접지 (로컬 x = ±1.06 → u = 0.5 ± 1.06/2.95)
+    [0.5 - 1.06 / 2.95, 0.5 + 1.06 / 2.95].forEach(function (u) {
+      var cx = u * W, cy = H / 2;
+      g.save(); g.translate(cx, cy); g.scale(1, 2.0);
+      var rg = g.createRadialGradient(0, 0, 2, 0, 0, 46);
+      rg.addColorStop(0, 'rgba(0,0,0,0.90)'); rg.addColorStop(0.5, 'rgba(0,0,0,0.55)'); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.beginPath(); g.arc(0, 0, 46, 0, TAU); g.fill(); g.restore();
+    });
+    // 가장자리 완전 투명 페더 (데칼 경계 하드컷 방지)
+    g.globalCompositeOperation = 'destination-out';
+    var fade = 36;
+    [[0, 0, fade, 0], [W, 0, W - fade, 0], [0, 0, 0, fade], [0, H, 0, H - fade]].forEach(function (q) {
+      var lg = g.createLinearGradient(q[0], q[1], q[2], q[3]);
+      lg.addColorStop(0, 'rgba(0,0,0,1)'); lg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = lg; g.fillRect(0, 0, W, H);
+    });
+    g.globalCompositeOperation = 'source-over';
+    var t = new THREE.CanvasTexture(c); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter;
+    DESK_AO_MAT = new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false, color: 0x000000 });
+    return DESK_AO_MAT;
+  }
+
+  /* ── (v5) 분석 워크스테이션 — 브러시드 다크 티타늄 챔퍼 콘솔 (아이보리 사무책상 교체) ──
+     · 상판: 45° 챔퍼 익스트루전 아노다이즈드 티타늄 + 마하이닝 베벨 트림 레일(창 멀리언과 동일 브러시드) + 매트 인레이
+     · 하부: 각진 블레이드 스트럿 + 대각 브레이스 + 풋 러너 + 후면 케이블 레일 (박스형 목재 다리 제거)
+     · 전면 페시아: 리세스드 그루브 안 쿨 시안 헤어라인 LED + 앰버 상태 PIP
+     · 바닥: 소프트 접지 AO 데칼 (무게감 있게 착지)
+     · 모니터 3대 화면·배치·키보드·충돌 경계(SOLIDS)는 v4와 동일 ── */
   function makeWorkstation(x, z, rotY) {
     var M = MAT;
     var g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
-    var topM = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.07, 0.78), M.hull); topM.position.y = 0.84; topM.castShadow = true; g.add(topM);
-    var edge = new THREE.Mesh(new THREE.BoxGeometry(2.37, 0.035, 0.06), M.titanium); edge.position.set(0, 0.84, 0.385); g.add(edge);
-    var legL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.68), M.hullShade); legL.position.set(-1.08, 0.42, 0); g.add(legL);
-    var legR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.82, 0.68), M.hullShade); legR.position.set(1.08, 0.42, 0); g.add(legR);
-    var under = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.05, 0.06), M.ledIce); under.position.set(0, 0.76, 0.4); g.add(under);
-    // 모니터 3대 (텔레메트리 화면)
+
+    /* 1) 상판 — 챔퍼드 아노다이즈드 티타늄 슬래브 (2.36 × 0.80 × 0.072 · 상면 y 0.876) */
+    var top = new THREE.Mesh(chamferSlabGeo(2.36, 0.80, 0.072, 0.052, 0.011, 0.8), M.anodTop);
+    top.position.set(0, 0.840, 0); top.castShadow = true; top.receiveShadow = true; g.add(top);
+    // 상면 매트 인레이 (모니터·키보드가 놓이는 작업면 — 살짝 들어앉은 다크 패널)
+    var inlay = new THREE.Mesh(chamferSlabGeo(2.04, 0.52, 0.012, 0.040, 0.004, 0.8), M.anodBody);
+    inlay.position.set(0, 0.8765, -0.02); inlay.receiveShadow = true; g.add(inlay);
+
+    /* 2) 베벨 트림 레일 — 마하이닝 브러시드 티타늄 (창 멀리언·함교 프레임과 같은 계열의 결) */
+    addBox(2.28, 0.024, 0.020, M.deskTrim, 0, 0.863, 0.393, g, { cast: true });     // 전면 리딩 엣지 레일
+    addBox(0.020, 0.024, 0.70, M.frameV, -1.169, 0.863, 0.0, g, { cast: true });   // 좌측 엣지 레일
+    addBox(0.020, 0.024, 0.70, M.frameV, 1.169, 0.863, 0.0, g, { cast: true });    // 우측 엣지 레일
+    addBox(1.96, 0.020, 0.016, M.deskTrim, 0, 0.866, -0.396, g);                   // 후면 트림 레일
+
+    /* 3) 전면 페시아 — 리세스드 그루브 안 쿨 시안 헤어라인 LED + 앰버 상태 PIP */
+    addBox(2.16, 0.052, 0.042, M.anodBody, 0, 0.793, 0.379, g, { cast: true });    // 페시아 빔 (상판 하부 립)
+    addBox(1.78, 0.032, 0.008, M.darkMatte, 0, 0.793, 0.401, g);                   // 그루브 배킹 (어두운 홈)
+    addBox(1.70, 0.011, 0.010, M.ledIce, 0, 0.793, 0.4035, g);                     // 쿨 시안 헤어라인 스트립
+    addBox(0.046, 0.011, 0.009, M.ledWarm, 0.925, 0.793, 0.4015, g);               // 앰버 상태 PIP
+
+    /* 4) 하부 구조 — 각진 블레이드 스트럿 + 대각 브레이스 + 풋 러너 */
+    [-1, 1].forEach(function (sx) {
+      // 4a. 메인 블레이드 스트럿 (위 안쪽 → 아래 바깥쪽으로 벌어진 각도)
+      var blade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.820, 0.36), M.anodBody);
+      remapBoxUV(blade.geometry, 0.075, 0.820, 0.36, 0.8);
+      blade.position.set(sx * 1.020, 0.412, 0.015); blade.rotation.z = sx * 0.185; blade.castShadow = true; g.add(blade);
+      // 4b. 대각 브레이스 스트럿 (상판 안쪽 → 풋 러너) — A-프레임
+      var brace = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.94, 0.055), M.anodBody);
+      remapBoxUV(brace.geometry, 0.045, 0.94, 0.055, 0.8);
+      brace.position.set(sx * 0.735, 0.415, -0.02); brace.rotation.z = sx * 0.63; brace.castShadow = true; g.add(brace);
+      // 4c. 풋 러너 (바닥 접지판 + 마하이닝 상단 트림)
+      addBox(0.24, 0.030, 0.64, M.anodBody, sx * 1.060, 0.015, 0.0, g, { cast: true });
+      addBox(0.20, 0.010, 0.56, M.deskTrim, sx * 1.060, 0.033, 0.0, g);
+    });
+    // 4d. 후면 케이블 레일 (양쪽 스트럿 연결 빔 + 브래킷)
+    addBox(1.98, 0.070, 0.075, M.anodBody, 0, 0.745, -0.315, g, { cast: true });
+    addBox(0.06, 0.060, 0.080, M.anodBody, -0.60, 0.784, -0.315, g);
+    addBox(0.06, 0.060, 0.080, M.anodBody, 0.60, 0.784, -0.315, g);
+
+    /* 5) 접지 AO 데칼 — 바닥에 단단히 내려앉은 무게감 */
+    var ao = new THREE.Mesh(new THREE.PlaneGeometry(2.95, 1.16), deskAOMat());
+    ao.rotation.x = -Math.PI / 2; ao.position.set(0, 0.0068, 0.01); ao.renderOrder = 1; g.add(ao);
+
+    /* 6) 모니터 3대 (텔레메트리 화면 — v4 화면·배치 유지, 스탠드 풋 + 티타늄 친 마감) */
     for (var i = 0; i < 3; i++) {
       var mx = -0.72 + i * 0.72;
-      var stand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), M.dark); stand.position.set(mx, 0.98, -0.18); g.add(stand);
-      var body = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.38, 0.035), M.dark); body.position.set(mx, 1.24, -0.16); body.rotation.x = -0.1; g.add(body);
+      addBox(0.20, 0.016, 0.14, M.anodBody, mx, 0.890, -0.18, g);                  // 스탠드 풋
+      var stand = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.06), M.dark); stand.position.set(mx, 0.985, -0.18); g.add(stand);
+      var body = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.38, 0.035), M.dark); body.position.set(mx, 1.24, -0.16); body.rotation.x = -0.1; body.castShadow = true; g.add(body);
+      var chin = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.012, 0.012), M.deskTrim); chin.position.set(mx, 1.057, -0.1405); chin.rotation.x = -0.1; g.add(chin); // 하단 베젤 티타늄 친
       var c = document.createElement('canvas'); c.width = 256; c.height = 144; var ctx = c.getContext('2d');
       ctx.fillStyle = '#06101c'; ctx.fillRect(0, 0, 256, 144);
       ctx.strokeStyle = 'rgba(143,208,255,.5)'; ctx.lineWidth = 1.5;
@@ -1757,7 +1864,8 @@
       var scr = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.32), new THREE.MeshBasicMaterial({ map: canvasTex(c), toneMapped: false }));
       scr.position.set(mx, 1.24, -0.14); scr.rotation.x = -0.1; g.add(scr);
     }
-    var kb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.18), M.dark); kb.position.set(0, 0.89, 0.14); g.add(kb);
+    var kb = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.025, 0.18), M.dark); kb.position.set(0, 0.895, 0.14); g.add(kb);
+    addBox(0.50, 0.006, 0.012, M.ledIce, 0, 0.908, 0.234, g);                        // 키보드 전면 마이크로 LED 라인
     return g;
   }
 
@@ -1922,6 +2030,8 @@
       });
       optimusGroup.add(root);
       optimus = root; optimusReady = true;
+      // ── (v5) 후면 디테일 — Spine2/Head 본에 기계 등판·후두 캡 직접 부착 (스킨 무수정) ──
+      var dorsalCount = buildOptimusDorsal(root);
       // ── 리깅 v3: GLB 내장 인플레이스 클립 Idle(5.1s) / Walk(1.03s) / Run(0.70s) → THREE.AnimationMixer ──
       var clips = gltf.animations || [];
       if (clips.length) {
@@ -1940,12 +2050,148 @@
       window.__optimusInfo = {
         scale: s, height: 1.78, minY: 0, tris: countTris(root), groundY: root.position.y,
         anims: clips.map(function (c) { return c.name + ':' + c.duration.toFixed(2); }),
-        mixer: !!(optAnim && optAnim.mixer), bones: (function () { var n = 0; root.traverse(function (o) { if (o.isBone) n++; }); return n; })()
+        mixer: !!(optAnim && optAnim.mixer), bones: (function () { var n = 0; root.traverse(function (o) { if (o.isBone) n++; }); return n; })(),
+        dorsal: dorsalCount
       };
     }, undefined, function (err) {
       if (window.console) console.warn('Optimus GLB load failed, using fallback:', err && err.message);
       fallback();
     });
+  }
+  /* ── (v5) 옵티머스 v3 후면 디테일 — 리깅 본(Spine · Spine2 · Head)에 직접 부착 ──
+     · 기본 추격 카메라가 바라보는 등·후두부를 정밀 기계 미학으로 마감 (과한 배낭·게이머 RGB 금지)
+     · 스킨 메쉬·가중치는 무수정 — 본의 자식으로 붙어 Idle/Walk/Run 클립을 그대로 따라간다
+     · 좌표 = GLB 모델 로컬(정면 +z · 후면 −z · 미터). 표면 z 는 GLB 버텍스 프로버 실측값을 따른다
+     · 본 이름 실측: Hips > Spine > Spine1 > Spine2 > Neck > Head (Spine1 은 등 피부 가중치가 지배적이지 않아
+       요추판은 Spine(등 피부 가중 0.72), 흥추 팩은 Spine2(1.0), 후두 캡은 Head(1.0)에 부착) ── */
+  function buildOptimusDorsal(root) {
+    var bones = {};
+    root.traverse(function (o) { if (o.isBone) bones[o.name] = o; });
+    var bSpine = bones.Spine, bSpine2 = bones.Spine2, bHead = bones.Head;
+    if (!bSpine || !bSpine2 || !bHead) return 0;
+    root.updateMatrixWorld(true);
+    function boneOrigin(b) { var v = new THREE.Vector3(); b.getWorldPosition(v); root.worldToLocal(v); return v; }
+    var oSpine = boneOrigin(bSpine), oSpine2 = boneOrigin(bSpine2), oHead = boneOrigin(bHead);
+
+    // 마감재 — 아노다이즈드 다크 티타늄(#1e232d–#2a313e) · 마하이닝 티타늄 · 리세스드 그루브 · 마이크로 LED
+    function mechMat(hex, metal, rough, env) {
+      var m = new THREE.MeshStandardMaterial({ color: hex, metalness: metal, roughness: rough, envMapIntensity: env, side: THREE.DoubleSide });
+      m.color.convertSRGBToLinear(); return m;
+    }
+    var matAnod = mechMat(0x2f3846, 0.74, 0.38, 1.40);
+    var matAnodDeep = mechMat(0x222935, 0.70, 0.42, 1.20);
+    var matMach = mechMat(0x6a778d, 0.82, 0.32, 1.60);
+    var matMachMid = mechMat(0x4a5568, 0.80, 0.34, 1.50);
+    var matGroove = mechMat(0x0a0e15, 0.45, 0.55, 0.50);
+    var matLedAmber = new THREE.MeshBasicMaterial({ color: 0xffc46b, toneMapped: true });
+    var matLedCyan = new THREE.MeshBasicMaterial({ color: 0x7fd0f5, toneMapped: true });
+    var dorsalCount = 0;
+    function addMesh(parent, mesh, cast) { mesh.frustumCulled = false; if (cast) mesh.castShadow = true; parent.add(mesh); dorsalCount++; return mesh; }
+
+    /* 챔퍼드 플레이트 (x=폭, y=높이, z=두께 중심) — 평면 페싯 노멀 */
+    function plateGeo(w, h, d, c, be) {
+      var hw = w / 2, hh = h / 2, be0 = be === undefined ? 0.004 : be, s = new THREE.Shape();
+      s.moveTo(-hw + c, -hh); s.lineTo(hw - c, -hh); s.lineTo(hw, -hh + c); s.lineTo(hw, hh - c);
+      s.lineTo(hw - c, hh); s.lineTo(-hw + c, hh); s.lineTo(-hw, hh - c); s.lineTo(-hw, -hh + c); s.closePath();
+      var depth = Math.max(0.0008, d - be0 * 2);
+      var geo = new THREE.ExtrudeGeometry(s, { depth: depth, bevelEnabled: true, bevelSegments: 1, bevelSize: be0, bevelThickness: be0, curveSegments: 1, steps: 1 });
+      geo.translate(0, 0, -depth / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }
+    // 실측 등 정중선 표면 z(y) — GLB 버텍스 프로버 (|x|<0.05 · 1.04–1.48 m)
+    var BACK = [[1.04, -0.0934], [1.06, -0.0822], [1.08, -0.0771], [1.10, -0.0816], [1.12, -0.0882], [1.14, -0.0978], [1.16, -0.1158], [1.18, -0.1256], [1.20, -0.1342], [1.22, -0.1416], [1.24, -0.1463], [1.26, -0.1506], [1.28, -0.1611], [1.30, -0.1690], [1.32, -0.1701], [1.36, -0.1713], [1.40, -0.1703], [1.42, -0.1660], [1.44, -0.1635], [1.46, -0.1520], [1.48, -0.1418]];
+    function backZ(y) {
+      if (y <= BACK[0][0]) return BACK[0][1];
+      for (var i = 1; i < BACK.length; i++) {
+        if (y <= BACK[i][0]) { var a = BACK[i - 1], b = BACK[i], t = (y - a[0]) / (b[0] - a[0]); return a[1] + (b[1] - a[1]) * t; }
+      }
+      return BACK[BACK.length - 1][1];
+    }
+
+    /* 1) 척추 팩 — 챔퍼드 아노다이즈드 티타늄 추골 세그먼트 (요추 2 = Spine · 흥추 8 = Spine2) */
+    function vertebra(bone, bo, o) {
+      var h = o.h, t = o.t, slope = (backZ(o.y + h / 2) - backZ(o.y - h / 2)) / h;
+      var tilt = Math.atan(slope);                       // 표면 기울기에 맞추어 x 축 회전
+      var grp = new THREE.Group();
+      // 본 원점(Spine2 는 z=+0.005) 기준 로컬 오프셋 — 모델 좌표에서 본 원점을 뺀다
+      grp.position.set(-bo.x, o.y - bo.y, backZ(o.y) - (o.proud === undefined ? 0.004 : o.proud) + (t / 2) * Math.cos(tilt) - bo.z);
+      grp.rotation.x = tilt;
+      addMesh(grp, new THREE.Mesh(plateGeo(o.w, h, t, Math.min(0.007, h * 0.34), 0.0045), o.deep ? matAnodDeep : matAnod), true);
+      // 외면 중앙: 리세스드 그루브 베젤 + 마이크로 LED 슬롯
+      var zOut = -t / 2;
+      var bez = new THREE.Mesh(new THREE.BoxGeometry(o.led + 0.018, 0.013, 0.006), matGroove);
+      bez.position.set(0, 0, zOut + 0.0006); grp.add(bez);
+      var led = new THREE.Mesh(new THREE.BoxGeometry(o.led, 0.0052, 0.006), o.cyan ? matLedCyan : matLedAmber);
+      led.position.set(0, 0, zOut - 0.0004); grp.add(led);
+      // 좌우 끝 마하이닝 스터드 (기계 체결 디테일)
+      [-1, 1].forEach(function (sx) {
+        var st = new THREE.Mesh(new THREE.BoxGeometry(0.007, Math.min(0.012, h * 0.34), 0.006), matMach);
+        st.position.set(sx * (o.w / 2 - 0.011), 0, zOut - 0.0004); grp.add(st);
+      });
+      bone.add(grp);
+      return grp;
+    }
+    // 요추 (Spine — y 1.043–1.107)
+    vertebra(bSpine, oSpine, { y: 1.058, h: 0.032, w: 0.060, t: 0.034, led: 0.024, deep: true });
+    vertebra(bSpine, oSpine, { y: 1.091, h: 0.032, w: 0.070, t: 0.036, led: 0.028, deep: true });
+    // 흥추 (Spine2 — y 1.106–1.450) — 아래에서 위로 갈수록 넓고 도톱
+    vertebra(bSpine2, oSpine2, { y: 1.124, h: 0.032, w: 0.066, t: 0.036, led: 0.024, cyan: true });
+    vertebra(bSpine2, oSpine2, { y: 1.164, h: 0.034, w: 0.074, t: 0.040, led: 0.026 });
+    vertebra(bSpine2, oSpine2, { y: 1.206, h: 0.034, w: 0.082, t: 0.042, led: 0.030 });
+    vertebra(bSpine2, oSpine2, { y: 1.250, h: 0.034, w: 0.090, t: 0.044, led: 0.032 });
+    vertebra(bSpine2, oSpine2, { y: 1.294, h: 0.036, w: 0.096, t: 0.046, led: 0.034 });
+    vertebra(bSpine2, oSpine2, { y: 1.340, h: 0.038, w: 0.102, t: 0.048, led: 0.036 });
+    vertebra(bSpine2, oSpine2, { y: 1.386, h: 0.038, w: 0.096, t: 0.048, led: 0.032 });
+    vertebra(bSpine2, oSpine2, { y: 1.432, h: 0.036, w: 0.086, t: 0.046, led: 0.028, cyan: true });
+
+    /* 2) 견갑골 벤트 트림 플레이트 (양쪽 · Spine2) — 체스트/숄더 세라믹·티타늄 미학 ── */
+    [-1, 1].forEach(function (sx) {
+      var plate = new THREE.Group();
+      // 등 표면 실측(x>0): x 0.086 → z −0.170 · x 0.142 → z −0.156 (y 1.30–1.40) · x ≤ 0.142 로 팔 가중 영역(0.144+) 회피
+      var x0 = 0.086, x1 = 0.142, z0 = -0.170, z1 = -0.156;
+      var slope = (z1 - z0) / (x1 - x0);
+      var nx = slope / Math.sqrt(1 + slope * slope), nz = -1 / Math.sqrt(1 + slope * slope); // 바깥(+x·−z) 노멸
+      plate.position.set(sx * ((x0 + x1) / 2 + nx * 0.008) - oSpine2.x, 1.372 - oSpine2.y, (z0 + z1) / 2 + nz * 0.008 - oSpine2.z);
+      plate.rotation.y = -sx * Math.atan(slope);
+      bSpine2.add(plate);
+      addMesh(plate, new THREE.Mesh(plateGeo(0.060, 0.150, 0.022, 0.011, 0.004), matAnodDeep), true);
+      // 리세스드 벤트 슬롯 + 5개 쿨링 핀 (마하이닝 티타늄)
+      var slot = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.112, 0.005), matGroove);
+      slot.position.set(0, 0, -0.011 + 0.0012); plate.add(slot);
+      for (var fi = 0; fi < 5; fi++) {
+        var fin = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.010, 0.012), matMach);
+        fin.position.set(0, -0.044 + fi * 0.022, -0.011 - 0.004); plate.add(fin); dorsalCount++;
+      }
+      // 상·하 체결 스터드
+      [-1, 1].forEach(function (sy) {
+        var sd = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.008, 0.008), matMach);
+        sd.position.set(0, sy * 0.068, -0.011 - 0.002); plate.add(sd); dorsalCount++;
+      });
+    });
+
+    /* 3) 후두부 센서 아크 / 심 캡 (Head) — 빈 횜 계란 → 정밀 공학 (타원체 피트: 중심 1.663, 0.0489 · 반지름 .1084/.1216/.1169) ── */
+    var HC = { cy: 1.663, cz: 0.0489, rx: 0.1084, ry: 0.1216, rz: 0.1169 };
+    function craniumShell(phiHalf, thStart, thLen, rAdd, mat, seg) {
+      var geo = new THREE.SphereGeometry(1, seg || 40, 18, -Math.PI / 2 - phiHalf, phiHalf * 2, thStart, thLen);
+      var m = new THREE.Mesh(geo, mat);
+      m.scale.set(HC.rx + rAdd, HC.ry + rAdd, HC.rz + rAdd);
+      m.position.set(-oHead.x, HC.cy - oHead.y, HC.cz - oHead.z);
+      m.frustumCulled = false; m.castShadow = true;
+      bHead.add(m); dorsalCount++;
+      return m;
+    }
+    // 3a. 후두 센서 아크 밴드 — 다크 티타늄 (θ 78°–98.5°, φ ±46°) : 빈 흰 계란 후면에 정밀 센서 띠를 한 겹
+    craniumShell(0.80, 1.36, 0.36, 0.0048, matAnod, 44);
+    // 3b. 아크 상·하 마하이닝 티타늄 립 — 얇은 브라이트 엣지 프레임
+    craniumShell(0.80, 1.322, 0.038, 0.0058, matMachMid, 44);
+    craniumShell(0.80, 1.720, 0.038, 0.0058, matMachMid, 44);
+    // 3c. 중앙 심 릿지 — 정수리에서 아크까지 이어지는 얇은 정밀 이음새 (아크와 맞물림)
+    craniumShell(0.050, 0.98, 0.38, 0.0056, matMachMid, 8);
+    // 3d. 센서 헤어라인 — 아크 밴드 안쪽의 가느다란 쿨 시안 마이크로 인디케이터
+    craniumShell(0.40, 1.512, 0.030, 0.0062, matLedCyan, 20);
+
+    return dorsalCount;
   }
   function countTris(root) {
     var tris = 0;
