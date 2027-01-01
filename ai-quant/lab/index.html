@@ -178,6 +178,8 @@
   .rotbanner button{flex:none; width:28px; height:28px; border-radius:9px; border:1px solid rgba(255,255,255,.45); background:rgba(255,255,255,.12); color:#fff; font-size:15px; font-weight:900; line-height:1; padding:0}
   @media (orientation: portrait) and (max-width: 900px){
     .rotbanner.on{display:flex}
+    /* 세로: 배너(top 54~98) 우하단을 절대 침범하지 않도록 🔊 버튼을 배너 아래로 내린다 — 열림/닫힘 무관 겹침 0 */
+    .audiobtn{top:106px; right:10px}
   }
 
   /* ── 로딩 ── */
@@ -222,9 +224,9 @@
     .mrow{grid-template-columns:98px 1fr 78px; gap:7px}
     .mrow .mk{font-size:14px}
     .mv{font-size:15px}
-    .joy{left:14px; bottom:138px; width:112px; height:112px}
+    .joy{left:calc(20px + env(safe-area-inset-left, 0px)); bottom:calc(166px + env(safe-area-inset-bottom, 0px)); width:108px; height:108px}
     .rotbanner{font-size:12.5px; padding:8px 8px 8px 12px}
-    .joy-knob{width:50px;height:50px;margin:-25px 0 0 -25px}
+    .joy-knob{width:48px;height:48px;margin:-24px 0 0 -24px}
   }
   /* ── 가로 우선: 낮은 높이의 가로 화면(모바일 가로) ── */
   @media (orientation: landscape) and (max-height: 540px){
@@ -239,8 +241,9 @@
     .hbtn{font-size:13px; padding:7px 9px; border-radius:11px}
     .hbtn .link-long{display:inline}
     .hbtn .link-short{display:none}
-    .joy{left:14px; bottom:14px; width:104px; height:104px}
-    .joy-knob{width:44px; height:44px; margin:-22px 0 0 -22px}
+    .joy{left:calc(30px + env(safe-area-inset-left, 0px)); bottom:calc(88px + env(safe-area-inset-bottom, 0px)); width:100px; height:100px}
+    .joy-knob{width:42px; height:42px; margin:-21px 0 0 -21px}
+    .joy:before{top:-22px; font-size:11px}
     .holo-frame{padding:7px 12px 0}
     .holo-title .t{font-size:22px}
     .holo-head{padding:5px 8px 4px}
