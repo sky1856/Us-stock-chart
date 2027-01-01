@@ -302,27 +302,41 @@ def harmonize(base, views, bake=None, bake_kind="normal", strength=0.85, base_we
             continue
         lab = rgb_to_lab(rgba[i*4], rgba[i*4+1], rgba[i*4+2])
         ci = _class_of(lab, centers)
+        keep_base = False
         if texel_mode:
             ws = weights[i] if weights else tuple(1.0 for _ in names)
             # map full front/side/back weights onto present views
             full = {"front": ws[0], "side": ws[1], "back": ws[2]} if weights else {}
             tw = [full.get(n, 1.0) for n in names]
-            tot = sum(tw) + base_weight * sum(tw)
             tgt = [0.0, 0.0, 0.0]
+            # Only observed (alpha >= 8) views enter the weight sum.
+            # A transparent view contributes neither color nor denominator
+            # weight; counting it would darken the texel toward black.
+            valid_weight = 0.0
             for wi, name in zip(tw, names):
                 vrgb = views[name][2]
                 if vrgb[i*4+3] < 8:
                     continue
+                valid_weight += wi
                 vlab = rgb_to_lab(vrgb[i*4], vrgb[i*4+1], vrgb[i*4+2])
                 for j in range(3):
                     tgt[j] += wi * vlab[j]
-            for j in range(3):
-                tgt[j] = (tgt[j] + base_weight * sum(tw) * lab[j]) / tot if tot else lab[j]
-            new_lab = tuple(lab[j] + strength * (tgt[j] - lab[j]) for j in range(3))
+            if valid_weight > 0:
+                tot = valid_weight + base_weight * valid_weight
+                for j in range(3):
+                    tgt[j] = (tgt[j] + base_weight * valid_weight * lab[j]) / tot
+                new_lab = tuple(lab[j] + strength * (tgt[j] - lab[j]) for j in range(3))
+            else:
+                # No view observes this texel: keep the base texel as-is.
+                keep_base = True
+                new_lab = lab
         else:
             shift = tuple(target[ci][j] - centers[ci][j] for j in range(3))
             new_lab = tuple(lab[j] + strength * shift[j] for j in range(3))
-        r, g, b = lab_to_rgb(*new_lab)
+        if keep_base:
+            r, g, b = rgba[i*4], rgba[i*4+1], rgba[i*4+2]
+        else:
+            r, g, b = lab_to_rgb(*new_lab)
         out[i*4], out[i*4+1], out[i*4+2] = r, g, b
         if i % max(1, (w * h) // 2000) == 0:
             before[ci].append(delta_e_2000(lab, target[ci]))
@@ -337,7 +351,7 @@ def harmonize(base, views, bake=None, bake_kind="normal", strength=0.85, base_we
                 round(delta_e_2000(view_medians[names[a]][ci], view_medians[names[b]][ci]), 4)
                 for ci in range(2)]
     report = {
-        "version": "1.0.0", "mode": "texel" if texel_mode else "global",
+        "version": "1.0.1", "mode": "texel" if texel_mode else "global",
         "classes": ["porcelain", "metal"],
         "centers_lab": [[round(x, 3) for x in c] for c in centers],
         "target_lab": [[round(x, 3) for x in t] for t in target],

@@ -199,22 +199,37 @@ export function harmonize(input) {
     const lab = rgbToLab(base.data[i * 4], base.data[i * 4 + 1], base.data[i * 4 + 2]);
     const ci = classOf(lab, centers);
     let newLab;
+    let keepBase = false;
     if (texelMode) {
       const tw = names.map((n) => (weights ? weights[i][nameIndex[n]] : 1));
-      const sumW = tw.reduce((s, x) => s + x, 0);
       const tgt = [0, 0, 0];
+      // Only observed (alpha >= 8) views enter the weight sum.
+      // A transparent view contributes neither color nor denominator
+      // weight; counting it would darken the texel toward black.
+      let validWeight = 0;
       names.forEach((n, k) => {
         const vd = views[n].data;
         if (vd[i * 4 + 3] < 8) return;
+        validWeight += tw[k];
         const vlab = rgbToLab(vd[i * 4], vd[i * 4 + 1], vd[i * 4 + 2]);
         for (let j = 0; j < 3; j++) tgt[j] += tw[k] * vlab[j];
       });
-      for (let j = 0; j < 3; j++) tgt[j] = (tgt[j] + baseWeight * sumW * lab[j]) / (sumW + baseWeight * sumW);
-      newLab = lab.map((v, j) => v + strength * (tgt[j] - v));
+      if (validWeight > 0) {
+        for (let j = 0; j < 3; j++) {
+          tgt[j] = (tgt[j] + baseWeight * validWeight * lab[j]) / (validWeight + baseWeight * validWeight);
+        }
+        newLab = lab.map((v, j) => v + strength * (tgt[j] - v));
+      } else {
+        // No view observes this texel: keep the base texel as-is.
+        keepBase = true;
+        newLab = lab;
+      }
     } else {
       newLab = lab.map((v, j) => v + strength * (target[ci][j] - centers[ci][j]));
     }
-    const [r, g, b] = labToRgb(...newLab);
+    const [r, g, b] = keepBase
+      ? [base.data[i * 4], base.data[i * 4 + 1], base.data[i * 4 + 2]]
+      : labToRgb(...newLab);
     out[i * 4] = r; out[i * 4 + 1] = g; out[i * 4 + 2] = b;
     if (i % Math.max(1, Math.floor((base.width * base.height) / 2000)) === 0) {
       before[ci].push(deltaE2000(lab, target[ci]));
@@ -234,7 +249,7 @@ export function harmonize(input) {
   return {
     image: { width: base.width, height: base.height, data: out },
     report: {
-      version: "1.0.0", mode: texelMode ? "texel" : "global",
+      version: "1.0.1", mode: texelMode ? "texel" : "global",
       classes: ["porcelain", "metal"], centersLab: centers, targetLab: target,
       viewMediansLab: viewMedians, viewPairwiseDeltaE00: pairwise,
       baseVsTargetBefore: before.map(stats), baseVsTargetAfter: after.map(stats),

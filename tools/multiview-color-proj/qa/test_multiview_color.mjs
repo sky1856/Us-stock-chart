@@ -37,6 +37,76 @@ check("harmonize texel improves", () => {
   assert.equal(report.verified, false);
   assert.equal(report.applied, false);
 });
+const px = (rgba) => ({ width: 1, height: 1, data: new Uint8ClampedArray(rgba) });
+const row = (pixels) => ({
+  width: pixels.length, height: 1,
+  data: new Uint8ClampedArray(pixels.flat()),
+});
+check("transparent view not in denominator", () => {
+  // DOT HOLD repro: transparent side must not darken front/base 210 -> 99
+  for (const side of [[0,0,0,0], [255,255,255,0], [0,0,0,7]]) {
+    const { image } = harmonize({
+      base: px([210,210,210,255]),
+      views: { front: px([210,210,210,255]), side: px(side) },
+      strength: 1, baseWeight: 0,
+    });
+    assert.deepEqual([...image.data], [210,210,210,255], `${side}`);
+  }
+});
+check("all unobserved keeps base", () => {
+  const views = { front: px([255,0,0,0]), side: px([0,255,0,7]), back: px([0,0,255,0]) };
+  for (const baseWeight of [0, 0.85]) {
+    const { image } = harmonize({
+      base: px([80,120,200,255]), views, strength: 1, baseWeight,
+    });
+    assert.deepEqual([...image.data], [80,120,200,255], `${baseWeight}`);
+  }
+});
+check("transparent boundary alpha 8", () => {
+  // alpha 7 = unobserved -> keep base; alpha 8 = observed -> view wins
+  const out7 = harmonize({
+    base: px([210,210,210,255]), views: { front: px([0,0,0,7]) },
+    strength: 1, baseWeight: 0,
+  }).image;
+  assert.deepEqual([...out7.data], [210,210,210,255]);
+  const out8 = harmonize({
+    base: px([210,210,210,255]), views: { front: px([0,0,0,8]) },
+    strength: 1, baseWeight: 0,
+  }).image;
+  assert.deepEqual([...out8.data], [0,0,0,255]);
+});
+check("transparent mask per texel", () => {
+  // texel 0 observed by front only, texel 1 observed by nobody:
+  // both keep base exactly, transparent junk RGB never leaks in
+  const base = row([[210,210,210,255], [80,120,200,255]]);
+  const { image } = harmonize({
+    base,
+    views: {
+      front: row([[210,210,210,255], [255,0,0,0]]),
+      side: row([[0,0,0,0], [0,255,0,7]]),
+    },
+    strength: 1, baseWeight: 0,
+  });
+  assert.deepEqual([...image.data], [...base.data]);
+  // bake pointing at side (+X): transparent side's large angle weight
+  // must not enter the denominator either
+  const baked = harmonize({
+    base: px([210,210,210,255]),
+    views: { front: px([210,210,210,255]), side: px([0,0,0,0]) },
+    bake: px([255,128,128,255]), bakeKind: "normal",
+    strength: 1, baseWeight: 0,
+  }).image;
+  assert.deepEqual([...baked.data], [210,210,210,255]);
+  // baseWeight scales with the valid weight sum only:
+  // base black + front 210 at baseWeight=1 -> Lab midpoint
+  const mid = harmonize({
+    base: px([0,0,0,255]),
+    views: { front: px([210,210,210,255]), side: px([0,0,0,0]) },
+    strength: 1, baseWeight: 1,
+  }).image;
+  const expected = labToRgb(...rgbToLab(0,0,0).map((a, j) => (a + rgbToLab(210,210,210)[j]) / 2));
+  assert.deepEqual([...mid.data.slice(0, 3)], expected);
+});
 check("two classes", () => {
   const labs = [rgbToLab(240,235,220), rgbToLab(200,160,60), rgbToLab(238,233,218), rgbToLab(198,158,62)];
   const [porcelain, metal] = twoClassCenters(labs);
