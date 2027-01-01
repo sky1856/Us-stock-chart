@@ -81,7 +81,7 @@ export function createArcaSurface(patch,{decks=[],waterY=-6}={}){
 export function buildArcaRoads({siteId,nodes,edges}, {buildings=[]}={}){
  check(typeof siteId==='string'&&Array.isArray(nodes)&&Array.isArray(edges),'network');
  const ids=new Map();for(const n of nodes){check(typeof n.id==='string'&&!ids.has(n.id)&&F(n.x)&&F(n.z),'node');ids.set(n.id,n);}
- const seen=new Set(),positions=[],indices=[],decks=[],conflicts=[];
+ const seen=new Set(),positions=[],indices=[],decks=[],conflicts=[],junctions=new Map();
  for(const e of edges){
   check(typeof e.id==='string'&&!seen.has(e.id)&&ids.has(e.from)&&ids.has(e.to)&&['road','bridge'].includes(e.kind)&&F(e.width)&&e.width>0&&e.width<=100&&Array.isArray(e.points)&&e.points.length>=2&&e.points.every(p=>vec(p,3)),'edge');
   seen.add(e.id);const ps=e.points.map(p=>[...p]);const from=ids.get(e.from),to=ids.get(e.to);
@@ -91,9 +91,29 @@ export function buildArcaRoads({siteId,nodes,edges}, {buildings=[]}={}){
   for(let i=0;i<ps.length;i++){const a=normals[Math.max(0,i-1)],b=normals[Math.min(i,normals.length-1)],sum=[a[0]+b[0],a[1]+b[1]],l=Math.hypot(...sum);check(l>EPS,'reversal');
    const u=sum.map(x=>x/l),den=u[0]*b[0]+u[1]*b[1];check(den>=.25,'sharp turn');
    const off=u.map(x=>x*e.width/(2*den));for(const sign of [-1,1])positions.push(ps[i][0]+sign*off[0],ps[i][1],ps[i][2]+sign*off[1]);}
+  for(const [node,start] of [[e.from,base],[e.to,base+2*(ps.length-1)]]){
+   if(!junctions.has(node))junctions.set(node,[]);junctions.get(node).push([start,start+1]);
+  }
   for(let i=0;i<ps.length-1;i++)for(const tri of [[0,1,2],[1,3,2]]){const idx=tri.map(v=>base+i*2+v),vertices=idx.map(j=>positions.slice(j*3,j*3+3));triangle(e.id,'deck',vertices);indices.push(...idx);decks.push(freeze({id:e.id,vertices:freeze(vertices.map(freeze))}));
    const xmin=Math.min(...vertices.map(p=>p[0])),xmax=Math.max(...vertices.map(p=>p[0])),zmin=Math.min(...vertices.map(p=>p[2])),zmax=Math.max(...vertices.map(p=>p[2]));
    for(const b of buildings)if(F(b.x)&&F(b.z)&&F(b.r)&&b.x+b.r>=xmin&&b.x-b.r<=xmax&&b.z+b.r>=zmin&&b.z-b.r<=zmax)conflicts.push(freeze({edge:e.id,building:b.id}));}
+ }
+ // At level-compatible shared nodes, fill the gap between ribbon endpoints.
+ // This does not construct a grade-separated intersection or merge UVs.
+ for(const [id,pairs] of junctions){
+  if(pairs.length<2)continue;const node=ids.get(id),all=pairs.flat(),pts=all.map(i=>positions.slice(i*3,i*3+3));
+  if(Math.max(...pts.map(p=>p[1]))-Math.min(...pts.map(p=>p[1]))>1e-6){conflicts.push(freeze({node:id,reason:'junction-height-mismatch'}));continue;}
+  const ring=[...new Map(all.map(i=>[positions.slice(i*3,i*3+3).map(v=>Math.round(v*1e6)).join(','),i])).values()];
+  if(ring.length<3)continue;
+  ring.sort((a,b)=>Math.atan2(positions[a*3+2]-node.z,positions[a*3]-node.x)-Math.atan2(positions[b*3+2]-node.z,positions[b*3]-node.x));
+  const center=positions.length/3;positions.push(node.x,pts[0][1],node.z);
+  for(let i=0;i<ring.length;i++){
+   const idx=[center,ring[(i+1)%ring.length],ring[i]],vertices=idx.map(j=>positions.slice(j*3,j*3+3));
+   if(Math.abs(cross(diff(xy(vertices[1]),xy(vertices[0])),diff(xy(vertices[2]),xy(vertices[0]))))<=EPS)continue;
+   indices.push(...idx);decks.push(freeze({id:'junction:'+id,vertices:freeze(vertices.map(freeze))}));
+   const xmin=Math.min(...vertices.map(p=>p[0])),xmax=Math.max(...vertices.map(p=>p[0])),zmin=Math.min(...vertices.map(p=>p[2])),zmax=Math.max(...vertices.map(p=>p[2]));
+   for(const b of buildings)if(F(b.x)&&F(b.z)&&F(b.r)&&b.x+b.r>=xmin&&b.x-b.r<=xmax&&b.z+b.r>=zmin&&b.z-b.r<=zmax)conflicts.push(freeze({edge:'junction:'+id,building:b.id}));
+  }
  }
  return freeze({siteId,positions:freeze(positions),indices:freeze(indices),decks:freeze(decks),conflicts:freeze(conflicts)});
 }
