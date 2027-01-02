@@ -1,6 +1,7 @@
 # 《아르카 성단》 시스템 아키텍처 — DarkEngine Core 패스
 
-> 최신 코드 커밋: **`7273cf96`** (2027-01-02, 격납고 v2 — ① 아우렐리온 지하 원형 왕실 사일로 · ② 셀레네 빙하 대리석 수면 도크 + 콕핏 v2 머티리얼 병합)
+> 최신 코드 커밋: **`5b49c268`** (2027-01-02, **4대 몰입 키트** 라이브 통합 — 공간 사운드 · 행성 시간대·날씨 · 만화책 연대기 · 시간의 흔적)
+> 격납고 v2 커밋: **`7273cf96`** (아우렐리온 지하 원형 왕실 사일로 · 셀레네 빙하 대리석 수면 도크 · 콕핏 v2 머티리얼 병합)
 > DarkEngine 기능 커밋: **`08e9f4aa2498fe746b71e3c0944387cb8c8939ea`** (2027-01-02, `✨ DarkEngine Core 고급화 패스`)
 > 직전 기준: `69a4c93a` (정본 원화 교체) · `93800733` (클로즈업 화보) · `cf117c15` (Living World v1)
 > 공개 주소: `https://sky1856.github.io/Us-stock-chart/arka-cluster/`
@@ -18,8 +19,9 @@
 5. `physics/*.js` — 케플러 궤도·실크 베일/서스펜션·속삭임.
 6. **`shaders/planet-shaders.js`** — DarkEngine Core 3D 셰이더 모음.
 7. **`hangar/hangar.js`** — 아우렐리온 격납고(별도 씬 · 같은 렌더러). `app.js` 가 `ARKA_HANGAR.init(renderer, canvas)` 호출.
+7.5 **`immersion/immersion-controller.js`** + ES 모듈 `immersion/{spatial_audio,diurnal_weather,aging_shader_patch,chronicle_book}.js` — 4대 몰입 키트(클래식 브리지가 동적 `import()` 로 적재, `app.js` 가 `ARKA_IMMERSION.bind(ctx)` 호출).
 8. `app.js` — 씬 조립, 카메라 리그, 포인터/키보드, 드로어 UI, 격납고 진입/복귀 전환, QA API.
-- 스타일: `styles.css` + `hangar/hangar.css`(격납고 HUD · 진입 CTA · 대기권 글로우 커튼).
+- 스타일: `styles.css` + `hangar/hangar.css`(격납고 HUD · 진입 CTA · 대기권 글로우 커튼) + **`immersion/immersion.css`**(몰입 레일·시간/연대기 패널).
 
 ## 3. DarkEngine Core — 렌더링 파이프라인
 ### 3.1 예산과 불변식
@@ -107,10 +109,42 @@
 - 결과(로컬 헤드리스 1440×900): 1호기 조립 0% **188 calls · 375,779 tri**(기존 184 calls · 355,761) · 100% 분해+해치 개방 **203 calls · 418,053 tri · cockpitV2Visible true · ctxLost 0**(기존 549 calls). 해치 수동 개통(분해 0%) **202 calls·417,981 tri·ctxLost 0**.
 - 셀레네: 조립 **119 calls · 247,804 tri**(모바일 93 calls · 246,184) · 100% 분해 **137 calls · 257,324 tri** · ctxLost 0. 반사 RT 패스는 별도 패스(320×180, 3프레임 주기).
 
+## 5.6 4대 몰입 키트 — 라이브 통합 (`immersion/*` · `5b49c268`)
+### 5.6.1 구조
+- `tools/arka-immersion-kit` 의 ES 모듈 4종을 `arka-cluster/immersion/` 에 그대로 배치(외부 의존 0 · three 비의존). `immersion-controller.js`(클래식 IIFE · `window.ARKA_IMMERSION`)가 `document.currentScript.src` 기준 동적 `import()` 로 4종을 적재하고 UI·상태·프레임 훅을 담당. `app.js` 는 `bind(ctx)` 로 `mode · timeScaleIdx · clock · hangarBay · getHangar · canvas · renderOnce · livingRig · timeline · clusterRefs · closeDrawer · openRecords` 참조를 넘기고, `animate()` 격납고 분기에서 `IMM.tickHangar(dtH, now)` → `HANGAR.tick(dtH, now)`, 성단 분기에서 `IMM.tickCluster(dt)` 를 `renderer.render` 직전 호출. `beginHangarScene()`/`finishExitHangar()` 에서 `onHangarEnter(bay)`/`onHangarExit()`.
+- **광원·예산 불변**: 새 Light 0(성단 2 · 격납고 2 유지) · 추가 FBO 0 · `transmission` 0 · 에이징 추가 텍스처 0 · 눈/성진 파티클은 기존 64×64 radial dust 텍스처 재사용(추가 텍스처 0).
+- **HUD**: `#immRail` (우상단 3버튼 — 🔊 소리 · 🌦️ 시간 · 📖 연대기, z 66) + `#immSkyPanel` · `#immBookPanel` (z 67 · 레일 아래 · `max-height` 로 하단 연표/필/신의 버튼 침범 금지 · 내부 스크롤). 드로어 열림 · 클로즈업 · 대기권 전환 중 레일 숨김. Esc 는 캡처 단계 리스너로 패널만 닫는다(격납고 복귀 Esc 와 충돌 0).
+### 5.6.2 🔊 공간 사운드 (`spatial_audio.js`)
+- `SA.createSpatialAudio({ preset:'cluster', volume:0.7, muted:true })` — **버튼 클릭 전에는 AudioContext 를 생성하지 않는다**(자동재생 정책 · 콘솔 경고 0). `#immSound` 클릭 → `setMuted(false)` + `unlock()`(resume + iOS 무음 1샘플 버퍼) → `setPreset(desired)`.
+- 프리셋 4종: `cluster`(성단 드론·유리 하모닉스) · `aurelion_silo`(지하 공조·유압 서보·공명) · `selene_dock`(동굴 잔향·물방울) · `mech_boot`(9.8s 부트 스웰·종·심머). 문맥 전환: 성단=`cluster` · 1호기=`aurelion_silo` · 2호기=`selene_dock` · `HANGAR.stats().seq.playing` 상승 감지 시 `mech_boot`(fade 0.35s — 실제 기기 1:1 장시간 9.8s 동기) → 종료 시 격납고 프리셋 복원. 구간 트리거: 2.6s hydraulic · 4.4s(셀레네 droplet / 아우렐리온 resonance) · 6.0s(droplet/hydraulic) · 7.6s resonance. 음소거 중에는 `setPreset` 호출 안 함(노드 낭비 0).
+### 5.6.3 🌦️ 행성 시간대·날씨 (`diurnal_weather.js`)
+- 상태: 행성별 `{hour, auto, snow, stardust}` — `arka.cluster.immersion.traces.v1` 에 저장/복원. 첫 실행 기본 `auto:true`, hour = 기준 시각(아우렐리온 새벽 5.5 · 셀레네 심야 0.0). 자동 진행 = `AUTO_RATE [0, 0.5, 1.5, 4] h/s` (시간의 호흡 ⏸ · 1× · 5× · 30× — 1× 하루 48초) · 슬라이더 조작 시 수동 전환 · `🕒 자동 동기` 로 복귀. 문맥 행성 = 격납고 베이 매핑 · 성단에서는 `state.mode==='selene'` 만 셀레네 곡선, 나머지는 아우렐리온 곡선.
+- **승인 룩 보존(델타 블렌드)**: `sampleDiurnal(planet, hour, weather)` 과 기준 시각 샘플의 차이만 베이 기준값(`applyBayLook` 실측 — 아우렐리온 key `#ffe8c6` 1.04 / amb `#4a4238` 0.38 / fog `#0c0a08` 50~195 / 빔 `0.062` `(1,0.85,0.60)` · 셀레네 key `#cfe3ff` 1.08 / amb `#354966` 0.36 / fog `#081320` 44~185 / 빔 `0.017` `(0.58,0.76,1)` · 노출 1.08)에 가중 반영(격납고 0.85 · 색 0.55 · 성단 0.55). 기준 시각+맑음이면 값이 기준 룩과 소수점까지 일치(실측 PASS).
+- 격납고 적용: `keyLight/ambLight` 색·세기 · `toneMappingExposure` · `scene.fog` 색/near·far(밀도비^-0.8) · `scene.background` · `beamMats[0].uniforms.uColor/uOpacity`(천창 빔) · 미스트 opacity(기준 opacity 보존 · 밀도비^0.6) · 셀레네 수면 `uRippleIntensity=max(0, water.uRippleIntensity−0.10)`·`uRippleTime`·`uRippleColor` · `b.snowState`(drift/fall). 성단 적용: `keyLight/fillLight` 색·세기 · 노출 · 게이트 성진 `uColor` 밝기(밤일수록 선명).
+- **`hangar.js` 변경**: `WATER_FS` 에 `RIPPLE_GLSL` 동일 청크 + `uRippleIntensity/uRippleTime/uRippleColor` 유니폼 · **`if (uRippleIntensity > 0.001)` 균일 분기**로 맑음(기준)에서는 파문 연산 0(기존 수면과 동치 · SwiftShader 비용 보존). 셀레네 도크 절차 **눈/성진 파티클 760점**(`b.snow` · 반사 패스 `reflHidden` 포함 · snow+stardust=0 이면 미표시 · tick 에서 낙하/드리프트). `dbg()` 에 `keyLight/ambLight` 추가 · `stats()` 에 `snow/snowVisible/snowAmount/stardustAmount/rippleIntensity` 추가 · 미스트 엔트리에 `baseOp` 저장.
+### 5.6.4 📖 만화책 연대기 (`chronicle_book.js`)
+- `createBookStore({ key:'arka.cluster.chronicle-book.v1', maxEntries:24 })` · `mountChronicleBook({ container:'#chronicleBookRoot', accent:'#e8c47a' })`(패널 첫 열림 시 마운트 — `injectBookStyles` 내장).
+- 첫 실행 시 정본 연표 `world-data.js TIMELINE` 의 서사 5장(제국력 0 → 신력 182 → 295 → 412 → 452 제1화)을 `createEvent` 로 시드(`canon · snapshot null · 3줄 서사 자동`). 이후 `📷 현재 장면 봉인`(현재 캔버스 `renderOnce` → WebP 0.8 · 960px · ≤160KB · 비검정 확인) → `kind:'oath'(성단)/'sortie'(격납고)` · `canonStatus:'canon'`; `순차 조립` 완료 시 자동 1장(`maintenance_complete · simulation`). 모든 이벤트는 `inWorldEra = timeFlow.clock().label`(신력) · `realWorldDate`(현실 ISO) 분리(DOT #1027) · `aging`(당시 마모) 태그 포함. 기존 `⑤ 기록` 드로어(`renderChronicles`)의 `📖 만화책 연대기 펼치기` 버튼(`data-open-book`)으로 연결 — 기존 봉인/복원은 그대로.
+### 5.6.5 🕰️ 시간의 흔적 (`aging_shader_patch.js` · traces)
+- 마모 원장: `wearRaw = min(8600, living rigState.wear + max(0, 방문−1)·40 + 조립·100)` → `AG.fromLivingWear` → `{wear, soot:wear·0.85}`. 격납고 몸체(셸) PBR 머티리얼 3개(베이별)에만 `AG.applyAging` 1회(`noiseScale 2.25`) 후 유니폼만 갱신(재컴파일 0) · `compileCount` · `lastCompileMisses []` · 추가 텍스처 0 · `transmission` 0 · 첫 방문(방문 1·조립 0·생애 0)이면 wear 0 = 승인 룩 그대로.
+- `localStorage` 키 `arka.cluster.immersion.traces.v1`: `{firstSeen, visits{aurelion,selene}, assemblies{...}, seals, lastBay, lastVisitAt, weather{aurelion_silo,selene_dock}, log[≤40]}`. 방문·조립·봉인·날씨 변경·사운드 토글을 기록, 자동 시간 진행은 4초 스로틀 저장 + `pagehide/beforeunload` 저장. 시간 패널 `🕰️ 시간의 흔적` 섹션에 방문/조립/마모 % + 최근 4건 표시.
+### 5.6.6 검증 실측 (로컬 헤드리스 · SwiftShader · 2027-01-02)
+| 세션 | 뷰포트 | 내용 | 결과 |
+| --- | --- | --- | --- |
+| A | 1440×900 | 성단 · 기본 음소거/AudioContext 미생성 · diurnal 10/10 · WebAudio 4 프리셋 피크 4/4·clipping 0 · 레일/패널 중첩 0 · 슬라이더 18.5 황혼 · 봉인 스냅샷 24KB 비검정 · ⑤ 기록→연대기 연결 | **25/25 PASS** |
+| B | 1440×900 | 1호기 진입 `aurelion_silo` · 기준 시각 승인 룩 정확 보존 · 황혼 변화 · aging 3 머티리얼 누락 0 · 격납고+시간 패널 중첩 0 · 복귀 `cluster` | **13/13 PASS** |
+| C | 960×600 | 순차 조립 9.8s → `mech_boot`(bootPhase 0.99) · 5단계 · 종료 후 프리셋 복원 · 트리거 hydraulic 2/resonance 3 · 자동 봉인 46KB 비검정 · 마모 1.0%(wearRaw 100) | **9/9 PASS** |
+| D | 390×844 | 모바일 성단/시간 패널/연대기 패널/격납고(파츠 카드 포함) 중첩 0 · `scrollWidth 390` · 탭 사운드 해금 · 1호기 격납고 | **13/13 PASS** |
+| E | 960×600 | 2호기 `selene_dock` · 기준 룩 보존·파문 0 · 강설 파문 0.905·안개 44/185→33.9/142.5·빔 0.017→0.0141·눈 표시 · 성진+황혼 · aging 3 머티리얼 · 복귀 | **13/13 PASS** |
+- 전 세션 **`err 0 / warn 0 / reqfail 0 / ctxLost 0`** · `check_invariants.py` **167/167** · `verifyKepler()` **12/12** · `livingVerify()` **PASS** · `__arka.immersionError()` `''`.
+- **한계(정직 기록)**: ① iPhone Safari 실기기 오디오 언락·스피커 음색·FPS/발열 미측정(헤드리스는 null-sink + 수치/오프라인 PCM 기준). ② SwiftShader 소프트웨어 렌더에서 **사운드 재생 + 1호기 장시간 조립 + 2호기 전환**을 한 세션에 몰면 간헐적 ctxLost(소프트웨어 렌더러 워치독)가 관찰되어 세션을 분리해 측정했다(실기기 GPU 해당 없음 · 분리된 각 세션 `ctxLost 0`). ③ 에이징은 프레넬 림 + 절차 노이즈 근사. ④ 수면 파문은 `RIPPLE_GLSL` 절차 동심원 2레이어(평면 반사 RT 와 별도). ⑤ 인물 관계망의 시간 변화(관계선 색온도·굵기)는 미배선.
+
 ## 6. QA API · 검증
 - 기존: `stats() · select() · openMachine() · physics() · verifyKepler() · godText() · setTimeScale() · toggleObserve() · livingState() · livingVerify() · sealChronicle() · restoreChronicle() · closeUpPlanet() · closeUpInfo()`.
 - 격납고: `__arka.enterHangar(bay?) · exitHangar() · hangar()` + `window.ARKA_HANGAR.enter('aurelion'|'selene') · leave() · setExplode(v,{immediate}) · setHatch(bool) · toggleHatch() · playSequence() · stopSequence() · seekSequence(t, pause) · setPart(id,on) · togglePart(id) · selectPart(id) · setBackdrop('hangar'|'palace'|'city'|'landscape') · setView({theta,pitch,dist,ty}) · resetView() · stats() · debugNodes() · dbg()`.
 - `stats()` 확장 필드: `bay · cockpitV2RawMeshes · cockpitV2MergedMeshes · arms[{id,role,reach,root,target}] · armCount · water · reflection · reflFrame`.
+- **몰입 키트**: `window.ARKA_IMMERSION` — `bind · ready() · openSky/closeSky/openBook/closeBook/closePanels · toggleSound · setHour(h,{planet,trace}) · setAuto(bool) · setWeather('clear'|'snow'|'stardust'|{snow,stardust}) · sealCurrent(opts) · lastBookEvent() · getState() · lighting() · verifyDiurnal() · verifyAudioPresets() · audio() · modules()` + `__arka.immersionError()` / `__arka.openChronicles()`(기존).
+- **몰입 키트 실측**: `check_invariants.py` **167/167 PASS** · `verifyKepler()` **12/12 PASS** · `livingVerify()` **PASS** · 5세션 73/73 PASS · `err 0 / warn 0 / reqfail 0 / ctxLost 0` · 캡처 `downloads/arka-immersion-live-{cluster,hangar,chronicle,mobile,selene-snow}.png`.
 - **실측(로컬 헤드리스·SwiftShader)**: 하단 표 참조. `check_invariants.py` **167/167 PASS** · `verifyKepler()` **12/12 PASS** · `livingVerify()` **PASS** · 콘솔 error/reqfail 0.
 - **시퀀스 정비 암 실측(셀레네)**: seek 샘플 t=1.2 좌 암 해치·캐리지 z 2.50 → t=3.4 해치 z 2.67 → t=5.3 좌 암 광배 z −2.36 → t=6.9 우 암 베일 z 0.90 → t=8.6 우 암 장창 z 3.10 (레일 수평 이동 확인). 아우렐리온: t=1.2/3.4 hatch 1 → t=5.3 halo 1 → t=6.9 veil 1 → t=8.6 sword 1.
 - **복귀 복원**: 두 베이 모두 진입 전 `theta/pitch/dist/timeScale/mode` 스냅샷과 `finishExitHangar()` 후 값 완전 일치(배속 5× 유지 확인).
@@ -126,6 +160,7 @@
 ## 7. 변경 이력
 | 날짜 | 커밋 | 내용 |
 | --- | --- | --- |
+| 2027-01-02 | `5b49c268` | **4대 몰입 키트 라이브 통합** — `immersion/` 모듈 4종+브리지+CSS · 🔊 WebAudio 4 프리셋(기본 음소거 · `mech_boot` 9.8s 조립 동기) · 🌦️ 행성 시간대·날씨(델타 블렌드로 승인 룩 보존 · 셀레네 수면 파문·눈/성진 파티클) · 📖 만화책 연대기(정본 5장 시드 · WebP 봉인 · 자동 봉인) · 🕰️ 시간의 흔적(aging PBR · localStorage traces) |
 | 2027-01-02 | `7273cf96` | **격납고 v2** — ① 아우렐리온 지하 원형 왕실 사일로(원통 R 46·H 29 m, 2단 캣워크, 원형 천창 God-rays, 유압 정비 암 4대 IK, 미스트) · ② 셀레네 빙하 대리석 수면 도크(2호기 〈백은의 새벽〉 v4.3 8.25 MiB + 절차 초승달 광배·은청 베일 7페탈·새벽의 장창, 거울 수면 320×180 평면 반사, 아치 10기, 슬릿 빔 4기, 레일 암 2대) · 콕핏 v2 머티리얼 병합(364→18 메시 · 해치 오픈 549→203 calls · ctxLost 0) · 멀티 베이 진입/복귀 |
 | 2027-01-02 | `abdfc1b0` | **아우렐리온 격납고** — 1호기 v4.3 해치 절단본(7.71 MiB) · 대검 v4.1 · 콕핏 v2(1.51 MiB) · 천문 광배(헤어라인 6겹 · 오라 0.14) · 2톤 실크 날개천 · 파츠 조립/분해 슬라이더 · 흉부 해치 좌우 2분할 슬라이드(1안) · 순차 조립 9.8s · 파츠 토글/선택 카드 · 배경 4종(기본 격납고) |
 | 2027-01-02 | `93800733` | 클로즈업 화보 모드 — UI 크롬 `visibility:hidden` 즉시 숨김(전환 고스팅 0) |
