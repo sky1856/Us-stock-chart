@@ -7,6 +7,12 @@
  *   ③ DOT #1027 계약 — inWorldEra(서사 시계) vs realWorldDate(현실 연대) 분리 태그 · canonStatus
  * 을 한 장으로 엮어, localStorage 에 안전하게 보관하고 한 권의 화집처럼 페이지를 넘긴다.
  *
+ * 이벤트 버스(#1038) 사건과 수동 스냅샷 분리 (#1036 후속 검수):
+ *   · 수동 '현재 장면 봉인' = kind 'observation' · canonStatus 'user_snapshot'(비정본 관찰 기록)
+ *     → 정본 연표(canon) 통계·필터와 섞이지 않는다.
+ *   · 실제 확인된/가상 사건 = 고유 sourceId 로 기록. 같은 sourceId 재생·재실행은 store.add 가
+ *     중복으로 판정해 새 장을 만들지 않는다(duplicate: true).
+ *
  * 의존성 0 (브라우저 DOM/localStorage 없으면 메모리 폴백) · ES module.
  * ─────────────────────────────────────────────────────────────────────────
  */
@@ -18,10 +24,14 @@ export const DEFAULT_BOOK_KEY = 'arka.cluster.chronicle-book.v1';
 export const CANON_STATUS = Object.freeze({
   canon: Object.freeze({ id: 'canon', label: '정본', en: 'CANON', color: '#e8c47a' }),
   draft: Object.freeze({ id: 'draft', label: '초안', en: 'DRAFT', color: '#9fb4d8' }),
-  simulation: Object.freeze({ id: 'simulation', label: '가상 기록', en: 'SIMULATED', color: '#7fd3d8' })
+  simulation: Object.freeze({ id: 'simulation', label: '가상 기록', en: 'SIMULATED', color: '#7fd3d8' }),
+  /* 수동 스냅샷 — 관찰 기록(비정본). 정본 연표(canon)와 통계·필터를 분리한다. */
+  user_snapshot: Object.freeze({ id: 'user_snapshot', label: '관찰 기록 · 비정본', en: 'USER SNAPSHOT · NON-CANON', color: '#b9a8e6' })
 });
 
 export const EVENT_KINDS = Object.freeze({
+  /* 수동 '현재 장면 봉인' — 사건 버스(DOT #1038) 밖의 관찰 기록 */
+  observation: Object.freeze({ id: 'observation', label: '관찰 기록', glyph: '📷', accent: '#c9b8ff', eventBus: '사용자 관찰 기록 · 비정본(사건 버스 아님)' }),
   sortie: Object.freeze({ id: 'sortie', label: '출격', glyph: '⚔', accent: '#ffb45c', eventBus: 'DOT #1038' }),
   oath: Object.freeze({ id: 'oath', label: '맹세', glyph: '✦', accent: '#ffd98a', eventBus: 'DOT #1038' }),
   council_vote: Object.freeze({ id: 'council_vote', label: '의회 표결', glyph: '⚖', accent: '#9fc6ff', eventBus: 'DOT #1038' }),
@@ -72,6 +82,23 @@ function normalizeRef(v, fallback) {
 
 /* ── 3줄 문학적 서사 템플릿 ─────────────────────────────────────────────── */
 export const NARRATIVE_TEMPLATES = Object.freeze({
+  observation: [
+    [
+      '{era}, {place}에 빛이 내려앉았다.',
+      '{place}의 공기가 조용히 빛을 머금었다.',
+      '{era}, {place} 위로 하루가 조용히 접혔다.'
+    ],
+    [
+      '{actorTopic} {place}의 빛 속에 서 있었다.',
+      '{machineTopic} 조용히 숨을 쉬며 곁을 지켰다.',
+      '{machine}의 그림자가 {place}에 드리웠다.'
+    ],
+    [
+      '아무 일도 없었지만, 이 순간은 여기 있었다.',
+      '기록되지 않은 하루도 빛의 온도만큼 남는다.',
+      '정본 연표는 그대로 — 신의 눈이 본 대로다.'
+    ]
+  ],
   sortie: [
     [
       '{era}, {place}의 공기는 이슬처럼 식어 있었다.',
@@ -190,9 +217,13 @@ export function createEvent(input) {
   const kind = EVENT_KINDS[input.kind] ? input.kind : 'sortie';
   const meta = EVENT_KINDS[kind];
   const nowIso = new Date().toISOString();
+  const id = input.id || ('chr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36));
+  /* 출처 고정 사건 ID — 재생·재실행 중복 방지의 열쇠. 미지정 시 이벤트 id 로 고정한다. */
+  const sourceId = (input.sourceId != null && String(input.sourceId).trim()) ? String(input.sourceId).trim() : id;
   const ev = {
     schemaVersion: CHRONICLE_SCHEMA_VERSION,
-    id: input.id || ('chr-' + Date.now().toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36)),
+    id,
+    sourceId,
     kind,
     kindLabel: meta.label,
     title: input.title || (meta.label + ' — ' + cleanName(input.machine || input.place, '아르카 성단')),
@@ -234,7 +265,8 @@ export function validateEvent(ev) {
   else if (/^20\d\d-\d\d-\d\d/.test(ev.inWorldEra)) errors.push('DOT #1027: inWorldEra 에 현실 날짜가 섞임');
   if (!ev.realWorldDate || typeof ev.realWorldDate !== 'string') errors.push('DOT #1027: realWorldDate(현실 연대) 누락');
   else if (isNaN(new Date(ev.realWorldDate).getTime())) errors.push('DOT #1027: realWorldDate 형식 오류');
-  if (!CANON_STATUS[ev.canonStatus]) errors.push('canonStatus 는 canon | draft | simulation');
+  if (!CANON_STATUS[ev.canonStatus]) errors.push('canonStatus 는 canon | draft | simulation | user_snapshot');
+  if (!ev.sourceId || typeof ev.sourceId !== 'string' || !ev.sourceId.trim()) errors.push('sourceId(출처 사건 ID) 누락');
   if (!Array.isArray(ev.narrative) || ev.narrative.length !== 3 || ev.narrative.some((l) => !l || typeof l !== 'string')) errors.push('narrative 는 3줄 문자열이어야 함');
   if (ev.snapshot && !(typeof ev.snapshot.dataUrl === 'string' && ev.snapshot.dataUrl.startsWith('data:image/'))) errors.push('snapshot.dataUrl 이 이미지 data URL 이 아님');
   if (ev.kind === 'resonance_threshold' && !(Number(ev.resonance) >= RESONANCE_THRESHOLD)) errors.push('resonance_threshold 는 resonance ≥ 85 필요');
@@ -336,16 +368,39 @@ export function createBookStore(opts = {}) {
     count() { return read().length; },
     list() { return read().map((e) => JSON.parse(JSON.stringify(e))); },
     get(id) { return read().find((e) => e.id === id) || null; },
+    findBySourceId(sourceId) { return read().find((e) => e.sourceId && e.sourceId === sourceId) || null; },
+    /* 정본 연표(canon)와 관찰 기록(user_snapshot)·가상 사건(simulation) 통계 분리 */
+    stats() {
+      const list = read();
+      const byCanon = {}, byKind = {};
+      let canon = 0, observation = 0, simulation = 0, draft = 0;
+      for (const e of list) {
+        const cs = e.canonStatus || 'unknown'; byCanon[cs] = (byCanon[cs] || 0) + 1;
+        const k = e.kind || 'unknown'; byKind[k] = (byKind[k] || 0) + 1;
+        if (cs === 'canon') canon++;
+        else if (cs === 'user_snapshot') observation++;
+        else if (cs === 'simulation') simulation++;
+        else if (cs === 'draft') draft++;
+      }
+      return { count: list.length, canon, observation, simulation, draft, event: simulation + draft, byCanon, byKind };
+    },
     usageBytes() { return usageBytes(read()); },
     add(inputEvent) {
       const ev = inputEvent && inputEvent.schemaVersion === CHRONICLE_SCHEMA_VERSION && Array.isArray(inputEvent.narrative) ? inputEvent : createEvent(inputEvent);
       const v = validateEvent(ev);
       if (!v.ok) throw new Error('chronicle_book: invalid event — ' + v.errors.join('; '));
-      const list = read().filter((x) => x.id !== ev.id);
-      list.push(ev);
-      while (list.length > maxEntries) list.shift();
-      const res = write(list);
-      return { event: JSON.parse(JSON.stringify(ev)), save: res };
+      const list = read();
+      /* 고유 sourceId 중복 방지 — 같은 사건의 재생·재실행은 기존 장을 돌려주고 새로 쓰지 않는다. */
+      const prior = ev.sourceId ? list.find((x) => x.sourceId && x.sourceId === ev.sourceId) : null;
+      if (prior) {
+        lastSave = { ok: true, stripped: 0, dropped: 0, bytes: usageBytes(list) };
+        return { event: JSON.parse(JSON.stringify(prior)), save: Object.assign({}, lastSave), duplicate: true };
+      }
+      const next = list.filter((x) => x.id !== ev.id);
+      next.push(ev);
+      while (next.length > maxEntries) next.shift();
+      const res = write(next);
+      return { event: JSON.parse(JSON.stringify(ev)), save: res, duplicate: false };
     },
     remove(id) { const list = read().filter((x) => x.id !== id); return write(list); },
     clear() { return write([]); },
@@ -378,7 +433,7 @@ const BOOK_CSS = `
 .arkabk-kind{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;letter-spacing:.06em;color:var(--bk-accent)}
 .arkabk-kind i{font-style:normal;font-size:14px}
 .arkabk-canon{font-size:10px;font-weight:700;letter-spacing:.1em;border-radius:99px;padding:2px 9px;border:1px solid currentColor;opacity:.95}
-.arkabk-canon.canon{color:#e8c47a}.arkabk-canon.draft{color:#9fb4d8}.arkabk-canon.simulation{color:#7fd3d8}
+.arkabk-canon.canon{color:#e8c47a}.arkabk-canon.draft{color:#9fb4d8}.arkabk-canon.simulation{color:#7fd3d8}.arkabk-canon.user_snapshot{color:#b9a8e6}
 .arkabk-title{margin:2px 0 0;font-size:clamp(17px,2.1vw,22px);line-height:1.28;font-weight:800;letter-spacing:-.01em;font-family:"Noto Serif KR","Nanum Myeongjo","Batang",serif}
 .arkabk-lines{list-style:none;margin:6px 0 4px;padding:0;display:flex;flex-direction:column;gap:7px;flex:1}
 .arkabk-lines li{position:relative;padding-left:16px;font-size:clamp(12.5px,1.35vw,14.5px);line-height:1.62;color:#e6e0d2;font-family:"Noto Serif KR","Nanum Myeongjo",serif}
@@ -437,6 +492,10 @@ export function mountChronicleBook(opts = {}) {
     const kind = EVENT_KINDS[ev.kind] || EVENT_KINDS.sortie;
     const canon = CANON_STATUS[ev.canonStatus] || CANON_STATUS.canon;
     const snap = ev.snapshot;
+    const isObservation = ev.canonStatus === 'user_snapshot' || ev.kind === 'observation';
+    const caption = isObservation
+      ? esc(ev.source || kind.eventBus) + ' · ' + esc(ev.id) + (ev.sourceId ? ' · ' + esc(ev.sourceId) : '')
+      : esc(ev.source || kind.eventBus) + ' 이벤트 버스 봉인 · ' + esc(ev.id) + (ev.sourceId ? ' · ' + esc(ev.sourceId) : '');
     const fig = snap
       ? '<figure class="arkabk-figure"><img src="' + esc(snap.dataUrl) + '" alt="' + esc(ev.title) + ' 봉인 스냅샷">' +
         '<span class="arkabk-snapmeta">' + esc((snap.mime || 'image/webp').replace('image/', '').toUpperCase()) + ' · ' + esc(snap.width) + '×' + esc(snap.height) + ' · ' + Math.max(1, Math.round((snap.bytes || 0) / 1024)) + 'KB</span></figure>'
@@ -446,7 +505,7 @@ export function mountChronicleBook(opts = {}) {
     return '' +
       '<div class="arkabk-book">' +
         '<div class="arkabk-page arkabk-page-left">' + fig +
-          '<figcaption class="arkabk-caption">' + esc(ev.source || kind.eventBus) + ' 이벤트 버스 봉인 · ' + esc(ev.id) + '</figcaption>' +
+          '<figcaption class="arkabk-caption">' + caption + '</figcaption>' +
         '</div>' +
         '<div class="arkabk-page arkabk-page-right">' +
           '<div class="arkabk-top"><span class="arkabk-kind"><i>' + kind.glyph + '</i>' + esc(kind.label) + '</span>' +
@@ -456,7 +515,7 @@ export function mountChronicleBook(opts = {}) {
           '<div class="arkabk-tags">' +
             '<span class="arkabk-tag era"><i>서사 시계 · IN-WORLD ERA</i><b>' + esc(ev.inWorldEra) + '</b></span>' +
             '<span class="arkabk-tag real"><i>현실 연대 · REAL DATE</i><b>' + esc(formatRealDate(ev.realWorldDate)) + '</b></span>' +
-            '<span class="arkabk-tag"><i>배역</i><b>' + esc(actors) + '</b></span>' +
+            (isObservation ? '' : '<span class="arkabk-tag"><i>배역</i><b>' + esc(actors) + '</b></span>') +
           '</div>' + aging +
           '<div class="arkabk-foot">' +
             '<button type="button" class="arkabk-nav" data-arkabk-prev aria-label="이전 장"' + (i <= 0 ? ' disabled' : '') + '>‹ 이전</button>' +
@@ -557,6 +616,7 @@ export function createSampleEvent(kind, opts = {}) {
   const i = opts.index != null ? opts.index : sampleSeq++;
   const day = opts.day != null ? opts.day : 3 + i;
   const map = {
+    observation: { actor: SAMPLE_CAST.serena, machine: SAMPLE_MACHINES.goldenShadow, place: SAMPLE_PLACES.aurelion, title: '관찰 기록 — 아우렐리온 사일로의 새벽', canon: 'user_snapshot', resonance: null, age: null },
     sortie: { actor: SAMPLE_CAST.kairos, machine: SAMPLE_MACHINES.goldenShadow, place: SAMPLE_PLACES.aurelion, title: '제1화 — 침묵의 성소, 두 번째 맥박', canon: 'canon', resonance: 62, age: { wear: 0.28, soot: 0.22 } },
     oath: { actor: SAMPLE_CAST.serena, machine: SAMPLE_MACHINES.goldenShadow, place: SAMPLE_PLACES.arcadia, title: '별의 신부 세레나의 서약', canon: 'canon', resonance: 71, age: null },
     council_vote: { actor: SAMPLE_CAST.serena, machine: SAMPLE_MACHINES.silverDawn, place: SAMPLE_PLACES.arcadia, title: '의회 표결 — 새벽의 문', canon: 'canon', resonance: 50, age: null },
@@ -566,6 +626,7 @@ export function createSampleEvent(kind, opts = {}) {
   const realBase = opts.realWorldDate || new Date(Date.UTC(2027, 0, 2, 0, 30 + i * 47)).toISOString();
   return createEvent({
     id: opts.id || ('sample-' + k + '-' + i),
+    sourceId: opts.sourceId || ('sample-source-' + k + '-' + i),
     kind: k,
     title: opts.title || map.title,
     inWorldEra: opts.inWorldEra || ('신력 452년 · ' + day + '일차'),

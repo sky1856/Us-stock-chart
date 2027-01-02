@@ -7,6 +7,12 @@
  *   ④ chronicle_book.js     — 만화책 연대기(정본 연표 + 봉인된 장면 WebP 스냅샷·3줄 서사)
  *  + 경량 localStorage 흔적(방문·조립·날씨·봉인) — 다시 찾아와도 이어지는 세계.
  *
+ *  #1036 후속 검수 반영(관찰 기록 분리):
+ *   · 수동 '현재 장면 봉인' = kind 'observation' · canonStatus 'user_snapshot'(비정본)
+ *     — 사건 버스(DOT #1038) 사건이 아니며 정본 연표를 바꾸지 않는다.
+ *   · 실제 확인된/가상 사건은 고유 sourceId 로 기록 — store.add 가 같은 sourceId 재생·재실행을
+ *     중복으로 잡아 새 장을 만들지 않는다.
+ *
  *  app.js 가 window.ARKA_IMMERSION.bind(ctx) 로 런타임 참조를 넘기고,
  *  animate() · beginHangarScene() · finishExitHangar() 에서 tick/hook 을 호출한다.
  *  격리: arka-cluster/ 안의 파일만 읽는다. 외부 요청 없음(외부 음원 0 · 외부 폰트 0).
@@ -15,7 +21,7 @@
 (function (global) {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.0.1';
   /* 이 스크립트의 URL — 동적 import() 의 기준(스크립트 로드 시점에만 currentScript 가 유효) */
   var SCRIPT_SRC = (document.currentScript && document.currentScript.src) || '';
   var TRACE_KEY = 'arka.cluster.immersion.traces.v1';
@@ -65,6 +71,9 @@
   var lastReadout = 0;
   var lastTraceSave = 0;
   var seqState = { playing: false, bay: null, triggers: {} };
+  var sealSeq = 0;
+  var sealGuard = { added: 0, duplicates: 0 };
+  var sealNote = '';
   var agingState = { aurelion: { mats: [], patched: 0, wear: -1, soot: -1 }, selene: { mats: [], patched: 0, wear: -1, soot: -1 } };
   var clusterDustBase = null;
   var BASES = null;
@@ -397,6 +406,7 @@
       try {
         var ev = M.CB.createEvent({
           id: 'canon-' + (i + 1) + '-' + ch.kind,
+          sourceId: 'canon:timeline:' + (i + 1),
           kind: ch.kind, title: ch.title,
           inWorldEra: era, realWorldDate: now, canonStatus: 'canon', source: '정본 연표 · world-data.js',
           actors: ch.actors, machine: ch.machine, place: ch.place,
@@ -422,11 +432,14 @@
     var inH = inHangar(); var bay = inH ? currentBay() : null;
     var planet = currentPlanet(); var ps = planetState(planet);
     var c = ctx.clock();
+    var manual = !opts.auto;
+    /* 수동 스냅샷은 관찰 기록(observation / user_snapshot) — 사건 버스·정본 연표와 분리 */
+    var kind = opts.kind || (manual ? 'observation' : 'maintenance_complete');
+    var canonStatus = opts.canonStatus || (manual ? 'user_snapshot' : 'simulation');
     var snap = null;
     try {
       snap = M.CB.captureSnapshot(ctx.canvas(), { maxWidth: 960, quality: 0.8, maxBytes: 160000, render: ctx.renderOnce });
     } catch (e) { snap = null; }
-    var kind = opts.kind || (inH ? 'sortie' : 'oath');
     var machine = null, place = null, actors = [], title = opts.title || '';
     if (inH) {
       if (bay === 'selene') {
@@ -446,33 +459,54 @@
       if (kind === 'maintenance_complete') title = (bay === 'selene' ? '2호기 〈백은의 새벽〉' : '1호기 〈황금의 그림자〉') + ' — 순차 조립 도킹 완료';
       else if (kind === 'sortie') title = (bay === 'selene' ? '2호기 〈백은의 새벽〉' : '1호기 〈황금의 그림자〉') + ' — 출격의 순간';
       else if (kind === 'resonance_threshold') title = '공명 임계점 돌파 — ' + (inH ? (bay === 'selene' ? '셀레네 수면 도크' : '아우렐리온 사일로') : '아르카 성단');
+      else if (kind === 'observation') title = '관찰 기록 — ' + (inH ? (bay === 'selene' ? '셀레네 수면 도크' : '아우렐리온 사일로') : '아르카 성단') + ' · ' + M.DW.phaseLabelFor(planet, ps.hour) + ' ' + fmtClock(ps.hour);
       else title = '성단 서약의 장면 — ' + planetNameKo(planet);
     }
     var ag = agingFor(bay || 'aurelion');
     var weatherTxt = ps.snow > 0.5 ? '강설' : (ps.stardust > 0.5 ? '성진 강하' : null);
+    /* 고유 sourceId — 실제 확인된/가상 사건은 호출자·버스가 준 값을, 수동 관찰은 매번 새 값을 쓴다 */
+    var sourceId = (opts.sourceId != null && String(opts.sourceId).trim()) ? String(opts.sourceId).trim() : null;
+    if (!sourceId) {
+      sealSeq++;
+      sourceId = kind + ':' + (bay || 'cluster') + ':' + Date.now().toString(36) + '-' + sealSeq.toString(36) + '-' + Math.floor(Math.random() * 46656).toString(36);
+    }
     var ev = null;
     try {
       ev = M.CB.createEvent({
-        kind: kind, title: title,
+        kind: kind, title: title, sourceId: sourceId,
         inWorldEra: c.label, realWorldDate: new Date().toISOString(),
-        canonStatus: opts.canonStatus || (opts.auto ? 'simulation' : 'canon'),
-        source: opts.auto ? 'ARKA LIVE · 순차 조립' : 'ARKA LIVE · 현재 장면 봉인',
+        canonStatus: canonStatus,
+        source: opts.source || (manual ? 'ARKA LIVE · 사용자 관찰 기록(비정본)' : 'ARKA LIVE · 순차 조립'),
         actors: actors, machine: machine, place: place,
         resonance: kind === 'resonance_threshold' ? Math.max(85, 92) : null,
         aging: ag.wear,
         snapshot: snap,
         tags: [M.DW.phaseLabelFor(planet, ps.hour) + ' ' + fmtClock(ps.hour), weatherTxt].filter(Boolean)
       });
-      store.add(ev);
+      var res = store.add(ev);
+      if (res && res.duplicate) {
+        /* 같은 sourceId 재생·재실행 — 기존 장을 그대로 돌려주고 새로 기록하지 않는다 */
+        sealGuard.duplicates++;
+        if (book) book.refresh();
+        updateBookMeta();
+        return res.event;
+      }
+      sealGuard.added++;
     } catch (e) { return null; }
     trace.seals = (trace.seals || 0) + 1;
-    pushTrace('seal', bay, (opts.auto ? '자동 봉인 — ' : '장면 봉인 — ') + title);
+    pushTrace('seal', bay, (manual ? '관찰 기록 — ' : '자동 기록 — ') + title);
     if (book) { book.refresh(); book.goTo(store.count() - 1); }
     updateBookMeta();
     return ev;
   }
   function autoSealAssembly(bay) {
-    sealCurrent({ kind: 'maintenance_complete', auto: true, canonStatus: 'simulation', title: (bay === 'selene' ? '2호기 〈백은의 새벽〉' : '1호기 〈황금의 그림자〉') + ' — 순차 조립(9.8s) 도킹 완료' });
+    var n = (trace && trace.assemblies && trace.assemblies[bay]) || 0;
+    return sealCurrent({
+      kind: 'maintenance_complete', auto: true, canonStatus: 'simulation',
+      sourceId: 'live:maintenance_complete:' + bay + ':assembly-' + n,
+      source: 'ARKA LIVE · 순차 조립',
+      title: (bay === 'selene' ? '2호기 〈백은의 새벽〉' : '1호기 〈황금의 그림자〉') + ' — 순차 조립(9.8s) 도킹 완료'
+    });
   }
 
   /* ── 순차 조립 감시 → mech_boot 9.8s 사운드 동기 + 자동 봉인 ───────────── */
@@ -602,7 +636,7 @@
     bk.innerHTML =
       '<header class="imm-p-head"><div><div class="imm-kicker">ILLUSTRATED CHRONICLE · 만화책 연대기</div><h3 class="imm-title">아르카 성단 — 화집</h3></div>' +
         '<div class="imm-p-actions">' +
-          '<button type="button" class="imm-chip imm-seal" id="immSealNow" title="현재 3D 장면을 WebP 스냅샷으로 봉인해 한 장으로 엮습니다">📷 현재 장면 봉인</button>' +
+          '<button type="button" class="imm-chip imm-seal" id="immSealNow" title="현재 3D 장면을 관찰 기록(비정본)으로 저장합니다 — 정본 연표·사건 버스는 바뀌지 않습니다">📷 현재 장면 봉인</button>' +
           '<button type="button" class="imm-chip" id="immOpenRecords" title="기존 ⑤ 기록 — 연대기 봉인(복원 가능한 JSON 스냅샷)">⑤ 기록</button>' +
           '<button type="button" class="imm-close" id="immBookClose" aria-label="만화책 연대기 닫기">✕</button>' +
         '</div></header>' +
@@ -625,8 +659,8 @@
     });
     $('immSealNow').addEventListener('click', function () {
       var ev = sealCurrent({ manual: true });
-      var note = $('immBookMeta');
-      if (note) note.textContent = ev ? ('봉인 완료 — ' + ev.title + ' · ' + (ev.snapshot ? Math.max(1, Math.round(ev.snapshot.bytes / 1024)) + 'KB ' + String(ev.snapshot.mime).replace('image/', '').toUpperCase() : '스냅샷 없음')) : '봉인 실패 — 캔버스를 읽지 못했습니다';
+      sealNote = ev ? ('저장 — ' + (ev.snapshot ? Math.max(1, Math.round(ev.snapshot.bytes / 1024)) + 'KB ' + String(ev.snapshot.mime).replace('image/', '').toUpperCase() : '스냅샷 없음')) : '기록 실패 — 캔버스를 읽지 못했습니다';
+      updateBookMeta();
     });
     $('immOpenRecords').addEventListener('click', function () { closeBook(); if (ctx && ctx.openRecords) ctx.openRecords(); });
   }
@@ -697,8 +731,15 @@
   function updateBookMeta() {
     var el = $('immBookMeta'); if (!el) return;
     var n = store ? store.count() : 0;
+    var st = store && store.stats ? store.stats() : null;
+    var canonN = st ? st.canon : 0;
+    var obsN = st ? st.observation : 0;
+    var evN = st ? st.event : Math.max(0, n - canonN - obsN);
     var pg = book ? book.getPage() : null;
-    el.innerHTML = '<span>정본 연표 5장 + 봉인 ' + Math.max(0, n - 5) + '장 · 총 ' + n + '장' + (pg && pg.count ? ' · ' + (pg.index + 1) + '/' + pg.count + '쪽' : '') + '</span>' +
+    /* 정본 연표(canon) 통계와 관찰 기록(user_snapshot) 통계를 분리해 표시 */
+    var left = '정본 연표 ' + canonN + '장 · 관찰 기록 ' + obsN + '장 · 사건 기록 ' + evN + '장 · 총 ' + n + '장' + (pg && pg.count ? ' · ' + (pg.index + 1) + '/' + pg.count + '쪽' : '');
+    if (sealNote) left += ' · ' + sealNote;
+    el.innerHTML = '<span>' + escapeHtml(left) + '</span>' +
       '<span>' + escapeHtml(ctx && ctx.clock ? ctx.clock().label : '') + ' · localStorage</span>';
   }
   function syncUI(full) {
@@ -862,7 +903,7 @@
       beamIntensity: s ? s.beam.intensity : null, exposure: s ? s.exposure : null,
       soundOn: soundOn, desiredPreset: desiredPreset, audio: presetNow,
       panels: { sky: skyOpen, book: bookOpen },
-      book: store ? { count: store.count(), page: book ? book.getPage() : null, persistent: store.isPersistent(), usageBytes: store.usageBytes() } : null,
+      book: store ? { count: store.count(), page: book ? book.getPage() : null, persistent: store.isPersistent(), usageBytes: store.usageBytes(), stats: store.stats ? store.stats() : null, sealGuard: { added: sealGuard.added, duplicates: sealGuard.duplicates } } : null,
       traces: trace ? JSON.parse(JSON.stringify(trace)) : null,
       aging: loaded ? agingSnapshot() : null,
       sequencer: { playing: seqState.playing, bay: seqState.bay },
