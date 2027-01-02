@@ -193,6 +193,7 @@
       bodyGltf: null, swordGltf: null, cockpitGltf: null,
       /* 건축 */
       arms: [], mist: [], beamMats: [], dust: null, water: null, waterMat: null,
+      snow: null, snowState: { snow: 0, stardust: 0, drift: 0.25, fall: 0.8 },
       backdropMesh: null, backdropMat: null, backdropTex: {}, backdropFit: null,
       reflection: null, reflHidden: [], reflCam: null, reflFrame: 0,
       envMap: null
@@ -448,10 +449,47 @@
     '  gl_Position = projectionMatrix * viewMatrix * wp;',
     '}'
   ].join('\n');
+  /* 3.3b 동심원 파문 청크 — immersion/diurnal_weather.js RIPPLE_GLSL 과 동일 (uRippleIntensity 0 이면 기존 수면과 정확히 동일) */
+  var RIPPLE_GLSL_LIVE = [
+    'uniform float uRippleIntensity;',
+    'uniform float uRippleTime;',
+    'uniform vec3 uRippleColor;',
+    'float arkaRippleLayer(vec2 p, float t, float cellScale, float seed) {',
+    '  vec2 q = p * cellScale + vec2(seed * 3.7, seed * 1.9);',
+    '  vec2 cell = floor(q);',
+    '  vec2 f = fract(q) - 0.5;',
+    '  float h = fract(sin(dot(cell, vec2(127.1, 311.7)) + seed * 17.0) * 43758.5453);',
+    '  float h2 = fract(sin(dot(cell, vec2(269.5, 183.3)) + seed * 41.0) * 24634.6345);',
+    '  float rate = 0.20 + 0.22 * h;',
+    '  float phase = fract(t * rate + h);',
+    '  vec2 c = (vec2(h2, fract(h * 7.13)) - 0.5) * 0.55;',
+    '  float d = length(f - c);',
+    '  float r = phase * 0.46;',
+    '  float w = 0.034 + 0.022 * (1.0 - phase);',
+    '  float x = (d - r) / w;',
+    '  float ring = sin((d - r) * 95.0) * exp(-x * x);',
+    '  float env = (1.0 - phase) * smoothstep(0.0, 0.06, phase);',
+    '  return ring * env;',
+    '}',
+    'float arkaWaterHeight(vec2 p, float t, float intensity) {',
+    '  float h = arkaRippleLayer(p, t, 0.17, 1.0) * 0.65',
+    '          + arkaRippleLayer(p, t * 1.17 + 5.0, 0.27, 3.0) * 0.45;',
+    '  return h * intensity;',
+    '}',
+    'vec3 arkaWaterNormal(vec2 p, float t, float intensity) {',
+    '  float e = 0.045;',
+    '  float hL = arkaWaterHeight(p - vec2(e, 0.0), t, intensity);',
+    '  float hR = arkaWaterHeight(p + vec2(e, 0.0), t, intensity);',
+    '  float hD = arkaWaterHeight(p - vec2(0.0, e), t, intensity);',
+    '  float hU = arkaWaterHeight(p + vec2(0.0, e), t, intensity);',
+    '  return normalize(vec3((hL - hR) * 9.0, 1.0, (hD - hU) * 9.0));',
+    '}'
+  ].join('\n');
   var WATER_FS = [
     'uniform sampler2D uRefl; uniform float uTime, uFresnel, uDistort;',
     'uniform vec3 uDeep, uTint, uSky;',
     'varying vec4 vRefl; varying vec3 vW;',
+    RIPPLE_GLSL_LIVE,
     'float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
     'float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);',
     '  return mix(mix(h21(i), h21(i+vec2(1.0,0.0)), f.x), mix(h21(i+vec2(0.0,1.0)), h21(i+vec2(1.0,1.0)), f.x), f.y); }',
@@ -461,17 +499,20 @@
     '  rip += vec2(sin(p.y * 0.85 + t * 0.70), cos(p.x * 0.72 + t * 0.55)) * 0.50;',
     '  rip += vec2(sin(p.y * 2.3 - t * 1.15 + p.x * 0.35), sin(p.x * 2.05 + t * 0.95 + p.y * 0.2)) * 0.26;',
     '  rip += (vec2(vnoise(p * 1.35 + vec2(t * 0.14, 0.0)), vnoise(p * 1.35 + vec2(7.3, t * 0.11))) - 0.5) * 0.85;',
+    '  vec3 rn = vec3(0.0, 1.0, 0.0); float rgh = 0.0;',
+    '  if (uRippleIntensity > 0.001) { rn = arkaWaterNormal(p, uRippleTime, uRippleIntensity); rgh = arkaWaterHeight(p, uRippleTime, uRippleIntensity); }',
     '  vec2 uv = vRefl.xy / max(vRefl.w, 1e-4);',
-    '  uv += rip * vec2(0.008, 0.022) * uDistort;',
+    '  uv += (rip + vec2(rn.x, rn.z) * 0.9) * vec2(0.008, 0.022) * uDistort;',
     '  uv = clamp(uv, vec2(0.002), vec2(0.998));',
     '  vec3 refl = texture2D(uRefl, uv).rgb;',
     '  vec3 V = normalize(cameraPosition - vW);',
-    '  vec3 N = normalize(vec3(rip.x * 0.055, 1.0, rip.y * 0.055));',
+    '  vec3 N = normalize(vec3(rip.x * 0.055 + rn.x * 0.32, 1.0, rip.y * 0.055 + rn.z * 0.32));',
     '  float ndv = clamp(dot(N, V), 0.0, 1.0);',
     '  float fres = mix(0.16, 0.94, pow(1.0 - ndv, 3.1)) * uFresnel;',
     '  float glint = pow(max(0.0, sin(p.y * 2.7 + t * 1.35) * sin(p.x * 2.3 - t * 1.05)), 26.0) * 0.40;',
     '  vec3 col = mix(uDeep, refl * uTint + uSky * 0.06, clamp(fres, 0.0, 1.0));',
     '  col += uSky * glint;',
+    '  col += uRippleColor * max(rgh, 0.0) * 0.16;',
     '  gl_FragColor = vec4(col, 1.0);',
     '  #include <tonemapping_fragment>',
     '  #include <encodings_fragment>',
@@ -924,7 +965,7 @@
       var mm = new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, opacity: mp[4], color: 0xffe6c4, depthWrite: false, blending: THREE.NormalBlending });
       var ms = new THREE.Mesh(new THREE.PlaneGeometry(mp[3], mp[3] * 0.8), mm);
       ms.rotation.x = -Math.PI / 2; ms.rotation.z = i * 0.7; ms.position.set(mp[0], mp[1], mp[2]); ms.renderOrder = 3;
-      g.add(ms); b.mist.push({ mesh: ms, baseX: mp[0], baseZ: mp[2], ph: i * 1.7, spin: (i % 2 ? 0.012 : -0.009) });
+      g.add(ms); b.mist.push({ mesh: ms, baseX: mp[0], baseZ: mp[2], ph: i * 1.7, spin: (i % 2 ? 0.012 : -0.009), baseOp: mp[4] });
     });
 
     /* 부유 성진 먼지 — 64×64 원형 라디얼 스프라이트(네모 픽셀 금지) */
@@ -997,7 +1038,9 @@
       uniforms: {
         uRefl: { value: rt.texture }, uTexMatrix: { value: new THREE.Matrix4() }, uTime: { value: 0 },
         uFresnel: { value: 0.92 }, uDistort: { value: 0.55 },
-        uDeep: { value: new THREE.Color(0.005, 0.009, 0.016) }, uTint: { value: new THREE.Color(0.70, 0.80, 0.94) }, uSky: { value: new THREE.Color(0.24, 0.38, 0.58) }
+        uDeep: { value: new THREE.Color(0.005, 0.009, 0.016) }, uTint: { value: new THREE.Color(0.70, 0.80, 0.94) }, uSky: { value: new THREE.Color(0.24, 0.38, 0.58) },
+        /* 행성 시간대·날씨(몰입 키트) — uRippleIntensity 0 = 기존 잔물결만 */
+        uRippleIntensity: { value: 0 }, uRippleTime: { value: 0 }, uRippleColor: { value: new THREE.Color(0.80, 0.88, 1.0) }
       },
       vertexShader: WATER_VS, fragmentShader: WATER_FS
     });
@@ -1138,7 +1181,7 @@
       var mm = new THREE.MeshBasicMaterial({ map: mistTex, transparent: true, opacity: mp[4], color: 0xa9c6e0, depthWrite: false, blending: THREE.NormalBlending });
       var ms = new THREE.Mesh(new THREE.PlaneGeometry(mp[3], mp[3] * 0.55), mm);
       ms.rotation.x = -Math.PI / 2; ms.rotation.z = i * 0.8; ms.position.set(mp[0], mp[1], mp[2]); ms.renderOrder = 3;
-      mistGroup.add(ms); b.mist.push({ mesh: ms, baseX: mp[0], baseZ: mp[2], ph: i * 1.3, spin: (i % 2 ? 0.010 : -0.008) });
+      mistGroup.add(ms); b.mist.push({ mesh: ms, baseX: mp[0], baseZ: mp[2], ph: i * 1.3, spin: (i % 2 ? 0.010 : -0.008), baseOp: mp[4] });
     });
 
     /* ⑧ 부유 성진 먼지 (차가운 은빛) */
@@ -1150,11 +1193,23 @@
     var dmat = new THREE.PointsMaterial({ color: 0xcfe6ff, map: radialDustTexture(false), size: 0.09, sizeAttenuation: true, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.004 });
     var dust = new THREE.Points(dgeo, dmat); dust.frustumCulled = false; dust.renderOrder = 4; g.add(dust); b.dust = dust;
 
+    /* ⑧b 날씨 파티클 — 몰입 키트 강설/성진 강하 (은빛 radial dust 텍스처 재사용 · 추가 텍스처 0 · snow 0 이면 미표시) */
+    var sn = 760, spos = new Float32Array(sn * 3), srnd = mulberry32(881202);
+    for (var sni = 0; sni < sn; sni++) {
+      spos[sni * 3] = (srnd() * 2 - 1) * 24;
+      spos[sni * 3 + 1] = 0.4 + srnd() * 30.5;
+      spos[sni * 3 + 2] = -32 + srnd() * 66;
+    }
+    var sgeo = new THREE.BufferGeometry(); sgeo.setAttribute('position', new THREE.BufferAttribute(spos, 3));
+    var smat = new THREE.PointsMaterial({ color: 0xe8f2ff, map: radialDustTexture(false), size: 0.42, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.004 });
+    var snowPts = new THREE.Points(sgeo, smat); snowPts.frustumCulled = false; snowPts.renderOrder = 5; snowPts.visible = false; g.add(snowPts);
+    b.snow = snowPts;
+
     /* ⑨ 벽면 레일형 유압 암 2대 (좌·우 벽면 레일 + 수평 캐리지 이동) */
     buildArmsSelene(b);
 
     /* 반사 패스에서 숨길 것 */
-    b.reflHidden = [water, mistGroup, beamGroup, dust];
+    b.reflHidden = [water, mistGroup, beamGroup, dust, snowPts];
     if (b.mistGroup) b.mistGroup.visible = true;
 
     b.built = true;
@@ -2519,6 +2574,26 @@
     }
     if (b.dust) b.dust.rotation.y += dt * 0.008;
 
+    /* 몰입 키트 날씨 — 강설/성진 파티클 낙하 (snow + stardust > 0 일 때만) */
+    if (b.snow) {
+      var ws = b.snowState;
+      var wvis = (ws.snow + ws.stardust) > 0.01;
+      if (b.snow.visible !== wvis) b.snow.visible = wvis;
+      if (wvis) {
+        b.snow.material.opacity = Math.min(1, 0.98 * ws.snow + 0.85 * ws.stardust);
+        b.snow.material.size = 0.38 + 0.14 * Math.max(ws.snow, ws.stardust);
+        var sarr = b.snow.geometry.attributes.position.array;
+        var fallV = ws.fall, driftV = ws.drift;
+        for (var sp = 0; sp < sarr.length; sp += 3) {
+          var yv = sarr[sp + 1] - fallV * dt * (0.65 + 0.7 * (((sp / 3) | 0) % 6) / 6);
+          if (yv < 0.15) yv += 30.5;
+          sarr[sp + 1] = yv;
+          sarr[sp] += Math.sin(S.time * 0.65 + sp * 0.37) * driftV * dt;
+        }
+        b.snow.geometry.attributes.position.needsUpdate = true;
+      }
+    }
+
     if (b.partsLoaded && b.prewarmStep < 4) prewarmApply(b);
 
     if (b.gCockpitV2 && b.gCockpitV2.visible) {
@@ -2795,6 +2870,8 @@
       cockpitV2RawMeshes: b.v2RawMeshes, cockpitV2MergedMeshes: b.v2MergedMeshes,
       arms: armsInfo, armCount: b.arms.length,
       water: !!b.water, reflection: !!b.reflection, reflFrame: b.reflFrame,
+      snow: !!b.snow, snowVisible: !!(b.snow && b.snow.visible), snowAmount: +(b.snow ? b.snowState.snow : 0), stardustAmount: +(b.snow ? b.snowState.stardust : 0),
+      rippleIntensity: b.waterMat ? +b.waterMat.uniforms.uRippleIntensity.value : 0,
       partsMeta: PART_LIST
     };
   }
@@ -2841,6 +2918,6 @@
       return { bay: b.id, doorL: info(b.nodes.doorL), doorR: info(b.nodes.doorR), shell: info(b.nodes.shell), cockpitV2: b.gCockpitV2 ? { meshes: b.v2MergedMeshes, raw: b.v2RawMeshes } : null };
     },
     CONFIG: CFG,
-    dbg: function () { return { scene: hScene, cam: hCam, B: B, S: S, renderer: renderer }; }
+    dbg: function () { return { scene: hScene, cam: hCam, B: B, S: S, renderer: renderer, keyLight: keyLight, ambLight: ambLight }; }
   };
 })();

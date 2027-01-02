@@ -1,0 +1,116 @@
+/* 《아르카 성단》 4대 몰입 키트 — 라이브 HUD (공간 사운드 · 행성 시간/날씨 · 만화책 연대기 · 시간의 흔적)
+ * arka-cluster/ 안에서만 쓰입니다. 색·글래스 변수는 styles.css :root 를 상속합니다.
+ * 격납고(z 60)와 성단 HUD(z 20~44) 위, 각성(70)·로스터(72)·라이트박스(80)·대기권 커튼(78) 아래에 놓입니다.
+ */
+
+.imm-rail { position: fixed; z-index: 66; top: calc(var(--safe-t) + 62px); right: 16px;
+  display: flex; align-items: center; gap: 2px; padding: 4px; border-radius: 18px;
+  background: var(--glass-strong); border: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .42), inset 0 1px 0 rgba(255, 255, 255, .05);
+  transition: opacity .3s ease, transform .3s ease; }
+/* 성단 UI 가 숨는 순간 함께 숨는다 — 드로어 열림 · 클로즈업 화보 · 대기권 진입/복귀 · 각성/로스터/라이트박스 */
+body.drawer-open .imm-rail, body.closeup .imm-rail, body.descending .imm-rail,
+body.imm-modal .imm-rail { opacity: 0; pointer-events: none; transform: translateY(-6px); }
+
+.imm-btn { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  min-width: 42px; height: 42px; padding: 2px 7px 1px; border: 1px solid transparent; border-radius: 13px;
+  background: transparent; color: var(--ink2); font-family: inherit; cursor: pointer;
+  transition: color .2s ease, background .2s ease, border-color .2s ease, transform .22s cubic-bezier(.16, 1, .3, 1); }
+.imm-btn:hover { color: var(--ink); background: rgba(255, 255, 255, .06); }
+.imm-btn:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.imm-btn .imm-ic { display: block; width: 17px; height: 17px; line-height: 0; }
+.imm-btn .imm-ic svg { display: block; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.imm-btn .imm-lb { font-size: 8.5px; font-weight: 600; letter-spacing: .02em; line-height: 1.05; white-space: nowrap; }
+.imm-btn.on { color: var(--gold); border-color: rgba(232, 196, 122, .42);
+  background: linear-gradient(180deg, rgba(232, 196, 122, .12), rgba(232, 196, 122, .04));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); }
+.imm-btn.snd-on { color: #ffe3ae; }
+.imm-btn .imm-dot { position: absolute; top: 5px; right: 6px; width: 5px; height: 5px; border-radius: 50%;
+  background: rgba(255, 255, 255, .26); transition: background .2s ease, box-shadow .2s ease; }
+.imm-btn.snd-on .imm-dot { background: #ffe3ae; box-shadow: 0 0 8px rgba(255, 227, 174, .9); }
+
+/* ── 패널 공통 (레일 아래에 펼쳐지는 글래스 패널) ── */
+.imm-panel { position: fixed; z-index: 67; right: 16px; top: calc(var(--safe-t) + 124px);
+  width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - var(--safe-t) - var(--safe-b) - 170px);
+  display: flex; flex-direction: column; padding: 12px 13px 12px; border-radius: 18px;
+  background: var(--glass-strong); border: 1px solid var(--line);
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .07);
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(-6px) scale(.985); transform-origin: 100% 0;
+  transition: opacity .22s ease, transform .22s cubic-bezier(.16, 1, .3, 1), visibility 0s linear .22s; }
+.imm-panel.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .22s ease, transform .22s cubic-bezier(.16, 1, .3, 1), visibility 0s; }
+.imm-panel.imm-book { width: min(640px, calc(100vw - 32px)); }
+
+.imm-p-head { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.imm-kicker { font-size: 9.5px; font-weight: 700; letter-spacing: .16em; color: var(--gold); text-transform: uppercase; }
+.imm-title { margin: 2px 0 0; font-size: 15px; font-weight: 800; letter-spacing: .01em; color: var(--ink); line-height: 1.25; }
+.imm-close { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: rgba(255, 255, 255, .05);
+  color: var(--ink2); font-size: 12px; line-height: 1; cursor: pointer; transition: background .2s ease, border-color .2s ease, color .2s ease; }
+.imm-close:hover { background: rgba(255, 255, 255, .12); border-color: var(--gold-soft); color: var(--ink); }
+.imm-p-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; justify-content: flex-end; }
+
+.imm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 999px; border: 1px solid var(--line);
+  background: rgba(255, 255, 255, .045); color: var(--ink2); font-family: inherit; font-size: 10.5px; font-weight: 700; letter-spacing: .01em;
+  white-space: nowrap; cursor: pointer; transition: color .18s ease, border-color .18s ease, background .18s ease; }
+.imm-chip:hover { color: var(--ink); border-color: rgba(255, 255, 255, .28); }
+.imm-chip:focus-visible { outline: 2px solid var(--gold); outline-offset: 1px; }
+.imm-chip.on, .imm-chip[aria-pressed="true"] { color: #ffe3ae; border-color: rgba(232, 196, 122, .58); background: rgba(232, 196, 122, .12); }
+.imm-chip.imm-seal { color: #1c1406; background: linear-gradient(180deg, #f3d394, #d8ae62); border-color: rgba(255, 236, 190, .7); }
+
+/* ── 시간·날씨 패널 ── */
+.imm-sky-now { display: flex; align-items: center; gap: 9px; margin-top: 10px; }
+.imm-swatch { flex: none; width: 34px; height: 34px; border-radius: 11px; border: 1px solid rgba(255, 255, 255, .22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22), 0 6px 16px rgba(0, 0, 0, .4); background: #ffd9b0; }
+.imm-sky-nowtx { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.imm-sky-nowtx b { font-size: 14px; font-weight: 800; color: var(--ink); line-height: 1.2; }
+.imm-sky-nowtx span { margin-top: 1px; font-size: 10.5px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.imm-range-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 10px; border-radius: 12px;
+  background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .075); }
+.imm-range-row span { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--ink3); }
+.imm-range-row input[type=range] { flex: 1 1 auto; min-width: 0; height: 22px; margin: 0; background: transparent; accent-color: var(--gold); cursor: pointer; }
+.imm-range-row output { flex: none; min-width: 42px; text-align: right; font-family: ui-monospace, Menlo, monospace; font-size: 12px; font-weight: 800; color: var(--gold); }
+.imm-weather { display: flex; align-items: center; gap: 5px; margin-top: 8px; flex-wrap: wrap; }
+.imm-weather[hidden] { display: none; }
+.imm-weather .imm-wl { font-size: 10px; font-weight: 700; letter-spacing: .08em; color: var(--ink3); margin-right: 2px; }
+.imm-note { margin: 8px 0 0; font-size: 10.5px; line-height: 1.55; color: var(--ink2); letter-spacing: .005em; }
+.imm-divider { flex: none; height: 1px; margin: 10px 0 8px; background: linear-gradient(90deg, rgba(232, 196, 122, .32), rgba(255, 255, 255, .06) 70%, transparent); }
+
+/* ── 시간의 흔적 ── */
+.imm-traces { font-size: 11px; line-height: 1.55; color: #d6dfec; }
+.imm-tr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.imm-tr-head b { font-size: 10px; font-weight: 700; letter-spacing: .14em; color: var(--gold); }
+.imm-tr-head span { font-size: 9.5px; color: var(--ink3); }
+.imm-tr-stats { margin-top: 4px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 8px; }
+.imm-tr-stat { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 9px;
+  background: rgba(255, 255, 255, .035); border: 1px solid rgba(255, 255, 255, .06); font-size: 10px; color: var(--ink2); white-space: nowrap; }
+.imm-tr-stat b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.imm-tr-list { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 3px; }
+.imm-tr-list li { display: flex; gap: 6px; font-size: 10px; color: var(--ink2); line-height: 1.4; }
+.imm-tr-list time { flex: none; font-variant-numeric: tabular-nums; color: var(--ink3); font-size: 9.5px; padding-top: 1px; }
+.imm-tr-list span { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; color: #d6dfec; }
+.imm-tr-empty { color: var(--ink3); font-size: 10px; }
+
+/* ── 만화책 연대기 패널 ── */
+.imm-book-body { flex: 1 1 auto; min-height: 0; margin-top: 9px; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 14px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .18) transparent; }
+.imm-book-body .arkabk { background: transparent; border: 0; padding: 0; }
+.imm-book-body .arkabk-empty { padding: 22px 14px; }
+.imm-book-meta { flex: none; margin: 8px 2px 0; font-size: 10px; color: var(--ink3); letter-spacing: .01em; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+
+/* ── 모바일 (≤ 900px) ── */
+@media (max-width: 900px) {
+  .imm-rail { top: calc(var(--safe-t) + 54px); right: 8px; padding: 3px; border-radius: 15px; gap: 1px; }
+  .imm-btn { min-width: 34px; width: 34px; height: 34px; padding: 0; border-radius: 11px; }
+  .imm-btn .imm-ic, .imm-btn .imm-ic svg { width: 16px; height: 16px; }
+  .imm-btn .imm-lb { display: none; }
+  .imm-btn .imm-dot { top: 4px; right: 4px; }
+  .imm-panel { left: 8px; right: 8px; top: calc(var(--safe-t) + 106px); width: auto; max-height: calc(100vh - var(--safe-t) - var(--safe-b) - 300px); padding: 10px 11px 11px; border-radius: 16px; }
+  .imm-panel.imm-book { width: auto; }
+  .imm-title { font-size: 14px; }
+  .imm-tr-stats { grid-template-columns: 1fr 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .imm-rail, .imm-panel, .imm-btn { transition: none; }
+}

@@ -30,6 +30,9 @@
   var STAFF = window.ARKA_STAFF;
   /* ── 격납고 (Aurelion · Hangar Bay 01 · 1호기 파츠 조립) ── */
   var HANGAR = window.ARKA_HANGAR || null;
+  /* ── 4대 몰입 키트 브리지 (immersion/immersion-controller.js — 사운드 · 시간/날씨 · 연대기 · 흔적) ── */
+  var IMM = window.ARKA_IMMERSION || null;
+  var immersionErr = '';
   var HANGAR_DESCENT_MS = 1500;
   var HANGAR_ASCEND_MS = 460;
   var living = { world: LIVING.createWorld(), logCount: 0, autoDay: 0 };
@@ -2028,8 +2031,9 @@
 
   /* ── 드로어 내부 위임 클릭 ── */
   $('#drawerBody').addEventListener('click', function (e) {
-    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster],[data-enter-hangar]') : null;
+    var t = e.target.closest ? e.target.closest('[data-lb],[data-char],[data-goto],[data-node],[data-machine],[data-machine-back],[data-filter],[data-plate],[data-part],[data-cart],[data-char-art-lb],[data-open-char],[data-awaken],[data-seal],[data-del],[data-living-focus],[data-living-rig],[data-living-act],[data-restore-chr],[data-staff],[data-open-roster],[data-enter-hangar],[data-open-book]') : null;
     if (!t) return;
+    if (t.hasAttribute('data-open-book')) { if (IMM && IMM.openBook) IMM.openBook(); return; }
     if (t.hasAttribute('data-enter-hangar')) { enterHangar(t.getAttribute('data-enter-hangar') || null); return; }
     if (t.hasAttribute('data-char-art-lb')) {
       var clc = CHAR_MAP[t.getAttribute('data-char-art-lb')];
@@ -2395,6 +2399,7 @@
       (state.living.notice ? '<div class="lv-notice" role="status">' + esc(state.living.notice) + '</div>' : '') +
       '<p class="art-note">현재 성단 시각 · 배속 · 선택 대상 · 징조(속삭임) 로그를 <b>연대기 스냅샷 카드</b>로 봉인합니다. 살아 있는 성단의 <b>교역 원장과 기체 생애 기록</b>도 함께 봉인되며, 카드의 <b>복원</b>은 출처 사건과 기록을 재생해 같은 상태를 되돌립니다. 봉인본은 이 브라우저의 <code>localStorage</code>에만 저장되며 정본 연표는 바꾸지 않습니다.</p>' +
       '<div class="chr-actions"><button type="button" class="qnav seal-btn" data-seal="1">현재 시점 연대기 봉인</button>' +
+        (IMM ? '<button type="button" class="qnav" data-open-book="1">📖 만화책 연대기 펼치기</button>' : '') +
         '<span class="phys-note">현재 ' + esc(timeFlow.clock().label) + ' · ' + esc(timeFlow.label()) + ' · 대상 ' + esc(selectionInfo()) + ' · D+' + living.world.day + ' · 생애 기록 ' + living.logCount + '건</span></div>' +
       '<div class="chr-list" id="chrList">' + (cards || '<p class="art-note muted chr-empty">아직 봉인된 연대기 카드가 없습니다. 위 버튼으로 현재 시점을 봉인해 보세요.</p>') + '</div>';
     openDrawer('CHRONICLE SEAL · 연대기 봉인', '기록 <small>성단 시각 · 배속 · 대상 · 징조 로그 · 살아 있는 성단 스냅샷</small>', body, '#e8c47a');
@@ -2854,6 +2859,7 @@
     document.body.classList.remove('descending');
     document.body.classList.add('hangar-on');
     if (HANGAR) HANGAR.enter(state.hangar.bay || 'aurelion');
+    if (IMM) { try { IMM.onHangarEnter(state.hangar.bay || 'aurelion'); } catch (e) { immersionErr = String(e && e.message || e); } }
     var fx = descentFxEl(); if (fx) { fx.classList.remove('on', 'fast'); fx.classList.add('out'); }
   }
 
@@ -2883,6 +2889,7 @@
     updateSceneMood();
     updateLabels();
     updateHangarCta();
+    if (IMM) { try { IMM.onHangarExit(); } catch (e) { immersionErr = String(e && e.message || e); } }
   }
 
   /* ══════════════════════════════════════════════════════════════════
@@ -2924,7 +2931,9 @@
       if (state.hangar.phase === 'ascend' && (now - state.hangar.t0) >= HANGAR_ASCEND_MS) {
         finishExitHangar();
       } else if (HANGAR && HANGAR.isActive()) {
-        HANGAR.tick(Math.min(0.25, rawDt), now);
+        var dtH = Math.min(0.25, rawDt);
+        if (IMM) { try { IMM.tickHangar(dtH, now); } catch (e) { immersionErr = String(e && e.message || e); } }
+        HANGAR.tick(dtH, now);
         frames++;
         return;
       }
@@ -3054,6 +3063,9 @@
     /* 실크 베일 Verlet · 콕핏 서스펜션 스프링 (2D Canvas · 경량)
      * 내부에서 dt 를 자체 클램프(시퀀스 0.10s · 적분 누적 0.05s · 고정 스텝 1/60s) */
     CLOTH.tick(rawDt);
+
+    /* 4대 몰입 키트 — 행성 시간대·날씨를 성단 주광·보조광·노출·성진에 반영 (광원 추가 0) */
+    if (IMM) { try { IMM.tickCluster(dt); } catch (e) { immersionErr = String(e && e.message || e); } }
 
     renderer.render(scene, camera);
     frames++;
@@ -3249,6 +3261,37 @@
         observeActive: !!($('#godbar [data-god="observe"]') && $('#godbar [data-god="observe"]').classList.contains('active')),
         toastOn: !!($('#wtoast') && $('#wtoast').classList.contains('on'))
       };
-    }
+    },
+    /* 몰입 키트 오류 확인용 */
+    immersionError: function () { return immersionErr; }
   };
+
+  /* ── 4대 몰입 키트 브리지 연결 (비동기 ES 모듈 4종 로드 후 UI·사운드·날씨·연대기 초기화) ── */
+  if (IMM && IMM.bind) {
+    IMM.bind({
+      mode: function () { return state.mode; },
+      timeScaleIdx: function () { return timeFlow.scaleIdx(); },
+      timeScale: function () { return timeFlow.scale(); },
+      day: function () { return timeFlow.day(); },
+      clock: function () { return timeFlow.clock(); },
+      hangarPhase: function () { return state.hangar.phase; },
+      hangarBay: function () { return state.hangar.bay; },
+      isHangarActive: function () { return !!(HANGAR && HANGAR.isActive()); },
+      getHangar: function () { return HANGAR; },
+      canvas: function () { return canvas; },
+      renderOnce: function () {
+        if (state.hangar.phase === 'hangar' && HANGAR && HANGAR.isActive()) {
+          var d = HANGAR.dbg(); if (d && d.renderer) d.renderer.render(d.scene, d.cam);
+        } else { renderer.render(scene, camera); }
+      },
+      livingRig: function (rigId) { try { return living.world.rigState(rigId); } catch (e) { return null; } },
+      timeline: function () { return W.timeline || []; },
+      clusterRefs: function () {
+        return { keyLight: keyLight, fillLight: fillLight, renderer: renderer, gateDustMat: gateDustMat };
+      },
+      closeDrawer: function () { closeDrawer(); },
+      openRecords: function () { renderChronicles(); },
+      logImmersionError: function (m) { immersionErr = String(m || ''); }
+    });
+  }
 })();
