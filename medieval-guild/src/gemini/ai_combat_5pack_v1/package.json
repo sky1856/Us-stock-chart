@@ -1,0 +1,6 @@
+{
+  "name": "darksalt-gemini-ai-combat-5pack-v1",
+  "private": true,
+  "type": "module",
+  "description": "GEMINI(@SSONG-HA) 《다크 솔트》 전투·AI 순수 모듈 5종 묶음 v1 — 미배선 격리 검수용. 이 폴더 아래 .js 모듈을 Node ESM으로 로드하기 위한 스코프 한정 package.json(type:module). 기존 medieval-guild/src 어느 파일에도 영향 없음."
+}
