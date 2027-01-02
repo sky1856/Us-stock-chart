@@ -1,0 +1,34 @@
+{
+  "id": "camera_3mode_presets_v1",
+  "path": "medieval-guild/modules/camera_3mode_presets_v1.js",
+  "version": "1.0.0",
+  "kind": "pure-logic",
+  "description": "3단 카메라(3인칭 백뷰/기본 쿼터뷰/넓은 전체뷰) 프리셋·smoothstep 보간·FOV·충돌 pull-in 오프셋 순수 모듈. 숫자는 테스트 가설.",
+  "qa": "medieval-guild/qa/test_camera_3mode_presets_v1.mjs",
+  "qaResult": "17/17 PASS",
+  "verification": {
+    "data": "module-qa-only",
+    "integration": "unverified",
+    "render": "unverified",
+    "device": "unverified"
+  },
+  "approval": {
+    "finalPass": false,
+    "mergeAllowed": false,
+    "integrationApproved": false
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/camera_3mode_presets_v1.js",
+      "sha256": "a60c6680ed07709c4ff030fd856171c5776a1a8318eda5749ffc0a068917d3ce"
+    },
+    {
+      "path": "medieval-guild/qa/test_camera_3mode_presets_v1.mjs",
+      "sha256": "3f7bf6a8174680a8b04edd79bbcc523cfba1ceb88b3a3b976a0680e6d000f7f7"
+    }
+  ],
+  "limitations": [
+    "순수 모듈 QA만 통과. 본편 배선·실기기·밸런스 미검증.",
+    "호스트가 실제 적용/스폰/충돌 해소를 담당하며 applied/verified=false 투영을 그대로 확정값으로 쓰면 안 됨."
+  ]
+}
