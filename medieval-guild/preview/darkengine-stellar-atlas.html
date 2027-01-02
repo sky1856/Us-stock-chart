@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>다크엔진 · 성단 지도</title>
+<style>
+:root{color-scheme:dark;--ink:#f1f3f9;--muted:#a1aec4;--gold:#f2ce93;--rule:#b4d4ff26;--bg:#080f1b;--surface:#101c2e;--font:"Apple SD Gothic Neo","NanumGothic","Malgun Gothic",system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 var(--font);word-break:keep-all}
+button,select,input{color:inherit;font:inherit;cursor:pointer;accent-color:var(--gold)}
+button,select{background:none;border:0;min-height:38px;padding:0 12px;border-radius:7px;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+button{font-weight:600}button:hover:not(:disabled),select:hover{background-color:#9acbff13}button:disabled{opacity:.39;cursor:default}
+*:focus-visible{outline:2px solid #ffdc95;outline-offset:3px}
+select{appearance:none;background:#111f31 url("data:image/svg+xml,%3Csvg width='12' height='7' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='m1 1 5 5 5-5' stroke='%23b0bdd0' fill='none'/%3E%3C/svg%3E") no-repeat right 12px center;padding:0 32px 0 12px;border:1px solid var(--rule);max-width:100%;text-overflow:ellipsis}
+option{background:#122033}
+[hidden]{display:none!important}
+h1,h2,h3,p,figure{margin:0}svg{display:block;flex:none}strong{font-weight:700}small,.muted{color:var(--muted);font-size:12px}
+#app{height:100dvh;min-height:620px;display:grid;grid-template-rows:66px 1fr 107px}
+header,footer,.row,.between,.brand,.tools,.tag,.legend,.view,.metric,.title,.event,.orbInfo{display:flex;align-items:center}
+.between,header,footer{justify-content:space-between}header,footer{background:#0a1220;padding:0 30px;gap:20px;z-index:2}
+header{border-bottom:1px solid var(--rule)}
+.brand{gap:12px;color:var(--gold);font:600 13px Georgia,serif;letter-spacing:.16em}
+.brand span{color:#f3f2ee}.brand small{border-left:1px solid var(--rule);padding-left:16px;margin-left:5px;letter-spacing:.04em;font:500 14px var(--font)}
+.tools{gap:10px}.tools button{border:1px solid var(--rule);font-size:13px}
+.tools #mode{margin-right:6px;color:var(--muted);font-size:12px}
+main{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) clamp(326px,26vw,402px)}
+.map{isolation:isolate;overflow:hidden;position:relative;background:#050a13}
+.map>canvas,#targets{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#space{z-index:-2}#paths{z-index:-1}
+#targets{pointer-events:auto;cursor:grab;touch-action:none}#targets:active{cursor:grabbing}
+.star{position:absolute;width:42px;height:42px;transform:translate(-50%,-50%);border-radius:50%;padding:0;overflow:visible}
+.star span{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap;text-shadow:0 1px 3px #010406,0 1px 10px #000,0 0 15px #000;padding:1px 6px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.star.active span{color:var(--gold)}.star:hover{box-shadow:0 0 0 1px #fff9}
+.maphead{position:absolute;top:26px;left:32px;pointer-events:none;text-shadow:0 2px 7px #050c18}
+.kicker{color:var(--gold);font:600 11px system-ui;letter-spacing:.24em}
+h1{font:600 clamp(27px,2.6vw,40px)/1.25 var(--font);letter-spacing:-.045em;max-width:min(39vw,500px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:7px 0 6px}
+#summary{color:#acbdd4;font-size:13px}
+.view{position:absolute;right:24px;top:26px;border:1px solid var(--rule);border-radius:10px;background:#091324d9;backdrop-filter:blur(8px);padding:4px}
+.view button{min-height:33px;font-size:13px;color:#c0cede}
+.view button[aria-pressed=true],.view button[aria-pressed=true]:hover{background:#31435c;color:white}
+.legend{position:absolute;left:28px;bottom:20px;right:142px;gap:8px 18px;flex-wrap:wrap;color:#ccd5e6;font-size:12px;max-height:48px;overflow:auto}
+.legend span,.tag{display:inline-flex;align-items:center;gap:7px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c);flex:none}
+#reset{position:absolute;bottom:14px;right:21px;color:#becce1;font-size:12px}
+aside{border-left:1px solid var(--rule);overflow:auto;scrollbar-width:thin;background:linear-gradient(165deg,#102136,#0c1524 48%);min-width:0}
+#hero{position:relative;height:167px;overflow:hidden;border-bottom:1px solid var(--rule);isolation:isolate}
+#planet{width:100%;height:100%;position:absolute;inset:0;z-index:-1}
+.info{position:absolute;left:23px;bottom:17px;right:17px}
+#owner{font-size:12px;color:#d9e1f1;gap:9px}.info h2{font-size:27px;letter-spacing:-.04em;margin:3px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.info p{color:#a8b9cf;font-size:12px}
+nav{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--rule);margin:0 22px;gap:12px}
+nav button{border-radius:0;color:var(--muted);min-height:48px;padding-top:2px;font-size:14px;border-bottom:2px solid transparent}
+nav button[aria-pressed=true]{border-color:var(--gold);color:var(--gold)}
+.panel{padding:18px 22px}
+.ports{display:grid;grid-template-columns:minmax(0,1fr) 36px minmax(0,1fr);align-items:end;gap:5px}
+label{font-size:12px;color:var(--muted);min-width:0}label select{font-size:14px;color:var(--ink);width:100%;display:block;margin-top:6px}
+#flip{min-width:0;padding:0;color:var(--gold)}
+#stance{font-size:12px;color:#c4cfe1;margin:11px 0}
+.metric{gap:12px;background:linear-gradient(100deg,#18314b99,#1c2a4040);border:1px solid #d5e7ff1e;border-radius:10px;padding:10px 14px;margin:16px 0 14px;justify-content:space-between}
+.metric strong{font-size:24px;color:var(--gold);font-variant-numeric:tabular-nums}
+.metric p{font-size:12px;color:#b1bfd5}
+#legs{margin-left:3px;padding:0;list-style:none}
+#legs li{position:relative;padding:0 0 17px 21px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-weight:600;font-size:13px;overflow-wrap:anywhere}
+#legs li:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--bg);border:1.5px solid var(--gold);position:absolute;left:0;top:6px;z-index:1}
+#legs li:last-child:before{background:var(--gold)}
+#legs li:not(:last-child):after{content:"";position:absolute;left:4px;top:13px;bottom:-6px;border-left:1px dashed #cdb68f70}
+#legs li:last-child{padding-bottom:0}#legs small{font-weight:400;text-align:right;flex:none}
+.note{font-size:12px;color:#a1b2cd;line-height:1.7;overflow-wrap:anywhere}
+.primary{color:#171b22;background:var(--gold);width:100%;margin:16px 0 8px;min-height:40px;font-size:13px}
+.primary:hover:not(:disabled){background:#ffdfa6}
+#rigStats{margin:15px 0 8px}#rigStats div{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--rule);gap:14px;font-size:13px}#rigStats dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--rule);padding-bottom:max(0px,env(safe-area-inset-bottom))}
+.date{min-width:147px}.date b{display:block;font-size:20px;font-weight:600;letter-spacing:-.02em;margin-top:4px;white-space:nowrap}
+.timeline{flex:1;min-width:80px;position:relative;margin:0 15px}
+#when{width:100%;display:block;margin:8px 0;height:20px}
+.ticks{position:absolute;left:8px;right:8px;display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
+.event{gap:8px}.event button{border:1px solid var(--rule);width:37px;min-width:34px;padding:0;color:var(--gold)}
+.event select{display:block;width:216px;margin:0;font-size:13px}
+#notice{position:fixed;bottom:112px;left:50%;transform:translateX(-50%);border:1px solid #dfae69;background:#182435;padding:12px 18px;border-radius:9px;max-width:90%;overflow-wrap:anywhere;z-index:10}
+@media(max-height:760px) and (min-width:861px){#app{grid-template-rows:56px 1fr 87px}#hero{height:121px}.panel{padding:12px 20px}.metric{margin:10px 0}nav button{min-height:42px}.maphead{top:18px}}
+@media(max-width:860px){
+#app{height:auto;display:flex;flex-direction:column;min-height:100dvh}
+header{padding:0 15px;min-height:58px;gap:5px}.brand{font-size:11px;gap:5px}.brand svg{width:28px}.brand small,.tools #mode{display:none}
+.tools{gap:6px}.tools button{font-size:12px;min-height:34px;padding:0 9px}
+main{display:contents}.map{order:1;height:clamp(390px,53dvh,650px)}aside{order:3;overflow:visible;border:0}
+footer{order:2;display:grid;grid-template-columns:auto 1fr;gap:9px;padding:12px 15px;border-bottom:1px solid var(--rule)}
+.timeline{grid-column:1/-1;grid-row:1;margin:0 0 8px}.ticks{top:29px;font-size:10px}#when{margin:4px 0}
+.event{justify-content:end;gap:5px}.event select{width:min(39vw,240px);font-size:12px;padding-left:8px}
+.date{min-width:0}.date b{font-size:15px;margin:0}.date small{font-size:10px}.event button{width:31px;min-width:27px}
+.maphead{top:15px;left:17px}.kicker{font-size:9px}h1{font-size:22px;margin:5px 0 1px;max-width:47vw}
+#summary{font-size:10px}.view{top:17px;right:14px;padding:3px}.view button{padding:0 8px;font-size:12px;min-height:29px}
+.legend{bottom:13px;font-size:10px;gap:6px 11px;left:15px;right:82px;max-height:31px}.dot{width:6px;height:6px}
+#reset{font-size:11px;bottom:8px;right:7px;padding:0 5px;gap:4px}
+.star{width:34px;height:34px}.star span{font-size:11px;max-width:84px}
+#hero{height:115px}.info{bottom:12px;left:18px}.info h2{font-size:22px}.panel{padding-bottom:32px}
+#notice{bottom:32px;min-width:260px}
+}
+@media(max-width:365px){.brand{letter-spacing:.06em}.tools button{padding:0 6px}.event select{width:36vw}.date b{font-size:13px}.view button{font-size:11px}.legend{font-size:9px}.tools svg{display:none}}
+dialog{padding:0;width:min(480px,calc(100vw - 28px));max-height:92dvh;overflow:auto;background:#0f1b2c;color:var(--ink);border:1px solid #35475d;border-radius:15px;box-shadow:0 18px 80px #0008}
+dialog::backdrop{background:#030a15b8;backdrop-filter:blur(5px)}
+#editForm{padding:22px;display:grid;gap:16px}
+#editForm h2{font-size:20px}
+#fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#fields input{display:block;margin-top:6px;width:100%;min-height:38px;background:#111f31;color:var(--ink);font:14px var(--font);border:1px solid var(--rule);border-radius:7px;padding:0 9px;cursor:text}
+#fields input::placeholder{font-size:11px}
+#editForm .primary{margin:0;width:auto;padding:0 20px}
+#editError{color:#ffbfc0;font-size:13px}#editError:empty{display:none}
+#edit,#undo{color:var(--gold)}
+#undo{font-size:12px;border:1px solid var(--rule)}
+@media(max-width:460px){.brand span{display:none}.tools button{padding:0 8px}#fields input,#fields select,#kind{font-size:16px}#editForm{padding:17px}#editForm h2{font-size:18px}#editForm .primary{padding:0 12px}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+ <div class="brand"><svg width="36" height="38" viewBox="0 0 40 44" fill="none" stroke="currentColor" aria-hidden="true"><path d="M20 2 24 16 38 22 24 26 20 42 16 26 2 22 16 16Z"/><path d="M20 9 33 22 20 34 7 22Z"/><circle cx="20" cy="22" r="4" fill="currentColor"/><path d="m8 10 5 4m19-4-5 4M8 34l5-4m19 4-5-4"/></svg><span>DARK ENGINE</span><small>성단 기록관</small></div>
+ <div class="tools"><span id="mode">시연 데이터</span>
+ <button id="edit">세계 편집</button>
+ <button id="save"><svg width="14" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M8 1v9m-4-4 4 4 4-4M1 10v4h14v-4"/></svg>내보내기</button>
+ <button id="load" aria-busy="false"><svg width="15" height="16" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.4"><path d="M1 13V3h5l2 2h7v8z"/></svg><span id="loadLabel">불러오기</span></button>
+ <input id="file" type="file" accept=".json,application/json" hidden></div>
+</header>
+<main>
+ <section class="map" id="map" aria-label="항성계 지도">
+  <canvas id="space"></canvas><canvas id="paths"></canvas><div id="targets"></div>
+  <div class="maphead"><div class="kicker" id="mapkicker">STELLAR ATLAS</div><h1 id="world"></h1><p id="summary"></p></div>
+  <div class="view"><button id="cluster" aria-pressed="true">성단 지도</button><button id="orbit" aria-pressed="false">행성 궤도</button></div>
+  <div id="legend" class="legend"></div>
+  <button id="reset"><svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" fill="none" stroke-width="1.3"><circle cx="8" cy="8" r="5"/><path d="M8 0v5m0 6v5M0 8h5m6 0h5"/></svg>시점 복원</button>
+ </section>
+ <aside>
+  <div id="hero"><canvas id="planet"></canvas><div class="info"><div class="tag" id="owner"></div><h2 id="focus"></h2><p id="location"></p></div></div>
+  <nav><button id="routesTab" aria-pressed="true">항로 탐색</button><button id="rigTab" aria-pressed="false">기사와 기체</button></nav>
+  <section class="panel" id="routes">
+   <div class="ports"><label>출발지<select id="from"></select></label>
+    <button id="flip" aria-label="출발지와 목적지 바꾸기"><svg width="19" height="18" viewBox="0 0 20 18" fill="none" stroke-width="1.5" stroke="currentColor"><path d="M1 5h17l-4-4m5 12H2l4 4"/></svg></button>
+    <label>목적지<select id="to"></select></label></div>
+   <div id="stance"></div>
+   <div class="metric"><div><p>예상 소요</p><strong id="duration"></strong></div><div id="details" class="note"></div></div>
+   <ol id="legs"></ol><p class="note" id="reason"></p>
+   <button class="primary" id="arrive">도착일로 이동</button>
+   <p class="note">지도에서 목적지를 고르세요. 화면을 드래그하면 성단을 회전할 수 있습니다.</p>
+  </section>
+  <section class="panel" id="rigs" hidden>
+   <label id="roster">그림자 기사<select id="rig"></select></label>
+   <div class="metric"><div><p>가동 출력</p><strong id="power"></strong></div><div id="ready"></div></div>
+   <dl id="rigStats"></dl><p class="note" id="rigNote"></p>
+  </section>
+ </aside>
+</main>
+<footer>
+ <div class="date"><small id="clockLabel">시연 연표</small><b id="date"></b></div>
+ <div class="timeline"><input id="when" aria-label="날짜 이동" type="range" value="0" min="0" step="1"><div class="ticks"><span>시작</span><span id="last"></span></div></div>
+ <div class="event"><button id="prev" aria-label="이전 사건">‹</button><select id="event" aria-label="연표 사건"></select><button id="next" aria-label="다음 사건">›</button></div>
+</footer>
+</div>
+<dialog id="editor" aria-labelledby="editorHeading">
+ <form id="editForm">
+  <div class="between"><h2 id="editorHeading">세계 편집</h2><button type="button" id="undo">직전 변경 취소</button></div>
+  <p id="interrupted" class="note" role="status" hidden>세계 편집을 열어 진행 중인 파일 불러오기를 취소했습니다.</p>
+  <label>추가할 항목<select id="kind"></select></label>
+  <div id="fields"></div>
+  <p class="note" id="editHelp"></p>
+  <p role="alert" id="editError"></p>
+  <div class="between"><button id="cancel" type="button">닫기</button><button id="apply" class="primary">지도에 반영</button></div>
+ </form>
+</dialog>
+<div id="notice" role="status" hidden></div>
+<script type="module">
+import {createStellarWorld} from '../src/shared/darkengine_stellar_world_v1.js';
+const sample=await (await fetch('./arca-stellar-world.json')).json();
+const $=id=>document.getElementById(id);
+const make=(tag,txt)=>{const el=document.createElement(tag);el.textContent=txt;return el;};
+const put=(id,txt)=>$(id).textContent=txt;
+const options=(id,rows)=>$(id).replaceChildren(...rows.map(([v,t])=>new Option(t,v)));
+function dot(color){const d=document.createElement('i');d.className='dot';d.style.setProperty('--c',color);return d;}
+let world,def,systems,factions,people,state,journey;
+let day=0,lastDay,local=false,selected=null,angle=0,elevation=0,drag=null;
+const canvas=$('paths'),ctx=canvas.getContext('2d');
+let W=0,H=0,spots=[],positions=[],heroKey='',sampleActive=true;
+const tau=Math.PI*2;
+const clamp=(v,lo=0,hi=1)=>Math.max(lo,Math.min(v,hi));
+function sequence(seed){
+  let n=seed;
+  return ()=>((n=(Math.imul(n,1664525)+1013904223)>>>0)/4294967296);
+}
+const random=sequence(151);
+const field=Float32Array.from({length:65536},random);
+function noise(x,y) {
+  const ix=Math.floor(x),iy=Math.floor(y);
+  let u=x-ix,v=y-iy;u*=u*(3-2*u);v*=v*(3-2*v);
+  const p=(x,y)=>field[(x&255)+(y&255)*256];
+  return (1-v)*((1-u)*p(ix,iy)+u*p(ix+1,iy))+v*((1-u)*p(ix,iy+1)+u*p(ix+1,iy+1));
+}
+function cloud(x,y){
+  return .50*noise(x,y)+.26*noise(x*2.2,y*2.2)+.14*noise(x*4.3,y*4.3)+.07*noise(x*9,y*9)+.03*noise(x*19,y*19);
+}
+function glow(c,x,y,r,color,a){
+  const g=c.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,color);g.addColorStop(1,color+'00');
+  c.globalAlpha=a;c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);c.globalAlpha=1;
+}
+function dust(c,w,h,n,seed) {
+  const rnd=sequence(seed);
+  for(let i=0;i<n;++i){
+    const x=rnd()*w,y=rnd()*h,s=rnd()**8;
+    c.fillStyle=['#c7dbff','#ffdfbd','#ffffff','#97b8ff'][i%4];
+    c.globalAlpha=.19+.68*rnd();
+    c.beginPath();c.arc(x,y,.23+s*.8,0,tau);c.fill();
+    if(s>.96)glow(c,x,y,4,'#b8d5ff',.4);
+  }
+  c.globalAlpha=1;
+}
+function backdrop(){
+  const c=$('space').getContext('2d');
+  const tmp=document.createElement('canvas');
+  const w=tmp.width=Math.min(860,Math.round(W*.85)),h=tmp.height=Math.min(640,Math.round(H*.85));
+  const b=tmp.getContext('2d'),img=b.createImageData(w,h),data=img.data;
+  for(let y=0,i=0;y<h;y++) for(let x=0;x<w;x++){
+    const u=x/w,v=y/h;
+    const f=cloud(u*6,v*5);
+    const a=cloud(u*14+f*2,v*10-f*3);
+    const b=cloud(3+u*30,v*25+a);
+    const band=(v+u*.74-.9+(f-.5)*.62+(a-.5)*.22);
+    const lum=Math.exp(-band*band*16)*clamp((a*.7+.3*b-.24)*2.3)**2;
+    const ribbon=lum*clamp((b+f*.3-.48)*2);
+    const k=1-.44*Math.hypot(u-.5,v-.5);
+    data[i++]=(6+f*6+lum*(12+49*u)+ribbon*37)*k;
+    data[i++]=(11+f*8+lum*(40-23*u)+ribbon*39)*k;
+    data[i++]=(22+f*14+lum*(60+20*u)+ribbon*57)*k;
+    data[i++]=255;
+  }
+  b.putImageData(img,0,0);c.drawImage(tmp,0,0,W,H);
+  dust(c,W,H,Math.floor(W*H*.0032),47);
+}
+
+// Shaded globe at the edge of the dossier. Repaint only with a new focus or size.
+function drawHero(id,col){
+  const el=$('planet'),w=el.clientWidth,h=el.clientHeight;
+  const key=[id,col,w,h].join('/');
+  if(key===heroKey||!w||!h)return;
+  heroKey=key;
+  const c=el.getContext('2d');
+  const width=el.width=Math.round(Math.min(w*1.6,800)),height=el.height=Math.round(h*1.6);
+  c.fillStyle='#080f1f';c.fillRect(0,0,width,height);dust(c,width,height,240,15);
+  const rgb=[1,3,5].map(i=>parseInt(col.slice(i,i+2),16));
+  const seed=Array.from(id).reduce((a,s)=>a+s.charCodeAt(0),0)%180;
+  const R=Math.min(width*.415,height*.97),cx=width*.888,cy=height*.96;
+  glow(c,cx,cy,R*1.4,col,.57);
+  const image=c.getImageData(0,0,width,height),data=image.data;
+  for(let y=0,i=0;y<height;y++) for(let x=0;x<width;x++,i+=4) {
+    const u=(x-cx)/R,v=(y-cy)/R,d=u*u+v*v;
+    if(d>1)continue;
+    const z=Math.sqrt(1-d),k=Math.max(0,-.75*u-.65*v-.20*z);
+    const U=seed+Math.atan2(u,z)*3,V=Math.asin(v)*4;
+    const s=cloud(U,V),a=cloud(U*3+3*s,V*3-1.8*s);
+    const ice=clamp((cloud(U*4,V*6+s*6)+a*.35-.67)*3);
+    const rim=(1-z)**3.5;
+    const haze=clamp(.16+.78*k**1.4);
+    for(let j=0;j<3;j++){
+      const ground=s+.18*a>.6 ? [.27,.23,.21][j]+a*.57 : [.055,.19,.32][j]+.14*s;
+      const light=rgb[j]*(ground*(.72+.27*a)+.8*rim)+ice*153+rim*154;
+      data[i+j]=[5,11,22][j]+light*haze*(1-.47*y/height);
+    }
+  }
+  c.putImageData(image,0,0);
+  const shade=c.createLinearGradient(0,height*.18,0,height);
+  shade.addColorStop(0,'#060e1900');shade.addColorStop(1,'#060e19dc');
+  c.fillStyle=shade;c.fillRect(0,0,width,height);
+}
+const active=()=>state.systems.find(s=>s.id===$('to').value);
+const planetList=()=>state.planets.filter(p=>p.system===active().id);
+function drawSpot(x,y,color,r,star,chosen){
+  if(star){
+    ctx.save();ctx.globalCompositeOperation='lighter';
+    glow(ctx,x,y,r*6.1,color,.16);glow(ctx,x,y,r*3.2,color,.39);
+    glow(ctx,x,y,r*1.45,color,.96);
+    for(const [sx,sy] of [[r*7,.9],[.75,r*5]]){
+      ctx.save();ctx.translate(x,y);ctx.scale(sx,sy);glow(ctx,0,0,1,color,.69);ctx.restore();
+    }
+    ctx.restore();
+  }
+  const g=ctx.createRadialGradient(x-r*.25,y-r*.35,0,x,y,r);
+  g.addColorStop(0,'#ffffff');g.addColorStop(.57,star?'#fff8e5':color);g.addColorStop(1,star?color:'#101b2f');
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,tau);ctx.fill();
+  if(chosen){
+    ctx.strokeStyle='#ffe1af';ctx.lineWidth=1.3;
+    for(let i=0;i<4;++i){
+      ctx.beginPath();ctx.arc(x,y,r+11,i*tau/4+.17,(i+1)*tau/4-.17);ctx.stroke();
+    }
+  }
+}
+function refreshTargets(){
+  const a=active();
+  const bodies=local?[a,...planetList()]:state.systems;
+  const hiddenLabels=bodies.length>22;
+  const children=bodies.map(b=>{
+    const btn=document.createElement('button');btn.type='button';btn.className='star';
+    const current=(local?(selected||a.id):a.id)===b.id;
+    btn.dataset.id=b.id;btn.classList.toggle('active',current);
+    btn.setAttribute('aria-label',b.name);btn.setAttribute('aria-pressed',current);
+    btn.title=b.name;
+    if(current||!hiddenLabels)btn.appendChild(make('span',b.name));
+    btn.onclick=()=>{
+      if(local){selected=b.id===a.id?null:b.id;}
+      else {$('to').value=b.id;selected=null;}
+      update();
+      const next=Array.from($('targets').children).find(el=>el.dataset.id===b.id);
+      next?.focus({preventScroll:true});
+    };
+    return btn;
+  });
+  $('targets').replaceChildren(...children);
+}
+function render(){
+  if(!W||!H)return;
+  ctx.clearRect(0,0,W,H);
+  const small=W<600, head=small?99:126, foot=small?78:92;
+  const midX=W*.5,midY=head+(H-head-foot)*.5;
+  const width=Math.max(W-(small?88:164),100),height=Math.max(H-head-foot,70);
+  const radius=small?5.8:8;
+  const a=active();
+  const nodes=local?[a,...planetList()]:state.systems;
+  const anchors=local?[[0,0,0],...nodes.slice(1).map(p=>p.localAU)]:nodes.map(n=>n.pos);
+  const largest=Math.max(.001,...nodes.slice(1).map(p=>p.au||0));
+  const pitch=local?.88+elevation:elevation;
+  const rotate=([x,y,z])=>{
+    const X=x*Math.cos(angle)-z*Math.sin(angle),Z=x*Math.sin(angle)+z*Math.cos(angle);
+    return [X, y*Math.cos(pitch)+Z*Math.sin(pitch), Z*Math.cos(pitch)-y*Math.sin(pitch)];
+  };
+  const xyz=anchors.map(rotate);
+  const range=k=>[Math.min(...xyz.map(p=>p[k])),Math.max(...xyz.map(p=>p[k]))];
+  const [left,right]=range(0),[bottom,top]=range(1),[near,far]=range(2);
+  const scale=local?Math.min(width,height)*.49/largest:
+    Math.min(width/Math.max(1e-9,right-left),height/Math.max(1e-9,top-bottom),
+      Math.min(width,height)*1.8/Math.max(1e-9,far-near));
+  const xy=([x,y])=>[midX+(x-(local?0:(left+right)/2))*scale,midY-(y-(local?0:(bottom+top)/2))*scale];
+  spots=xyz.map(xy);
+  positions=new Map(nodes.map((n,i)=>[n.id,spots[i]]));
+  if(local){
+    for(const p of nodes.slice(1)){
+      const inc=p.tilt*tau/360;
+      ctx.beginPath();
+      for(let i=0;i<=144;++i){
+        const t=tau*i/144,r=p.au*Math.sin(t);
+        const [x,y]=xy(rotate([p.au*Math.cos(t),r*Math.sin(inc),r*Math.cos(inc)]));
+        if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+      }
+      ctx.strokeStyle=p.id===selected?'#f7d29bba':'#accdf45c';ctx.lineWidth=1;ctx.stroke();
+    }
+  }else{
+    for(let i=0;i<nodes.length;i++){
+      const [x,y]=spots[i];
+      glow(ctx,x,y,Math.min(215,W*.24),factions.get(nodes[i].owner).color,.105);
+    }
+    const chosen=new Set(journey?.legs.map(l=>l.lane));
+    for(const l of state.lanes){
+      const [x,y]=positions.get(l.a),[X,Y]=positions.get(l.b);
+      const closed=['blocked','war','unsafe'].includes(l.status);
+      const used=chosen.has(l.id);
+      ctx.strokeStyle=closed?'#ec899b8c':l.status==='window'?'#a4dbee73':'#adcfef66';
+      ctx.lineWidth=1;
+      ctx.setLineDash(closed?[3,6]:l.status==='window'?[8,5]:[]);
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke();
+      if(closed||l.status==='window'){
+        ctx.fillStyle=closed?'#fa9aab':'#b4c6eb';ctx.font='15px system-ui';ctx.textAlign='center';
+        ctx.fillText(closed?'×':'◷',(x+X)/2,(y+Y)/2+4);
+      }
+      if(used){
+        const leg=journey.legs.find(k=>k.lane===l.id),sign=l.a===leg.from?1:-1;
+        ctx.save();ctx.strokeStyle='#ffd28a';ctx.lineWidth=1.8;
+        ctx.shadowColor='#ffa952';ctx.shadowBlur=9;ctx.setLineDash(closed?[4,8]:[]);
+        ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(X,Y);ctx.stroke();
+        const f=sign===1?.61:.39;
+        ctx.translate(x+(X-x)*f,y+(Y-y)*f);ctx.rotate(Math.atan2((Y-y)*sign,(X-x)*sign));
+        ctx.beginPath();ctx.moveTo(7,0);ctx.lineTo(-5,-4);ctx.lineTo(-3,0);ctx.lineTo(-5,4);ctx.closePath();
+        ctx.fillStyle='#ffdea2';ctx.fill();ctx.restore();
+      }
+      ctx.setLineDash([]);
+    }
+  }
+  const buttons=$('targets').children;
+  nodes.forEach((n,i)=>{
+    const [x,y]=spots[i],s=!local||i===0;
+    const color=s?factions.get(n.owner).color:['#ecc896','#82dbee','#d8a3f0'][i%3];
+    const focus=local?(selected||a.id)===n.id:n.id===a.id;
+    const r=local?(i===0?radius*1.68:6+i%3):radius*(focus?1.12:.91);
+    drawSpot(x,y,color,r,s,focus);
+    const btn=buttons[i];
+    btn.style.left=x+'px';btn.style.top=y+'px';
+    if(local && btn.firstElementChild){
+      const label=btn.firstElementChild;
+      label.style.top=i===0?'100%':y<=midY?'auto':'100%';
+      label.style.bottom=i!==0&&y<=midY?'100%':'auto';
+    }
+    if(!local&&n.id===$('from').value){
+      ctx.strokeStyle='#f9d39cbb';ctx.beginPath();ctx.arc(x,y,r+7,0,tau);ctx.stroke();
+    }
+  });
+}
+function resize(){
+  W=canvas.clientWidth;H=canvas.clientHeight;
+  if(!W||!H)return;
+  const ratio=Math.min(2,devicePixelRatio||1);
+  for(const c of [canvas,$('space')]){
+    c.width=Math.round(W*ratio);c.height=Math.round(H*ratio);
+    c.getContext('2d').setTransform(ratio,0,0,ratio,0,0);
+  }
+  backdrop();render();drawHero(active().id,factions.get(active().owner).color);
+}
+
+function label(t){return (Math.floor(t/def.daysPerYear)+1)+'년 '+(1+t%def.daysPerYear)+'일';}
+function navigation(){
+  const a=active(),dest=systems.get(a.id),home=state.systems.find(s=>s.id===$('from').value);
+  const relation=world.relation(home.owner,a.owner,day);
+  const words={self:'같은 세력',neutral:'중립',allied:'동맹',war:'교전 중'};
+  put('stance','출발지 소속 기준  ·  '+words[relation]);
+  $('stance').style.color=relation==='war'?'#ffa5af':'';
+  journey=world.plan(home.id,dest.id,day,home.owner);
+  $('legs').replaceChildren();
+  put('duration',journey?journey.days.toLocaleString('ko-KR')+'일':'경로 없음');
+  put('details',journey?'경유 '+Math.max(0,journey.legs.length-1)+'곳  ·  대기 '+journey.wait+'일':'통행 불가');
+  function stop(id,msg){
+    const li=document.createElement('li');
+    li.append(make('span',systems.get(id).name),make('small',msg));$('legs').append(li);
+  }
+  if(journey){
+    stop(home.id,journey.days?'출발 예정':'현재 위치');
+    for(const leg of journey.legs){
+      stop(leg.to,(leg.wait?'대기 '+leg.wait+'일 · ':'')+'비행 '+(leg.arrive-leg.leave)+'일');
+    }
+  }
+  $('arrive').disabled=!journey?.days;
+  put('arrive',journey?.days?label(journey.arrive)+' 도착일로 이동':'도착일로 이동');
+  const problems=state.lanes.filter(l=>['blocked','war','unsafe'].includes(l.status));
+  const gate=state.lanes.filter(l=>l.period>1 && l.status==='window').length;
+  put('reason',journey?.days===0?'다른 항성계를 선택하면 예상 이동 시간이 표시됩니다.':!journey?'현재 연표에서 통과할 수 있는 경로가 없습니다.':
+    (problems.length?'통행 제한 '+problems.length+'개  ·  ':'')+
+    (gate?'개방 대기 '+gate+'개  ·  ':'')+
+    (journey.wait?'연표에 기록된 개방일까지 대기합니다.':'금색 화살표는 최단 시간 항로입니다.'));
+}
+function roster(){
+  const r=state.rigs.find(r=>r.id===$('rig').value);
+  $('rigStats').replaceChildren();$('roster').hidden=!r;
+  put('ready',r?r.ready?'가동 가능':'가동 불가':'미등록');
+  $('ready').style.color=r?.ready?'#91e6c5':'#f2be9a';
+  put('power',r?r.power.toLocaleString('ko-KR'):'—');
+  if(!r){put('rigNote','등록된 기체가 없습니다.');return;}
+  const person=id=>people.get(id)?.name||'미배정';
+  for(const [k,v] of [['소속',factions.get(r.owner).name],['별의 기사',person(r.pilot)],['별의 신부',person(r.partner)],
+    ['동조율',r.sync+'%'],['기체 내구도',r.hull+'%'],['완전 수리 비용',r.repairCost.toLocaleString('ko-KR')]]){
+    const row=document.createElement('div');row.append(make('dt',k),make('dd',v));$('rigStats').append(row);
+  }
+  put('rigNote',!r.pilot||!r.partner?'두 자리가 모두 배정돼야 기체를 가동할 수 있습니다.':
+    !r.hull?'기체 수리가 필요합니다.':!r.sync?'동조가 필요합니다.':'동조율과 기체 내구도에 따라 출력이 달라집니다.');
+}
+function update(){
+  state=world.at(day);
+  const home=state.systems.find(s=>s.id===$('from').value);
+  state=world.at(day,home.owner);
+  const a=active(),owner=factions.get(a.owner),near=planetList(),p=near.find(p=>p.id===selected);
+  $('owner').replaceChildren(dot(owner.color),make('span',owner.name));
+  put('focus',p?p.name:a.name);
+  put('location',p?'궤도 반경 '+p.au+' AU  ·  공전 '+p.period+'일':
+    '행성 '+near.length+'개  ·  '+a.pos.join('   /   ')+' 광년');
+  drawHero(p?.id||a.id,owner.color);
+  put('mapkicker',local?'ORBITAL VIEW':'STELLAR ATLAS');
+  put('world',local?a.name+' 항성계':def.name);
+  put('summary',local?'행성 '+near.length+'개  ·  '+(near.length?'행성을 선택해 궤도를 확인하세요':'등록된 행성 없음'):
+    '항성계 '+systems.size+'개  ·  행성 '+def.planets.length+'개  ·  항로 '+state.lanes.length+'개');
+  $('legend').replaceChildren();
+  if(local){
+    $('legend').append(make('span','연표로 공전 위치를 바꿀 수 있습니다.'));
+  }else for(const f of def.factions) {
+    const tag=document.createElement('span');tag.append(dot(f.color),make('span',f.name));$('legend').append(tag);
+  }
+  $('cluster').setAttribute('aria-pressed',!local);$('orbit').setAttribute('aria-pressed',local);
+  $('when').max=lastDay;$('when').value=day;put('date',label(day));put('last',label(lastDay));
+  $('event').value=String(state.events.at(-1)?.day??-1);
+  $('prev').disabled=day===0;
+  $('next').disabled=!def.events.some(e=>e.day>day);
+  navigation();roster();refreshTargets();render();
+}
+function install(data,builtin=false,candidate=createStellarWorld(data)){
+  world=candidate;def=candidate.definition;
+  sampleActive=builtin;
+  put('mode',builtin?'시연 데이터':'사용자 세계');put('clockLabel',builtin?'시연 연표':'세계 연표');
+  systems=new Map(def.systems.map(s=>[s.id,s]));
+  factions=new Map(def.factions.map(f=>[f.id,f]));
+  people=new Map(def.people.map(p=>[p.id,p]));
+  lastDay=Math.min(1e9,Math.max(def.daysPerYear,def.events.at(-1)?.day||0));
+  day=0;local=false;selected=null;angle=elevation=0;
+  const rows=def.systems.map(s=>[s.id,s.name]);
+  options('from',rows);options('to',rows);
+  const dist=s=>Math.hypot(...s.pos.map((x,i)=>x-def.systems[0].pos[i]));
+  $('to').value=def.systems.reduce((a,b)=>dist(a)>dist(b)?a:b).id;
+  options('rig',def.rigs.map(r=>[r.id,r.name]));
+  const events=def.events.map(e=>[e.day,e.title]);
+  if(!events.length||events[0][0]!==0)events.unshift([-1,'시작 시점']);
+  options('event',events);
+  document.title=def.name+' · 다크엔진';
+  update();
+}
+function panel(showRig){
+  $('routes').hidden=showRig;$('rigs').hidden=!showRig;
+  $('routesTab').setAttribute('aria-pressed',!showRig);$('rigTab').setAttribute('aria-pressed',showRig);
+}
+function seek(t){day=clamp(t,0,1e9);lastDay=Math.max(day,lastDay);update();}
+$('when').oninput=e=>seek(+e.target.value);
+$('event').onchange=e=>seek(Math.max(0,+e.target.value));
+$('next').onclick=()=>seek(def.events.find(e=>e.day>day)?.day??day);
+$('prev').onclick=()=>seek(def.events.filter(e=>e.day<day).at(-1)?.day??0);
+$('rig').onchange=roster;
+$('routesTab').onclick=()=>panel(false);$('rigTab').onclick=()=>panel(true);
+$('from').onchange=update;
+$('to').onchange=()=>{selected=null;update();};
+$('flip').onclick=()=>{const t=$('to').value;$('to').value=$('from').value;$('from').value=t;selected=null;update();};
+$('arrive').onclick=()=>{if(journey)seek(journey.arrive);};
+function mode(on){angle=elevation=0;local=on;selected=null;update();}
+$('cluster').onclick=()=>mode(false);$('orbit').onclick=()=>mode(true);
+$('reset').onclick=()=>{angle=elevation=0;render();};
+const pad=$('targets');
+pad.onpointerdown=e=>{
+  if(e.target!==pad)return;
+  drag=[e.clientX,e.clientY,angle,elevation];pad.setPointerCapture(e.pointerId);
+};
+pad.onpointermove=e=>{
+  if(!drag)return;
+  angle=drag[2]+(e.clientX-drag[0])*.006;
+  elevation=clamp(drag[3]+(e.clientY-drag[1])*.006,-1.4,1.4);
+  render();
+};
+pad.onlostpointercapture=()=>drag=null;
+let timer;
+function tell(text){
+  clearTimeout(timer);put('notice',text);$('notice').hidden=false;
+  timer=setTimeout(()=>$('notice').hidden=true,4700);
+}
+$('save').onclick=()=>{
+  const file=new Blob([JSON.stringify(def,null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(file), a=document.createElement('a');
+  a.href=url;a.download=sampleActive?'arca-stellar-world.json':'stellar-world.json';a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),2000);
+};
+// File.text() is asynchronous and cannot be aborted. Only the latest selected
+// file may install a world, display a failure or release its own busy state.
+// Opening the editor revokes the pending read even before a draft is submitted.
+let pendingRead=null;
+function setRead(ticket){
+  pendingRead=ticket;
+  $('load').setAttribute('aria-busy',String(!!ticket));
+  put('loadLabel',ticket?'읽는 중…':'불러오기');
+}
+$('load').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';
+  if(!f||$('editor').open)return;
+  const ticket={};
+  setRead(ticket);
+  try{
+    if(f.size>4*1024*1024)throw new Error('파일 크기 제한은 4 MiB입니다.');
+    const text=await f.text();
+    if(pendingRead!==ticket)return;
+    const candidate=createStellarWorld(JSON.parse(text));
+    // Date, camera, tab and selection may change while reading. Snapshot the
+    // live view only now, immediately before the synchronous replacement.
+    const previous=capture();
+    try{
+      install(candidate.definition,false,candidate);
+      panel(false);
+    }catch(error){restore(previous);throw error;}
+    remember(previous);
+    tell('새 세계를 불러왔습니다.');
+  }catch(error){
+    if(pendingRead===ticket)tell('불러오기 실패 · '+String(error.message).slice(0,110));
+  }finally{
+    if(pendingRead===ticket)setRead(null);
+  }
+};
+
+// Editor transactions operate on independent definitions. Keep a bounded undo
+// stack in memory only. A failed import or edit leaves the current world live.
+const historyStack=[];
+function capture(){
+  return {world,day,builtin:sampleActive,from:$('from').value,to:$('to').value,rig:$('rig').value,
+    local,selected,angle,elevation,tab:$('routes').hidden};
+}
+function restore(view){
+  install(view.world.definition,view.builtin,view.world);
+  $('from').value=view.from;$('to').value=view.to;$('rig').value=view.rig;
+  local=view.local;selected=view.selected;angle=view.angle;elevation=view.elevation;
+  panel(view.tab);seek(view.day);
+}
+function remember(view){
+  historyStack.push(view);
+  if(historyStack.length>6)historyStack.shift();
+}
+function fresh(prefix){
+  const ids=new Set([...def.factions,...def.systems,...def.planets,...def.lanes,...def.people,...def.rigs].map(o=>o.id));
+  let n=1;while(ids.has(prefix+n))n++;return prefix+n;
+}
+function editorFields(){
+  const kind=$('kind').value,box=$('fields');
+  box.replaceChildren();put('editError','');
+  function field(id,label,items,initial,min,max,step=1){
+    const row=make('label',label),input=document.createElement(items?'select':'input');
+    input.id=id;
+    if(items){
+      for(const [key,title] of items)input.add(new Option(title,key));
+    }else if(min!=null){
+      Object.assign(input,{type:'number',min,max,step});
+    }else input.maxLength=100;
+    if(initial!=null)input.value=initial;
+    input.required=true;row.append(input);box.append(row);return input;
+  }
+  const sf=def.factions.map(f=>[f.id,f.name]);
+  const ss=def.systems.map(s=>[s.id,s.name]);
+  const rr=def.rigs.map(r=>[r.id,r.name]);
+  const activeId=active().id;
+  if(kind==='system'){
+    field('newName','항성계 이름').placeholder='새 항성계';
+    field('newOwner','초기 소속',sf,active().owner);
+    field('link','연결할 항성계',ss,activeId);
+    field('flight','양방향 비행 일수',null,5,1,1000000);
+    const avg=k=>def.systems.reduce((v,s)=>v+s.pos[k],0)/ss.length;
+    const edge=Math.max(...def.systems.map(s=>s.pos[0]));
+    const gap=Math.max(1,(edge-avg(0))*.55);
+    const x=edge+gap<=1e7?edge+gap:Math.min(...def.systems.map(s=>s.pos[0]))-gap;
+    for(const [i,k] of ['X','Y','Z'].entries())
+      field('pos'+i,k+' 좌표 (광년)',null,Number((i?avg(i):clamp(x,-1e7,1e7)).toFixed(3)),-1e7,1e7,'any');
+    const planet=field('firstPlanet','첫 행성 이름 (선택)');
+    planet.required=false;planet.placeholder='공전 반경 1 AU · 주기 365일';
+    put('editHelp','항성계와 항로는 연표 시작일부터 존재합니다. 추가한 세계는 내보내기로 파일에 저장하세요.');
+    return;
+  }
+  let t=day;
+  while(t<1e9 && def.events.some(e=>e.day===t))t++;
+  field('newTitle','사건 이름').placeholder='새 사건';
+  const when=field('newDay','시작일부터 지난 일수',null,t,0,1e9);
+  function explain(){
+    put('editHelp',label(+when.value)+'에 적용됩니다. 기존 사건과 겹치지 않는 날짜를 선택하세요. 내보내기로 보관할 수 있습니다.');
+  }
+  when.oninput=explain;explain();
+  if(kind==='control'){
+    field('territory','항성계',ss,activeId);
+    field('newOwner','새 소속',sf,sf.find(([id])=>id!==active().owner)?.[0]);
+  }else if(kind==='passage'){
+    field('newLane','항로',def.lanes.map(l=>[l.id,systems.get(l.a).name+' ↔ '+systems.get(l.b).name]));
+    field('closed','통행 제한',[['yes','봉쇄'],['no','봉쇄 해제']]);
+  }else if(kind==='treaty'){
+    field('sideA','세력 A',sf);field('sideB','세력 B',sf,sf[1]?.[0]);
+    field('relation','새 관계',[['neutral','중립'],['war','교전'],['allied','동맹']]);
+  }else{
+    field('machine','그림자 기사',rr,$('rig').value);
+    if(kind==='hull')field('hp','변경 후 내구도 (%)',null,100,0,100);
+    if(kind==='crew'){
+      const seat=role=>[['-','미배정'],...def.people.filter(p=>p.role===role).map(p=>[p.id,p.name])];
+      field('pilot','별의 기사',seat('pilot'));
+      field('partner','별의 신부',seat('partner'));
+      field('sync','동조율 (%)',null,0,0,100);
+      const fillCrew=()=>{
+        const r=world.at(+when.value).rigs.find(r=>r.id===$('machine').value);
+        $('pilot').value=r.pilot??'-';$('partner').value=r.partner??'-';$('sync').value=r.sync;
+      };
+      when.onchange=()=>{if(when.checkValidity())fillCrew();};
+      $('machine').onchange=fillCrew;fillCrew();
+      for(const role of ['pilot','partner'])$(role).onchange=()=>{
+        if($('pilot').value==='-'||$('partner').value==='-')$('sync').value=0;
+      };
+    }
+  }
+}
+$('edit').onclick=()=>{
+  $('interrupted').hidden=!pendingRead;
+  if(pendingRead)setRead(null);
+  const kinds=[['system','항성계 추가'],['control','영유권 변경']];
+  if(def.lanes.length)kinds.push(['passage','항로 봉쇄·해제']);
+  if(def.factions.length>1)kinds.push(['treaty','세력 관계']);
+  if(def.rigs.length)kinds.push(['hull','기체 손상·수리'],['crew','기사·동반자 배정']);
+  options('kind',kinds);$('undo').disabled=!historyStack.length;
+  editorFields();$('editor').showModal();
+};
+$('cancel').onclick=()=>$('editor').close();
+$('undo').onclick=()=>{
+  if(historyStack.length){restore(historyStack.pop());$('editor').close();tell('직전 변경을 취소했습니다.');}
+};
+$('kind').onchange=editorFields;
+$('editForm').onsubmit=e=>{
+  e.preventDefault();
+  const val=id=>$(id).value.trim(),type=val('kind'),before=capture();
+  const after={...before,builtin:false,local:false,selected:null,angle:0,elevation:0};
+  try{
+    if(type==='system'){
+      const id=fresh('system'),link=val('link'),planet=val('firstPlanet');
+      const planets=planet?[{id:fresh('body'),name:planet,system:id,au:1,period:365,phase:0,tilt:0}]:[];
+      const lanes=[{id:fresh('lane'),a:link,b:id,days:+val('flight'),period:1,window:1,offset:0,blocked:false}];
+      after.world=world.withSystem({id,name:val('newName'),owner:val('newOwner'),
+        pos:[0,1,2].map(i=>+val('pos'+i))},{planets,lanes});
+      after.to=id;after.from=link;after.tab=false;
+    }else{
+      const change={type};
+      if(type==='control'){
+        Object.assign(change,{system:val('territory'),owner:val('newOwner')});after.to=change.system;
+      }
+      if(type==='passage'){
+        Object.assign(change,{lane:val('newLane'),blocked:val('closed')==='yes'});
+        const l=def.lanes.find(l=>l.id===change.lane);after.from=l.a;after.to=l.b;
+      }
+      if(type==='treaty')Object.assign(change,{a:val('sideA'),b:val('sideB'),relation:val('relation')});
+      if(type==='hull')Object.assign(change,{rig:val('machine'),hull:+val('hp')});
+      if(type==='crew'){
+        const seat=id=>val(id)==='-'?null:val(id);
+        Object.assign(change,{rig:val('machine'),pilot:seat('pilot'),partner:seat('partner'),sync:+val('sync')});
+      }
+      after.tab=!!change.rig;if(change.rig)after.rig=change.rig;
+      after.day=+val('newDay');
+      after.world=world.withEvent({day:after.day,title:val('newTitle'),changes:[change]});
+    }
+    restore(after);remember(before);$('editor').close();tell('지도에 반영했습니다. 내보내기로 보관하세요.');
+  }catch(error){
+    const messages=[['occupied','같은 날짜에 이미 사건이 있습니다. 다른 날짜를 선택하세요.'],
+      ['double assignment','다른 기체와 탑승자 배정이 겹칩니다. 이후의 연표도 확인하세요.'],
+      ['both seats','빈 자리가 있으면 동조율을 0으로 입력하세요.'],
+      ['position','다른 항성계와 좌표가 겹칩니다.'],['relation','서로 다른 두 세력을 선택하세요.'],
+      ['name','이름을 입력하세요.']];
+    put('editError',messages.find(([k])=>error.message.includes(k))?.[1]||'입력값과 세계 설정 한도를 확인하세요.');
+  }
+};
+install(sample,true);
+resize();
+new ResizeObserver(resize).observe($('map'));
+</script>
+</body></html>
