@@ -22,3 +22,5 @@
 6. `06-arm-hand.webp` — 팔·손 (`Hand Kit v2.3` + `forearm_cuff_v3` 정본 일치)
 7. `07-pelvis-leg-foot.webp` — 골반·다리·발 (구두 통일 + 한글 라벨 보완본)
 8. `08-sword-halo-veil.webp` — 검·광배·베일 (MUSE 원본 `#8306338114` 그대로, 1겹 금색 링)
+9. `09-star-launcher.webp` — **9번 별에너지 런처(스타 런처)** 분리 도면 (장포 배럴 · 본체 하우징 · 하단 스파이크 + 그립 단면 · 장착 위치 · 포구 디테일) — MUSE `#8307720538`
+10. `09-star-launcher-concept.webp` — **9번 별에너지 런처(스타 런처)** 장착 원화 (1호기 수직 장포) — MUSE `#8307720538`
