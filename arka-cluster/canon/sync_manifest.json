@@ -1,0 +1,534 @@
+{
+  "schema": "arka-canon.sync_manifest",
+  "schemaVersion": "1.0.0",
+  "syncedAt": "2027-01-02T13:27:10+09:00",
+  "timezone": "Asia/Seoul",
+  "title": "《아르카 성단》 정본 단일 소스 동기화 매니페스트 (Zero-Drift Gate)",
+  "repository": {
+    "owner": "sky1856",
+    "name": "Us-stock-chart",
+    "branch": "main",
+    "baseCommit": "584b3a27f030bd565851c39bf5340a2ab4de939a"
+  },
+  "canonDirectory": "arka-cluster/canon",
+  "canonFiles": [
+    {
+      "path": "arka-cluster/canon/world_timeline.json",
+      "schema": "arka-canon.world_timeline",
+      "version": "1.0.0",
+      "sha256": "96943b98760db71e794ee2b88ce085d4c1755924084d121821655674ac7083cf"
+    },
+    {
+      "path": "arka-cluster/canon/characters.json",
+      "schema": "arka-canon.characters",
+      "version": "1.0.0",
+      "sha256": "9012d256e21d3fed61e1c41485d319aa32c773d78e40cccf66379aa4a02b3447"
+    },
+    {
+      "path": "arka-cluster/canon/relationships.json",
+      "schema": "arka-canon.relationships",
+      "version": "1.0.0",
+      "sha256": "e7babc7d715ca99b1458859fc0385a0a48a59414e5940012dd0a10f667c848a2"
+    },
+    {
+      "path": "arka-cluster/canon/machines.json",
+      "schema": "arka-canon.machines",
+      "version": "1.0.0",
+      "sha256": "07b12583fb152acda00d4e0a29763153213904398e1587051185cf94de3a6680"
+    }
+  ],
+  "verificationFlags": {
+    "allowed": [
+      true,
+      false,
+      "draft"
+    ],
+    "meaning": {
+      "true": "main 에 머지·해시 검증된 원본 또는 코드",
+      "draft": "초안 — 사용 승인 전 또는 설정 미확정",
+      "false": "미검증 (로컬 전용 · 외부 원본 포함)"
+    }
+  },
+  "mergedPullRequests": [
+    {
+      "number": 1040,
+      "title": "MUSE arka world sim v1.0.1",
+      "mergeCommit": "33f8513b26d81ca03d85dd04616b390e9c7ec2a3",
+      "headCommit": "552a823f5166fc404802a0232844a30a6862a81d",
+      "verified": true,
+      "modulePaths": [
+        "arka-cluster/sim/arka-world-sim-v1.js",
+        "arka-cluster/sim/README.md",
+        "arka-cluster/sim/qa/test_arka_world_sim_v1.mjs"
+      ],
+      "linkedCanon": [
+        "world_timeline.json",
+        "characters.json",
+        "relationships.json"
+      ],
+      "note": "세계 시뮬 v1 — ROLES·ERAS·faction/agent 스키마를 정본이 1:1 대조한다."
+    },
+    {
+      "number": 1041,
+      "title": "MUSE arka world sim v2.0.1",
+      "mergeCommit": "d90ba329d324f39d9d4b41834e6ab9573ffaf0c2",
+      "headCommit": "255e87e1b71db00fb2637b42ca2348e1abb8a523",
+      "verified": true,
+      "modulePaths": [
+        "arka-cluster/sim/arka-world-sim-v2.js",
+        "arka-cluster/sim/README-v2.md",
+        "arka-cluster/sim/qa/test_arka_world_sim_v2.mjs"
+      ],
+      "linkedCanon": [
+        "characters.json",
+        "relationships.json"
+      ],
+      "note": "세계 시뮬 v2 — BOND_KINDS(ally·rival·mentor·family·oath)를 관계 그래프 bondKind 가 1:1 대조한다."
+    },
+    {
+      "number": 1048,
+      "title": "MUSE multiview-color-proj v1.0.1",
+      "mergeCommit": "fe1a3820ce6fe3ace8935dc036861e5cd464dca0",
+      "headCommit": "557b3b35afaafcb4e9d6c958e47b8654bde910ef",
+      "verified": true,
+      "modulePaths": [
+        "tools/multiview-color-proj/multiview-color.js",
+        "tools/multiview-color-proj/multiview_color.py",
+        "tools/multiview-color-proj/README.md",
+        "tools/multiview-color-proj/qa/test_multiview_color.py",
+        "tools/multiview-color-proj/qa/test_multiview_color.mjs"
+      ],
+      "linkedCanon": [
+        "machines.json"
+      ],
+      "note": "Multi-View Color — 기체별 canonViews.multiviewInput(front/side/back) 3뷰 경로 계약 검증."
+    },
+    {
+      "number": 1051,
+      "title": "MUSE arka ritual v1",
+      "mergeCommit": "f36a0b26cdc5400ba25f826ed8f589862baf5ac8",
+      "headCommit": "4a38e226d483d248268c4387ea40e0cb923c0061",
+      "verified": true,
+      "modulePaths": [
+        "arka-cluster/ritual/arka-ritual-sequence-v1.js",
+        "arka-cluster/ritual/arka-resonance-sync-v1.js",
+        "arka-cluster/ritual/README.md",
+        "arka-cluster/ritual/qa/test_arka_ritual_v1.mjs"
+      ],
+      "linkedCanon": [
+        "machines.json"
+      ],
+      "note": "의식·공명 — RITUALS 15종(ritual-1..15)과 공명 임계값을 machines.json 이 1:1 대조한다."
+    }
+  ],
+  "inTreeModules": [
+    {
+      "id": "living-world-adapter",
+      "module": "arka-cluster/living-world/arka-living-definition.js",
+      "verified": true,
+      "linkedCanon": [
+        "world_timeline.json",
+        "machines.json"
+      ],
+      "note": "살아 있는 성단(거점 5 · 교역로 8 · 기체 5) — sites/factions/rigs/links 를 정본이 1:1 대조한다."
+    },
+    {
+      "id": "world-data",
+      "module": "arka-cluster/data/world-data.js",
+      "verified": true,
+      "linkedCanon": [
+        "world_timeline.json",
+        "characters.json",
+        "relationships.json",
+        "machines.json"
+      ],
+      "note": "라이브 세계 데이터 — SYSTEMS·PERSONS·MACHINES·RELATIONS 를 정본이 대조한다."
+    },
+    {
+      "id": "staff-roster",
+      "module": "arka-cluster/data/staff-roster.js",
+      "verified": "draft",
+      "linkedCanon": [
+        "characters.json",
+        "machines.json"
+      ],
+      "note": "부하·실무진 12직위 로스터(draft) — systemId·linkMachineId·charId 연결을 정본이 대조한다."
+    }
+  ],
+  "adapters": [
+    {
+      "id": "world-sim-v1",
+      "pr": 1040,
+      "module": "arka-cluster/sim/arka-world-sim-v1.js",
+      "canonInputs": [
+        "world_timeline.json",
+        "characters.json",
+        "relationships.json"
+      ],
+      "mapping": {
+        "agents": {
+          "id": "characters[].id",
+          "name": "characters[].nameKo",
+          "faction": "characters[].factionId",
+          "role": "characters[].worldSimRole"
+        },
+        "factions": {
+          "id": "world_timeline.factions[].worldSimFactionId",
+          "name": "world_timeline.factions[].nameKo"
+        },
+        "eras": {
+          "name": "world_timeline.eras[].name",
+          "fromYear": "world_timeline.eras[].fromYear"
+        },
+        "relations": {
+          "a": "world_timeline.factions[].id",
+          "b": "world_timeline.factions[].id",
+          "value": "relationships[].trust (-100..100)"
+        }
+      }
+    },
+    {
+      "id": "world-sim-v2",
+      "pr": 1041,
+      "module": "arka-cluster/sim/arka-world-sim-v2.js",
+      "canonInputs": [
+        "characters.json",
+        "relationships.json"
+      ],
+      "mapping": {
+        "bonds": {
+          "a": "relationships[].from (인물)",
+          "b": "relationships[].to (인물)",
+          "kind": "relationships[].bondKind"
+        }
+      }
+    },
+    {
+      "id": "ritual-v1",
+      "pr": 1051,
+      "modules": [
+        "arka-cluster/ritual/arka-ritual-sequence-v1.js",
+        "arka-cluster/ritual/arka-resonance-sync-v1.js"
+      ],
+      "canonInputs": [
+        "machines.json"
+      ],
+      "mapping": {
+        "rituals": "machines[].combatArts[] (ritualId·ritualMachine·tier·haloStage·ritualName)",
+        "resonance": "machines.resonance"
+      }
+    },
+    {
+      "id": "multiview-color-v1",
+      "pr": 1048,
+      "modules": [
+        "tools/multiview-color-proj/multiview-color.js",
+        "tools/multiview-color-proj/multiview_color.py"
+      ],
+      "canonInputs": [
+        "machines.json"
+      ],
+      "mapping": {
+        "views.front": "machines[].canonViews.multiviewInput.front",
+        "views.side": "machines[].canonViews.multiviewInput.side",
+        "views.back": "machines[].canonViews.multiviewInput.back"
+      }
+    },
+    {
+      "id": "living-world-v1",
+      "module": "arka-cluster/living-world/arka-living-definition.js",
+      "canonInputs": [
+        "world_timeline.json",
+        "machines.json"
+      ],
+      "mapping": {
+        "sites": "world_timeline.planets[].id + world_timeline.gateways[].id",
+        "factions": "world_timeline.factions[].worldSimFactionId",
+        "rigs": "machines[].livingWorld",
+        "links": "world_timeline (교역로 8 — 외곽 순환 4 + 게이트 항로 4)"
+      }
+    }
+  ],
+  "idAliases": {
+    "note": "정본 ID 와 병합된 라이브 코드 ID 가 다른 항목의 공식 대조표. 검증기가 이 표를 근거로 코드·문서를 1:1 대조한다. 라이브 코드가 정본 ID 로 이행하면 이 표를 함께 갱신한다.",
+    "machines": {
+      "crimson-guard": {
+        "liveIds": [
+          "imperial-guard"
+        ],
+        "reason": "live living-world rig·world-data MACHINES ID = imperial-guard. 정본 기체명 〈진홍 수호기〉 확정(#1039)으로 canon ID 를 분리."
+      },
+      "karkados-craft": {
+        "liveIds": [
+          "carcados-artisan"
+        ],
+        "reason": "live ID = carcados-artisan. 정본 기체명 〈카르카도스 공방기〉."
+      },
+      "idra-scribe": {
+        "liveIds": [
+          "idra-archivist"
+        ],
+        "reason": "live rig ID = idra-archivist. 인물 canon ID 'idra-archivist'(심연 기록관)와 문자열이 같아 기체 canon ID 를 idra-scribe 로 분리 — 네임스페이스 충돌 방지."
+      }
+    },
+    "factions": {
+      "arcadia": [
+        "arcadia-royal"
+      ],
+      "dawn": [
+        "dawn-republic"
+      ]
+    },
+    "characters": {
+      "karkados-master": [
+        "forge_master"
+      ],
+      "idra-archivist": [
+        "gate_archivist"
+      ]
+    },
+    "houses": {
+      "house-arcadia-royal": [
+        "arcadia-royal"
+      ]
+    }
+  },
+  "sources": [
+    {
+      "id": "src-combat-arts",
+      "path": "arka-cluster/laws/combat-arts.md",
+      "scope": "repo",
+      "verified": "draft",
+      "reviewStatus": "draft",
+      "edition": "v1.0 (2027-01-02)",
+      "sha256": "ffef2b819d4f9e55ae8c5919f585c06d9657476afb37090797e4a4135ae90d5a",
+      "note": "5대 주역 기체 고유 전투 기술 15종(기체별 3단 의식 구조). #1051 의식 모듈과 명칭 8건 차이 → machines.nameAliases 에 선언.",
+      "hashGate": true
+    },
+    {
+      "id": "src-immersion-spec",
+      "path": "arka-cluster/laws/living-world-immersion-spec.md",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "edition": "v1 (2027-01-02 06:05 KST · 4종 전원 승인)",
+      "sha256": "16e07243fff81c0246c06a0c76e1eadf55190f50e51d999e5a17d79fc3caf3f5"
+    },
+    {
+      "id": "src-art-characters",
+      "path": "arka-cluster/art/characters/README.md",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "sha256": "bb2b8e0b9832ac436ad55009d5a369a35fc3338a300f43867df52fbbb2bfd4ab",
+      "note": "정본 인물집 2D 3뷰 현황 #01~#08 (05~08 은 라이브 webp 미배포 · 로컬 canon 폴더만)."
+    },
+    {
+      "id": "src-collab-hub",
+      "path": "arka-cluster/COLLAB_HUB.md",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "sha256": "7ba5c192bcd0d0760f561f26fa5f875a02fcdc0caafacad2da465f017f6556c1",
+      "note": "Zero-Drift 규칙 §6 · 정본 저장 경로 명문화."
+    },
+    {
+      "id": "src-index",
+      "path": "arka-cluster/INDEX.md",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "sha256": "e3942ec2f09821aaae1f98610eb6c881427dd8e9b0266cd6e423c488e7d59112",
+      "note": "겹납고 v2 사양 · 정본 기체 5종 · 정본 원화 경로."
+    },
+    {
+      "id": "src-world-data",
+      "path": "arka-cluster/data/world-data.js",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "sha256": "b8ae2154e33db9970378c220641c1607c84f9cdd46f6d4032acd8a984d8d718f"
+    },
+    {
+      "id": "src-staff-roster",
+      "path": "arka-cluster/data/staff-roster.js",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "draft",
+      "sha256": "d9180143621db377ef21de61602a550678404da62cb34ee18495728c5e627681"
+    },
+    {
+      "id": "src-living-def",
+      "path": "arka-cluster/living-world/arka-living-definition.js",
+      "scope": "repo",
+      "verified": true,
+      "reviewStatus": "canon",
+      "sha256": "1aae24e03a9331f1379077d9d88ce1d1345b1b88beef4f4415917246a27d6af8"
+    },
+    {
+      "id": "src-machines-codex",
+      "path": "arka-cluster/machines/README.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "draft",
+      "note": "기체 도감 색인 — 3~5호기 가칭 초안 표기(#1039 이전). 로컬 전용."
+    },
+    {
+      "id": "src-machine-golden-shadow",
+      "path": "arka-cluster/machines/golden-shadow.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-machine-silver-dawn",
+      "path": "arka-cluster/machines/silver-dawn.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-machine-crimson-guard",
+      "path": "arka-cluster/machines/imperial-guard.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "draft",
+      "note": "구 초안 문서(〈황혼 근위 기사기〉) — #1039 정본 원화 〈진홍 수호기〉 PASS 후 문서 갱신 대기."
+    },
+    {
+      "id": "src-machine-karkados-craft",
+      "path": "arka-cluster/machines/carcados-artisan.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "draft",
+      "note": "가칭 초안 문서 — #1039 정본 원화 〈카르카도스 공방기〉 PASS 후 문서 갱신 대기."
+    },
+    {
+      "id": "src-machine-idra-scribe",
+      "path": "arka-cluster/machines/idra-archivist.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "draft",
+      "note": "가칭 초안 문서 — #1039 정본 원화 〈이드라 기록자〉 PASS 후 문서 갱신 대기."
+    },
+    {
+      "id": "src-char-relationships",
+      "path": "arka-cluster/characters/relationships.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon",
+      "note": "인물·부하·기체 관계도 정본 (2027-01-02 00:33 KST) — 로컬 전용, main 미동기."
+    },
+    {
+      "id": "src-char-kairos",
+      "path": "arka-cluster/characters/kairos.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-char-serena",
+      "path": "arka-cluster/characters/serena.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-char-lucian",
+      "path": "arka-cluster/characters/lucian.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-char-lumia",
+      "path": "arka-cluster/characters/lumia.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-chronicles-timeline",
+      "path": "arka-cluster/chronicles/timeline.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-chronicles-genesis",
+      "path": "arka-cluster/chronicles/00-genesis.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-world-logic",
+      "path": "arka-cluster/laws/world-logic.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-world-bible",
+      "path": "notes/arka-cluster-world-bible.md",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "canon"
+    },
+    {
+      "id": "src-hand-kit-v2-spec",
+      "path": "notes/darkengine-hand-kit-v2-spec.md",
+      "scope": "workspace-local",
+      "verified": "draft",
+      "reviewStatus": "draft"
+    },
+    {
+      "id": "src-wrist-socket",
+      "path": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+      "scope": "workspace-local",
+      "verified": false,
+      "reviewStatus": "draft",
+      "note": "Hand Kit wrist_socket_R/L 원본 좌표 (로컬 전용)."
+    }
+  ],
+  "externalSources": [
+    {
+      "id": "ext-muse-arka-all-share",
+      "locator": "https://muse.ai/files/1592236820630277/1536446724664145/9pltarg6g7eqcuglus2rsfg0/arka-all-share.zip",
+      "sha256": "8ec550bffd592d54bc0d4e66f3018d9364726dcc8d5cad67680735f2b44840e9",
+      "verified": false,
+      "reviewStatus": "external-unreviewed",
+      "note": "MUSE 아르카 모두 공유 (기사 60 · 기체 60 · RELATIONSHIPS.md · STORY.md · 가문 문장 17). 정본 혼입 금지 — 검토 후에만 승격."
+    },
+    {
+      "id": "ext-muse-arka-planets-12",
+      "locator": "https://muse.ai/files/1592236820630277/1822313642210661/72azua0drfm4kg4aediuvu76/arka-planets-12.zip",
+      "sha256": "1c44d20ac5c375f62f17e1865a68ec85c0894ff1a55d45d0724ad667f3d1895d",
+      "verified": false,
+      "reviewStatus": "external-unreviewed",
+      "note": "MUSE 행성 원화 12장 (4행성 × 풍경·궁전·도시)."
+    }
+  ],
+  "pendingAlignments": [
+    {
+      "id": "align-ritual-names",
+      "count": 8,
+      "detail": "combat-arts.md v1.0(draft) 기술명 8건이 #1051 의식 모듈 명칭과 다르다. machines.nameAliases 에 선언해 미선언 불일치만 FAIL 로 막는다. 명칭 통일은 후속 PR 에서 combat-arts.md 또는 ritual 모듈 한쪽을 정본에 맞춰 수정."
+    },
+    {
+      "id": "align-machine-liveids",
+      "count": 3,
+      "detail": "기체 3·4·5호기 canon ID(crimson-guard·karkados-craft·idra-scribe)와 라이브 코드 ID(imperial-guard·carcados-artisan·idra-archivist)가 다르다. idAliases.machines 에 선언했고 검증기가 1:1 대조한다. 라이브 코드 이행은 후속 PR."
+    },
+    {
+      "id": "align-local-docs",
+      "count": 3,
+      "detail": "machines/*.md · characters/*.md · chronicles/*.md · laws/world-logic.md 는 아직 main 미동기(로컬 전용). 승격 시 sync_manifest.sources 의 scope/verified 를 갱신."
+    }
+  ],
+  "updateRules": [
+    "정본 JSON(world_timeline·characters·relationships·machines)을 수정하면 같은 커밋에서 canonFiles.sha256 과 syncedAt 을 갱신한다.",
+    "새 인물·기체·행성·격납고·PR 이 확정되면 문서 메모만 남기지 않고 canon/*.json + verify_canon_sync.py 통과를 한 묶음으로 갱신한다.",
+    "verify_canon_sync.py 가 FAIL(고아 ID · 중복 ID · 날짜 모순 · 죽은 repo 경로 · 모듈 불일치 · 해시 불일치)을 내면 머지·푸시를 보류한다."
+  ]
+}

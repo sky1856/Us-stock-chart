@@ -1,0 +1,533 @@
+{
+  "schema": "arka-canon.world_timeline",
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2027-01-02",
+  "canonStatus": "canon",
+  "title": "《아르카 성단》 세계 연표 · 행성 · 세력 정본 (Single Source of Truth)",
+  "sourceNote": "원본 문서: chronicles/timeline.md · laws/world-logic.md · data/world-data.js · living-world/arka-living-definition.js · sim/arka-world-sim-v1.js. 이름·관계·날짜는 이 파일 한 곳에서만 정의한다 (Zero-Drift).",
+  "narrativeClocks": {
+    "storyDate": {
+      "description": "작중 역사 시점 (in-world). 사건이 세계 안에서 실제로 일어난 때.",
+      "calendars": [
+        {
+          "id": "imperial",
+          "nameKo": "제국력",
+          "order": 0,
+          "note": "초제국 시대 달력. 제국력 0년 = 초제국 붕괴(침묵의 밤)."
+        },
+        {
+          "id": "sin",
+          "nameKo": "신력",
+          "order": 1,
+          "note": "아르카디아 건국기부터 쓰이는 현재 역법. 신력 452년 = 현재 본편 출발점."
+        }
+      ],
+      "comparisonKey": "[calendar.order, year] — 두 값을 순서대로 비교한다. storyDate.sortKey는 이 튜플과 정확히 같아야 한다."
+    },
+    "revealOrder": {
+      "description": "이야기에서 독자에게 공개되는 순서 (reading order). storyDate와 독립이며 역전될 수 있다 (회상·암시).",
+      "basis": "chronicles/timeline.md 의 '실제/서사 구분' 열 (2027-01-02)",
+      "rule": "정수 1..N, 중복 금지, 누락 금지. storyDate 순서와 달라도 모순이 아니다."
+    }
+  },
+  "calendar": {
+    "daysPerYear": 360,
+    "daysPerMonth": 30,
+    "monthsPerYear": 12,
+    "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js DAYS_PER_YEAR = 360 (아르카력 12달 × 30일)"
+  },
+  "eras": [
+    {
+      "id": "era-imperial-aftermath",
+      "order": 1,
+      "name": "초제국 붕괴 후",
+      "fromYear": 0,
+      "worldSimEra": true,
+      "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js ERAS[0]"
+    },
+    {
+      "id": "era-twilight-dawn",
+      "order": 2,
+      "name": "황혼과 새벽의 대립기",
+      "fromYear": 50,
+      "worldSimEra": true,
+      "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js ERAS[1]"
+    },
+    {
+      "id": "era-forge",
+      "order": 3,
+      "name": "공방의 시대",
+      "fromYear": 150,
+      "worldSimEra": true,
+      "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js ERAS[2]"
+    },
+    {
+      "id": "era-recorders",
+      "order": 4,
+      "name": "기록자의 시대",
+      "fromYear": 300,
+      "worldSimEra": true,
+      "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js ERAS[3]"
+    },
+    {
+      "id": "era-brides",
+      "order": 5,
+      "name": "별의 신부들의 시대",
+      "fromYear": 600,
+      "worldSimEra": true,
+      "sourceRef": "arka-cluster/sim/arka-world-sim-v1.js ERAS[4]"
+    }
+  ],
+  "planets": [
+    {
+      "id": "aurelion",
+      "glyph": "①",
+      "nameKo": "아우렐리온",
+      "nameEn": "Aurelion",
+      "factionId": "arcadia",
+      "realm": "황혼 왕국 아르카디아",
+      "realmEn": "Arcadia · Twilight Kingdom",
+      "founded": "신력 182년 건국",
+      "light": "샴페인 골드 · 앰버 · 황혼",
+      "accentHex": "#e8c47a",
+      "palette": {
+        "primary": "#e8c47a",
+        "secondary": "#f4e6c2",
+        "accent": "#ffb25c",
+        "deep": "#231a10",
+        "glow": "#ffd48a"
+      },
+      "seat": "황혼 운해 수도 아르카디아 · 흑요석 운해 성채",
+      "livingSite": true,
+      "status": "canon",
+      "sourceRef": "data/world-data.js SYSTEMS[0] · living-world/arka-living-definition.js SITES[0]"
+    },
+    {
+      "id": "selene",
+      "glyph": "②",
+      "nameKo": "셀레네",
+      "nameEn": "Selene",
+      "factionId": "dawn",
+      "realm": "새벽 공화국",
+      "realmEn": "Dawn Republic",
+      "founded": "신력 295년 독립",
+      "light": "펄 화이트 · 브러시드 실버 · 아이스 시안",
+      "accentHex": "#b8e4f5",
+      "palette": {
+        "primary": "#b8e4f5",
+        "secondary": "#f2f8fc",
+        "accent": "#8fd2ee",
+        "deep": "#0e1a24",
+        "glow": "#cdefff"
+      },
+      "seat": "설산 궤도 항구 수도 · 수직 궤도 엘리베이터",
+      "livingSite": true,
+      "status": "canon",
+      "sourceRef": "data/world-data.js SYSTEMS[1] · living-world/arka-living-definition.js SITES[1]"
+    },
+    {
+      "id": "carcados",
+      "glyph": "③",
+      "nameKo": "카르카도스",
+      "nameEn": "Carcados",
+      "factionId": "marches",
+      "realm": "변경 자유 봉건령",
+      "realmEn": "Frontier Marches",
+      "founded": "변경 관측소 · 기체 공방",
+      "light": "슬레이트 티얼 · 강철 블루 · 성운 안개",
+      "accentHex": "#5ea8b4",
+      "seat": "부유 공방 교각 · 항로 관측 돔",
+      "livingSite": true,
+      "status": "canon",
+      "sourceRef": "data/world-data.js SYSTEMS[2] · living-world/arka-living-definition.js SITES[2]"
+    },
+    {
+      "id": "idra",
+      "glyph": "④",
+      "nameKo": "이드라",
+      "nameEn": "Idra",
+      "factionId": "archive",
+      "realm": "심연 기록소",
+      "realmEn": "Abyssal Archive",
+      "founded": "아르카 게이트 관할 · 진위 검증 영역",
+      "light": "옵시디언 · 자수정 · 은하 암청",
+      "accentHex": "#9b7cc4",
+      "seat": "부유 거울 성소 · 아르카 게이트 관문",
+      "livingSite": true,
+      "status": "canon",
+      "sourceRef": "data/world-data.js SYSTEMS[3] · living-world/arka-living-definition.js SITES[3]"
+    }
+  ],
+  "gateways": [
+    {
+      "id": "arka-gate",
+      "glyph": "✦",
+      "nameKo": "아르카 게이트",
+      "nameEn": "Arka Gate",
+      "kind": "gate",
+      "ownerFactionId": "archive",
+      "role": "4대 항성계 항로의 기점 · 심연 기록소 관할",
+      "livingSite": true,
+      "status": "canon",
+      "sourceRef": "living-world/arka-living-definition.js SITES[4] · laws/system-architecture.md"
+    }
+  ],
+  "factions": [
+    {
+      "id": "arcadia",
+      "nameKo": "황혼 왕국 아르카디아",
+      "nameEn": "Arcadia · Twilight Kingdom",
+      "planetId": "aurelion",
+      "worldSimFactionId": "arcadia",
+      "aliases": [
+        "arcadia-royal"
+      ],
+      "temperature": "혈통·전승·예법·황혼의 우아함 — 유물을 신성한 유산으로 모신다.",
+      "accentHex": "#e8c47a",
+      "status": "canon",
+      "sourceRef": "notes/arka-cluster-world-bible.md §I.3 · characters/relationships.md §1"
+    },
+    {
+      "id": "dawn",
+      "nameKo": "새벽 공화국",
+      "nameEn": "Dawn Republic",
+      "planetId": "selene",
+      "worldSimFactionId": "dawn",
+      "aliases": [
+        "dawn-republic"
+      ],
+      "temperature": "실용·공학·평등·새벽의 냉철함 — 유물을 인류의 공유 병기로 해석한다.",
+      "accentHex": "#b8e4f5",
+      "status": "canon",
+      "sourceRef": "notes/arka-cluster-world-bible.md §I.3 · characters/relationships.md §1"
+    },
+    {
+      "id": "marches",
+      "nameKo": "변경 자유 봉건령",
+      "nameEn": "Frontier Marches",
+      "planetId": "carcados",
+      "worldSimFactionId": "marches",
+      "aliases": [],
+      "temperature": "자유 공방 연합 · 중립 수리 계약 · 항로 관측.",
+      "accentHex": "#5ea8b4",
+      "status": "canon",
+      "detailStatus": "draft",
+      "sourceRef": "data/world-data.js SYSTEMS[2] · characters/relationships.md §2 ③"
+    },
+    {
+      "id": "archive",
+      "nameKo": "심연 기록소",
+      "nameEn": "Abyssal Archive",
+      "planetId": "idra",
+      "worldSimFactionId": "archive",
+      "aliases": [],
+      "temperature": "아르카 게이트 관할 · 기록 봉인 · 진위 검증.",
+      "accentHex": "#9b7cc4",
+      "status": "canon",
+      "detailStatus": "draft",
+      "sourceRef": "data/world-data.js SYSTEMS[3] · characters/relationships.md §2 ④"
+    }
+  ],
+  "houses": [
+    {
+      "id": "house-arcadia-royal",
+      "nameKo": "아르카디아 왕실",
+      "kind": "royal-house",
+      "factionId": "arcadia",
+      "planetId": "aurelion",
+      "aliases": [
+        "arcadia-royal"
+      ],
+      "status": "canon",
+      "note": "황혼 왕국 아르카디아의 왕가 — 혈통·전승. 정략 서약식의 주최이자 카이로스의 잠재적 반역 상대.",
+      "sourceRef": "characters/relationships.md §1 · data/world-data.js RELATIONS.nodes arcadia-royal"
+    },
+    {
+      "id": "house-kairos-border",
+      "nameKo": "변방 몰락 기사 가문 (가문명 미확정)",
+      "kind": "fallen-knight-house",
+      "factionId": "arcadia",
+      "planetId": "aurelion",
+      "aliases": [],
+      "status": "canon",
+      "detailStatus": "draft",
+      "note": "카이로스의 가문 — 유일한 생존자. 가문 고유명은 어느 정본 문서에도 없어 지어내지 않고 미확정으로 표기한다.",
+      "sourceRef": "characters/kairos.md · notes/arka-cluster-world-bible.md §III.1"
+    },
+    {
+      "id": "order-white-silver",
+      "nameKo": "백은기사단",
+      "kind": "knight-order",
+      "factionId": "dawn",
+      "planetId": "selene",
+      "aliases": [],
+      "status": "canon",
+      "note": "새벽 공화국 수석 기사단 — 루시안이 수석, 〈백은의 새벽〉이 상징 기체.",
+      "sourceRef": "characters/lucian.md · machines/silver-dawn.md"
+    },
+    {
+      "id": "guild-carcados-forge",
+      "nameKo": "변경 공방 길드",
+      "kind": "artisan-guild",
+      "factionId": "marches",
+      "planetId": "carcados",
+      "aliases": [],
+      "status": "draft",
+      "note": "변경 자유 봉건령의 자유 공방 길드 (관계도 §2 '자유 봉건령 공방 길드').",
+      "sourceRef": "characters/relationships.md §2 ③"
+    }
+  ],
+  "events": [
+    {
+      "id": "ev-imperial-collapse",
+      "chronologyIndex": 1,
+      "storyDate": {
+        "calendarId": "imperial",
+        "eraLabel": "제국력 0년",
+        "year": 0,
+        "season": null,
+        "label": "제국력 0년",
+        "sortKey": [
+          0,
+          0
+        ]
+      },
+      "revealOrder": 4,
+      "revealStage": "1장에서 조각만 암시",
+      "title": "초제국 붕괴 — 침묵의 밤",
+      "summary": "초제국이 무너지며 신규 기체 심장 노심 생산 기술이 소실되었다.",
+      "consequences": [
+        "신규 기체 심장 노심 기술 소실",
+        "전설 기체는 수복·계승 유물이 된다"
+      ],
+      "factionIds": [],
+      "characterIds": [],
+      "machineIds": [],
+      "causes": [],
+      "status": "canon",
+      "sourceRef": "chronicles/timeline.md 행 1 · data/world-data.js TIMELINE[0]"
+    },
+    {
+      "id": "ev-arcadia-founding",
+      "chronologyIndex": 2,
+      "storyDate": {
+        "calendarId": "sin",
+        "eraLabel": "신력 182년",
+        "year": 182,
+        "season": null,
+        "label": "신력 182년",
+        "sortKey": [
+          1,
+          182
+        ]
+      },
+      "revealOrder": 1,
+      "revealStage": "프롤로그 배경",
+      "title": "황혼 왕국 아르카디아 건국",
+      "summary": "황혼 왕국 아르카디아가 건국되고 흑요석 운해 수도가 완성된다.",
+      "consequences": [
+        "흑요석 운해 수도 완성"
+      ],
+      "factionIds": [
+        "arcadia"
+      ],
+      "characterIds": [],
+      "machineIds": [],
+      "causes": [],
+      "status": "canon",
+      "sourceRef": "chronicles/timeline.md 행 2 · data/world-data.js TIMELINE[1]"
+    },
+    {
+      "id": "ev-dawn-independence",
+      "chronologyIndex": 3,
+      "storyDate": {
+        "calendarId": "sin",
+        "eraLabel": "신력 295년",
+        "year": 295,
+        "season": null,
+        "label": "신력 295년",
+        "sortKey": [
+          1,
+          295
+        ]
+      },
+      "revealOrder": 3,
+      "revealStage": "1장 정치 배경",
+      "title": "새벽 공화국 독립",
+      "summary": "새벽 공화국이 독립하고 설산 궤도 엘리베이터가 완공된다.",
+      "consequences": [
+        "설산 궤도 엘리베이터 완공"
+      ],
+      "factionIds": [
+        "dawn"
+      ],
+      "characterIds": [],
+      "machineIds": [],
+      "causes": [],
+      "status": "canon",
+      "sourceRef": "chronicles/timeline.md 행 3 · data/world-data.js TIMELINE[2]"
+    },
+    {
+      "id": "ev-golden-shadow-fallen",
+      "chronologyIndex": 4,
+      "storyDate": {
+        "calendarId": "sin",
+        "eraLabel": "신력 412년",
+        "year": 412,
+        "season": null,
+        "label": "신력 412년",
+        "sortKey": [
+          1,
+          412
+        ]
+      },
+      "revealOrder": 2,
+      "revealStage": "1화 도입",
+      "title": "〈황금의 그림자〉 마지막 각성자 전사",
+      "summary": "〈황금의 그림자〉를 몰던 마지막 각성자가 산화하고 40년 침묵이 시작된다.",
+      "consequences": [
+        "40년 침묵 시작"
+      ],
+      "factionIds": [],
+      "characterIds": [],
+      "machineIds": [
+        "golden-shadow"
+      ],
+      "causes": [],
+      "status": "canon",
+      "sourceRef": "chronicles/timeline.md 행 4 · data/world-data.js TIMELINE[3]"
+    },
+    {
+      "id": "ev-golden-shadow-awakening",
+      "chronologyIndex": 5,
+      "storyDate": {
+        "calendarId": "sin",
+        "eraLabel": "신력 452년",
+        "year": 452,
+        "season": "가을",
+        "label": "신력 452년 가을",
+        "sortKey": [
+          1,
+          452
+        ]
+      },
+      "revealOrder": 5,
+      "revealStage": "현재 본편 출발 — 제1화 〈침묵의 성소, 두 번째 맥박〉",
+      "title": "제1화 〈침묵의 성소, 두 번째 맥박〉",
+      "summary": "정략 서약식에서 세레나가 카이로스를 선택하고, 40년 침묵하던 〈황금의 그림자〉에 첫 앰버 맥박이 터진다.",
+      "consequences": [
+        "세레나가 카이로스를 선택",
+        "첫 앰버 공명 각성",
+        "아르카디아 왕실에는 반역의 시작, 새벽 공화국에는 전쟁의 경보"
+      ],
+      "factionIds": [
+        "arcadia",
+        "dawn"
+      ],
+      "characterIds": [
+        "kairos",
+        "serena"
+      ],
+      "machineIds": [
+        "golden-shadow"
+      ],
+      "causes": [
+        "ev-golden-shadow-fallen"
+      ],
+      "status": "canon",
+      "sourceRef": "chronicles/timeline.md 행 5 · data/world-data.js TIMELINE[4] · EPISODE ep01"
+    }
+  ],
+  "dateInvariants": [
+    {
+      "id": "inv-collapse-before-founding",
+      "type": "before",
+      "eventIdA": "ev-imperial-collapse",
+      "eventIdB": "ev-arcadia-founding",
+      "note": "초제국 붕괴 → 아르카디아 건국"
+    },
+    {
+      "id": "inv-founding-before-independence",
+      "type": "before",
+      "eventIdA": "ev-arcadia-founding",
+      "eventIdB": "ev-dawn-independence",
+      "note": "아르카디아 건국 → 새벽 공화국 독립"
+    },
+    {
+      "id": "inv-independence-before-fallen",
+      "type": "before",
+      "eventIdA": "ev-dawn-independence",
+      "eventIdB": "ev-golden-shadow-fallen",
+      "note": "새벽 공화국 독립 → 마지막 각성자 전사"
+    },
+    {
+      "id": "inv-silence-40-years",
+      "type": "yearDelta",
+      "eventIdA": "ev-golden-shadow-fallen",
+      "eventIdB": "ev-golden-shadow-awakening",
+      "delta": 40,
+      "note": "신력 412년 전사 → 신력 452년 각성 = 40년 침묵"
+    },
+    {
+      "id": "inv-current-year-452",
+      "type": "yearEquals",
+      "eventId": "ev-golden-shadow-awakening",
+      "year": 452,
+      "note": "현재 본편 출발점 = 신력 452년"
+    }
+  ],
+  "productionLog": [
+    {
+      "id": "prod-creation",
+      "realWorldDate": "2027-01-01",
+      "title": "성단 창건 선언 & 제0장",
+      "detail": "성좌주 박지훈 님이 성단 창건을 선언하고 독립 폴더 arka-cluster/ 를 개설했다.",
+      "ref": "chronicles/00-genesis.md"
+    },
+    {
+      "id": "prod-muse-t1",
+      "realWorldDate": "2027-01-01",
+      "realWorldTime": "22:07 KST",
+      "title": "MUSE 1차 목표 완료",
+      "detail": "루시안·루미아·〈백은의 새벽〉·삼위일체/정치/힘 로직 공유.",
+      "ref": "#8281677467"
+    },
+    {
+      "id": "prod-muse-t2",
+      "realWorldDate": "2027-01-01",
+      "realWorldTime": "22:11 KST",
+      "title": "MUSE 2차 목표 〈황혼의 서약〉 완료",
+      "detail": "게이트 장악·궁정 인물 12명·행성 상세·5챕터 선택 서사.",
+      "ref": "#8281743737"
+    },
+    {
+      "id": "prod-muse-t3",
+      "realWorldDate": "2027-01-01",
+      "realWorldTime": "22:13 KST",
+      "title": "MUSE 3차 목표 〈새벽의 문〉 완료",
+      "detail": "최종장 5챕터·탐사·의회 표결·별의 신부 각성·엔딩/에필로그.",
+      "ref": "#8281776942"
+    },
+    {
+      "id": "prod-batch1-merge",
+      "realWorldDate": "2027-01-02",
+      "title": "Batch 1 머지 (#1040 · #1041 · #1048 · #1051)",
+      "detail": "세계 시뮬 v1·v2, Multi-View Color, 의식·공명 v1 이 main 에 머지되었다.",
+      "ref": "33f8513b · d90ba329 · fe1a3820 · f36a0b26"
+    },
+    {
+      "id": "prod-docs-sync",
+      "realWorldDate": "2027-01-02",
+      "title": "정본 문서 main 동기화 + COLLAB_HUB.md 신설",
+      "detail": "combat-arts.md · living-world-immersion-spec.md · art/characters/README.md 동기화 및 Zero-Drift 규칙 명문화.",
+      "ref": "584b3a27"
+    },
+    {
+      "id": "prod-canon-db",
+      "realWorldDate": "2027-01-02",
+      "title": "단일 정본 DB arka-cluster/canon/ 신설 + Zero-Drift 검증기",
+      "detail": "정본 JSON 5종과 verify_canon_sync.py 게이트를 구축했다.",
+      "ref": "arka-cluster/canon/README.md"
+    }
+  ]
+}

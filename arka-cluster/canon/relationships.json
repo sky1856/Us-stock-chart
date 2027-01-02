@@ -1,0 +1,848 @@
+{
+  "schema": "arka-canon.relationships",
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2027-01-02",
+  "canonStatus": "canon",
+  "title": "《아르카 성단》 관계 그래프 정본 (기사 ↔ 별의 신부 ↔ 가문/기사단 ↔ 세력 ↔ 기체)",
+  "referenceRule": "from / to 에는 characters.json 의 인물 ID, machines.json 의 기체·격납고 ID, world_timeline.json 의 행성·게이트·세력·가문·시대·사건 ID 만 참조한다. 고아 ID 는 verify_canon_sync.py 가 FAIL 로 차단한다.",
+  "relationTypes": [
+    "oath",
+    "resonance",
+    "rivalry",
+    "conflict",
+    "ownership",
+    "membership",
+    "command",
+    "assignment",
+    "lineage"
+  ],
+  "metadata": {
+    "trust": "신뢰 -100..100 (정본 서술을 0~100 강도로 옮긴 정성 지표, negative = 적대)",
+    "bond": "유대 0..100",
+    "rivalry": "경쟁·적대 0..100",
+    "contractKindEnum": [
+      "voluntary-oath",
+      "two-seat-resonance",
+      "relic-custody",
+      "service",
+      "assignment",
+      "lineage",
+      "membership",
+      "none"
+    ],
+    "contractStateEnum": [
+      "active",
+      "draft",
+      "broken-trust",
+      "awakened",
+      "dormant"
+    ],
+    "simV2BondKinds": [
+      "ally",
+      "rival",
+      "mentor",
+      "family",
+      "oath"
+    ],
+    "eventRule": "관계·충신·원한 변화는 객체를 덮어쓰지 않고 history[] 에 사건 ID 로만 누적한다 (laws/world-logic.md §2 · characters/relationships.md §3)."
+  },
+  "relations": [
+    {
+      "id": "rel-serena-kairos-oath",
+      "from": "serena",
+      "to": "kairos",
+      "type": "oath",
+      "label": "자발적 서약 · 운명 파트너",
+      "status": "canon",
+      "effectiveFrom": {
+        "eventId": "ev-golden-shadow-awakening",
+        "storyDate": "신력 452년 가을"
+      },
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 95,
+      "bond": 100,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "voluntary-oath",
+        "state": "active",
+        "oathState": "첫 앰버 공명 각성"
+      },
+      "worldState": "정략 서약식에서 왕자들 대신 카이로스를 직접 선택 → 첫 앰버 공명 각성.",
+      "worldData": {
+        "a": "serena",
+        "b": "kairos",
+        "kind": "oath"
+      },
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "oath-formed"
+        }
+      ],
+      "sourceRef": "characters/relationships.md §1 행 1 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-kairos-goldenshadow-resonance",
+      "from": "kairos",
+      "to": "golden-shadow",
+      "type": "resonance",
+      "label": "2인승 공명 탑승 · 유물 계승",
+      "status": "canon",
+      "effectiveFrom": {
+        "eventId": "ev-golden-shadow-awakening",
+        "storyDate": "신력 452년 가을"
+      },
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 90,
+      "bond": 100,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "two-seat-resonance",
+        "state": "active",
+        "seat": "pilot"
+      },
+      "worldState": "40년 침묵 해제 · 옛 주인의 슬픔 잔향 감지.",
+      "worldData": {
+        "a": "kairos",
+        "b": "golden-shadow",
+        "kind": "resonance"
+      },
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "resonance-awakened"
+        }
+      ],
+      "sourceRef": "characters/relationships.md §1 행 2 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-serena-goldenshadow-resonance",
+      "from": "serena",
+      "to": "golden-shadow",
+      "type": "resonance",
+      "label": "잔향 감지 · 공명 파트너",
+      "status": "canon",
+      "effectiveFrom": {
+        "eventId": "ev-golden-shadow-awakening",
+        "storyDate": "신력 452년 가을"
+      },
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 90,
+      "bond": 95,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "two-seat-resonance",
+        "state": "active",
+        "seat": "resonance-partner"
+      },
+      "worldState": "옛 주인의 슬픔·기억 잔향을 다른 신부보다 깊이 듣는다.",
+      "worldData": {
+        "a": "serena",
+        "b": "golden-shadow",
+        "kind": "resonance"
+      },
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "resonance-awakened"
+        }
+      ],
+      "sourceRef": "characters/relationships.md §1 행 2 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-kairos-royal-conflict",
+      "from": "kairos",
+      "to": "house-arcadia-royal",
+      "type": "conflict",
+      "label": "잠재적 반역 · 냉대",
+      "status": "canon",
+      "effectiveFrom": {
+        "eventId": "ev-golden-shadow-awakening",
+        "storyDate": "신력 452년 가을"
+      },
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": -40,
+      "bond": 0,
+      "rivalry": 70,
+      "bondKind": "rival",
+      "contract": {
+        "kind": "service",
+        "state": "broken-trust",
+        "oathState": "정략 파탄 후 추격 대상 전환"
+      },
+      "worldState": "변방 몰락 가문 출신 · 정략 파탄으로 추격 대상 전환.",
+      "worldData": {
+        "a": "kairos",
+        "b": "arcadia-royal",
+        "kind": "conflict"
+      },
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "patron-to-fugitive"
+        }
+      ],
+      "sourceRef": "characters/relationships.md §1 행 6 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-arcadia-dawn-coldwar",
+      "from": "arcadia",
+      "to": "dawn",
+      "type": "conflict",
+      "label": "냉전 · 이념 대립",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": -30,
+      "bond": 0,
+      "rivalry": 75,
+      "bondKind": "rival",
+      "contract": {
+        "kind": "none",
+        "state": "broken-trust",
+        "oathState": "휴전 없는 이념 대립"
+      },
+      "worldState": "황혼 왕국(혈통·전승·신성 유물) vs 새벽 공화국(실용·기술·공유 병기).",
+      "worldData": {
+        "a": "arcadia-royal",
+        "b": "dawn-republic",
+        "kind": "conflict"
+      },
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "tension-escalated",
+          "note": "서약 파탄이 새벽 공화국 관측망에 전쟁의 경보로 기록됨."
+        }
+      ],
+      "sourceRef": "characters/relationships.md §1 행 7 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-goldenshadow-silverdawn-rivalry",
+      "from": "golden-shadow",
+      "to": "silver-dawn",
+      "type": "rivalry",
+      "label": "숙명의 대칭 · 라이벌",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 30,
+      "bond": 20,
+      "rivalry": 85,
+      "bondKind": "rival",
+      "contract": {
+        "kind": "none",
+        "state": "active",
+        "oathState": "혈통·전승 vs 실용·기술 — 거울상 대칭"
+      },
+      "worldState": "카이로스·세레나 ↔ 루시안·루미아 — 거울상 대칭.",
+      "worldData": {
+        "a": "golden-shadow",
+        "b": "silver-dawn",
+        "kind": "rival"
+      },
+      "history": [],
+      "sourceRef": "characters/relationships.md §1 행 5 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-lucian-lumia-oath",
+      "from": "lucian",
+      "to": "lumia",
+      "type": "oath",
+      "label": "자발적 서약 · 새벽 파트너",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 95,
+      "bond": 100,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "voluntary-oath",
+        "state": "active",
+        "oathState": "새벽 공화국 대표 공명 조합 (MUSE #8281677467)"
+      },
+      "worldState": "새벽 공화국 대표 공명 조합 — 자발적 서약 · 신뢰 공명.",
+      "worldData": {
+        "a": "lucian",
+        "b": "lumia",
+        "kind": "oath"
+      },
+      "history": [],
+      "sourceRef": "characters/relationships.md §1 행 3 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-lucian-silverdawn-resonance",
+      "from": "lucian",
+      "to": "silver-dawn",
+      "type": "resonance",
+      "label": "2인승 공명 탑승",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 90,
+      "bond": 95,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "two-seat-resonance",
+        "state": "active",
+        "seat": "pilot"
+      },
+      "worldState": "루미아와의 자발적 서약으로 〈백은의 새벽〉 공명 성립.",
+      "worldData": {
+        "a": "lucian",
+        "b": "silver-dawn",
+        "kind": "resonance"
+      },
+      "history": [],
+      "sourceRef": "characters/relationships.md §1 행 4 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-lumia-silverdawn-resonance",
+      "from": "lumia",
+      "to": "silver-dawn",
+      "type": "resonance",
+      "label": "2인승 공명 탑승",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 90,
+      "bond": 95,
+      "rivalry": 0,
+      "bondKind": "oath",
+      "contract": {
+        "kind": "two-seat-resonance",
+        "state": "active",
+        "seat": "resonance-partner"
+      },
+      "worldState": "세레나(황혼 아르카디아 · 앰버 공명) ↔ 루미아(새벽 공화국 · 아이스 시안 공명) 대칭.",
+      "worldData": {
+        "a": "lumia",
+        "b": "silver-dawn",
+        "kind": "resonance"
+      },
+      "history": [],
+      "sourceRef": "characters/relationships.md §1 행 4 · data/world-data.js RELATIONS"
+    },
+    {
+      "id": "rel-kairos-house-lineage",
+      "from": "kairos",
+      "to": "house-kairos-border",
+      "type": "lineage",
+      "label": "몰락 기사 가문의 유일한 생존자",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 60,
+      "bond": 70,
+      "rivalry": 0,
+      "bondKind": "family",
+      "contract": {
+        "kind": "lineage",
+        "state": "dormant",
+        "oathState": "선대의 마지막 기록을 은닉 보관"
+      },
+      "worldState": "40년 전 〈황금의 그림자〉를 몰다 산화한 선대의 마지막 기록을 몰래 지니고 있다.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/kairos.md"
+    },
+    {
+      "id": "rel-kairos-arcadia-membership",
+      "from": "kairos",
+      "to": "arcadia",
+      "type": "membership",
+      "label": "변방 경비 기사",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 10,
+      "bond": 20,
+      "rivalry": 40,
+      "bondKind": null,
+      "contract": {
+        "kind": "service",
+        "state": "broken-trust",
+        "oathState": "정략 서약식 문간 경비선 → 추격 대상"
+      },
+      "worldState": "문간 경비선에 서 있던 이름 없는 변방 기사.",
+      "worldData": null,
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "service-disrupted"
+        }
+      ],
+      "sourceRef": "characters/kairos.md · data/world-data.js EPISODE ep01"
+    },
+    {
+      "id": "rel-kairos-aurelion-membership",
+      "from": "kairos",
+      "to": "aurelion",
+      "type": "membership",
+      "label": "소속 항성계 — 아우렐리온",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 40,
+      "bond": 50,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "황혼 운해 수도 아르카디아 출신.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/kairos.md · data/world-data.js RELATIONS own edge"
+    },
+    {
+      "id": "rel-serena-arcadia-membership",
+      "from": "serena",
+      "to": "arcadia",
+      "type": "membership",
+      "label": "아르카디아 성소 최후의 계승자",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 50,
+      "bond": 60,
+      "rivalry": 20,
+      "bondKind": null,
+      "contract": {
+        "kind": "membership",
+        "state": "broken-trust",
+        "oathState": "성소 계승자 — 정략 서약 파탄"
+      },
+      "worldState": "왕실이 수십 년 공들여 키운 최고 순도의 별의 신부였으나 카이로스를 직접 선택했다.",
+      "worldData": null,
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "defection-by-choice"
+        }
+      ],
+      "sourceRef": "characters/serena.md · notes/arka-cluster-world-bible.md §III.2"
+    },
+    {
+      "id": "rel-serena-aurelion-membership",
+      "from": "serena",
+      "to": "aurelion",
+      "type": "membership",
+      "label": "소속 항성계 — 아우렐리온",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 50,
+      "bond": 60,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "아르카디아 성소 최후의 계승자.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/serena.md"
+    },
+    {
+      "id": "rel-lucian-selene-membership",
+      "from": "lucian",
+      "to": "selene",
+      "type": "membership",
+      "label": "소속 항성계 — 셀레네",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 70,
+      "bond": 70,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "새벽 공화국 백은기사단 수석.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/lucian.md"
+    },
+    {
+      "id": "rel-lumia-selene-membership",
+      "from": "lumia",
+      "to": "selene",
+      "type": "membership",
+      "label": "소속 항성계 — 셀레네",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 70,
+      "bond": 70,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "새벽 공화국 백은기사단의 별의 신부.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/lumia.md"
+    },
+    {
+      "id": "rel-lucian-white-silver-membership",
+      "from": "lucian",
+      "to": "order-white-silver",
+      "type": "membership",
+      "label": "백은기사단 수석",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 85,
+      "bond": 85,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "새벽 공화국 백은기사단 수석.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/lucian.md"
+    },
+    {
+      "id": "rel-lumia-white-silver-membership",
+      "from": "lumia",
+      "to": "order-white-silver",
+      "type": "membership",
+      "label": "백은기사단 별의 신부",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 85,
+      "bond": 85,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "membership",
+        "state": "active"
+      },
+      "worldState": "새벽 공화국 백은기사단 소속 별의 신부.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/lumia.md"
+    },
+    {
+      "id": "rel-goldenshadow-arcadia-ownership",
+      "from": "golden-shadow",
+      "to": "arcadia",
+      "type": "ownership",
+      "label": "아르카디아 계승 유물 (40년 침묵 후 각성)",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 80,
+      "bond": 90,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "relic-custody",
+        "state": "awakened",
+        "oathState": "황혼 왕국 아르카디아 계승 유물"
+      },
+      "worldState": "living-world 초기 소유 진영 = arcadia · 소재 항성계 = aurelion.",
+      "worldData": null,
+      "history": [
+        {
+          "eventId": "ev-golden-shadow-fallen",
+          "change": "dormant"
+        },
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "change": "awakened"
+        }
+      ],
+      "sourceRef": "machines/golden-shadow.md · living-world/arka-living-definition.js RIGS[0]"
+    },
+    {
+      "id": "rel-silverdawn-dawn-ownership",
+      "from": "silver-dawn",
+      "to": "dawn",
+      "type": "ownership",
+      "label": "새벽 공화국 백은기사단 상징 기체",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 85,
+      "bond": 90,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "relic-custody",
+        "state": "active",
+        "oathState": "새벽 공화국 상징 기체"
+      },
+      "worldState": "living-world 초기 소유 진영 = dawn · 소재 항성계 = selene.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "machines/silver-dawn.md · living-world/arka-living-definition.js RIGS[1]"
+    },
+    {
+      "id": "rel-crimsonguard-arcadia-ownership",
+      "from": "crimson-guard",
+      "to": "arcadia",
+      "type": "ownership",
+      "label": "아르카디아 의장 근위대 소속 (draft)",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 60,
+      "bond": 60,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "relic-custody",
+        "state": "draft"
+      },
+      "worldState": "living-world 초기 소유 진영 = arcadia · 소재 항성계 = aurelion.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ① · living-world/arka-living-definition.js RIGS[2]"
+    },
+    {
+      "id": "rel-karkadoscraft-marches-ownership",
+      "from": "karkados-craft",
+      "to": "marches",
+      "type": "ownership",
+      "label": "변경 자유 봉건령 공방 시험기 (draft)",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 60,
+      "bond": 60,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "relic-custody",
+        "state": "draft"
+      },
+      "worldState": "living-world 초기 소유 진영 = marches · 소재 항성계 = carcados.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ③ · living-world/arka-living-definition.js RIGS[3]"
+    },
+    {
+      "id": "rel-idrascribe-archive-ownership",
+      "from": "idra-scribe",
+      "to": "archive",
+      "type": "ownership",
+      "label": "심연 기록소 수호기 (draft)",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 60,
+      "bond": 60,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "relic-custody",
+        "state": "draft"
+      },
+      "worldState": "living-world 초기 소유 진영 = archive · 소재 항성계 = idra.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ④ · living-world/arka-living-definition.js RIGS[4]"
+    },
+    {
+      "id": "rel-aurelion-captain-royal-command",
+      "from": "aurelion-captain",
+      "to": "house-arcadia-royal",
+      "type": "command",
+      "label": "의장 근위대장 — 아르카디아 왕실 직속",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 80,
+      "bond": 80,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "service",
+        "state": "draft"
+      },
+      "worldState": "왕실 호위 · 서약식 경비 · 추격 명령 수령.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ① · data/staff-roster.js aurelion-guard-captain"
+    },
+    {
+      "id": "rel-aurelion-captain-crimsonguard-assignment",
+      "from": "aurelion-captain",
+      "to": "crimson-guard",
+      "type": "assignment",
+      "label": "연계 기체 — 〈진홍 수호기〉",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 50,
+      "bond": 50,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "assignment",
+        "state": "draft"
+      },
+      "worldState": "전담 조종사·별의 신부·최종 출력 미확정 (가칭 초안).",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "data/staff-roster.js aurelion-guard-captain linkMachineId"
+    },
+    {
+      "id": "rel-selene-scribe-dawn-command",
+      "from": "selene-scribe",
+      "to": "dawn",
+      "type": "command",
+      "label": "새벽 공화국 의회 기술 서기 · 보좌관",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 70,
+      "bond": 70,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "service",
+        "state": "draft"
+      },
+      "worldState": "표결 안건 집계 · 파벌 협상 소문 중계.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ② · data/staff-roster.js selene-council-scribe"
+    },
+    {
+      "id": "rel-karkados-master-guild-membership",
+      "from": "karkados-master",
+      "to": "guild-carcados-forge",
+      "type": "membership",
+      "label": "변경 공방 장인",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 75,
+      "bond": 75,
+      "rivalry": 0,
+      "bondKind": "ally",
+      "contract": {
+        "kind": "membership",
+        "state": "draft"
+      },
+      "worldState": "라미나 장갑 단조 · 중립 수리 계약.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ③ · data/staff-roster.js carcados-forge-master"
+    },
+    {
+      "id": "rel-karkados-master-karkadoscraft-assignment",
+      "from": "karkados-master",
+      "to": "karkados-craft",
+      "type": "assignment",
+      "label": "연계 기체 — 변경 공방 시험기",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 55,
+      "bond": 55,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "assignment",
+        "state": "draft"
+      },
+      "worldState": "전담 조종사·별의 신부·최종 출력 미확정 (가칭 초안).",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "data/staff-roster.js carcados-forge-master linkMachineId"
+    },
+    {
+      "id": "rel-idra-archivist-archive-command",
+      "from": "idra-archivist",
+      "to": "archive",
+      "type": "command",
+      "label": "아르카 게이트 기록관 — 심연 기록소",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 75,
+      "bond": 75,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "service",
+        "state": "draft"
+      },
+      "worldState": "제국력→신력 연대기 봉인 · 금기 유물 감시.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "characters/relationships.md §2 ④ · data/staff-roster.js idra-gate-archivist"
+    },
+    {
+      "id": "rel-idra-archivist-idrascribe-assignment",
+      "from": "idra-archivist",
+      "to": "idra-scribe",
+      "type": "assignment",
+      "label": "연계 기체 — 〈이드라 기록자〉 (단독 관할 초안)",
+      "status": "draft",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "trust": 55,
+      "bond": 55,
+      "rivalry": 0,
+      "bondKind": null,
+      "contract": {
+        "kind": "assignment",
+        "state": "draft"
+      },
+      "worldState": "아르카 게이트 기록관 단독 관할(가칭 초안) · 별의 신부 조합 미지정.",
+      "worldData": null,
+      "history": [],
+      "sourceRef": "data/staff-roster.js idra-gate-archivist linkMachineId"
+    }
+  ]
+}

@@ -1,0 +1,763 @@
+{
+  "schema": "arka-canon.characters",
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2027-01-02",
+  "canonStatus": "canon",
+  "title": "《아르카 성단》 인물 정본 (주역 4인 + 부하 4인 · 확장 로스터)",
+  "idPolicy": "인물·파트너·기체는 각자 독립 ID를 가진다. 소속·역할·기체 변화는 레코드를 덮어쓰지 않고 affiliations[] · machineLinks[] · events[] 에 새 사건으로만 누적한다 (DOT #1027 · laws/world-logic.md §2).",
+  "statusEnum": [
+    "canon",
+    "draft"
+  ],
+  "worldSimAdapter": {
+    "module": "arka-cluster/sim/arka-world-sim-v1.js",
+    "agentMapping": {
+      "id": "characters[].id",
+      "name": "characters[].nameKo",
+      "faction": "characters[].factionId",
+      "role": "characters[].worldSimRole"
+    },
+    "roleEnumSource": "ROLES (sim v1) = knight · bride · subordinate · elder · artisan · archivist",
+    "note": "시점별 소속/역할 이력은 affiliations[] 를 원본으로 하고, 시뮬레이션 에이전트 레코드는 현재 시점 스냅샷만 이 정본에서 파생한다."
+  },
+  "characters": [
+    {
+      "id": "kairos",
+      "nameKo": "카이로스",
+      "nameEn": "Kairos",
+      "title": "별의 기사",
+      "roleLabel": "별의 기사",
+      "worldSimRole": "knight",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "houseId": "house-kairos-border",
+      "staffSlotId": null,
+      "aliases": [],
+      "status": "canon",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "age": "29세",
+      "traits": "과묵하고 절제되어 있으며, 말보다 검 끝의 책임으로 증명한다.",
+      "secret": "40년 전 〈황금의 그림자〉를 몰다 산화한 선대의 마지막 기록을 몰래 지니고 있다.",
+      "affiliations": [
+        {
+          "factionId": "arcadia",
+          "houseId": "house-kairos-border",
+          "roleLabel": "변방 경비 기사 (몰락한 변방 기사 가문의 유일한 생존자)",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "sourceRef": "characters/kairos.md"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "golden-shadow",
+          "linkKind": "pilot",
+          "seat": "흉부 중앙 파일럿 콕핏",
+          "effectiveFrom": {
+            "eventId": "ev-golden-shadow-awakening",
+            "storyDate": "신력 452년 가을"
+          },
+          "effectiveTo": null,
+          "status": "canon",
+          "note": "40년 침묵 해제 · 유물 계승. 세레나의 선택으로 첫 앰버 공명 각성."
+        }
+      ],
+      "events": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "involvement": "participant",
+          "note": "정략 서약식에서 세레나가 카이로스를 직접 선택 → 첫 앰버 공명 각성."
+        }
+      ],
+      "canonViews": {
+        "artStatus": "canon",
+        "artSha256Prefix": "3d500898",
+        "sourceRef": "#1039 · art/characters/README.md #01",
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/characters/kairos/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/characters/kairos/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/characters/kairos/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/characters/kairos/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/kairos/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/kairos/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/kairos/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/kairos/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/kairos/sheet_kairos.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/kairos.md",
+        "characters/relationships.md §1",
+        "data/world-data.js PERSONS kairos",
+        "arka-cluster/art/characters/README.md #01"
+      ]
+    },
+    {
+      "id": "serena",
+      "nameKo": "세레나",
+      "nameEn": "Serena",
+      "title": "별의 신부",
+      "roleLabel": "별의 신부",
+      "worldSimRole": "bride",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "houseId": null,
+      "staffSlotId": null,
+      "aliases": [],
+      "status": "canon",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "age": "외견 20대 초반",
+      "traits": "도자기처럼 고요한 인상. 다른 별의 신부보다 기체 안의 잔향(옛 주인의 슬픔·기억)을 훨씬 깊이 듣는다.",
+      "secret": "정략 서약식에서 왕자들 대신 변방 경비 기사 카이로스의 손을 직접 선택한다.",
+      "affiliations": [
+        {
+          "factionId": "arcadia",
+          "houseId": null,
+          "roleLabel": "아르카디아 성소 최후의 계승자 · 별의 신부",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "sourceRef": "characters/serena.md"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "golden-shadow",
+          "linkKind": "resonance-partner",
+          "seat": "목·상부 등 뒤 공명 시트",
+          "effectiveFrom": {
+            "eventId": "ev-golden-shadow-awakening",
+            "storyDate": "신력 452년 가을"
+          },
+          "effectiveTo": null,
+          "status": "canon",
+          "note": "자발적 서약 · 첫 앰버 공명 각성 · 옛 주인의 슬픔 잔향 감지."
+        }
+      ],
+      "events": [
+        {
+          "eventId": "ev-golden-shadow-awakening",
+          "involvement": "participant",
+          "note": "정략 서약식에서 왕자들이 아닌 카이로스의 손을 직접 선택 → 첫 앰버 맥박."
+        }
+      ],
+      "canonViews": {
+        "artStatus": "canon",
+        "artSha256Prefix": "c7771010",
+        "sourceRef": "#1039 · art/characters/README.md #02",
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/characters/serena/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/characters/serena/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/characters/serena/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/characters/serena/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/serena/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/serena/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/serena/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/serena/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/serena/sheet_serena.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/serena.md",
+        "characters/relationships.md §1",
+        "data/world-data.js PERSONS serena",
+        "arka-cluster/art/characters/README.md #02"
+      ]
+    },
+    {
+      "id": "lucian",
+      "nameKo": "루시안",
+      "nameEn": "Lucian",
+      "title": "별의 기사",
+      "roleLabel": "별의 기사",
+      "worldSimRole": "knight",
+      "planetId": "selene",
+      "factionId": "dawn",
+      "houseId": "order-white-silver",
+      "staffSlotId": null,
+      "aliases": [],
+      "status": "canon",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "titleDetail": "새벽 공화국 백은기사단 수석",
+      "traits": "혈통을 믿지 않는 냉철한 실전파 수석 기사. 〈황금의 그림자〉(카이로스·세레나)의 대칭 라이벌.",
+      "affiliations": [
+        {
+          "factionId": "dawn",
+          "houseId": "order-white-silver",
+          "roleLabel": "백은기사단 수석 · 별의 기사",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "sourceRef": "characters/lucian.md"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "silver-dawn",
+          "linkKind": "pilot",
+          "seat": "흉부 중앙 파일럿 콕핏",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "note": "루미아와 자발적 서약 · 새벽 공화국 대표 공명 조합 (MUSE #8281677467)."
+        }
+      ],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon",
+        "artSha256Prefix": "d2c7618c",
+        "sourceRef": "#1039 · art/characters/README.md #03",
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/characters/lucian/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/characters/lucian/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/characters/lucian/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/characters/lucian/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/lucian/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/lucian/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/lucian/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/lucian/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/lucian/sheet_lucian.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/lucian.md",
+        "characters/relationships.md §1",
+        "data/world-data.js PERSONS lucian",
+        "arka-cluster/art/characters/README.md #03"
+      ]
+    },
+    {
+      "id": "lumia",
+      "nameKo": "루미아",
+      "nameEn": "Lumia",
+      "title": "별의 신부",
+      "roleLabel": "별의 신부",
+      "worldSimRole": "bride",
+      "planetId": "selene",
+      "factionId": "dawn",
+      "houseId": "order-white-silver",
+      "staffSlotId": null,
+      "aliases": [],
+      "status": "canon",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "traits": "새벽 공화국 백은기사단의 별의 신부. 세레나(황혼 아르카디아 · 앰버 공명)의 대칭 — 아이스 시안 공명.",
+      "affiliations": [
+        {
+          "factionId": "dawn",
+          "houseId": "order-white-silver",
+          "roleLabel": "백은기사단 · 별의 신부",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "sourceRef": "characters/lumia.md"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "silver-dawn",
+          "linkKind": "resonance-partner",
+          "seat": "목·상부 등 뒤 공명 시트",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "canon",
+          "note": "루시안과 자발적 서약 · 〈백은의 새벽〉 공명 조합 (MUSE #8281677467)."
+        }
+      ],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon",
+        "artSha256Prefix": "88b7068a",
+        "sourceRef": "#1039 · art/characters/README.md #04",
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/characters/lumia/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/characters/lumia/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/characters/lumia/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/characters/lumia/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/lumia/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/lumia/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/lumia/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/lumia/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/lumia/sheet_lumia.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/lumia.md",
+        "characters/relationships.md §1",
+        "data/world-data.js PERSONS lumia",
+        "arka-cluster/art/characters/README.md #04"
+      ]
+    },
+    {
+      "id": "aurelion-captain",
+      "nameKo": "황금 근위대장",
+      "nameEn": "Golden Guard Captain",
+      "title": "의장 근위대장",
+      "roleLabel": "아우렐리온 부하 직위 · 의장 근위대장",
+      "worldSimRole": "knight",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "houseId": "house-arcadia-royal",
+      "staffSlotId": "aurelion-guard-captain",
+      "aliases": [
+        "aurelion-guard-captain"
+      ],
+      "status": "draft",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "note": "고유 이름 미확정(draft) — 직위명으로만 표기한다. 정본 2D 3뷰 #1039 PASS (#8285755496 · SHA-256 b3ab4ade).",
+      "affiliations": [
+        {
+          "factionId": "arcadia",
+          "houseId": "house-arcadia-royal",
+          "roleLabel": "아르카디아 왕실 의장 근위대장",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "sourceRef": "characters/relationships.md §2 ①"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "crimson-guard",
+          "linkKind": "assignment",
+          "seat": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "note": "연계 기체 — 아르카디아 의장 근위대 〈진홍 수호기〉. 전담 조종사·별의 신부는 미확정."
+        }
+      ],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon-views-local-only",
+        "artNote": "정본 2D 3뷰 #1039 PASS 수령 완료(로컬 canon 폴더). 라이브 webp 배포는 다음 배포에서 반영.",
+        "artSha256Prefix": "b3ab4ade",
+        "sourceRef": "#1039 · art/characters/README.md #05",
+        "repo": [],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/aurelion-captain/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/aurelion-captain/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/aurelion-captain/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/aurelion-captain/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/aurelion-captain/sheet_aurelion-captain.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ①",
+        "arka-cluster/art/characters/README.md #05",
+        "arka-cluster/data/staff-roster.js aurelion-guard-captain"
+      ]
+    },
+    {
+      "id": "selene-scribe",
+      "nameKo": "은빛 서기",
+      "nameEn": "Silver Scribe",
+      "title": "의회 기술 서기 · 보좌관",
+      "roleLabel": "셀레네 부하 직위 · 의회 기술 서기 · 보좌관",
+      "worldSimRole": "subordinate",
+      "planetId": "selene",
+      "factionId": "dawn",
+      "houseId": null,
+      "staffSlotId": "selene-council-scribe",
+      "aliases": [
+        "selene-council-scribe"
+      ],
+      "status": "draft",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "note": "고유 이름 미확정(draft) — 직위명으로만 표기한다. 정본 2D 3뷰 #1039 PASS (#8285781330 · SHA-256 20b9075f).",
+      "affiliations": [
+        {
+          "factionId": "dawn",
+          "houseId": null,
+          "roleLabel": "새벽 공화국 의회 기술 서기 · 보좌관",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "sourceRef": "characters/relationships.md §2 ②"
+        }
+      ],
+      "machineLinks": [],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon-views-local-only",
+        "artNote": "정본 2D 3뷰 #1039 PASS 수령 완료(로컬 canon 폴더). 라이브 webp 배포는 다음 배포에서 반영.",
+        "artSha256Prefix": "20b9075f",
+        "sourceRef": "#1039 · art/characters/README.md #06",
+        "repo": [],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/selene-scribe/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/selene-scribe/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/selene-scribe/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/selene-scribe/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/selene-scribe/sheet_selene-scribe.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ②",
+        "arka-cluster/art/characters/README.md #06",
+        "arka-cluster/data/staff-roster.js selene-council-scribe"
+      ]
+    },
+    {
+      "id": "karkados-master",
+      "nameKo": "청록 대장장이",
+      "nameEn": "Teal Master Smith",
+      "title": "변경 공방 장인",
+      "roleLabel": "카르카도스 부하 직위 · 변경 공방 장인",
+      "worldSimRole": "artisan",
+      "planetId": "carcados",
+      "factionId": "marches",
+      "houseId": "guild-carcados-forge",
+      "staffSlotId": "carcados-forge-master",
+      "aliases": [
+        "forge_master",
+        "carcados-forge-master"
+      ],
+      "status": "draft",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "note": "고유 이름 미확정(draft). 라이브 가칭 인물 ID forge_master 와 연결된다. 정본 2D 3뷰 #1039 PASS (#8285984943 · SHA-256 dc33fb1a).",
+      "affiliations": [
+        {
+          "factionId": "marches",
+          "houseId": "guild-carcados-forge",
+          "roleLabel": "변경 공방 장인 (자유 봉건령 공방 길드)",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "sourceRef": "characters/relationships.md §2 ③"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "karkados-craft",
+          "linkKind": "assignment",
+          "seat": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "note": "연계 기체 — 변경 공방 시험기 〈카르카도스 공방기〉. 전담 조종사·별의 신부는 미확정."
+        }
+      ],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon-views-local-only",
+        "artNote": "정본 2D 3뷰 #1039 PASS 수령 완료(로컬 canon 폴더). 라이브 webp 배포는 다음 배포에서 반영.",
+        "artSha256Prefix": "dc33fb1a",
+        "sourceRef": "#1039 · art/characters/README.md #07",
+        "repo": [],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/karkados-master/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/karkados-master/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/karkados-master/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/karkados-master/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/karkados-master/sheet_karkados-master.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ③",
+        "arka-cluster/art/characters/README.md #07",
+        "arka-cluster/data/staff-roster.js carcados-forge-master",
+        "data/world-data.js PERSONS forge_master"
+      ]
+    },
+    {
+      "id": "idra-archivist",
+      "nameKo": "심연 기록관",
+      "nameEn": "Abyssal Archivist",
+      "title": "아르카 게이트 기록관",
+      "roleLabel": "이드라 부하 직위 · 아르카 게이트 기록관",
+      "worldSimRole": "archivist",
+      "planetId": "idra",
+      "factionId": "archive",
+      "houseId": null,
+      "staffSlotId": "idra-gate-archivist",
+      "aliases": [
+        "gate_archivist",
+        "idra-gate-archivist"
+      ],
+      "status": "draft",
+      "effectiveEra": "신력 452년 (현재 본편)",
+      "note": "고유 이름 미확정(draft). 라이브 가칭 인물 ID gate_archivist 와 연결된다. 주의: 문자열 'idra-archivist' 는 라이브 living-world 기체 rig ID 와 같지만 네임스페이스가 다르다(인물 = 이 항목, 기체 = canon idra-scribe). 정본 내부 참조는 항상 인물 idra-archivist / 기체 idra-scribe 로 구분한다. 정본 2D 3뷰 #1039 PASS (#8286012047 · SHA-256 641eb194).",
+      "affiliations": [
+        {
+          "factionId": "archive",
+          "houseId": null,
+          "roleLabel": "심연 기록소 아르카 게이트 기록관 (제국력→신력 연대기 봉인 · 금기 유물 감시)",
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "sourceRef": "characters/relationships.md §2 ④"
+        }
+      ],
+      "machineLinks": [
+        {
+          "machineId": "idra-scribe",
+          "linkKind": "assignment",
+          "seat": null,
+          "effectiveFrom": null,
+          "effectiveTo": null,
+          "effectiveEra": "신력 452년 (현재 본편)",
+          "status": "draft",
+          "note": "연계 기체 — 〈이드라 기록자〉. 아르카 게이트 기록관 단독 관할(가칭 초안), 별의 신부 조합 미지정."
+        }
+      ],
+      "events": [],
+      "canonViews": {
+        "artStatus": "canon-views-local-only",
+        "artNote": "정본 2D 3뷰 #1039 PASS 수령 완료(로컬 canon 폴더). 라이브 webp 배포는 다음 배포에서 반영.",
+        "artSha256Prefix": "641eb194",
+        "sourceRef": "#1039 · art/characters/README.md #08",
+        "repo": [],
+        "canonComplete": {
+          "dir": "arka-cluster/art/characters/canon/idra-archivist/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/characters/canon/idra-archivist/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/characters/canon/idra-archivist/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/characters/canon/idra-archivist/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/characters/canon/idra-archivist/sheet_idra-archivist.png",
+              "scope": "workspace-local"
+            }
+          ]
+        }
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ④",
+        "arka-cluster/art/characters/README.md #08",
+        "arka-cluster/data/staff-roster.js idra-gate-archivist",
+        "data/world-data.js PERSONS gate_archivist"
+      ]
+    }
+  ]
+}

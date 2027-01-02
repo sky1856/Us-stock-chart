@@ -1,0 +1,1624 @@
+{
+  "schema": "arka-canon.machines",
+  "schemaVersion": "1.0.0",
+  "generatedAt": "2027-01-02",
+  "canonStatus": "canon",
+  "title": "《아르카 성단》 기체 · 격납고 · 전투기술(의식) · 판본 · 리깅 정본",
+  "idPolicy": "기체는 독립 ID 를 가지며, 인물(파일럿·별의 신부)과 분리 참조한다(pilotId / partnerId). 병합된 라이브 코드가 아직 쓰는 기체 ID 는 liveIds[] 에 명시하고 검증기가 1:1 대조한다. 특히 live rig ID 'idra-archivist' 는 인물 canon ID 'idra-archivist' 와 문자열만 같고 네임스페이스가 다르다(기체 canon ID = idra-scribe).",
+  "editionTags": {
+    "GTM": "신판 — 2027-01-02 #1039 정본 원화(.webp)·#1048 정본 3뷰·3D v4.3 계열. 현재 기준.",
+    "MH": "구판 — 이전 화풍 화보/설정화(archive 포함). 정본 뷰 비노출 · 삭제 금지 · 기록 보존."
+  },
+  "bays": [
+    {
+      "id": "aurelion:underground-royal-silo",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "nameKo": "지하 원형 왕실 사일로",
+      "nameEn": "AURELION · UNDERGROUND ROYAL SILO",
+      "status": "canon",
+      "hostsUnit": 1,
+      "placeholderForUnit": null,
+      "spec": "R 46m · H 29m 원통 다크 콘크리트·리브 48 + 황동 트림 12 · 2단 원형 캣워크(y 9.4 / 18.8) · 유압 정비 암 4대(2링크 IK) · 천창 God-rays 3기",
+      "sourceRef": "arka-cluster/INDEX.md §5 · arka-cluster/hangar/hangar.js"
+    },
+    {
+      "id": "selene:glacial-marble-water-dock",
+      "planetId": "selene",
+      "factionId": "dawn",
+      "nameKo": "빙하 대리석 수면 도크",
+      "nameEn": "SELENE · GLACIAL MARBLE WATER DOCK",
+      "status": "canon",
+      "hostsUnit": 2,
+      "placeholderForUnit": null,
+      "spec": "슬레이트 거울 수면 + 평면 반사 RT(320×180 · 3프레임 주기) · 중앙 백금 드라이독 · 은빛 아치 리브 10기 · 슬릿 천창 9기 · 레일형 유압 암 2대",
+      "sourceRef": "arka-cluster/INDEX.md §5 · arka-cluster/hangar/hangar.js"
+    },
+    {
+      "id": "aurelion:unit-3-placeholder",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "nameKo": "3호기 격납고 (미확정 — MUSE M-2 시안 대기)",
+      "nameEn": "UNIT 3 BAY · PLACEHOLDER",
+      "status": "placeholder",
+      "hostsUnit": null,
+      "placeholderForUnit": 3,
+      "spec": null,
+      "note": "MUSE M-2(3호기 전용 격납고 시안 opt1·opt2, Issue #1039 comment 8298093207)와 GEMINI G-2(격납고 베이 레지스트리) 수령 전 자리표시자.",
+      "sourceRef": "arka-cluster/COLLAB_HUB.md §5"
+    },
+    {
+      "id": "carcados:unit-4-placeholder",
+      "planetId": "carcados",
+      "factionId": "marches",
+      "nameKo": "4호기 격납고 (미확정)",
+      "nameEn": "UNIT 4 BAY · PLACEHOLDER",
+      "status": "placeholder",
+      "hostsUnit": null,
+      "placeholderForUnit": 4,
+      "spec": null,
+      "note": "정본 격납고 건축 확정 전 자리표시자.",
+      "sourceRef": "arka-cluster/COLLAB_HUB.md §5"
+    },
+    {
+      "id": "idra:unit-5-placeholder",
+      "planetId": "idra",
+      "factionId": "archive",
+      "nameKo": "5호기 격납고 (미확정)",
+      "nameEn": "UNIT 5 BAY · PLACEHOLDER",
+      "status": "placeholder",
+      "hostsUnit": null,
+      "placeholderForUnit": 5,
+      "spec": null,
+      "note": "정본 격납고 건축 확정 전 자리표시자.",
+      "sourceRef": "arka-cluster/COLLAB_HUB.md §5"
+    }
+  ],
+  "resonance": {
+    "pr": 1051,
+    "module": "arka-cluster/ritual/arka-resonance-sync-v1.js",
+    "ritualModule": "arka-cluster/ritual/arka-ritual-sequence-v1.js",
+    "tierThresholds": {
+      "1": 30,
+      "2": 60,
+      "3": 85
+    },
+    "awakeningThreshold": 85,
+    "overloadEnter": 95,
+    "overloadExit": 85,
+    "restCeiling": 94,
+    "verified": false,
+    "applied": false,
+    "note": "#1051 모듈 README 기준 verified=false · applied=false (호스트 실배선 전). 아래 수치는 모듈 상수와 1:1 대조한다."
+  },
+  "handKit": {
+    "name": "DarkEngine Hand Kit v2 — 귀족 도자기 건틀릿",
+    "status": "draft",
+    "socketNames": {
+      "R": "wrist_socket_R",
+      "L": "wrist_socket_L"
+    },
+    "socketSource": {
+      "path": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+      "scope": "workspace-local",
+      "schema": "darkengine.hand-kit.wrist-socket.v3"
+    },
+    "rigSpec": {
+      "path": "downloads/hand-kit-v2/hand_kit_v2_rig.json",
+      "scope": "workspace-local"
+    },
+    "poses": [
+      {
+        "id": "hand_open_relaxed",
+        "path": "downloads/hand-kit-v2/hand_open_relaxed_v2.glb",
+        "scope": "workspace-local"
+      },
+      {
+        "id": "hand_grip_sword",
+        "path": "downloads/hand-kit-v2/hand_grip_sword_v2.glb",
+        "scope": "workspace-local"
+      },
+      {
+        "id": "hand_grip_lance",
+        "path": "downloads/hand-kit-v2/hand_grip_lance_v2.glb",
+        "scope": "workspace-local"
+      },
+      {
+        "id": "hand_fist_closed",
+        "path": "downloads/hand-kit-v2/hand_fist_closed_v2.glb",
+        "scope": "workspace-local"
+      }
+    ],
+    "appliesToUnits": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "note": "1~5호기 공통 손목 소켓 좌표 + 재질 팔레트만 자동 매핑. 현재 로컬 전용(미푸시)이며 검증기는 로컬 루트가 있을 때만 존재 확인한다."
+  },
+  "nameAliases": [
+    {
+      "ritualId": "ritual-1",
+      "machineId": "golden-shadow",
+      "combatArtName": "황혼의 발도",
+      "ritualName": "황혼의 서곡",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-2",
+      "machineId": "golden-shadow",
+      "combatArtName": "성관의 낙뢰",
+      "ritualName": "성관의 공명",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-3",
+      "machineId": "golden-shadow",
+      "combatArtName": "침묵의 수호",
+      "ritualName": "침묵의 장막",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-4",
+      "machineId": "silver-dawn",
+      "combatArtName": "월광의 관통",
+      "ritualName": "월광의 도약",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-7",
+      "machineId": "crimson-guard",
+      "combatArtName": "단죄의 수직선",
+      "ritualName": "수직의 성광",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-8",
+      "machineId": "crimson-guard",
+      "combatArtName": "성전의 종소리",
+      "ritualName": "성전의 울림",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-10",
+      "machineId": "karkados-craft",
+      "combatArtName": "황동의 절단",
+      "ritualName": "황동의 회랑",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    },
+    {
+      "ritualId": "ritual-12",
+      "machineId": "karkados-craft",
+      "combatArtName": "구리 쐐기 방벽",
+      "ritualName": "구리빛 육각 장막",
+      "reason": "combat-arts.md v1.0(draft) 기술명 ↔ #1051 의식 모듈 명칭 차이 — 명칭 통일 전 선언적 별칭",
+      "status": "pending-alignment"
+    }
+  ],
+  "machines": [
+    {
+      "id": "golden-shadow",
+      "unit": 1,
+      "unitLabel": "1호기",
+      "nameKo": "〈황금의 그림자〉",
+      "nameEn": "Golden Shadow",
+      "aliases": [
+        "Twilight Shadow"
+      ],
+      "liveIds": {
+        "livingWorldRigId": "golden-shadow",
+        "worldDataId": "golden-shadow"
+      },
+      "status": "canon",
+      "editionTag": "GTM",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "height": "19.0m",
+      "heightStatus": "canon",
+      "pilotId": "kairos",
+      "partnerId": "serena",
+      "pairStatus": "canon",
+      "contract": "카이로스 + 세레나 (자발적 서약 · 신뢰 공명)",
+      "outputRule": "단독 기사 최대 30% 이하 → 자발적 서약 공명 각성 시 최대 출력(100%)",
+      "class": "초제국 유물 수복형 그림자 기사",
+      "armament": "대검(大劍) · 부유 일식 광배 · 반투명 실크 베일 방막",
+      "material": "얇은 도자기 장갑(샴페인 골드 필리그리) · 진주 아이보리 내판 · 반투명 실크 베일",
+      "environment": "황혼 운해 수도 아르카디아 · 흑요석 성채와 운해 상공",
+      "palette": [
+        {
+          "name": "샴페인 골드",
+          "hex": "#e8c47a"
+        },
+        {
+          "name": "진주 아이보리",
+          "hex": "#f4e6c2"
+        },
+        {
+          "name": "앰버 광",
+          "hex": "#ffb25c"
+        },
+        {
+          "name": "황혼 네이비",
+          "hex": "#241d33"
+        },
+        {
+          "name": "세피아 먹",
+          "hex": "#6b5440"
+        }
+      ],
+      "boarding": {
+        "crew": "2인 (조종사 1 + 공명 파트너 1)",
+        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석",
+        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 앰버 신경 공명 커넥터",
+        "hatch": "전면 흉갑 도자기 패널 좌우 2분할 슬라이드 개방 → 외부 보딩 브리지·사다리 연결",
+        "scale": "19.0m : 1.78m ≈ 10.7 : 1 (1.65m ≈ 11.5 : 1)"
+      },
+      "bayId": "aurelion:underground-royal-silo",
+      "clothPart": "veil",
+      "handSocket": {
+        "R": "wrist_socket_R",
+        "L": "wrist_socket_L",
+        "sourceRef": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+        "scope": "workspace-local",
+        "status": "draft"
+      },
+      "combatArts": [
+        {
+          "id": "art-golden-shadow-01",
+          "order": 1,
+          "tier": 1,
+          "role": "signature-strike",
+          "name": "황혼의 발도",
+          "displayName": "〈황혼의 발도〉",
+          "brideId": null,
+          "ritualId": "ritual-1",
+          "ritualMachine": "machine1",
+          "ritualName": "황혼의 서곡",
+          "haloStage": 1,
+          "nameStatus": "alias",
+          "summary": "19m 대검을 느리게 눕혔다가 단 한 번에 긋는 거대 질량 참격. VFX: 6겹 천문 광배 공명 개방 · 칼끝 집속 별빛 스파크 120개 · 초승달 금빛 슬래시 리본(Additive) · 지면 충격파 링 + 아나모픽 수평 글린트. (v4.3 최종 마스터 구현 확정)",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §1.1"
+        },
+        {
+          "id": "art-golden-shadow-02",
+          "order": 2,
+          "tier": 2,
+          "role": "halo-resonance",
+          "name": "성관의 낙뢰",
+          "displayName": "〈성관의 낙뢰〉",
+          "brideId": null,
+          "ritualId": "ritual-2",
+          "ritualMachine": "machine1",
+          "ritualName": "성관의 공명",
+          "haloStage": 3,
+          "nameStatus": "alias",
+          "summary": "등 뒤 6겹 천문 광배가 2배로 확장되며 샴페인 골드 별빛 입자를 칼끝으로 집속·방출.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §1.2"
+        },
+        {
+          "id": "art-golden-shadow-03",
+          "order": 3,
+          "tier": 3,
+          "role": "resonance-guard",
+          "name": "침묵의 수호",
+          "displayName": "〈침묵의 수호〉",
+          "brideId": "serena",
+          "ritualId": "ritual-3",
+          "ritualMachine": "machine1",
+          "ritualName": "침묵의 장막",
+          "haloStage": 6,
+          "nameStatus": "alias",
+          "summary": "별의 신부 세레나 공명 방어 — 공명 수치 상승 시 전면 원형 프레넬 성광 장막 전개.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §1.3"
+        }
+      ],
+      "canonViews": {
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/machines/unit-1/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/machines/unit-1/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/machines/unit-1/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "weapon",
+            "path": "arka-cluster/art/canon/machines/unit-1/weapon.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "halo",
+            "path": "arka-cluster/art/canon/machines/unit-1/halo.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "veil",
+            "path": "arka-cluster/art/canon/machines/unit-1/veil.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/machines/unit-1/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/machines/canon-complete/unit-1/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "weapon",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/04-sword.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/05-halo.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/05-halo-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "veil",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/06-veil.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "veil-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/06-veil-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/machines/canon-complete/unit-1/sheet_unit1.png",
+              "scope": "workspace-local"
+            }
+          ]
+        },
+        "multiviewInput": {
+          "contract": "#1048 Multi-View Color Projection v1.0.1 — front/side/back 3뷰 + UV 베이스컬러",
+          "front": "arka-cluster/art/machines/canon-complete/unit-1/01-front.png",
+          "side": "arka-cluster/art/machines/canon-complete/unit-1/02-side.png",
+          "back": "arka-cluster/art/machines/canon-complete/unit-1/03-back.png",
+          "scope": "workspace-local"
+        }
+      },
+      "editions": [
+        {
+          "tag": "GTM",
+          "label": "신판 — #1039 정본 원화(.webp) + 3D v4.3(해치 절단본·콕핏 v2·대검 v4.1)",
+          "current": true,
+          "status": "canon",
+          "art": [
+            "arka-cluster/art/canon/machines/unit-1/front.webp",
+            "arka-cluster/art/canon/machines/unit-1/sheet.webp"
+          ]
+        },
+        {
+          "tag": "MH",
+          "label": "구판 — 이전 화풍 화보·설정화 (기록 보존 · 정본 뷰 비노출)",
+          "current": false,
+          "status": "legacy",
+          "art": [
+            "arka-cluster/art/machines/golden-shadow-couture.webp",
+            "arka-cluster/art/machines/golden-shadow-archive-sheet.webp",
+            "arka-cluster/art/machines/archive/golden-shadow-settei.webp"
+          ]
+        }
+      ],
+      "glb": [
+        {
+          "role": "body",
+          "version": "v4.3",
+          "variant": "hatch_sliced",
+          "path": "arka-cluster/models/golden_shadow_body_v4_3_hatch_sliced.glb",
+          "scope": "repo",
+          "verified": true,
+          "note": "격납고 v2 실배선 (아우렐리온 지하 사일로)."
+        },
+        {
+          "role": "cockpit",
+          "version": "v2",
+          "path": "arka-cluster/models/golden_shadow_cockpit_v2.glb",
+          "scope": "repo",
+          "verified": true,
+          "note": "머티리얼 병합 18 메시."
+        },
+        {
+          "role": "weapon",
+          "version": "v4.1",
+          "label": "대검",
+          "path": "arka-cluster/models/golden_shadow_sword_v4_1.glb",
+          "scope": "repo",
+          "verified": true
+        },
+        {
+          "role": "master",
+          "version": "v3",
+          "path": "downloads/golden-shadow-3d-canon/final_master_v3/compressed.glb",
+          "scope": "workspace-local",
+          "verified": false,
+          "note": "1호기 v3 최종 마스터(리깅·손 소켓 포함 · 20.83 MiB) — 로컬 전용."
+        },
+        {
+          "role": "rig",
+          "version": "v3",
+          "path": "downloads/golden-shadow-3d-canon/final_master_v3/golden_shadow_v3_rigged.glb",
+          "scope": "workspace-local",
+          "verified": false
+        }
+      ],
+      "supportFiles": [
+        {
+          "role": "report",
+          "path": "arka-cluster/models/golden_shadow_body_v4_3_hatch_sliced_report.json",
+          "scope": "repo"
+        },
+        {
+          "role": "report",
+          "path": "arka-cluster/models/golden_shadow_cockpit_v2_report.json",
+          "scope": "repo"
+        },
+        {
+          "role": "report",
+          "path": "arka-cluster/models/golden_shadow_sword_v4_1_report.json",
+          "scope": "repo"
+        },
+        {
+          "role": "wrist-socket",
+          "path": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+          "scope": "workspace-local"
+        }
+      ],
+      "livingWorld": {
+        "rigId": "golden-shadow",
+        "ownerFactionId": "arcadia",
+        "sitePlanetId": "aurelion",
+        "parts": [
+          "amber-core",
+          "porcelain-plate",
+          "silk-veil",
+          "heel-sabaton"
+        ]
+      },
+      "sourceRefs": [
+        "machines/golden-shadow.md",
+        "arka-cluster/laws/combat-arts.md §1",
+        "arka-cluster/art/characters/README.md §3",
+        "arka-cluster/living-world/arka-living-definition.js RIGS[0]",
+        "arka-cluster/data/world-data.js MACHINES[0]"
+      ]
+    },
+    {
+      "id": "silver-dawn",
+      "unit": 2,
+      "unitLabel": "2호기",
+      "nameKo": "〈백은의 새벽〉",
+      "nameEn": "Silver Dawn",
+      "aliases": [],
+      "liveIds": {
+        "livingWorldRigId": "silver-dawn",
+        "worldDataId": "silver-dawn"
+      },
+      "status": "canon",
+      "editionTag": "GTM",
+      "planetId": "selene",
+      "factionId": "dawn",
+      "height": "18.5m",
+      "heightStatus": "canon",
+      "pilotId": "lucian",
+      "partnerId": "lumia",
+      "pairStatus": "canon",
+      "contract": "루시안 + 루미아 (자발적 서약 · 신뢰 공명)",
+      "outputRule": "단독 기사 최대 30% 이하 → 루시안·루미아의 자발적 서약 공명 각성 시 최대 출력(100%)",
+      "class": "실용·정밀 공학 재해석형 그림자 기사 (백은기사단 상징 기체)",
+      "armament": "장창형 성검 Dawn Lance(새벽의 장창) · 초승달 광배 · 은청색 실크 베일 방막",
+      "material": "펄 화이트 도자기 장갑 · 브러시드 실버 세공 · 아이스 시안 필리그리 · 반투명 은청색 실크 베일",
+      "environment": "설산 궤도 항구 수도 · 수직 궤도 엘리베이터 · 고고도 관측 링 상공",
+      "palette": [
+        {
+          "name": "펄 화이트",
+          "hex": "#f2f8fc"
+        },
+        {
+          "name": "브러시드 실버",
+          "hex": "#b9c6d3"
+        },
+        {
+          "name": "아이스 시안",
+          "hex": "#8fd2ee"
+        },
+        {
+          "name": "설원 슬레이트",
+          "hex": "#5f7d92"
+        },
+        {
+          "name": "세피아 먹",
+          "hex": "#5c6a78"
+        }
+      ],
+      "boarding": {
+        "crew": "2인 (조종사 1 + 공명 파트너 1)",
+        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 1.95m · 길이 약 2.35m · 1.78m 조종사 좌석",
+        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 아이스 시안 신경 공명 커넥터",
+        "hatch": "흉갑 도자기 패널 상하 분할 슬라이드 개방 → 외부 보딩 브리지 연결",
+        "scale": "18.5m : 1.78m ≈ 10.4 : 1 (1.65m ≈ 11.2 : 1)"
+      },
+      "bayId": "selene:glacial-marble-water-dock",
+      "clothPart": null,
+      "handSocket": {
+        "R": "wrist_socket_R",
+        "L": "wrist_socket_L",
+        "sourceRef": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+        "scope": "workspace-local",
+        "status": "draft"
+      },
+      "combatArts": [
+        {
+          "id": "art-silver-dawn-01",
+          "order": 1,
+          "tier": 1,
+          "role": "signature-strike",
+          "name": "월광의 관통",
+          "displayName": "〈월광의 관통〉",
+          "brideId": null,
+          "ritualId": "ritual-4",
+          "ritualMachine": "machine2",
+          "ritualName": "월광의 도약",
+          "haloStage": 1,
+          "nameStatus": "alias",
+          "summary": "17.89m 은빛 장창을 수평으로 고정해 짧은 궤적의 음속 돌진 관통. VFX: 아이스 블루 직선 잔광 궤적 · 창끝 은빛 나선 충격 원뿔 · 이중 초승달 광배 후방 스파크.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §2.1"
+        },
+        {
+          "id": "art-silver-dawn-02",
+          "order": 2,
+          "tier": 2,
+          "role": "halo-resonance",
+          "name": "은하의 잔상",
+          "displayName": "〈은하의 잔상〉",
+          "brideId": null,
+          "ritualId": "ritual-5",
+          "ritualMachine": "machine2",
+          "ritualName": "은하의 잔상",
+          "haloStage": 2,
+          "nameStatus": "aligned",
+          "summary": "고속 사선 기동 시 반투명 문실버 잔상 2겹을 남기며 초승달 광배가 예각으로 갈라짐.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §2.2"
+        },
+        {
+          "id": "art-silver-dawn-03",
+          "order": 3,
+          "tier": 3,
+          "role": "resonance-guard",
+          "name": "빙청의 베일",
+          "displayName": "〈빙청의 베일〉",
+          "brideId": "lumia",
+          "ritualId": "ritual-6",
+          "ritualMachine": "machine2",
+          "ritualName": "빙청의 베일",
+          "haloStage": 4,
+          "nameStatus": "aligned",
+          "summary": "별의 신부 루미아 공명 방어 — 측면 충격파를 흘려보내는 얇은 은청빛 유선형 편향 막.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §2.3"
+        }
+      ],
+      "canonViews": {
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/machines/unit-2/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/machines/unit-2/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/machines/unit-2/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "weapon",
+            "path": "arka-cluster/art/canon/machines/unit-2/weapon.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "halo",
+            "path": "arka-cluster/art/canon/machines/unit-2/halo.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/machines/unit-2/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/machines/canon-complete/unit-2/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "weapon",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/04-lance.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/05-halo.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/05-halo-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/machines/canon-complete/unit-2/sheet_unit2.png",
+              "scope": "workspace-local"
+            }
+          ]
+        },
+        "multiviewInput": {
+          "contract": "#1048 Multi-View Color Projection v1.0.1 — front/side/back 3뷰 + UV 베이스컬러",
+          "front": "arka-cluster/art/machines/canon-complete/unit-2/01-front.png",
+          "side": "arka-cluster/art/machines/canon-complete/unit-2/02-side.png",
+          "back": "arka-cluster/art/machines/canon-complete/unit-2/03-back.png",
+          "scope": "workspace-local"
+        }
+      },
+      "editions": [
+        {
+          "tag": "GTM",
+          "label": "신판 — #1039 정본 원화(.webp) + 3D v4.3(해치 절단본 압축 · 초승달 광배 · 장창)",
+          "current": true,
+          "status": "canon",
+          "art": [
+            "arka-cluster/art/canon/machines/unit-2/front.webp",
+            "arka-cluster/art/canon/machines/unit-2/sheet.webp"
+          ]
+        },
+        {
+          "tag": "MH",
+          "label": "구판 — 이전 화풍 화보·설정화 (기록 보존 · 정본 뷰 비노출)",
+          "current": false,
+          "status": "legacy",
+          "art": [
+            "arka-cluster/art/machines/silver-dawn-couture.webp",
+            "arka-cluster/art/machines/silver-dawn-archive-sheet.webp",
+            "arka-cluster/art/machines/archive/silver-dawn.webp"
+          ]
+        }
+      ],
+      "glb": [
+        {
+          "role": "body",
+          "version": "v4.3",
+          "variant": "hatch_sliced_compressed",
+          "path": "arka-cluster/models/unit2_silver_dawn_body_v4_3_hatch_sliced_compressed.glb",
+          "scope": "repo",
+          "verified": true,
+          "note": "격납고 v2 실배선 (셀레네 수면 도크 · 8.25 MiB · 165,880 tri)."
+        },
+        {
+          "role": "body",
+          "version": "v4.3",
+          "variant": "hatch_sliced",
+          "path": "downloads/unit-2-silver-dawn-3d/v4_3/unit2_silver_dawn_body_v4_3_hatch_sliced.glb",
+          "scope": "workspace-local",
+          "verified": false
+        }
+      ],
+      "supportFiles": [
+        {
+          "role": "report",
+          "path": "arka-cluster/models/unit2_silver_dawn_body_v4_3_hatch_sliced_compressed_report.json",
+          "scope": "repo"
+        },
+        {
+          "role": "halo-shapes",
+          "path": "arka-cluster/models/unit2_halo_shapes.json",
+          "scope": "repo"
+        },
+        {
+          "role": "halo-tex",
+          "path": "arka-cluster/models/unit2_halo_tex.png",
+          "scope": "repo"
+        },
+        {
+          "role": "halo-glow",
+          "path": "arka-cluster/models/unit2_halo_glow.png",
+          "scope": "repo"
+        }
+      ],
+      "livingWorld": {
+        "rigId": "silver-dawn",
+        "ownerFactionId": "dawn",
+        "sitePlanetId": "selene",
+        "parts": [
+          "dawn-core",
+          "pearl-plate",
+          "dusk-lance",
+          "silk-veil"
+        ]
+      },
+      "sourceRefs": [
+        "machines/silver-dawn.md",
+        "arka-cluster/laws/combat-arts.md §2",
+        "arka-cluster/art/characters/README.md §3",
+        "arka-cluster/living-world/arka-living-definition.js RIGS[1]",
+        "arka-cluster/data/world-data.js MACHINES[1]"
+      ]
+    },
+    {
+      "id": "crimson-guard",
+      "unit": 3,
+      "unitLabel": "3호기",
+      "nameKo": "〈진홍 수호기〉",
+      "nameEn": "Crimson Guardian",
+      "aliases": [
+        "Twilight Guard",
+        "〈황혼 근위 기사기〉",
+        "〈진홍 수호기〉"
+      ],
+      "liveIds": {
+        "livingWorldRigId": "imperial-guard",
+        "worldDataId": "imperial-guard"
+      },
+      "status": "draft",
+      "editionTag": "GTM",
+      "planetId": "aurelion",
+      "factionId": "arcadia",
+      "height": "미확정",
+      "heightStatus": "draft",
+      "pilotId": null,
+      "partnerId": null,
+      "pairStatus": "draft",
+      "contract": "미확정 — 전담 조종사·별의 신부 조합 미지정",
+      "outputRule": "미확정 — 세계 법칙 01(단독 30% 이하 · 자발적 서약 공명 각성) 적용 예정",
+      "class": "수호 기사기 (세부 설정 미확정 · 아르카디아 의장 근위대)",
+      "armament": "대검 · 6겹 십자 광배 · 진홍 벨벳 망토",
+      "material": "아이보리·샴페인 골드 도자기 장갑 · 진홍 크레스트 · 진홍 벨벳 망토",
+      "environment": "미확정 — 정본 설정 문서 갱신 대기",
+      "palette": [
+        {
+          "name": "진홍 크림슨",
+          "hex": "#a11824"
+        },
+        {
+          "name": "아이보리 세라믹",
+          "hex": "#f0e0c8"
+        },
+        {
+          "name": "샴페인 도금",
+          "hex": "#b29a7d"
+        },
+        {
+          "name": "진홍 벨벳",
+          "hex": "#761024"
+        },
+        {
+          "name": "앤티크 골드",
+          "hex": "#d2bda4"
+        }
+      ],
+      "boarding": {
+        "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 공통 레이아웃 기준 흉강 내 폭 약 1.85~2.0m · 길이 약 2.2~2.4m (개별 실측 미확정)",
+        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 신경 공명 커넥터 (개별 사양 미확정)",
+        "hatch": "전면 흉갑 도자기 패널 슬라이드 개방 (공통 2인승 레이아웃)",
+        "scale": "미확정 — 전고 미확정"
+      },
+      "bayId": "aurelion:unit-3-placeholder",
+      "clothPart": "cloak",
+      "handSocket": {
+        "R": "wrist_socket_R",
+        "L": "wrist_socket_L",
+        "sourceRef": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+        "scope": "workspace-local",
+        "status": "draft"
+      },
+      "combatArts": [
+        {
+          "id": "art-crimson-guard-01",
+          "order": 1,
+          "tier": 1,
+          "role": "signature-strike",
+          "name": "단죄의 수직선",
+          "displayName": "〈단죄의 수직선〉",
+          "brideId": null,
+          "ritualId": "ritual-7",
+          "ritualMachine": "machine3",
+          "ritualName": "수직의 성광",
+          "haloStage": 1,
+          "nameStatus": "alias",
+          "summary": "대검을 수직 상단으로 높이 들어 정면 일직선으로 내려치는 대성당 의식형 일격. VFX: 진홍·샴페인 골드 수직 균열빛 · 지면 십자형 충격 균열 데칼 · 벨벳 망토 상향 역류.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §3.1"
+        },
+        {
+          "id": "art-crimson-guard-02",
+          "order": 2,
+          "tier": 2,
+          "role": "halo-resonance",
+          "name": "성전의 종소리",
+          "displayName": "〈성전의 종소리〉",
+          "brideId": null,
+          "ritualId": "ritual-8",
+          "ritualMachine": "machine3",
+          "ritualName": "성전의 울림",
+          "haloStage": 3,
+          "nameStatus": "alias",
+          "summary": "6겹 십자 광배의 4각 피니얼이 회전하며 저주파 공명 파동 링을 동심원으로 확산.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §3.2"
+        },
+        {
+          "id": "art-crimson-guard-03",
+          "order": 3,
+          "tier": 3,
+          "role": "resonance-guard",
+          "name": "진홍의 장막",
+          "displayName": "〈진홍의 장막〉",
+          "brideId": null,
+          "ritualId": "ritual-9",
+          "ritualMachine": "machine3",
+          "ritualName": "진홍의 장막",
+          "haloStage": 5,
+          "nameStatus": "aligned",
+          "summary": "묵직한 진홍 벨벳 망토가 전면으로 감기며 파편·광선을 차단하는 정면 방패.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §3.3"
+        }
+      ],
+      "canonViews": {
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/machines/unit-3/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/machines/unit-3/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/machines/unit-3/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "weapon",
+            "path": "arka-cluster/art/canon/machines/unit-3/weapon.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "halo",
+            "path": "arka-cluster/art/canon/machines/unit-3/halo.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "cloak",
+            "path": "arka-cluster/art/canon/machines/unit-3/cloak.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/machines/unit-3/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/machines/canon-complete/unit-3/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "weapon",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/04-weapon.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/05-halo.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/05-halo-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/06-cloak.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/06-cloak-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/machines/canon-complete/unit-3/sheet_unit3.png",
+              "scope": "workspace-local"
+            }
+          ]
+        },
+        "multiviewInput": {
+          "contract": "#1048 Multi-View Color Projection v1.0.1 — front/side/back 3뷰 + UV 베이스컬러",
+          "front": "arka-cluster/art/machines/canon-complete/unit-3/01-front.png",
+          "side": "arka-cluster/art/machines/canon-complete/unit-3/02-side.png",
+          "back": "arka-cluster/art/machines/canon-complete/unit-3/03-back.png",
+          "scope": "workspace-local"
+        }
+      },
+      "editions": [
+        {
+          "tag": "GTM",
+          "label": "신판 — #1039 정본 원화(.webp) + 3D v4.3(로컬 hatch 절단본)",
+          "current": true,
+          "status": "draft",
+          "art": [
+            "arka-cluster/art/canon/machines/unit-3/front.webp",
+            "arka-cluster/art/canon/machines/unit-3/sheet.webp"
+          ]
+        },
+        {
+          "tag": "MH",
+          "label": "구판 — 이전 화풍 화보·설정화 (기록 보존 · 정본 뷰 비노출)",
+          "current": false,
+          "status": "legacy",
+          "art": [
+            "arka-cluster/art/machines/imperial-guard-couture.webp",
+            "arka-cluster/art/machines/imperial-guard-archive-sheet.webp",
+            "arka-cluster/art/machines/archive/imperial-guard-mech.webp"
+          ]
+        }
+      ],
+      "glbStatus": "local-only",
+      "glb": [
+        {
+          "role": "body",
+          "version": "v4.3",
+          "variant": "hatch_sliced",
+          "path": "downloads/unit-3-crimson-guard-3d/v4_3/unit3_crimson_guard_body_v4_3_hatch_sliced.glb",
+          "scope": "workspace-local",
+          "verified": false,
+          "note": "로컬 전용 — arka-cluster/models/ 실배선 전."
+        },
+        {
+          "role": "body",
+          "version": "v4.3",
+          "variant": "compressed",
+          "path": "downloads/unit-3-crimson-guard-3d/v4_3/unit3_crimson_guard_body_v4_3_compressed.glb",
+          "scope": "workspace-local",
+          "verified": false,
+          "note": "13.79 MiB (−57.24%) 로컬 압축본."
+        }
+      ],
+      "supportFiles": [
+        {
+          "role": "report",
+          "path": "downloads/unit-3-crimson-guard-3d/v4_3/unit3_crimson_guard_body_v4_3_hatch_sliced_report.json",
+          "scope": "workspace-local"
+        },
+        {
+          "role": "report",
+          "path": "downloads/unit-3-crimson-guard-3d/v4_3/unit3_crimson_guard_body_v4_3_compressed_report.json",
+          "scope": "workspace-local"
+        }
+      ],
+      "livingWorld": {
+        "rigId": "imperial-guard",
+        "ownerFactionId": "arcadia",
+        "sitePlanetId": "aurelion",
+        "parts": [
+          "brass-glaive",
+          "ivory-plate",
+          "smoked-veil",
+          "laurel-halo"
+        ]
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ①",
+        "arka-cluster/laws/combat-arts.md §3",
+        "arka-cluster/living-world/arka-living-definition.js RIGS[2]",
+        "arka-cluster/data/world-data.js MACHINES[2]",
+        "arka-cluster/art/characters/README.md §3"
+      ]
+    },
+    {
+      "id": "karkados-craft",
+      "unit": 4,
+      "unitLabel": "4호기",
+      "nameKo": "〈카르카도스 공방기〉",
+      "nameEn": "Carcados Artisan Frame",
+      "aliases": [
+        "〈청옥의 공방기사기〉",
+        "Carcados Artisan Frame"
+      ],
+      "liveIds": {
+        "livingWorldRigId": "carcados-artisan",
+        "worldDataId": "carcados-artisan"
+      },
+      "status": "draft",
+      "editionTag": "GTM",
+      "planetId": "carcados",
+      "factionId": "marches",
+      "height": "16.2m",
+      "heightStatus": "draft",
+      "pilotId": null,
+      "partnerId": null,
+      "pairStatus": "draft",
+      "contract": "미확정 — 변경 공방 장인의 시험기, 전담 조종사·별의 신부 조합 미지정",
+      "outputRule": "미확정 — 세계 법칙 01 적용 예정, 관절 부하·궤도 법칙 기준 수치 미확정",
+      "class": "변경 수호 기사기 (가칭 초안 · 변경 자유 봉건령 공방)",
+      "armament": "타공 대검 · 아스트롤라베 광배 · 청록 망토",
+      "material": "파티나 틸 도자기 장갑 · 슬레이트 내판 · 웜 코퍼 필리그리 · 반투명 청록 실크 베일",
+      "environment": "부유 공방 교각 · 항로 관측 돔 · 성간 안개 항로",
+      "palette": [
+        {
+          "name": "파티나 틸",
+          "hex": "#5ea8b4"
+        },
+        {
+          "name": "슬레이트",
+          "hex": "#7f9aa3"
+        },
+        {
+          "name": "웜 코퍼",
+          "hex": "#c98a5b"
+        },
+        {
+          "name": "페일 셀라돈",
+          "hex": "#a9ccd4"
+        },
+        {
+          "name": "딥 틸 슬레이트",
+          "hex": "#2f4a50"
+        }
+      ],
+      "boarding": {
+        "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 공통 레이아웃 기준 흉강 내 폭 약 1.85m · 길이 약 2.2m (개별 실측 미확정)",
+        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 코퍼 신경 공명 커넥터 (개별 사양 미확정)",
+        "hatch": "전면 흉갑 도자기 패널 슬라이드 개방 (공통 2인승 레이아웃)",
+        "scale": "16.2m : 1.78m ≈ 9.1 : 1 (1.65m ≈ 9.8 : 1)"
+      },
+      "bayId": "carcados:unit-4-placeholder",
+      "clothPart": "cloak",
+      "handSocket": {
+        "R": "wrist_socket_R",
+        "L": "wrist_socket_L",
+        "sourceRef": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+        "scope": "workspace-local",
+        "status": "draft"
+      },
+      "combatArts": [
+        {
+          "id": "art-karkados-craft-01",
+          "order": 1,
+          "tier": 1,
+          "role": "signature-strike",
+          "name": "황동의 절단",
+          "displayName": "〈황동의 절단〉",
+          "brideId": null,
+          "ritualId": "ritual-10",
+          "ritualMachine": "machine4",
+          "ritualName": "황동의 회랑",
+          "haloStage": 1,
+          "nameStatus": "alias",
+          "summary": "낮은 크라우치 자세에서 회전 원심력으로 타공 대검을 수평으로 휘두르는 중량 참격. VFX: 청록·구리 마찰 불꽃 아크 · 회전 중심선 궤적 눈금 HUD · 지면 먼지·스파크 부채꼴.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §4.1"
+        },
+        {
+          "id": "art-karkados-craft-02",
+          "order": 2,
+          "tier": 2,
+          "role": "halo-resonance",
+          "name": "성좌의 보정",
+          "displayName": "〈성좌의 보정〉",
+          "brideId": null,
+          "ritualId": "ritual-11",
+          "ritualMachine": "machine4",
+          "ritualName": "성좌의 보정",
+          "haloStage": 2,
+          "nameStatus": "aligned",
+          "summary": "등 뒤 아스트롤라베 링이 다축 회전하며 전장 지형·거리·약점을 청록빛 기하 눈금으로 투영.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §4.2"
+        },
+        {
+          "id": "art-karkados-craft-03",
+          "order": 3,
+          "tier": 3,
+          "role": "resonance-guard",
+          "name": "구리 쐐기 방벽",
+          "displayName": "〈구리 쐐기 방벽〉",
+          "brideId": null,
+          "ritualId": "ritual-12",
+          "ritualMachine": "machine4",
+          "ritualName": "구리빛 육각 장막",
+          "haloStage": 4,
+          "nameStatus": "alias",
+          "summary": "얇은 기하학적 육각 청록 프레임이 전개돼 충격 에너지를 분산 흡수.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §4.3"
+        }
+      ],
+      "canonViews": {
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/machines/unit-4/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/machines/unit-4/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/machines/unit-4/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "weapon",
+            "path": "arka-cluster/art/canon/machines/unit-4/weapon.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "halo",
+            "path": "arka-cluster/art/canon/machines/unit-4/halo.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "cloak",
+            "path": "arka-cluster/art/canon/machines/unit-4/cloak.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/machines/unit-4/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/machines/canon-complete/unit-4/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "weapon",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/04-weapon.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/05-halo.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/05-halo-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/06-cloak.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/06-cloak-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/machines/canon-complete/unit-4/sheet_unit4.png",
+              "scope": "workspace-local"
+            }
+          ]
+        },
+        "multiviewInput": {
+          "contract": "#1048 Multi-View Color Projection v1.0.1 — front/side/back 3뷰 + UV 베이스컬러",
+          "front": "arka-cluster/art/machines/canon-complete/unit-4/01-front.png",
+          "side": "arka-cluster/art/machines/canon-complete/unit-4/02-side.png",
+          "back": "arka-cluster/art/machines/canon-complete/unit-4/03-back.png",
+          "scope": "workspace-local"
+        }
+      },
+      "editions": [
+        {
+          "tag": "GTM",
+          "label": "신판 — #1039 정본 원화(.webp)",
+          "current": true,
+          "status": "draft",
+          "art": [
+            "arka-cluster/art/canon/machines/unit-4/front.webp",
+            "arka-cluster/art/canon/machines/unit-4/sheet.webp"
+          ]
+        },
+        {
+          "tag": "MH",
+          "label": "구판 — 이전 화풍 화보 (기록 보존)",
+          "current": false,
+          "status": "legacy",
+          "art": [
+            "arka-cluster/art/machines/carcados-artisan-couture.webp"
+          ]
+        }
+      ],
+      "glbStatus": "pending",
+      "glb": [],
+      "supportFiles": [],
+      "livingWorld": {
+        "rigId": "carcados-artisan",
+        "ownerFactionId": "marches",
+        "sitePlanetId": "carcados",
+        "parts": [
+          "astrolabe-polearm",
+          "patina-plate",
+          "copper-ring",
+          "teal-veil"
+        ]
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ③",
+        "arka-cluster/laws/combat-arts.md §4",
+        "arka-cluster/living-world/arka-living-definition.js RIGS[3]",
+        "arka-cluster/data/world-data.js MACHINES[3]"
+      ]
+    },
+    {
+      "id": "idra-scribe",
+      "unit": 5,
+      "unitLabel": "5호기",
+      "nameKo": "〈이드라 기록자〉",
+      "nameEn": "Idra Archivist",
+      "aliases": [
+        "〈자수정의 기록자〉",
+        "Amethyst Archivist"
+      ],
+      "liveIds": {
+        "livingWorldRigId": "idra-archivist",
+        "worldDataId": "idra-archivist"
+      },
+      "status": "draft",
+      "editionTag": "GTM",
+      "planetId": "idra",
+      "factionId": "archive",
+      "height": "18.8m",
+      "heightStatus": "draft",
+      "pilotId": null,
+      "partnerId": null,
+      "pairStatus": "draft",
+      "contract": "미확정 — 아르카 게이트 기록관 단독 관할(가칭 초안), 별의 신부 조합 미지정",
+      "outputRule": "미확정 — 세계 법칙 01 적용 예정, 기록 검증용 저출력 운용 예상(수치 미확정)",
+      "class": "심연 기록소 수호기 (가칭 초안 · 아르카 게이트 관할)",
+      "armament": "오르간 파이프 · 3중 편심 링 광배 · 보라 베일 망토",
+      "material": "스모크드 옵시디언 도자기 장갑 · 페일 아이보리 내판 · 담자수정 반투명 실크 베일",
+      "environment": "부유 거울 성소 · 아르카 게이트 관문 · 심연 안개 장막 성운",
+      "palette": [
+        {
+          "name": "스모크드 옵시디언",
+          "hex": "#4b4658"
+        },
+        {
+          "name": "페일 아이보리",
+          "hex": "#e6dfd0"
+        },
+        {
+          "name": "자수정",
+          "hex": "#9b7cc4"
+        },
+        {
+          "name": "담자수정",
+          "hex": "#c9b7e2"
+        },
+        {
+          "name": "심연 암청",
+          "hex": "#221d33"
+        }
+      ],
+      "boarding": {
+        "crew": "2인 (조종사 1 + 공명 파트너 1 · 공통 2인승 레이아웃)",
+        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 공통 레이아웃 기준 흉강 내 폭 약 2.0m · 길이 약 2.4m (개별 실측 미확정)",
+        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 자수정 신경 공명 커넥터 (개별 사양 미확정)",
+        "hatch": "전면 흉갑 도자기 패널 슬라이드 개방 (공통 2인승 레이아웃)",
+        "scale": "18.8m : 1.78m ≈ 10.6 : 1 (1.65m ≈ 11.4 : 1)"
+      },
+      "bayId": "idra:unit-5-placeholder",
+      "clothPart": "cloak",
+      "handSocket": {
+        "R": "wrist_socket_R",
+        "L": "wrist_socket_L",
+        "sourceRef": "downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json",
+        "scope": "workspace-local",
+        "status": "draft"
+      },
+      "combatArts": [
+        {
+          "id": "art-idra-scribe-01",
+          "order": 1,
+          "tier": 1,
+          "role": "signature-strike",
+          "name": "심연의 공명곡",
+          "displayName": "〈심연의 공명곡〉",
+          "brideId": null,
+          "ritualId": "ritual-13",
+          "ritualMachine": "machine5",
+          "ritualName": "심연의 공명곡",
+          "haloStage": 1,
+          "nameStatus": "aligned",
+          "summary": "물리 타격 없이 오르간 파이프와 3중 편심 링의 음파·공명 간섭파로 공간을 울림. VFX: 보랏빛·은회색 동심 간섭 파동 · 부유 성진 입자 정렬 · 3중 링 위상 동기화 발광.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §5.1"
+        },
+        {
+          "id": "art-idra-scribe-02",
+          "order": 2,
+          "tier": 2,
+          "role": "halo-resonance",
+          "name": "잊힌 서고의 해독",
+          "displayName": "〈잊힌 서고의 해독〉",
+          "brideId": null,
+          "ritualId": "ritual-14",
+          "ritualMachine": "machine5",
+          "ritualName": "잊힌 서고의 해독",
+          "haloStage": 3,
+          "nameStatus": "aligned",
+          "summary": "기체 주변 공간에 반투명 고대 천문 기록 링과 미세 성표 문자들이 겹쳐 회전.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §5.2"
+        },
+        {
+          "id": "art-idra-scribe-03",
+          "order": 3,
+          "tier": 3,
+          "role": "resonance-guard",
+          "name": "보라빛 정적",
+          "displayName": "〈보라빛 정적〉",
+          "brideId": null,
+          "ritualId": "ritual-15",
+          "ritualMachine": "machine5",
+          "ritualName": "보라빛 정적",
+          "haloStage": 6,
+          "nameStatus": "aligned",
+          "summary": "기체 주위의 소리와 열·파동을 흡수해 완충시키는 무광 심연 구형 정적 필드.",
+          "status": "draft",
+          "sourceRef": "arka-cluster/laws/combat-arts.md §5.3"
+        }
+      ],
+      "canonViews": {
+        "repo": [
+          {
+            "key": "front",
+            "path": "arka-cluster/art/canon/machines/unit-5/front.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "side",
+            "path": "arka-cluster/art/canon/machines/unit-5/side.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "back",
+            "path": "arka-cluster/art/canon/machines/unit-5/back.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "weapon",
+            "path": "arka-cluster/art/canon/machines/unit-5/weapon.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "halo",
+            "path": "arka-cluster/art/canon/machines/unit-5/halo.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "cloak",
+            "path": "arka-cluster/art/canon/machines/unit-5/cloak.webp",
+            "scope": "repo"
+          },
+          {
+            "key": "sheet",
+            "path": "arka-cluster/art/canon/machines/unit-5/sheet.webp",
+            "scope": "repo"
+          }
+        ],
+        "canonComplete": {
+          "dir": "arka-cluster/art/machines/canon-complete/unit-5/",
+          "scope": "workspace-local",
+          "files": [
+            {
+              "key": "front",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/01-front.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "side",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/02-side.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "back",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/03-back.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "weapon",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/04-weapon.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/05-halo.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "halo-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/05-halo-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/06-cloak.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "cloak-transparent",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/06-cloak-transparent.png",
+              "scope": "workspace-local"
+            },
+            {
+              "key": "sheet",
+              "path": "arka-cluster/art/machines/canon-complete/unit-5/sheet_unit5.png",
+              "scope": "workspace-local"
+            }
+          ]
+        },
+        "multiviewInput": {
+          "contract": "#1048 Multi-View Color Projection v1.0.1 — front/side/back 3뷰 + UV 베이스컬러",
+          "front": "arka-cluster/art/machines/canon-complete/unit-5/01-front.png",
+          "side": "arka-cluster/art/machines/canon-complete/unit-5/02-side.png",
+          "back": "arka-cluster/art/machines/canon-complete/unit-5/03-back.png",
+          "scope": "workspace-local"
+        }
+      },
+      "editions": [
+        {
+          "tag": "GTM",
+          "label": "신판 — #1039 정본 원화(.webp)",
+          "current": true,
+          "status": "draft",
+          "art": [
+            "arka-cluster/art/canon/machines/unit-5/front.webp",
+            "arka-cluster/art/canon/machines/unit-5/sheet.webp"
+          ]
+        },
+        {
+          "tag": "MH",
+          "label": "구판 — 이전 화풍 화보 (기록 보존)",
+          "current": false,
+          "status": "legacy",
+          "art": [
+            "arka-cluster/art/machines/idra-archivist-couture.webp"
+          ]
+        }
+      ],
+      "glbStatus": "pending",
+      "glb": [],
+      "supportFiles": [],
+      "livingWorld": {
+        "rigId": "idra-archivist",
+        "ownerFactionId": "archive",
+        "sitePlanetId": "idra",
+        "parts": [
+          "seal-lance",
+          "obsidian-plate",
+          "amethyst-veil",
+          "twin-constellation-ring"
+        ]
+      },
+      "sourceRefs": [
+        "characters/relationships.md §2 ④",
+        "arka-cluster/laws/combat-arts.md §5",
+        "arka-cluster/living-world/arka-living-definition.js RIGS[4]",
+        "arka-cluster/data/world-data.js MACHINES[4]"
+      ]
+    }
+  ]
+}
