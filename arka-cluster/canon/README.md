@@ -29,7 +29,7 @@ python3 arka-cluster/canon/verify_canon_sync.py --no-self-test   # 본 검증만
 - `--no-git` 으로 git 커밋 계보 검사 생략 가능, `--no-hash` 로 매니페스트 해시 검사 생략 가능.
 
 ### 마지막 검증 결과 (2027-01-02)
-- `checks=1369 · errors=0 · warnings=0` — **PASS**
+- `checks=1362 · errors=0 · warnings=0` — **PASS** (2027-01-02 1호기 v4.1 통합 마스터 · 21.0 m 정본 · 형제의 나라 설정 반영 후 재검증)
 - 음성 셀프테스트 **10/10 PASS**: 고아 `relationship.from` · 중복 기체 ID · 타임라인 40년 침묵 모순 · 죽은 repo 경로 · 미선언 의식 명칭 이탈 · 미선언 전투기술 별칭 · living-world 소유 불일치 · `revealOrder` 중복 · 매니페스트 해시 불일치
 
 ## 3. Zero-Drift 규칙
@@ -100,6 +100,13 @@ python3 arka-cluster/canon/verify_canon_sync.py --no-self-test   # 본 검증만
 - `dateInvariants` — 데이터로 선언한 날짜 불변식: 40년 침묵(`412 → 452 = 40`) · 현재 본편 452년 · 선후 관계 3건. 위반 시 `E-INVARIANT`.
 - `productionLog[]` — 현실 제작 이정표(MUSE 1~3차 목표·Batch 1 머지·정본 DB 신설). 작중 역사(`events[]`)와 섞지 않는다.
 
+### 5-5. 1호기 21.0 m 확정 프레임 · 황금↔백은 형제의 나라 (`machines.frame21m` · `siblingLineage`)
+- **전고 21.0 m** (외장 20.995 m = 19.0 m × 1.105) — `machines[golden-shadow].height = "21.0m"`.
+- **탑승자**: 별의 기사 카이로스 **y 14.2 m** (F1 반좌식) · 별의 신부 세레나 **y 15.9 m · X=0.000 m 정중앙** — **둘 다 +Z 정면**. 흉강 y 13.50–16.63 m(실내 높이 3.13 m), 해치 스트로크 1.1713 m/매.
+- **별에너지 코어 1기**: 복부 단전(중심 `[0, 11.61, 0.09]`) · **Ø 1.92 m** 케이지 · 이중 격벽 간격 0.61 m — 단일 코어(무릎 구슬 없음).
+- **2단계 광배 `GS_V4_Halo`**: 기본 idle = `Halo_Ring_00` 1겹 / 각성 = `Halo_Ring_01~05` + `Halo_Bridge_Cross`(중심 `[0, 18.288, −1.967]` · R 2.674 m).
+- **형제의 나라**: 황금(아우렐리온 · 1호기 〈황금의 그림자〉) ↔ 백은(셀레네 · 2호기 〈백은의 새벽〉)은 **원래 한 뿌리 형제의 나라**. 같은 계보의 기체 설계 양식(유사한 슬렌더 도자기 실루엣 · 투구 라인 · 21.0 m 표준 프레임)을 공유하며 **태양/황금/대검 ↔ 달(초승달)/백은/직창**의 대칭 구도. → `world_timeline.siblingLineage` · `machines[].siblingLineage` · `relationships[rel-arcadia-dawn-sibling-origin]`(type `lineage`). 지금의 냉전(`rel-arcadia-dawn-coldwar`)·숙명의 라이벌(`rel-goldenshadow-silverdawn-rivalry`)과 별개로, 뿌리는 하나다.
+
 ## 6. 경로 스코프
 | scope | 의미 | 검증기 처리 |
 | --- | --- | --- |
@@ -119,7 +126,7 @@ python3 arka-cluster/canon/verify_canon_sync.py --no-self-test   # 본 검증만
 - **의식 명칭 8건**: `combat-arts.md`(draft) ↔ `#1051` 모듈 명칭 차이 — 현재 선언 별칭으로 관리. 후속 PR 에서 한쪽을 정본에 맞춰 통일.
 - **기체 3·4·5호기 라이브 ID**: `crimson-guard`/`karkados-craft`/`idra-scribe` ↔ `imperial-guard`/`carcados-artisan`/`idra-archivist`. `idAliases` 로 1:1 대조 중. 라이브 코드 이행은 후속 PR.
 - **로컬 전용 문서/아트**: `machines/*.md`·`characters/*.md`·`chronicles/*.md`·`laws/world-logic.md` 는 main 미동기. 인물 05~08 정본 3뷰 PNG(`art/characters/canon/…`)와 기체 `art/machines/canon-complete/unit-{1..5}/` PNG 는 로컬 전용이며, 라이브로는 `art/canon/…` webp(주역 4인 + 1~5호기)만 repo 에 있다.
-- **3D GLB**: 1호기(v4.3 본체·콕핏 v2·대검 v4.1)와 2호기(v4.3 압축본)는 repo 실배선 검증됨. 3호기 v4.3 은 로컬(`downloads/unit-3-crimson-guard-3d/v4_3/`)만 존재, 4·5호기는 `glbStatus:"pending"`.
+- **3D GLB**: 1호기는 **v4.1 통합 마스터 1파일**(`models/golden_shadow_v4_1_master.glb` · 23.61 MiB · 21.0 m · `body_shell`·HandKit v2.4-cowl·`GS21_Interior_v4`·`GS21_AbdomenCoreV2`·`sword_socket`·`GS_V4_Halo`·Idle/Walk/TwilightDraw)이 repo 실배선 검증됨(2027-01-02, 구 v4.3 본체·콕핏 v2·대검 v4.1 파일 대체). 2호기(v4.3 압축본)도 repo 실배선. 3호기 v4.3 은 로컬(`downloads/unit-3-crimson-guard-3d/v4_3/`)만 존재, 4·5호기는 `glbStatus:"pending"`.
 - **격납고**: 정본 2종(아우렐리온 지하 원형 왕실 사일로 · 셀레네 빙하 대리석 수면 도크)만 canon bay. 3~5호기 bay 는 placeholder (MUSE M-2 3호기 격납고 시안 · GEMINI G-2 베이 레지스트리 수령 전).
 - **Hand Kit v2**: `wrist_socket_R/L` 좌표 원본(`downloads/golden-shadow-3d-canon/final_master_v3/wrist_socket.json`)과 손 4종 GLB(`downloads/hand-kit-v2/`)는 로컬 전용(draft). 5기체 공통 적용 예정.
 - **검증 상태**: `#1040`/`#1041`/`#1051`/`#1048` 모듈은 `verified=false · applied=false`(호스트 실배선 전)이며, 본 정본 게이트는 **스키마·ID·경로·수치의 1:1 대조**를 보증한다(런타임 동작 검증은 각 모듈 QA 소관).

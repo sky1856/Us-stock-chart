@@ -222,7 +222,7 @@
       "editionTag": "GTM",
       "planetId": "aurelion",
       "factionId": "arcadia",
-      "height": "19.0m",
+      "height": "21.0m",
       "heightStatus": "canon",
       "pilotId": "kairos",
       "partnerId": "serena",
@@ -257,10 +257,10 @@
       ],
       "boarding": {
         "crew": "2인 (조종사 1 + 공명 파트너 1)",
-        "pilotSeat": "흉부 중앙 파일럿 콕핏 — 흉강 내 폭 약 2.0m · 길이 약 2.4m · 1.78m 조종사 좌석",
-        "partnerSeat": "목·상부 등 뒤 공명 시트 — 1.65m 별의 신부 좌석 · 앰버 신경 공명 커넥터",
-        "hatch": "전면 흉갑 도자기 패널 좌우 2분할 슬라이드 개방 → 외부 보딩 브리지·사다리 연결",
-        "scale": "19.0m : 1.78m ≈ 10.7 : 1 (1.65m ≈ 11.5 : 1)"
+        "pilotSeat": "흉부 중앙 F1 반좌식 파일럿 콕핏 — 흉강 y 13.50–16.63 m(실내 높이 3.13 m) · 1.78 m 별의 기사 착석 y 14.2 m · +Z 정면",
+        "partnerSeat": "제어 포드 반좌식 18° — 1.65 m 별의 신부 y 15.9 m · X=0.000 m 정중앙(포드 최대 |x| 0.336 m) · +Z 정면 · 어깨 피벗(±1.8232 m)까지 1,626.6 mm",
+        "hatch": "전면 흉갑 도자기 패널 좌우 2분할 슬라이드 개방(스트로크 1.1713 m/매) → 외부 보딩 브리지·사다리 연결",
+        "scale": "21.0 m : 1.78 m ≈ 11.8 : 1 (1.65 m ≈ 12.7 : 1)"
       },
       "bayId": "aurelion:underground-royal-silo",
       "clothPart": "veil",
@@ -424,7 +424,7 @@
       "editions": [
         {
           "tag": "GTM",
-          "label": "신판 — #1039 정본 원화(.webp) + 3D v4.3(해치 절단본·콕핏 v2·대검 v4.1)",
+          "label": "신판 — #1039 정본 원화(.webp) + 3D v4.1 통합 마스터(21.0 m 단일 GLB · HandKit v2.4-cowl · 2인승 콕핏 v3 · 2단계 광배)",
           "current": true,
           "status": "canon",
           "art": [
@@ -447,60 +447,33 @@
       "glb": [
         {
           "role": "body",
-          "version": "v4.3",
-          "variant": "hatch_sliced",
-          "path": "arka-cluster/models/golden_shadow_body_v4_3_hatch_sliced.glb",
-          "scope": "repo",
-          "verified": true,
-          "note": "격납고 v2 실배선 (아우렐리온 지하 사일로)."
-        },
-        {
-          "role": "cockpit",
-          "version": "v2",
-          "path": "arka-cluster/models/golden_shadow_cockpit_v2.glb",
-          "scope": "repo",
-          "verified": true,
-          "note": "머티리얼 병합 18 메시."
-        },
-        {
-          "role": "weapon",
           "version": "v4.1",
-          "label": "대검",
-          "path": "arka-cluster/models/golden_shadow_sword_v4_1.glb",
+          "variant": "master",
+          "path": "arka-cluster/models/golden_shadow_v4_1_master.glb",
           "scope": "repo",
-          "verified": true
+          "verified": true,
+          "sha256": "0d0832db83e448811f2de94a957fbac60d68ec7063a910470163e9ae62b1823f",
+          "note": "21.0 m 통합 마스터(23.61 MiB · 24,759,080 B · 1,103,064 tri · 65노드 · 122메시 · 119 prim · 64재질 · 42텍스처 · 20본 스킨 · Idle/Walk/TwilightDraw). body_shell · HandKit v2.4-cowl · 전완 커프 v3 · GS21_Interior_v4(콕핏 v3) · GS21_AbdomenCoreV2(별에너지 코어 Ø 1.92 m) · sword_socket(대검 v4.1) · GS_V4_Halo(2단계 광배). 아우렐리온 원형 태양신전 실배선(2027-01-02)."
         },
         {
           "role": "master",
-          "version": "v3",
-          "path": "downloads/golden-shadow-3d-canon/final_master_v3/compressed.glb",
+          "version": "v4.1",
+          "path": "downloads/golden-shadow-v4-1-knight-legs/golden_shadow_v4_1_master.glb",
           "scope": "workspace-local",
           "verified": false,
-          "note": "1호기 v3 최종 마스터(리깅·손 소켓 포함 · 20.83 MiB) — 로컬 전용."
-        },
-        {
-          "role": "rig",
-          "version": "v3",
-          "path": "downloads/golden-shadow-3d-canon/final_master_v3/golden_shadow_v3_rigged.glb",
-          "scope": "workspace-local",
-          "verified": false
+          "note": "v4.1 원본 사본 — repo 반영본과 바이트 동일(SHA-256 0d0832db…b1823f)."
         }
       ],
       "supportFiles": [
         {
           "role": "report",
-          "path": "arka-cluster/models/golden_shadow_body_v4_3_hatch_sliced_report.json",
-          "scope": "repo"
+          "path": "downloads/golden-shadow-v4-1-knight-legs/v4_1_report.json",
+          "scope": "workspace-local"
         },
         {
           "role": "report",
-          "path": "arka-cluster/models/golden_shadow_cockpit_v2_report.json",
-          "scope": "repo"
-        },
-        {
-          "role": "report",
-          "path": "arka-cluster/models/golden_shadow_sword_v4_1_report.json",
-          "scope": "repo"
+          "path": "downloads/golden-shadow-v4-integrated/v4_integration_report.json",
+          "scope": "workspace-local"
         },
         {
           "role": "wrist-socket",
@@ -525,7 +498,101 @@
         "arka-cluster/art/characters/README.md §3",
         "arka-cluster/living-world/arka-living-definition.js RIGS[0]",
         "arka-cluster/data/world-data.js MACHINES[0]"
-      ]
+      ],
+      "frame21m": {
+        "decidedAt": "2027-01-02",
+        "status": "canon",
+        "heightM": 21.0,
+        "shellHeightM": 20.995,
+        "basis": "기존 19.0 m × 1.105 — IMG_3675 실측 감사(2027-01-02)로 최종 확정",
+        "facing": "+Z",
+        "cockpit": {
+          "pilot": {
+            "characterId": "kairos",
+            "posture": "F1 반좌식 (등받이 28°)",
+            "y": 14.2,
+            "x": 0.0,
+            "facing": "+Z",
+            "heightM": 1.78
+          },
+          "partner": {
+            "characterId": "serena",
+            "posture": "제어 포드 반좌식 18°",
+            "y": 15.9,
+            "x": 0.0,
+            "facing": "+Z",
+            "heightM": 1.65,
+            "portMaxAbsXM": 0.336,
+            "shoulderPivotHalfSpanM": 1.6266
+          },
+          "chamberFloorY": 13.5,
+          "chamberCeilY": 16.63,
+          "chamberHeightM": 3.13,
+          "hatchOpening": {
+            "xHalfM": 1.0719,
+            "yMinM": 13.532,
+            "yMaxM": 16.582,
+            "doorSlideStrokeM": 1.1713
+          },
+          "note": "두 탑승자 모두 +Z 정면 · 기사 F1 반좌식(고관절 117.5° · 무릎 108° — v4.1 하체) · 신부 포드는 X=0.000 m 정중앙."
+        },
+        "core": {
+          "count": 1,
+          "name": "복부 단전 별에너지 코어 (천문 혼천의 v2)",
+          "centre": [
+            0.0,
+            11.61,
+            0.09
+          ],
+          "diameterM": 1.92,
+          "yMinM": 10.65,
+          "yMaxM": 12.57,
+          "doubleBulkheadGapM": 0.61,
+          "rotatableNodes": [
+            "GyroRing_A",
+            "GyroRing_B",
+            "GyroRing_C"
+          ],
+          "note": "고관절 직상 복부 단전에 단일 코어 1기(무릎 구슬 없음) · Ø 1.92 m 케이지(외곽 반경 한도 0.96 m) · 21.0 m 외장 돌출 0.0 mm."
+        },
+        "halo": {
+          "type": "two-stage",
+          "node": "GS_V4_Halo",
+          "centreM": [
+            0.0,
+            18.28775,
+            -1.9669
+          ],
+          "outerRadiusM": 2.6741,
+          "idle": [
+            "Halo_Ring_00"
+          ],
+          "awakened": [
+            "Halo_Ring_00",
+            "Halo_Ring_01",
+            "Halo_Ring_02",
+            "Halo_Ring_03",
+            "Halo_Ring_04",
+            "Halo_Ring_05",
+            "Halo_Bridge_Cross"
+          ],
+          "note": "기본 idle = 바깥 1겹 · 각성(TwilightDraw / halo_mode=awakened) = 6겹 + 십자 브릿지."
+        },
+        "sourceRef": "downloads/golden-shadow-21m-cockpit-set/README.md · downloads/golden-shadow-21m-cockpit-set-v2/README.md · downloads/golden-shadow-abdomen-core-v2/README.md · downloads/golden-shadow-v4-1-knight-legs/README.md"
+      },
+      "siblingLineage": {
+        "lineageId": "lineage-gold-silver",
+        "siblingMachineId": "silver-dawn",
+        "siblingFactionId": "dawn",
+        "siblingPlanetId": "selene",
+        "relation": "원래 한 뿌리 형제의 나라 — 같은 계보의 기체 설계 양식",
+        "sharedDesign": "유사한 슬렌더 도자기 실루엣 · 투구 라인 · 21.0 m 표준 프레임",
+        "symmetry": "태양 · 황금 · 대검",
+        "counterpart": "달(초승달) · 백은 · 직창",
+        "status": "canon",
+        "decidedAt": "2027-01-02",
+        "sourceRef": "Issue #1036 #127376 · #127381 (박지훈 님 확정 — \"황금 백은은 원래 형제의 나라\" · \"로봇 스타일이 비슷해서\")"
+      }
     },
     {
       "id": "silver-dawn",
@@ -807,7 +874,20 @@
         "arka-cluster/art/characters/README.md §3",
         "arka-cluster/living-world/arka-living-definition.js RIGS[1]",
         "arka-cluster/data/world-data.js MACHINES[1]"
-      ]
+      ],
+      "siblingLineage": {
+        "lineageId": "lineage-gold-silver",
+        "siblingMachineId": "golden-shadow",
+        "siblingFactionId": "arcadia",
+        "siblingPlanetId": "aurelion",
+        "relation": "원래 한 뿌리 형제의 나라 — 같은 계보의 기체 설계 양식",
+        "sharedDesign": "유사한 슬렌더 도자기 실루엣 · 투구 라인 · 황금 표준 프레임(21.0 m) 계보",
+        "symmetry": "달(초승달) · 백은 · 직창",
+        "counterpart": "태양 · 황금 · 대검",
+        "status": "canon",
+        "decidedAt": "2027-01-02",
+        "sourceRef": "Issue #1036 #127376 · #127381 (박지훈 님 확정 — \"황금 백은은 원래 형제의 나라\" · \"로봇 스타일이 비슷해서\")"
+      }
     },
     {
       "id": "crimson-guard",

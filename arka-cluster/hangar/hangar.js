@@ -1,6 +1,6 @@
 /* 《아르카 성단》 격납고 v2 — 행성별 정본 건축 2종 (멀티 베이 · 같은 렌더러)
- *   ① 아우렐리온 · 지하 원형 왕실 사일로 — 1호기 〈황금의 그림자〉 v4.3 해치 절단본 + 대검 v4.1 + 콕핏 v2(머티리얼별 병합)
- *        + 천문 광배(헤어라인 6겹 · 오라 0.14) + 2톤 실크 날개천 + 거대 유압 정비 암 4대 + 원형 천창 황금빛 사선 빔
+ *   ① 아우렐리온 · 원형 태양신전 — 1호기 〈황금의 그림자〉 v4.1 통합 마스터(21.0 m 단일 GLB: 몸체·HandKit v2.4-cowl·2인승 콕핏 v3·
+ *        복부 단전 별에너지 코어 v2·대검 v4.1·2단계 천문 광배 GS_V4_Halo) + 오라 0.14 + 2톤 실크 날개천 + 거대 유압 정비 암 4대
  *   ② 셀레네 · 빙하 대리석 수면 도크 — 2호기 〈백은의 새벽〉 v4.3 해치 절단본(압축 8.25 MiB) + 절차 초승달 천문 광배
  *        + 2톤 은청 실크 베일(7페탈) + 새벽의 장창(절차 3D 대체본) + 벽면 레일형 유압 암 2대 + 슬레이트 거울 수면(저비용 평면 반사)
  *
@@ -25,14 +25,14 @@
       shortName: '1호기 〈황금의 그림자〉',
       dockAria: '1호기 파츠 조립 도크',
       models: {
-        body: 'models/golden_shadow_body_v4_3_hatch_sliced.glb',
-        sword: 'models/golden_shadow_sword_v4_1.glb',
-        cockpit: 'models/golden_shadow_cockpit_v2.glb'
+        /* v4.1 통합 마스터 1파일 — body_shell · hatch_door_L/R · hydraulic_rails · HandKit/커프 · sword_socket ·
+           GS21_Interior_v4(콕핏 v3) · GS21_AbdomenCoreV2(별에너지 코어) · GS_V4_Halo(2단계 광배) + Idle/Walk/TwilightDraw */
+        master: 'models/golden_shadow_v4_1_master.glb'
       },
       backdropBase: 'art/aurelion/',
       backdrops: { hangar: null, palace: 'palace.webp', city: 'city.webp', landscape: 'landscape.webp' },
       seqLabels: ['① 몸체 착지', '② 흉부 해치 밀폐', '③ 천문 광배 점등', '④ 실크 베일 펼침', '⑤ 오른손 대검 장착', '도킹 완료'],
-      loadDone: '1호기 〈황금의 그림자〉 v4.3 전개 완료'
+      loadDone: '1호기 〈황금의 그림자〉 v4.1 전개 완료'
     },
     selene: {
       id: 'selene',
@@ -54,14 +54,16 @@
     }
   };
 
-  /* 조립 파라미터 (미터 · 모델 좌표계: 1호기 높이 19.0 / 2호기 높이 18.5 · minY 0 · 정면 +Z · 캐릭터 왼쪽 +X) */
+  /* 조립 파라미터 (미터 · 모델 좌표계: 1호기 v4.1 21.0 m / 2호기 18.5 m · minY 0 · 정면 +Z · 캐릭터 왼쪽 +X) */
   var PAR = {
     aurelion: {
-      sword: { socket: [-3.52, 0.62], yawDeg: -14.0, tiltDeg: 0.0, scale: 0.500, flashY: 8.8 },
-      halo: { centre: [0.0, 16.55, -1.78], R: 2.42, px2m: 0.005498, slim: 0.62, auraOpacity: 0.14, auraSigma: 0.46 },
-      hatch: { stroke: 1.06 },
-      explode: { sword: [-6.4, 2.4, 2.4], halo: [0.0, 3.6, -5.8], veil: [0.0, 1.6, -5.6] },
-      veilBaseY: 16.1,
+      /* v4.1 통합 마스터(21.0 m) — 대검은 sword_socket 이 오른손 HandKit v2.4-cowl 에 재결합되어 런타임이 따로 배치하지 않는다. */
+      sword: { flashY: 12.4 },
+      halo: { centre: [0.0, 18.28775, -1.9669], R: 2.6741, auraOpacity: 0.14, auraSigma: 0.46 },
+      hatch: { stroke: 1.06 },            /* 해치 본 로컬 x축 · ×1.105 = 월드 1.1713 m/매 */
+      explode: { halo: [0.0, 3.6, -5.8], veil: [0.0, 1.6, -5.6] },
+      veilBaseY: 17.79,                   /* 16.1 m × 1.105 — 21.0 m 어깨선에 맞춘 실크 날개천 부착 높이 */
+      veilScale: 1.105,
       seqDur: 9.8
     },
     selene: {
@@ -77,7 +79,7 @@
 
   /* 카메라 기본값 · 오비트 한계 (베이별) */
   var VIEWS = {
-    aurelion: { theta: 0.30, pitch: -0.235, dist: 32, ty: 15.0, fov: 64, portraitFov: 60, portraitDist: 33, portraitTy: 13.0, portraitPitch: -0.16, thetaMin: -0.95, thetaMax: 0.95, pitchMin: -0.30, pitchMax: 0.55, distMin: 11, distMax: 36 },
+    aurelion: { theta: 0.30, pitch: -0.235, dist: 33.5, ty: 15.6, fov: 64, portraitFov: 60, portraitDist: 34.5, portraitTy: 13.6, portraitPitch: -0.16, thetaMin: -0.95, thetaMax: 0.95, pitchMin: -0.30, pitchMax: 0.55, distMin: 11, distMax: 38 },
     selene:   { theta: 0.42, pitch: -0.06, dist: 34, ty: 11.2, fov: 57, portraitFov: 55, portraitDist: 34, portraitTy: 10.2, portraitPitch: -0.02, thetaMin: -0.85, thetaMax: 0.85, pitchMin: -0.06, pitchMax: 0.50, distMin: 11, distMax: 37 }
   };
 
@@ -85,39 +87,39 @@
   var PARTS_META = {
     aurelion: {
       shell: {
-        label: '몸체', title: '몸체 · 외피 (정본 1호기 v4.3)', code: 'ARKA-BP-001 · 1호기 〈황금의 그림자〉',
-        mat: '도자기 아이보리 + 샴페인 골드 세공 · 클리어코트 0.35 · 금박 문장 데칼(3072²)',
-        note: '전고 19.0 m · 166,797 tri · 흉부 개구부(폭 1.94 m · y 12.28~15.06 m) 절단면 포함. 2인승 해치 절단본(v4.3).'
+        label: '몸체', title: '몸체 · 외피 (정본 1호기 v4.1 · 21.0 m)', code: 'ARKA-BP-001 · 1호기 〈황금의 그림자〉 v4.1 통합 마스터',
+        mat: '도자기 아이보리 + 샴페인 골드 세공 · 클리어코트 0.35 · HandKit v2.4-cowl 방패형 손등 갑주 · 전완 커프 v3',
+        note: '전고 21.0 m(외장 20.995 m) · body_shell 138,945 tri(스킨드 20본) + 양손 HandKit 57,716 tri×2 + 커프 54,672 tri×2 · 발 y=0 대좌 접지 · 외장 돌출 0.0 mm.'
       },
       hatch: {
         label: '흉부 해치', title: '흉부 해치 — 좌우 2분할 슬라이드 (1안)', code: 'ARKA-BP-002 · chest_hatch_open',
         mat: '다크 티타늄 내피 0.20 m + 세라믹 외피 · 도금 림 0.24 m',
-        note: 'slide_axis [±1, 0, 0] · 스트로크 1.06 m/매 · L↔R 중앙 이음매 Δ0.000 m. 열면 유압 레일·2인승 콕핏·앰버 홀로그램 링이 드러난다.'
+        note: 'slide_axis [±1, 0, 0] · 스트로크 1.06 m(흉부 본 로컬)×1.105 = 1.1713 m/매 · 간섭 0(0/25/50/75/100 % 최소 간격 15.5/35.6/43.7/73.1/334.5 mm). 해치를 열면 기체가 정비 자세(직립)로 돌아가 콕핏이 개구부와 정렬한다.'
       },
       rails: {
         label: '유압 레일', title: '유압 슬라이드 레일 — 2단', code: 'ARKA-BP-002 · hydraulic_rails',
         mat: '강재 빔 · 크롬 마모 스트립 · 청동 실린더 · 크롬 피스톤 로드',
-        note: 'y 14.10 m(상단) / 12.98 m(하단) · z 0.64 m. 레일은 해치 개구부 안쪽에만 자리한다.'
+        note: 'y 15.58 m(상단) / 14.34 m(하단) · z 0.64 m — 로컬 y 14.10 / 12.98 × 1.105. 레일은 해치 개구부 안쪽에만 자리한다.'
       },
       cockpit: {
-        label: '콕핏', title: '2인승 콕핏 v2 — 별의 기사 1.78 m + 별의 신부 1.65 m', code: 'ARKA-BP-002 · cockpit_v2 GLB (48,338 tris)',
-        mat: '퀼팅 레더 시트 · 샴페인 파이핑 · 타이타늄 셸 · 4점식 하네스 · 브레이드 구리/앰버 케이블 · HUD 2048×640 · 앰버 홀로그램 링/자이로',
-        note: '해치 개방(open > 0.02)에서 v1 좌석 6메시 대신 표시 · 367정적 메시를 머티리얼별 병합(드로우 콜 367→소수) · 홀로 3종 가산 + HUD/홀로 toneMapped=false.'
+        label: '콕핏', title: '2인승 콕핏 v3 — 별의 기사 1.78 m(y 14.2 m) + 별의 신부 1.65 m(y 15.9 m · X=0.000 m)', code: 'ARKA-BP-002 · GS21_Interior_v4 (21.0 m 실측 내부 세트)',
+        mat: 'F1 반좌식 좌석(등받이 28°) · 6점 하네스 · 사이드 스틱 · 페달 접지 · 파티마 포드 · HUD 홀로 콘솔 · 동력 버스바',
+        note: '해치 개방(open > 0.02) 또는 몸체 파츠를 끄면 표시 · 기사 반좌식 y 14.2 m(고관절 117.5° · 무릎 108° — v4.1 하체) · 신부 포드 y 15.9 m 정중앙(X=0.000 m) · 둘 다 +Z 정면 · 관통 정점 0. 복부 단전 별에너지 코어(Ø 1.92 m)는 몸체를 끄면 드러난다.'
       },
       sword: {
-        label: '대검', title: '대검 — 오른손 소켓 · 수직(tilt 0°)', code: '1호기 v4.1 대검 · 경량 4.94 MiB',
-        mat: '은빛 강철 칼날 · 샴페인 골드 가드/그립',
-        note: '소켓 (x −3.52, z 0.62) · yaw −14° · tilt 0° · scale 0.50 → 9.50 m, 칼끝 y=0 · 손가락이 폼멜 칼라를 감싼다.'
+        label: '대검', title: '대검 v4.1 — 오른손 HandKit v2.4-cowl 파지(고정)', code: '1호기 v4.1 대검 9.50 m · sword_socket 재결합',
+        mat: '은빛 강철 칼날 · 샴페인 골드 가드/그립 · 145,570 tri',
+        note: 'wrist_socket_R 아래로 재결합(전완–손잡이 75° · 블레이드 롤 +10°) → Idle t=0에서 검↔손·커프·몸체 삼각형 교차 0, 손↔검 최근접 8.0 mm. 검은 오른손에 고정되어 분해 시에도 손에서 이탈하지 않는다.'
       },
       halo: {
-        label: '광배', title: '천문 광배 — 3D 베벨 아치 + 헤어라인 동심 링 6겹', code: 'ARKA-BP-001 · halo',
-        mat: '샴페인 골드 브러시드 메탈 · 4성 맹글 · 소프트 오라 0.14',
-        note: '중심 (0, 16.55, −1.78) · R 2.42 m · 아치 두께 프로파일(±170°) + 동심 헤어라인 6겹.'
+        label: '광배', title: '천문 광배 v4.1 — 2단계(기본 1겹 ↔ 각성 6겹 + 십자 브릿지)', code: 'ARKA-BP-001 · GS_V4_Halo',
+        mat: '샴페인 골드 PBR 메탈(metal 0.95 · rough 0.21 · emissive 0.95) · 오라 0.14',
+        note: '중심 (0, 18.288, −1.967) · R 2.674 m · 배면보다 0.2 m 뒤(실루엣 가림 0) · idle = Halo_Ring_00(바깥 1겹) / 각성 = Halo_Ring_01~05 + Halo_Bridge_Cross(간격 0.08 s · 전개 0.85 s · 0.86→1.0). 「✧ 광배 각성」으로 전환.'
       },
       veil: {
-        label: '실크 베일', title: '2톤 실크 날개천 — 5겹 오간자 페탈', code: 'ARKA-BP-001 · veil',
+        label: '실크 베일', title: '2톤 실크 날개천 — 5겹 오간자 페탈 (21.0 m 비례 ×1.105)', code: 'ARKA-BP-001 · veil',
         mat: '바깥 펄 아이보리 / 안쪽 허니골드 · 오간자 셰이더(transmission 0)',
-        note: 'Verlet 1회 정착 + 실시간 바람 셰이더 · 4항 프레넬 광택 · 직조 마이크로 위브 · 알파 상한 0.84.'
+        note: '어깨 부착 y 17.79 m(16.1 × 1.105) · Verlet 1회 정착 + 실시간 바람 셰이더 · 4항 프레넬 광택 · 직조 마이크로 위브 · 알파 상한 0.84.'
       }
     },
     selene: {
@@ -187,6 +189,9 @@
       gBody: null, gSword: null, gHalo: null, gVeil: null, gVeilInner: null,
       gCockpitV2: null, ckFlanges: null, ckHolos: [], ckGyros: [], v1CockpitMeshes: [], v2MergedMeshes: 0, v2RawMeshes: 0,
       nodes: { shell: null, doorL: null, doorR: null, rails: null, cockpit: null, doorLBase: null, doorRBase: null },
+      /* 1호기 v4.1 통합 마스터(21.0 m) — shellNodes = shell 부속(양손·커프) · 2단계 광배 · 코어 · 자세 */
+      master: null, shellNodes: [], haloRings: [], haloStage: 'idle', haloT0: 0, poseW: 1, poseApplied: -1,
+      mixer: null, idleAction: null, chestDelta: null, gyros: [],
       pickables: [], partMats: {},
       haloMats: [], veilMats: [], aura: null, auraBaseOpacity: 0.14, auraHi: 0,
       cockpitGlow: null, dockFlash: null,
@@ -1394,35 +1399,38 @@
 
   /* 5.1 정비 암 목표 추적 — 현재 파츠 위치(분해·해치·조립 시퀀스)와 연동 */
   var _W = new THREE.Vector3();
+  var _AW = new THREE.Vector3();
   function updateArmsAurelion(b) {
     if (!b.arms.length || !b.gBody || !b.ready) return;
     var A = {}; b.arms.forEach(function (a) { A[a.role] = a; });
     var e = b.explode, playing = b.seq.playing, t = b.seq.t;
-    var ho = easeInOut(b.hatch), P = PAR.aurelion;
+    var HC = PAR.aurelion.halo.centre;
     var bodyY = b.gBody.position.y;
-    var db = b.nodes.doorRBase || V3(-0.485, 13.643, 0.7187);
-    var doorX = db.x - P.hatch.stroke * ho;
-    var chestY = 13.1 + bodyY;
+    /* v4.1 마스터: 문짝·검·광배는 스키닝/본 자식이라 자세(Idle↔rest)에 따라 세계 좌표가 변한다 — 노드 행렬만 갱신해 목표를 읽는다 */
+    b.gBody.updateMatrixWorld(true);
+    var doorW = b.nodes.doorR ? b.nodes.doorR.getWorldPosition(_AW) : V3(0, 15.5, 0.85);
+    var doorX = doorW.x, doorY = doorW.y, doorZ = doorW.z;
 
     /* 콕핏·해치 (좌하단) */
     var winH = playing ? sstep(0.0, 0.4, t) * (1 - sstep(4.0, 4.4, t)) : sstep(0.08, 0.72, e);
-    if (playing && t < 2.6) _W.set(-1.15, chestY + 0.2, 1.75);
-    else _W.set(doorX - 0.10, db.y + bodyY + 0.25, db.z + 0.9);
+    if (playing && t < 2.6) _W.set(-1.25, 15.1 + bodyY, 1.9);
+    else _W.set(doorX - 0.2, doorY + 0.25, doorZ + 1.0);
     aimArm(A.hatch, _W, winH);
 
-    /* 대검 (우하단) */
+    /* 대검 (우하단) — 오른손 HandKit 에 고정된 sword_socket 의 세계 좌표 */
     var winS = playing ? sstep(7.45, 7.85, t) * (1 - sstep(9.9, 10.15, t)) : sstep(0.22, 0.92, e);
-    _W.set(b.gSword.position.x + 1.55, b.gSword.position.y + 5.0, b.gSword.position.z + 0.5);
+    var swW = b.nodes.sword ? b.nodes.sword.getWorldPosition(_AW) : V3(0, 8, 0.6);
+    _W.set(swW.x + 1.7, swW.y + 4.6, swW.z + 0.5);
     aimArm(A.sword, _W, winS);
 
-    /* 천문 광배 (좌상단) */
+    /* 천문 광배 (좌상단) — GS_V4_Halo 중심(고정) + 분해 오프셋 */
     var winHalo = playing ? sstep(4.35, 4.75, t) * (1 - sstep(5.9, 6.15, t)) : sstep(0.08, 0.62, e);
-    _W.set(b.gHalo.position.x - 2.5, b.gHalo.position.y + 0.35, b.gHalo.position.z + 0.5);
+    _W.set(HC[0] - 2.6, HC[1] + 0.35 + (b.nodes.halo ? b.nodes.halo.position.y : 0), HC[2] + 0.5);
     aimArm(A.halo, _W, winHalo);
 
     /* 실크 베일 (우상단) */
     var winV = playing ? sstep(5.95, 6.35, t) * (1 - sstep(7.5, 7.75, t)) : sstep(0.2, 0.86, e);
-    _W.set(b.gVeil.position.x + 2.9, b.gVeil.position.y + 0.35, b.gVeil.position.z + 0.9);
+    _W.set(b.gVeil.position.x + 3.2, b.gVeil.position.y + 0.4, b.gVeil.position.z + 1.0);
     aimArm(A.veil, _W, winV);
   }
 
@@ -1463,87 +1471,12 @@
   }
 
   /* ══════════════════════════════════════════════════════════════════════════
-   * 6. 1호기 천문 광배 · 2톤 실크 날개천 (기존 v4.3 그대로)
+   * 6. 1호기 천문 광배 오라 · 2톤 실크 날개천
+   *    — v4.1 통합 마스터의 2단계 광배(GS_V4_Halo: 6링 + 십자 브릿지)는 GLB 에 베이크되어 있다.
+   *    — 런타임 레이어는 소프트 오라 글로우(0.14)만 얹는다(중심·반지름은 GLB 실측값과 동일).
    * ══════════════════════════════════════════════════════════════════════════ */
-  function haloThicknessPx(deg) {
-    var T = [[0, 72], [15, 71], [30, 69], [45, 66], [60, 60], [75, 54], [90, 49], [105, 42], [120, 35.5], [135, 27], [150, 19.5], [160, 14], [165, 10], [169, 4.2], [170, 0.35]];
-    var a = Math.abs(deg);
-    for (var i = 0; i < T.length - 1; i++) {
-      if (a <= T[i + 1][0]) { var t = (a - T[i][0]) / (T[i + 1][0] - T[i][0]); return T[i][1] * (1 - t) + T[i + 1][1] * t; }
-    }
-    return 0;
-  }
-  function buildHaloRingGeo() {
-    var H = PAR.aurelion.halo, R = H.R, PX2M = H.px2m, SLIM = H.slim;
-    var PHI = 170 * Math.PI / 180, NSEG = 300;
-    var PROF = [[-0.50, 0], [-0.34, 0.62], [0, 1], [0.34, 0.62], [0.50, 0], [0.34, -0.62], [0, -0.92], [-0.34, -0.62]];
-    var PN = PROF.length, rings = [];
-    for (var i = 0; i <= NSEG; i++) {
-      var th = -PHI + 2 * PHI * i / NSEG;
-      var deg = Math.abs(th * 180 / Math.PI);
-      var w = Math.max(0.0006, haloThicknessPx(deg) * PX2M * SLIM), d = w * 0.22;
-      var er = new THREE.Vector3(Math.sin(th), Math.cos(th), 0);
-      var c = new THREE.Vector3(R * Math.sin(th), R * Math.cos(th), 0);
-      var ring = [];
-      for (var p = 0; p < PN; p++) { var v = c.clone().addScaledVector(er, PROF[p][0] * w); v.z += PROF[p][1] * d; ring.push(v); }
-      rings.push(ring);
-    }
-    var pos = [];
-    function tri(a, b2, cc) { pos.push(a.x, a.y, a.z, b2.x, b2.y, b2.z, cc.x, cc.y, cc.z); }
-    for (var ii = 0; ii < NSEG; ii++) {
-      var A = rings[ii], Bn = rings[ii + 1];
-      for (var q = 0; q < PN; q++) { var q2 = (q + 1) % PN; tri(A[q], Bn[q], Bn[q2]); tri(A[q], Bn[q2], A[q2]); }
-    }
-    [[rings[0], true], [rings[NSEG], false]].forEach(function (pa) {
-      var rg = pa[0];
-      for (var p2 = 1; p2 < PN - 1; p2++) { if (pa[1]) tri(rg[0], rg[p2 + 1], rg[p2]); else tri(rg[0], rg[p2], rg[p2 + 1]); }
-    });
-    var geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    geo.computeVertexNormals(); return geo;
-  }
-  function starShape(rv, rh) {
-    var pts = [], N = 96, q = 0.66;
-    for (var k = 0; k < N; k++) {
-      var a = k / N * Math.PI * 2;
-      var c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
-      var r = Math.pow(Math.pow(c / rh, q) + Math.pow(s / rv, q), -1 / q);
-      pts.push(new THREE.Vector2(r * Math.cos(a), r * Math.sin(a)));
-    }
-    return new THREE.Shape(pts);
-  }
-  function buildStarsGeo() {
-    var R = PAR.aurelion.halo.R;
-    var SD = [[62, R, 0.46, 0.27, 0.050, 6], [-65, R, 0.27, 0.165, 0.042, -5], [126, R, 0.19, 0.14, 0.036, 3], [-125, R, 0.15, 0.11, 0.032, -3]];
-    var geos = [];
-    for (var i = 0; i < SD.length; i++) {
-      var phi = SD[i][0] * Math.PI / 180, r = SD[i][1], rv = SD[i][2], rh = SD[i][3], depth = SD[i][4], tilt = SD[i][5];
-      var g = new THREE.ExtrudeGeometry(starShape(rv, rh), { depth: depth, bevelEnabled: true, bevelThickness: depth * 0.35, bevelSize: Math.min(rv, rh) * 0.035, bevelSegments: 1, curveSegments: 2, steps: 1 });
-      g.translate(0, 0, -depth / 2); g.rotateZ(tilt * Math.PI / 180); g.translate(r * Math.sin(phi), r * Math.cos(phi), 0.004);
-      geos.push(g.index ? g.toNonIndexed() : g);
-    }
-    var total = 0; for (var j = 0; j < geos.length; j++) total += geos[j].attributes.position.count;
-    var pos = new Float32Array(total * 3), off = 0;
-    for (var k = 0; k < geos.length; k++) { pos.set(geos[k].attributes.position.array, off * 3); off += geos[k].attributes.position.count; }
-    var out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.computeVertexNormals(); return out;
-  }
   function buildHaloAurelion(b) {
     var H = PAR.aurelion.halo;
-    b.gHalo = new THREE.Group(); b.gHalo.name = 'halo';
-    b.gHalo.position.set(H.centre[0], H.centre[1], H.centre[2]); b.root.add(b.gHalo);
-    var goldMat = new THREE.MeshStandardMaterial({ color: lin('#E9CD92'), metalness: 0.96, roughness: 0.22, envMapIntensity: 1.45, emissive: new THREE.Color(0x3a2a10), emissiveIntensity: 0.35, flatShading: true, side: THREE.DoubleSide });
-    var goldStarMat = goldMat.clone(); goldStarMat.envMapIntensity = 1.8; goldStarMat.roughness = 0.18; goldStarMat.emissiveIntensity = 0.55;
-    var goldHairMat = goldMat.clone(); goldHairMat.flatShading = false; goldHairMat.envMapIntensity = 1.7; goldHairMat.roughness = 0.24; goldHairMat.emissiveIntensity = 0.5;
-    b.haloMats = [{ m: goldMat, e: goldMat.emissive.clone(), ei: 0.35, base: 0.35 }, { m: goldStarMat, e: goldStarMat.emissive.clone(), ei: 0.55, base: 0.55 }, { m: goldHairMat, e: goldHairMat.emissive.clone(), ei: 0.5, base: 0.5 }];
-    var ring = new THREE.Mesh(buildHaloRingGeo(), goldMat); ring.name = 'halo_ring'; ring.userData.hgPart = 'halo'; b.pickables.push(ring); b.gHalo.add(ring);
-    var stars = new THREE.Mesh(buildStarsGeo(), goldStarMat); stars.name = 'halo_stars'; stars.userData.hgPart = 'halo'; b.pickables.push(stars); b.gHalo.add(stars);
-    var RR = H.R;
-    var RINGS = [[RR - 0.66, Math.PI * 1.52, 0.012], [RR - 0.40, Math.PI * 1.70, 0.010], [RR - 0.15, Math.PI * 1.88, 0.009], [RR + 0.14, Math.PI * 1.78, 0.009], [RR + 0.39, Math.PI * 1.60, 0.010], [RR + 0.65, Math.PI * 1.36, 0.011]];
-    for (var ri = 0; ri < RINGS.length; ri++) {
-      var rr = RINGS[ri];
-      var hm = new THREE.Mesh(new THREE.TorusGeometry(rr[0], rr[2], 5, 128, rr[1]), goldHairMat);
-      hm.rotation.z = Math.PI / 2 - rr[1] / 2; hm.position.z = 0.002; hm.name = 'halo_hair_' + ri; hm.userData.hgPart = 'halo'; b.pickables.push(hm); b.gHalo.add(hm);
-    }
     var half = H.R * 1.9;
     var auraMat = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(0xFFD98F) }, uOpacity: { value: H.auraOpacity }, uR: { value: H.R }, uSigma: { value: H.auraSigma }, uHi: { value: 0 } },
@@ -1551,7 +1484,7 @@
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor, side: THREE.DoubleSide
     });
     var aura = new THREE.Mesh(new THREE.PlaneGeometry(2 * half, 2 * half), auraMat);
-    aura.position.z = -0.05; aura.renderOrder = 2; aura.name = 'halo_aura'; b.gHalo.add(aura);
+    aura.position.set(H.centre[0], H.centre[1], H.centre[2] - 0.05); aura.renderOrder = 2; aura.name = 'halo_aura'; b.root.add(aura);
     b.aura = aura; b.auraBaseOpacity = H.auraOpacity;
   }
 
@@ -1585,6 +1518,7 @@
 
   function buildVeilAurelion(b) {
     var baseY = PAR.aurelion.veilBaseY;
+    var VS = PAR.aurelion.veilScale || 1;      /* 19.0 m v4.3 날개천 좌표 × 1.105 = 21.0 m 비례 */
     b.gVeil = new THREE.Group(); b.gVeil.name = 'veil'; b.gVeil.position.set(0, baseY, 0); b.root.add(b.gVeil);
     b.gVeilInner = new THREE.Group(); b.gVeilInner.position.set(0, -baseY, 0); b.gVeil.add(b.gVeilInner);
     b.veilMats = [];
@@ -1592,7 +1526,8 @@
     for (var si = 0; si < VEIL_SPECS_AUR.length; si++) {
       var sp = VEIL_SPECS_AUR[si];
       var NU = sp.nu, NV = sp.nv;
-      var curve = new THREE.CatmullRomCurve3(sp.ctrl.map(function (p) { return new THREE.Vector3(p[0], p[1], p[2]); }), false, 'catmullrom', 0.5);
+      var bow = sp.bow * VS;
+      var curve = new THREE.CatmullRomCurve3(sp.ctrl.map(function (p) { return new THREE.Vector3(p[0] * VS, p[1] * VS, p[2] * VS); }), false, 'catmullrom', 0.5);
       var N = (NU + 1) * (NV + 1);
       var pos = new Float32Array(N * 3);
       function idx(i, j) { return j * (NU + 1) + i; }
@@ -1600,15 +1535,15 @@
         var s = j / NV; var c = curve.getPointAt(s); var tng = curve.getTangentAt(s).normalize();
         var side = new THREE.Vector3().crossVectors(tng, Z);
         if (side.lengthSq() < 1e-6) side.set(1, 0, 0); else side.normalize();
-        var w = widthAt(sp.w, s); var tw = sp.twist * Math.sin(Math.PI * s); side.applyAxisAngle(tng, tw);
+        var w = widthAt(sp.w, s) * VS; var tw = sp.twist * Math.sin(Math.PI * s); side.applyAxisAngle(tng, tw);
         var nrm = new THREE.Vector3().crossVectors(tng, side).multiplyScalar(sp.twist >= 0 ? 1 : -1);
         if (nrm.lengthSq() < 1e-6) nrm.set(0, 0, 1); else nrm.normalize();
-        var wave = sp.bow * Math.sin(s * Math.PI * 2.2 + sp.phase);
+        var wave = bow * Math.sin(s * Math.PI * 2.2 + sp.phase);
         for (var i = 0; i <= NU; i++) {
           var u = i / NU - 0.5; var pt = c.clone().addScaledVector(side, u * w);
           var wr = sp.wrinkle * w;
           var fold = wr * (0.120 * Math.sin(s * Math.PI * 6.4 + sp.phase * 1.7 + 4.4 * (u + 0.5)) + 0.065 * Math.sin(s * Math.PI * 11.5 - sp.phase * 0.8 + 8.2 * u)) * sstep(0.04, 0.30, s);
-          pt.addScaledVector(nrm, wave + 0.16 * sp.bow * (1 - 4 * u * u) + fold);
+          pt.addScaledVector(nrm, wave + 0.16 * bow * (1 - 4 * u * u) + fold);
           var kk = idx(i, j); pos[kk * 3] = pt.x; pos[kk * 3 + 1] = pt.y; pos[kk * 3 + 2] = pt.z;
         }
       }
@@ -1646,11 +1581,11 @@
           for (var k4 = 0; k4 < N; k4++) {
             if (pinned[k4]) continue;
             var xx = cur[k4 * 3], yy = cur[k4 * 3 + 1], zz = cur[k4 * 3 + 2];
-            var rx = 1.62, ry = 8.8, rz = 1.30, cy = 9.0, cz = -0.10;
+            var rx = 1.62 * VS, ry = 8.8 * VS, rz = 1.30 * VS, cy = 9.0 * VS, cz = -0.10 * VS;
             var ex = xx / rx, ey = (yy - cy) / ry, ez = (zz - cz) / rz;
             var ee = Math.sqrt(ex * ex + ey * ey + ez * ez);
             if (ee < 1.0 && ee > 1e-3) { cur[k4 * 3] = xx / ee; cur[k4 * 3 + 1] = cy + (yy - cy) / ee; cur[k4 * 3 + 2] = cz + (zz - cz) / ee; }
-            if (cur[k4 * 3 + 1] < 0.16) cur[k4 * 3 + 1] = 0.16;
+            if (cur[k4 * 3 + 1] < 0.16 * VS) cur[k4 * 3 + 1] = 0.16 * VS;
           }
         }
       }
@@ -2007,60 +1942,73 @@
     b.v2MergedMeshes = merged.length + keepNodes.length;
   }
 
-  function setupModelAurelion(b, body, sword, cockpit) {
-    b.gBody = body.scene; b.gBody.name = 'unit1_body'; b.root.add(b.gBody); body.scene.updateMatrixWorld(true);
-    b.nodes.shell = findNode(b.gBody, 'body_shell');
-    b.nodes.doorL = findNode(b.gBody, 'hatch_door_L');
-    b.nodes.doorR = findNode(b.gBody, 'hatch_door_R');
-    b.nodes.rails = findNode(b.gBody, 'hydraulic_rails');
-    b.nodes.cockpit = findNode(b.gBody, 'cockpit_interior');
+  /* 1호기 v4.1 통합 마스터(21.0 m) — 단일 GLB 에 몸체·양손(HandKit v2.4-cowl)·2인승 콕핏 v3·복부 단전 별에너지 코어 v2·
+     대검 v4.1(sword_socket)·2단계 천문 광배(GS_V4_Halo)가 들어 있다. */
+  function setupModelAurelion(b, master) {
+    var root = master.scene;
+    b.master = master;
+    b.gBody = root; b.gBody.name = 'unit1_master_v4_1'; b.root.add(root);
+    root.updateMatrixWorld(true);
+
+    b.nodes.shell = findNode(root, 'body_shell');
+    b.nodes.doorL = findNode(root, 'hatch_door_L');
+    b.nodes.doorR = findNode(root, 'hatch_door_R');
+    b.nodes.rails = findNode(root, 'hydraulic_rails');
+    b.nodes.sword = findNode(root, 'sword_socket');
+    b.nodes.cockpit = findNode(root, 'GS21_Interior_v4');
+    b.nodes.core = findNode(root, 'GS21_AbdomenCoreV2');
+    b.nodes.halo = findNode(root, 'GS_V4_Halo');
     b.nodes.doorLBase = b.nodes.doorL ? b.nodes.doorL.position.clone() : null;
     b.nodes.doorRBase = b.nodes.doorR ? b.nodes.doorR.position.clone() : null;
-    if (b.nodes.doorL) b.nodes.doorL.userData.hgPart = 'hatch';
-    if (b.nodes.doorR) b.nodes.doorR.userData.hgPart = 'hatch';
-    if (b.nodes.shell) registerPart(b, 'shell', b.nodes.shell, 1.15);
+
+    /* 파츠 등록(재질 클론 · 픽킹 대상) — 양손·커프는 몸체(shell) 부속 */
+    b.shellNodes = [];
+    ['body_shell', 'HandKit_R_grip_sword', 'ForearmCuff_R_v3', 'HandKit_L_open', 'ForearmCuff_L_v3'].forEach(function (nm) {
+      var n = findNode(root, nm); if (!n) return;
+      b.shellNodes.push(n); registerPart(b, 'shell', n, 1.15);
+    });
     if (b.nodes.doorL) registerPart(b, 'hatch', b.nodes.doorL, 1.15);
     if (b.nodes.doorR) registerPart(b, 'hatch', b.nodes.doorR, 1.15);
-    if (b.nodes.rails) registerPart(b, 'rails', b.nodes.rails, 1.2);
+    if (b.nodes.rails) registerPart(b, 'rails', b.nodes.rails, 1.20);
     if (b.nodes.cockpit) registerPart(b, 'cockpit', b.nodes.cockpit, 1.15);
-
-    /* 대검 — 오른손 소켓 수직(tilt 0°) */
-    var sw = sword.scene; sw.scale.setScalar(PAR.aurelion.sword.scale); sw.position.set(0, 0, 0);
-    b.gSword = new THREE.Group(); b.gSword.name = 'sword_socket'; b.gSword.add(sw); b.root.add(b.gSword);
-    registerPart(b, 'sword', sw, 1.45);
-
-    /* 콕핏 v2 — 해치 열림(open > 0.02)이면 v1 좌석 6메시 대신 표시 → 머티리얼별 병합 */
-    b.v1CockpitMeshes = [];
-    var V1_CK_MATS = { Cockpit_Seat_Cushion: 1, Cockpit_Trim_Champagne: 1, Cockpit_Trim_Amber: 1, Cockpit_Holo_Amber: 1, Cockpit_Chamber_Titanium: 1, Cockpit_Frame_Gunmetal: 1 };
-    if (b.nodes.cockpit) b.nodes.cockpit.traverse(function (o) { if (o.isMesh && o.material && V1_CK_MATS[o.material.name]) b.v1CockpitMeshes.push(o); });
-    if (cockpit) {
-      var cv2 = cockpit.scene.getObjectByName('cockpit_v2') || cockpit.scene;
-      cv2.position.set(0, 0, 0); cv2.rotation.set(0, 0, 0); cv2.scale.set(1, 1, 1);
-      b.gCockpitV2 = cv2; b.root.add(cv2);
-      b.ckFlanges = cv2.getObjectByName('v2_flanges');
-      b.ckHolos = [cv2.getObjectByName('holo_ring'), cv2.getObjectByName('holo_aura')];
-      b.ckGyros = [cv2.getObjectByName('holo_gyro_0'), cv2.getObjectByName('holo_gyro_1')];
-      var ckMats = b.partMats['cockpit'] || (b.partMats['cockpit'] = []);
-      var seenMat = {};
-      cv2.traverse(function (o) {
-        if (!o.isMesh) return;
-        var m = o.material;
-        var cv = m && m.userData && m.userData.cockpitV2;
-        if (cv) {
-          if (cv.blending === 'AdditiveBlending') { m.blending = THREE.AdditiveBlending; m.depthWrite = false; m.transparent = true; }
-          if (cv.toneMapped === false) m.toneMapped = false;
-          if (typeof cv.envMapIntensity === 'number') m.envMapIntensity = cv.envMapIntensity;
-          m.needsUpdate = true;
-        }
-        if (o.name === 'holo_aura') o.renderOrder = 5;
-        if (m && !seenMat[m.uuid]) { seenMat[m.uuid] = 1; ckMats.push({ m: m, e: m.emissive ? m.emissive.clone() : null, ei: m.emissiveIntensity != null ? m.emissiveIntensity : 1 }); }
-      });
-      mergeCockpitV2(b);
-      b.gCockpitV2.visible = false;
+    if (b.nodes.sword) registerPart(b, 'sword', b.nodes.sword, 1.45);
+    if (b.nodes.halo) {
+      registerPart(b, 'halo', b.nodes.halo, 1.45);
+      b.haloMats = (b.partMats.halo || []).map(function (it) { return { m: it.m, e: it.e, ei: it.ei, base: it.ei }; });
     }
 
-    b.cockpitGlow = makeGlowSprite('#ffb055', 5.6, 0); b.cockpitGlow.position.set(0, 13.7, 0.75); b.root.add(b.cockpitGlow);
-    b.dockFlash = makeGlowSprite('#ffe2a8', 7.5, 0); b.dockFlash.position.set(PAR.aurelion.sword.socket[0], PAR.aurelion.sword.flashY, PAR.aurelion.sword.socket[1]); b.root.add(b.dockFlash);
+    /* GS_V4_Halo 2단계 — idle: Halo_Ring_00(바깥 1겹)만 · awakened: Halo_Ring_01~05 + Halo_Bridge_Cross(0.08 s 간격 · 0.85 s 전개) */
+    b.haloRings = [];
+    ['Halo_Ring_00', 'Halo_Ring_01', 'Halo_Ring_02', 'Halo_Ring_03', 'Halo_Ring_04', 'Halo_Ring_05', 'Halo_Bridge_Cross'].forEach(function (nm, i) {
+      var n = findNode(root, nm); if (!n) return;
+      b.haloRings.push({ node: n, idx: i, base: n.scale.clone(), delay: i === 6 ? 0.40 : Math.max(0, (i - 1) * 0.08) });
+      n.visible = (i === 0);
+    });
+    b.haloStage = 'idle'; b.haloT0 = 0;
+    b.gyros = [];
+    ['GyroRing_A', 'GyroRing_B', 'GyroRing_C'].forEach(function (nm) { var n = findNode(root, nm); if (n) b.gyros.push(n); });
+
+    /* 자세 — Idle t=0(정본 히어로 자세)이 기본. bind(rest) 자세는 v4.1 대검이 다리 앞을 가로질러 기본으로 쓰지 않는다.
+       해치를 열면(정비 자세) 가중치 1→0 으로 rest 자세로 돌아가고, 고정 노드인 콕핏 v3 가 흉부 개구부와 정확히 정렬된다.
+       같은 가중치로 콕핏에 Chest 본 델타(rest→Idle)를 섞어 중간 자세에서도 콕핏이 흉부를 따라간다. */
+    var chest = findNode(root, 'Chest');
+    var chestRest = chest ? chest.matrixWorld.clone() : null;
+    b.mixer = new THREE.AnimationMixer(root);
+    var idleClip = null;
+    (master.animations || []).forEach(function (c) { if (c.name === 'Idle') idleClip = c; });
+    if (idleClip) { b.idleAction = b.mixer.clipAction(idleClip); b.idleAction.play(); b.mixer.setTime(0); }
+    root.updateMatrixWorld(true);
+    if (chest && chestRest) {
+      var dm = new THREE.Matrix4().multiplyMatrices(chest.matrixWorld, new THREE.Matrix4().copy(chestRest).invert());
+      b.chestDelta = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), scl: new THREE.Vector3() };
+      dm.decompose(b.chestDelta.pos, b.chestDelta.quat, b.chestDelta.scl);
+    }
+    b.poseW = 1; b.poseApplied = -1;
+
+    /* 대검 플래시 스프라이트 — Idle t=0 검 소켓 세계 좌표 */
+    var swW = new THREE.Vector3();
+    if (b.nodes.sword) b.nodes.sword.getWorldPosition(swW);
+    b.dockFlash = makeGlowSprite('#ffe2a8', 7.5, 0); b.dockFlash.position.set(swW.x, swW.y + 4.5, swW.z); b.root.add(b.dockFlash);
 
     applyTransforms(b, performance.now());
     b.prewarmStep = 0; b.partsLoaded = true;
@@ -2114,13 +2062,13 @@
       if (el.loadPct) el.loadPct.textContent = 'ERR';
     }
     if (b.id === 'aurelion') {
-      var frac = { body: 0, sword: 0, cockpit: 0 }, done = 0, failed = false;
-      function pct() { b.loadPct = Math.round(clamp01(frac.body * 0.55 + frac.sword * 0.33 + frac.cockpit * 0.12) * 100); updateLoadUi(b); }
+      /* v4.1 통합 마스터 1파일(23.61 MiB · 21.0 m) — 몸체·손·콕핏 v3·코어·대검·광배가 전부 이 안에 있다 */
+      var failed = false;
       function failOnce(err) { if (failed) return; failed = true; fail(err); }
-      function finish() { if (done < 3 || failed) return; try { setupModelAurelion(b, b.bodyGltf, b.swordGltf, b.cockpitGltf); } catch (e) { failOnce(e); } }
-      loader.load(CFG.aurelion.models.body, function (g) { b.bodyGltf = g; frac.body = 1; done++; pct(); finish(); }, function (e) { if (e && e.total) { frac.body = e.loaded / e.total; pct(); } }, failOnce);
-      loader.load(CFG.aurelion.models.sword, function (g) { b.swordGltf = g; frac.sword = 1; done++; pct(); finish(); }, function (e) { if (e && e.total) { frac.sword = e.loaded / e.total; pct(); } }, failOnce);
-      loader.load(CFG.aurelion.models.cockpit, function (g) { b.cockpitGltf = g; frac.cockpit = 1; done++; pct(); finish(); }, function (e) { if (e && e.total) { frac.cockpit = e.loaded / e.total; pct(); } }, failOnce);
+      loader.load(CFG.aurelion.models.master, function (g) {
+        if (failed) return;
+        try { setupModelAurelion(b, g); } catch (e) { failOnce(e); }
+      }, function (e) { if (e && e.total) { b.loadPct = Math.round(clamp01(e.loaded / e.total) * 99); updateLoadUi(b); } }, failOnce);
     } else {
       var M = CFG.selene.models;
       var parts = { body: null, shapes: null, tex: null, glow: null }, got = 0, failed2 = false;
@@ -2142,6 +2090,7 @@
       if (b.gHalo) b.gHalo.visible = true;
       if (b.gVeil) b.gVeil.visible = true;
       if (b.nodes.cockpit) b.nodes.cockpit.visible = true;
+      if (b.nodes.core) b.nodes.core.visible = true;      /* v4.1: 콕핏 v3·별에너지 코어까지 한 번에 셰이더 컴파일(이후 applyTransforms 가 가시성 복원) */
       if (b.gCockpitV2) { b.gCockpitV2.visible = true; if (b.ckFlanges) b.ckFlanges.visible = true; }
       if (b.cockpitGlow) b.cockpitGlow.visible = true;
       if (b.dockFlash) b.dockFlash.visible = true;
@@ -2176,6 +2125,39 @@
     else m.opacity = opacity;
   }
 
+  var HALO_QID = new THREE.Quaternion();
+
+  /* v4.1 마스터 GS_V4_Halo 2단계 광배 — idle: Halo_Ring_00(바깥 1겹) / awakened: Halo_Ring_01~05 + 십자 브릿지(순차 전개 0.08 s · 0.85 s) */
+  function applyAurelionHalo(b, o, hlE, bob) {
+    var H = b.nodes.halo; if (!H) return;
+    var P = PAR.aurelion;
+    H.position.set(P.explode.halo[0] * hlE, P.explode.halo[1] * hlE + bob * 0.8 * hlE, P.explode.halo[2] * hlE);
+    H.visible = b.parts.halo && (o.haloVis == null || o.haloVis > 0.001);
+    var gs = o.haloScale != null ? o.haloScale : 1;
+    var aw = b.haloStage === 'awakened';
+    var tt = S.time - b.haloT0;
+    for (var i = 0; i < b.haloRings.length; i++) {
+      var rg = b.haloRings[i];
+      var p = 1;
+      if (rg.idx > 0) p = aw ? clamp01((tt - rg.delay) / 0.85) : 0;
+      rg.node.visible = p > 0.001;
+      var f = gs * (rg.idx === 0 ? 1 : (0.86 + 0.14 * easeOut(p)));
+      rg.node.scale.copy(rg.base).multiplyScalar(f);
+    }
+  }
+
+  function setHaloStage(stage, opts) {
+    var b = curBay();
+    if (b.id !== 'aurelion' || !b.nodes.halo) return false;
+    var st = stage === 'awakened' ? 'awakened' : 'idle';
+    if (b.haloStage === st) return true;
+    b.haloStage = st; b.haloT0 = (opts && opts.immediate) ? S.time - 10 : S.time;
+    applyTransforms(b, performance.now());
+    syncHud(true);
+    return true;
+  }
+  function toggleHaloStage() { var b = curBay(); return setHaloStage(b.haloStage === 'awakened' ? 'idle' : 'awakened'); }
+
   function applyTransforms(b, now, o) {
     if (!b.gBody) return;
     o = o || {};
@@ -2203,17 +2185,33 @@
     if (b.nodes.doorL) b.nodes.doorL.position.x = (b.nodes.doorLBase ? b.nodes.doorLBase.x : 0) + P.hatch.stroke * ho;
     if (b.nodes.doorR) b.nodes.doorR.position.x = (b.nodes.doorRBase ? b.nodes.doorRBase.x : 0) - P.hatch.stroke * ho;
 
+    for (var sn = 0; sn < b.shellNodes.length; sn++) b.shellNodes[sn].visible = b.parts.shell;
     if (b.nodes.shell) b.nodes.shell.visible = b.parts.shell;
     if (b.nodes.doorL) b.nodes.doorL.visible = b.parts.hatch;
     if (b.nodes.doorR) b.nodes.doorR.visible = b.parts.hatch;
     if (b.nodes.rails) b.nodes.rails.visible = b.parts.rails;
     var showV2 = ho > 0.02;
     if (b.id === 'aurelion') {
-      if (b.nodes.cockpit) b.nodes.cockpit.visible = b.parts.cockpit && !showV2;
-      if (b.gCockpitV2) {
-        var v2vis = b.parts.cockpit && showV2;
-        b.gCockpitV2.visible = v2vis;
-        for (var cv2 = 0; cv2 < b.v1CockpitMeshes.length; cv2++) b.v1CockpitMeshes[cv2].visible = b.parts.cockpit && !showV2;
+      /* v4.1 마스터: 콕핏 v3(GS21_Interior_v4) — 해치 개방 또는 몸체 숨김에서만 보인다(닫힘 상태에선 몸체 외피가 덮는다).
+         복부 단전 별에너지 코어(GS21_AbdomenCoreV2)는 몸체 파츠를 끌 때만 그리도록 아낀다. */
+      if (b.nodes.cockpit) b.nodes.cockpit.visible = b.parts.cockpit && (showV2 || !b.parts.shell);
+      if (b.nodes.core) b.nodes.core.visible = b.parts.cockpit && !b.parts.shell;
+      if (b.nodes.sword) b.nodes.sword.visible = b.parts.sword && !(o.swordHidden);
+      applyAurelionHalo(b, o, hlE, bob);
+      if (b.aura) b.aura.visible = b.parts.halo && (o.haloVis == null || o.haloVis > 0.001);
+      /* 자세 가중치 — 1 = Idle t=0 히어로(해치 닫힘) · 0 = rest 정비 자세(해치 열림 · 몸체 숨김) */
+      if (b.idleAction) {
+        var pw = clamp01(o.poseW != null ? o.poseW : (b.parts.shell ? 1 - ho : 0));
+        b.poseW = pw;
+        if (Math.abs(pw - b.poseApplied) > 0.0005) {
+          b.poseApplied = pw;
+          b.idleAction.setEffectiveWeight(pw);
+          b.mixer.setTime(0);
+        }
+        if (b.nodes.cockpit && b.chestDelta) {
+          b.nodes.cockpit.position.copy(b.chestDelta.pos).multiplyScalar(pw);
+          b.nodes.cockpit.quaternion.copy(HALO_QID).slerp(b.chestDelta.quat, pw);
+        }
       }
     } else {
       if (b.nodes.cockpit) b.nodes.cockpit.visible = b.parts.cockpit && showV2;
@@ -2351,7 +2349,7 @@
     el.info.classList.add('on');
   }
 
-  var hudCache = { pct: -1, hatch: '', seq: '', parts: '' };
+  var hudCache = { pct: -1, hatch: '', seq: '', parts: '', halo: '' };
   function syncHud(force) {
     var b = curBay();
     if (!el.slider) return;
@@ -2375,6 +2373,18 @@
     if (force || sk !== hudCache.seq) {
       hudCache.seq = sk;
       if (el.seq) { el.seq.textContent = sk === 'stop' ? '■ 조립 중지' : '▶ 순차 조립 재생'; el.seq.classList.toggle('on', sk === 'stop'); el.seq.disabled = !b.ready; }
+    }
+    /* v4.1 2단계 광배 — 「✧ 광배 각성」 버튼(1호기 전용) */
+    var hl = (b.id === 'aurelion' && b.haloStage === 'awakened') ? 'awk' : 'idle';
+    if (force || hl !== hudCache.halo) {
+      hudCache.halo = hl;
+      if (el.haloBtn) {
+        el.haloBtn.textContent = hl === 'awk' ? '✧ 광배 6겹 (각성)' : '✧ 광배 각성';
+        el.haloBtn.classList.toggle('on', hl === 'awk');
+        el.haloBtn.setAttribute('aria-pressed', hl === 'awk' ? 'true' : 'false');
+        el.haloBtn.disabled = b.id !== 'aurelion' || !b.ready;
+        el.haloBtn.style.display = b.id === 'aurelion' ? '' : 'none';
+      }
     }
     var pk = b.id + '|' + PART_LIST.map(function (p) { return b.parts[p] ? '1' : '0'; }).join('') + '|' + (b.selected || '');
     if (force || pk !== hudCache.parts) {
@@ -2607,6 +2617,11 @@
       if (b.ckGyros[0]) b.ckGyros[0].rotation.y += dt * 0.45;
       if (b.ckGyros[1]) b.ckGyros[1].rotation.z += dt * 0.30;
     }
+    /* v4.1 별에너지 코어 — 자이로 링 3중 역회전(로컬 Z · 몸체 파츠를 끄면 드러난다) */
+    if (b.gyros.length && b.nodes.core && b.nodes.core.visible) {
+      var gsp = [0.22, -0.16, 0.11];
+      for (var gk = 0; gk < b.gyros.length; gk++) b.gyros[gk].rotation.z += dt * gsp[gk % 3];
+    }
 
     if (b.id === 'selene' && b.ready && b.waterMat) {
       b.reflFrame++;
@@ -2705,6 +2720,7 @@
     el.pct = document.getElementById('hgPct');
     el.hatch = document.getElementById('hgHatch');
     el.seq = document.getElementById('hgSeq');
+    el.haloBtn = document.getElementById('hgHalo');
     el.parts = document.getElementById('hgParts');
     el.seg = document.getElementById('hgBg');
     el.seqBar = document.getElementById('hgSeqBar');
@@ -2730,6 +2746,7 @@
     if (el.slider) el.slider.addEventListener('input', function () { setExplode(+el.slider.value / 100); });
     if (el.hatch) el.hatch.addEventListener('click', function () { toggleHatch(); });
     if (el.seq) el.seq.addEventListener('click', function () { var b = curBay(); if (b.seq.playing) stopSequence(); else playSequence(); });
+    if (el.haloBtn) el.haloBtn.addEventListener('click', function () { toggleHaloStage(); });
     if (el.info) el.info.addEventListener('click', function (e) {
       var btn = e.target.closest ? e.target.closest('[data-hg-deselect]') : null;
       if (btn) selectPart(null);
@@ -2990,6 +3007,7 @@
     var id = (bayId === 'selene') ? 'selene' : 'aurelion';
     var b = B[id];
     S.bay = id; S.active = true; S.time = 0;
+    if (B[id].haloRings && B[id].haloRings.length) B[id].haloT0 = -10;   /* 재입장 — 각성 상태면 전개 완료 상태로 */
     ensureBayBuilt(b);
     hScene.environment = ENV[id];
     applyBayLook(id);
@@ -3043,7 +3061,11 @@
       points: renderer ? renderer.info.render.points : 0,
       geometries: renderer ? renderer.info.memory.geometries : 0, textures: renderer ? renderer.info.memory.textures : 0,
       programs: renderer && renderer.info.programs ? renderer.info.programs.length : 0,
-      lights: (b.v3 ? b.v3.lights.length : 2), model: CFG[b.id].models.body,
+      lights: (b.v3 ? b.v3.lights.length : 2), model: CFG[b.id].models.master || CFG[b.id].models.body,
+      /* v4.1 마스터(1호기) — 2단계 광배 · 콕핏 v3 · 별에너지 코어 · 자세 가중치 */
+      unit1Master: !!b.master, haloStage: b.id === 'aurelion' ? b.haloStage : null, poseW: +(b.poseW != null ? b.poseW : 1).toFixed(3),
+      interiorV3: !!(b.nodes.cockpit && b.id === 'aurelion'), interiorVisible: !!(b.nodes.cockpit && b.nodes.cockpit.visible),
+      coreVisible: !!(b.nodes.core && b.nodes.core.visible), swordNode: !!(b.nodes.sword && b.nodes.sword.visible),
       cockpitV2: !!b.gCockpitV2, cockpitV2Visible: !!(b.gCockpitV2 && b.gCockpitV2.visible), v1CockpitMeshes: b.v1CockpitMeshes.length,
       cockpitV2RawMeshes: b.v2RawMeshes, cockpitV2MergedMeshes: b.v2MergedMeshes,
       arms: armsInfo, armCount: b.arms.length,
@@ -3073,6 +3095,7 @@
     setExplode: setExplode, setHatch: setHatch, toggleHatch: toggleHatch,
     setPart: setPart, togglePart: togglePart,
     playSequence: playSequence, stopSequence: stopSequence, seekSequence: seekSequence,
+    setHaloStage: setHaloStage, toggleHaloStage: toggleHaloStage,
     setBackdrop: setBackdrop, selectPart: selectPart, resetView: function () { resetView(curBay()); }, setView: setView,
     state: stats,
     debugNodes: function () {

@@ -623,7 +623,7 @@
 
     /* ── 카메라 프리셋 (라이브 오비트와 동일 규약: theta·pitch·dist·ty·fov) ── */
     var views = {
-      hero: { theta: 0.30, pitch: -0.235, dist: 32, ty: 15.0, fov: 64 },
+      hero: { theta: 0.30, pitch: -0.235, dist: 33.5, ty: 15.6, fov: 64 },   /* 2027-01-02: 1호기 v4.1 21.0 m 프레이밍 */
       side: { theta: 0.90, pitch: -0.02, dist: 30, ty: 12.4, fov: 55 }
     };
 
@@ -636,7 +636,7 @@
       env: 'aurelion',
       bg: 0x050403, fog: { color: 0x130c06, near: 46, far: 175 }, exposure: 0.87,
       views: views,
-      floorY: FY, daisTopY: 0, mechHeight: 19.0,
+      floorY: FY, daisTopY: 0, mechHeight: 21.0,
       anchors: { R_COL: R_COL, R_WALL: R_WALL, ARCH_SPRING: ARCH_SPRING, DOME_APEX: DOME_APEX, OCULUS_R: OCULUS_R, DAIS_R: DAIS_R, haloRings: 5, armillary: 2, banners: bannerData.length },
       update: update,
       stats: function () { return A.collectStats(THREE, group); },

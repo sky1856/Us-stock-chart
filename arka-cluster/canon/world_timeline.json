@@ -277,6 +277,32 @@
       "sourceRef": "characters/relationships.md §2 ③"
     }
   ],
+  "siblingLineage": {
+    "id": "lineage-gold-silver",
+    "status": "canon",
+    "decidedAt": "2027-01-02",
+    "title": "황금과 백은 — 원래 형제의 나라",
+    "members": [
+      {
+        "factionId": "arcadia",
+        "planetId": "aurelion",
+        "machineId": "golden-shadow",
+        "motif": "태양 · 황금 · 대검",
+        "accentHex": "#e8c47a"
+      },
+      {
+        "factionId": "dawn",
+        "planetId": "selene",
+        "machineId": "silver-dawn",
+        "motif": "달(초승달) · 백은 · 직창",
+        "accentHex": "#b8e4f5"
+      }
+    ],
+    "sharedDesign": "같은 계보의 기체 설계 양식 — 유사한 슬렌더 도자기 실루엣 · 투구 라인 · 21.0 m 표준 프레임",
+    "symmetry": "태양/황금/대검 ↔ 달(초승달)/백은/직창",
+    "note": "지금은 냉전·라이벌 관계여도 뿌리는 하나인 형제의 나라. 두 기체의 유사한 로봇 스타일은 우연이 아니라 같은 계보의 설계 양식이다.",
+    "sourceRef": "Issue #1036 #127376 · #127381 (2027-01-02 박지훈 님 확정 — \"황금 백은은 원래 형제의 나라\" · \"로봇 스타일이 비슷해서\")"
+  },
   "events": [
     {
       "id": "ev-imperial-collapse",

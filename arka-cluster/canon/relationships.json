@@ -226,6 +226,28 @@
       "sourceRef": "characters/relationships.md §1 행 7 · data/world-data.js RELATIONS"
     },
     {
+      "id": "rel-arcadia-dawn-sibling-origin",
+      "from": "arcadia",
+      "to": "dawn",
+      "type": "lineage",
+      "label": "한 뿌리 형제의 나라 — 같은 계보의 기체 설계 양식",
+      "status": "canon",
+      "effectiveFrom": null,
+      "effectiveTo": null,
+      "effectiveEra": "제국력 0년 이전 · 태초 계보 (현재 본편까지 유지되는 뿌리)",
+      "trust": 20,
+      "bond": 45,
+      "rivalry": 70,
+      "contract": {
+        "kind": "lineage",
+        "state": "active",
+        "oathState": "피로 이어진 형제국 — 지금은 냉전으로 갈라섰다"
+      },
+      "worldState": "황혼 왕국 아르카디아와 새벽 공화국은 원래 한 뿌리 형제의 나라다. 기체 설계 양식(슬렌더 도자기 실루엣 · 투구 라인 · 21.0 m 표준 프레임)이 유사한 것은 이 계보의 흔적이며, 태양·황금·대검 ↔ 달(초승달)·백은·직창의 대칭 구도를 이룬다.",
+      "history": [],
+      "sourceRef": "Issue #1036 #127376 · #127381 (2027-01-02 박지훈 님 확정 — \"황금 백은은 원래 형제의 나라\" · \"로봇 스타일이 비슷해서\") · world_timeline.siblingLineage"
+    },
+    {
       "id": "rel-goldenshadow-silverdawn-rivalry",
       "from": "golden-shadow",
       "to": "silver-dawn",

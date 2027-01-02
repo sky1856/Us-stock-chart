@@ -1,7 +1,7 @@
 {
   "schema": "arka-canon.sync_manifest",
   "schemaVersion": "1.0.0",
-  "syncedAt": "2027-01-02T13:27:10+09:00",
+  "syncedAt": "2027-01-02T16:20:00+09:00",
   "timezone": "Asia/Seoul",
   "title": "《아르카 성단》 정본 단일 소스 동기화 매니페스트 (Zero-Drift Gate)",
   "repository": {
@@ -16,7 +16,7 @@
       "path": "arka-cluster/canon/world_timeline.json",
       "schema": "arka-canon.world_timeline",
       "version": "1.0.0",
-      "sha256": "96943b98760db71e794ee2b88ce085d4c1755924084d121821655674ac7083cf"
+      "sha256": "06d847dcd8b2c8702e48268ae4030f70924f7505544e7761010c6594b6096436"
     },
     {
       "path": "arka-cluster/canon/characters.json",
@@ -28,13 +28,13 @@
       "path": "arka-cluster/canon/relationships.json",
       "schema": "arka-canon.relationships",
       "version": "1.0.0",
-      "sha256": "e7babc7d715ca99b1458859fc0385a0a48a59414e5940012dd0a10f667c848a2"
+      "sha256": "54920a1a8e4eb61ad2b460061095917abbef19a275dd16cb0f176bfd429fa03d"
     },
     {
       "path": "arka-cluster/canon/machines.json",
       "schema": "arka-canon.machines",
       "version": "1.0.0",
-      "sha256": "07b12583fb152acda00d4e0a29763153213904398e1587051185cf94de3a6680"
+      "sha256": "08ea9a202a6501af95683539ac097391e820c0879d64465f2403bb9e975856bc"
     }
   ],
   "verificationFlags": {
