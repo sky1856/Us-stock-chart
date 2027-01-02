@@ -1,0 +1,48 @@
+{
+  "constants": {
+    "companionCount": 3,
+    "coreRadiusMeters": 4,
+    "resonanceDurationMs": 5000,
+    "resonanceMidpointMs": 2500,
+    "safeZoneRadiusMeters": 12
+  },
+  "files": [
+    {
+      "path": "medieval-guild/modules/lantern_world_resonance_v1.js",
+      "role": "module"
+    },
+    {
+      "path": "medieval-guild/modules/lantern_world_resonance_v1.manifest.json",
+      "role": "manifest"
+    },
+    {
+      "path": "medieval-guild/qa/test_lantern_world_resonance_v1.mjs",
+      "role": "qa"
+    }
+  ],
+  "id": "lantern_world_resonance_v1",
+  "unverifiedContracts": [
+    {
+      "certified": false,
+      "hostDataSaveIntegration": "not-connected",
+      "id": "permanent_safe_zone_transformation",
+      "implementedInModule": false,
+      "labelKo": "영구 안전지대 변신",
+      "status": "not-verified"
+    },
+    {
+      "certified": false,
+      "hostDataSaveIntegration": "not-connected",
+      "id": "resident_migration_data_save",
+      "implementedInModule": false,
+      "labelKo": "주민 이주 데이터/저장 연결",
+      "status": "not-verified"
+    }
+  ],
+  "verification": {
+    "device": "not-verified",
+    "integration": "not-verified",
+    "module": "module-qa-only"
+  },
+  "version": "1.0.0"
+}
