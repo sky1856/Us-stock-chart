@@ -19,9 +19,9 @@
   var CFG = {
     aurelion: {
       id: 'aurelion',
-      kicker: 'AURELION · UNDERGROUND ROYAL SILO',
+      kicker: 'AURELION · CIRCULAR SUN TEMPLE',
       title: '1호기 <b>〈황금의 그림자〉</b>',
-      sub: '지하 원형 왕실 사일로 · 유압 정비 암 4대 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택',
+      sub: '원형 태양신전 · 16열주 · 5겹 광배 링 · 진홍 왕실 기치 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택',
       shortName: '1호기 〈황금의 그림자〉',
       dockAria: '1호기 파츠 조립 도크',
       models: {
@@ -36,9 +36,9 @@
     },
     selene: {
       id: 'selene',
-      kicker: 'SELENE · GLACIAL MARBLE WATER DOCK',
+      kicker: 'SELENE · CRESCENT CRYSTAL DOCK',
       title: '2호기 <b>〈백은의 새벽〉</b>',
-      sub: '빙하 대리석 수면 도크 · 달빛 사선 빔 · 레일형 유압 암 2대 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택',
+      sub: '초승달 크리스털 사선형 도크 · 사선 결정 리브 28기 · 프로스트 거울 바닥 — 드래그 회전 · 휠/핀치 확대 · 파츠 탭 선택',
       shortName: '2호기 〈백은의 새벽〉',
       dockAria: '2호기 파츠 조립 도크',
       models: {
@@ -77,8 +77,8 @@
 
   /* 카메라 기본값 · 오비트 한계 (베이별) */
   var VIEWS = {
-    aurelion: { theta: 0.44, pitch: -0.01, dist: 41, ty: 12.4, fov: 48, portraitFov: 44, portraitDist: 42, portraitTy: 9.6, portraitPitch: 0.07, thetaMin: -1.05, thetaMax: 1.05, pitchMin: -0.05, pitchMax: 0.58, distMin: 11, distMax: 43.5 },
-    selene: { theta: 0.46, pitch: 0.075, dist: 41, ty: 9.4, fov: 44, portraitFov: 50, portraitDist: 42, portraitTy: 9.0, portraitPitch: 0.085, thetaMin: -0.80, thetaMax: 0.80, pitchMin: -0.02, pitchMax: 0.55, distMin: 11, distMax: 42.5 }
+    aurelion: { theta: 0.30, pitch: -0.235, dist: 32, ty: 15.0, fov: 64, portraitFov: 60, portraitDist: 33, portraitTy: 13.0, portraitPitch: -0.16, thetaMin: -0.95, thetaMax: 0.95, pitchMin: -0.30, pitchMax: 0.55, distMin: 11, distMax: 36 },
+    selene:   { theta: 0.42, pitch: -0.06, dist: 34, ty: 11.2, fov: 57, portraitFov: 55, portraitDist: 34, portraitTy: 10.2, portraitPitch: -0.02, thetaMin: -0.85, thetaMax: 0.85, pitchMin: -0.06, pitchMax: 0.50, distMin: 11, distMax: 37 }
   };
 
   var PART_LIST = ['shell', 'hatch', 'rails', 'cockpit', 'sword', 'halo', 'veil'];
@@ -1353,9 +1353,9 @@
     /* 정비 암 받침 플랫폼(하단 2기) · 천장 행거 빔(상단 2기) */
     [-14.8, 14.8].forEach(function (ax) {
       var pad = new THREE.Mesh(new THREE.CylinderGeometry(3.0, 3.3, 0.5, 24), new THREE.MeshStandardMaterial({ color: lin('#2c2c2e'), metalness: 0.8, roughness: 0.45, envMapIntensity: 0.7 }));
-      pad.position.set(ax, 0.55, 2.4); b.arch.add(pad);
+      pad.position.set(ax, (b.v3 ? -0.78 : 0.55), 2.4); b.arch.add(pad);
       var ring = new THREE.Mesh(new THREE.TorusGeometry(3.05, 0.07, 6, 28), new THREE.MeshStandardMaterial({ color: lin('#c9a35c'), metalness: 0.96, roughness: 0.28, envMapIntensity: 1.2 }));
-      ring.rotation.x = Math.PI / 2; ring.position.set(ax, 0.80, 2.4); b.arch.add(ring);
+      ring.rotation.x = Math.PI / 2; ring.position.set(ax, (b.v3 ? -0.52 : 0.80), 2.4); b.arch.add(ring);
     });
     [-21.0, 21.0].forEach(function (ax) {
       var hang = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.9, 11.0), new THREE.MeshStandardMaterial({ color: lin('#33322f'), metalness: 0.82, roughness: 0.44, envMapIntensity: 0.7 }));
@@ -1369,21 +1369,22 @@
     var boomMat = new THREE.MeshStandardMaterial({ color: lin('#d7e2ee'), metalness: 0.90, roughness: 0.26, envMapIntensity: 1.25 });
     var jointMat = new THREE.MeshStandardMaterial({ color: lin('#5b6b7e'), metalness: 0.85, roughness: 0.36, envMapIntensity: 0.85 });
     var chromeMat = new THREE.MeshStandardMaterial({ color: lin('#eef4fa'), metalness: 0.98, roughness: 0.14, envMapIntensity: 1.4 });
-    var RAIL_X = 30.0, RAIL_Y = 17.4;
-    /* 벽면 수평 레일 빔 (z -18..16) */
+    var RAIL_X = (b.v3 ? 28.5 : 30.55), RAIL_Y = 17.4;
+    /* 벽면 수평 레일 빔 (z -18..16) — v3: 필라스터(안쪽 면 ≈ x 29.2) 앞으로 인입 */
     [-1, 1].forEach(function (sgn) {
       var railMat = new THREE.MeshStandardMaterial({ color: lin('#b9c8d9'), metalness: 0.9, roughness: 0.24, envMapIntensity: 1.1 });
       var rail = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.72, 36), railMat);
-      rail.position.set(sgn * 30.55, RAIL_Y, -1.0); b.arch.add(rail);
+      rail.position.set(sgn * RAIL_X, RAIL_Y, -1.0); b.arch.add(rail);
       var railSlot = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.12, 35), new THREE.MeshBasicMaterial({ color: 0x9fd0ff, toneMapped: false }));
-      railSlot.position.set(sgn * 30.28, RAIL_Y - 0.2, -1.0); b.arch.add(railSlot);
+      railSlot.position.set(sgn * (RAIL_X - 0.28), RAIL_Y - 0.2, -1.0); b.arch.add(railSlot);
       var brackM = [];
-      for (var bz = -17; bz <= 15; bz += 8) brackM.push(matAt(sgn * 30.78, RAIL_Y, bz, 0));
+      var bzs = b.v3 ? [-11.75, -3.5, 4.75, 13.0] : [-17, -9, -1, 7, 15];
+      for (var bi2 = 0; bi2 < bzs.length; bi2++) brackM.push(matAt(sgn * (b.v3 ? RAIL_X + 0.46 : 30.78), RAIL_Y, bzs[bi2], 0));
       makeInstanced(b.arch, new THREE.BoxGeometry(0.9, 1.1, 1.1), jointMat, brackM);
     });
     var spec = [
-      { id: 'L', role: 'hatch', mount: 'rail', base: [-30.0, RAIL_Y, 8.0], shoulderH: 0, L1: 20.0, L2: 18.0, r0: 0.52, r1: 0.38, r2: 0.30, r3: 0.28, rest: [-26.2, 15.6, 9.0], bend: -1, glowHex: '#bfe2ff', carriageInset: 0.55, zMin: -16.5, zMax: 14.5 },
-      { id: 'R', role: 'sword', mount: 'rail', base: [30.0, RAIL_Y, 8.0], shoulderH: 0, L1: 20.0, L2: 18.0, r0: 0.52, r1: 0.38, r2: 0.30, r3: 0.28, rest: [26.2, 15.6, 9.0], bend: 1, glowHex: '#bfe2ff', carriageInset: -0.55, zMin: -16.5, zMax: 14.5 }
+      { id: 'L', role: 'hatch', mount: 'rail', base: [(b.v3 ? -28.1 : -30.0), RAIL_Y, 8.0], shoulderH: 0, L1: 20.0, L2: 18.0, r0: 0.52, r1: 0.38, r2: 0.30, r3: 0.28, rest: [-26.2, 15.6, 9.0], bend: -1, glowHex: '#bfe2ff', carriageInset: 0.55, zMin: -16.5, zMax: 14.5 },
+      { id: 'R', role: 'sword', mount: 'rail', base: [(b.v3 ? 28.1 : 30.0), RAIL_Y, 8.0], shoulderH: 0, L1: 20.0, L2: 18.0, r0: 0.52, r1: 0.38, r2: 0.30, r3: 0.28, rest: [26.2, 15.6, 9.0], bend: 1, glowHex: '#bfe2ff', carriageInset: -0.55, zMin: -16.5, zMax: 14.5 }
     ];
     spec.forEach(function (o) {
       o.boomMat = boomMat; o.jointMat = jointMat; o.chromeMat = chromeMat;
@@ -2415,6 +2416,7 @@
     if (el.kicker) el.kicker.textContent = c.kicker;
     if (el.title) el.title.innerHTML = c.title;
     if (el.sub) el.sub.textContent = c.sub;
+    if (el.seg) el.seg.style.display = (b.v3 ? 'none' : '');   /* v3 신전에는 후면 배경 스크린이 없다 — 배경 버튼 숨김 */
     if (el.dock) el.dock.setAttribute('aria-label', c.dockAria);
     if (el.loadTxt && !b.ready) el.loadTxt.textContent = c.shortName + ' 전개 중…';
   }
@@ -2492,6 +2494,10 @@
   }
 
   function updateReflection(b) {
+    if (b.v3 && b.v3.reflection) {
+      b.v3.reflection.update(renderer, hScene, hCam, { x: S.view.tx, y: S.view.ty, z: S.view.tz }, !!b.seq.playing);
+      return;
+    }
     if (!b.reflection || !b.waterMat || !b.water) return;
     var rt = b.reflection, cam = hCam, v = S.view, wy = SELENE_WATER_Y;
     if (!b.reflCam) b.reflCam = new THREE.PerspectiveCamera(42, 1, 0.1, 600);
@@ -2562,6 +2568,7 @@
     }
 
     updateArms(b);
+    if (b.v3) { adaptV3Mood(b); b.v3.update(S.time); }      // v3: 몰입 키트 보정 + 광배·기치·광선·수정 셰이더 갱신
 
     if (b.id === 'aurelion' && b.backdropMat) b.backdropMat.uniforms.uShift.value = (S.view.theta - 0.44) * 0.012;
     for (var bi = 0; bi < b.beamMats.length; bi++) b.beamMats[bi].uniforms.uTime.value = S.time;
@@ -2729,20 +2736,174 @@
     });
   }
 
+  /* ══════════════════════════════════════════════════════════════════════════
+   * 격납고 v3 (① 원형 태양신전 · ② 초승달 크리스털 사선형) 마운트 어댑터
+   *   — arka-cluster/hangar/v3/ 모듈(ArkaHangarV3)을 기존 베이/암/파츠/몰입 키트 계약에 연결한다.
+   *   — 구 buildSilo / buildDock(v2)은 롤백용으로 그대로 보존(미호출).
+   * ══════════════════════════════════════════════════════════════════════════ */
+  function mountV3Bay(b, built) {
+    b.v3 = built;
+    b.arch = built.group;                 // enter() 의 arch.visible 토글 · 정비 암 부착 대상
+    hScene.add(built.group);
+    built.lights.forEach(function (l) {
+      hScene.add(l); if (l.target) hScene.add(l.target);
+      l.visible = false;                  // applyBayLook(id) 에서 해당 베이만 ON
+    });
+    b.beamMats = built.beamMats;          // tick() 의 uTime 루프 그대로 동작
+    b.dust = built.dust;                  // tick() 의 dust.rotation.y + built.update() 이중 회전(무해)
+    if (b.id === 'selene') {
+      b.waterMat = built.floorMat;        // uTime · uRipple* 호환 유니폼 보유 → immersion-controller/stats() 호환
+      b.water = built.floorMat;           // stats().water 불리언용 truthy
+      built.reflection.ensure(renderer);
+      b.reflection = built.reflection.rt; // 컨텍스트 복구 코드(bb.reflection.texture) 호환
+    }
+    attachV3WeatherSnow(b, built);
+    installV3ImmersionShim(b, built);
+    return built;
+  }
+
+  /* 몰입 키트 날씨(강설·성진) 파티클을 v3 그룹에 재부착 — 기존 buildDock 과 동일 규격 · 추가 텍스처 0(라디얼 먼지 텍스처 재사용) */
+  function attachV3WeatherSnow(b, built) {
+    var isAur = b.id === 'aurelion';
+    var n = isAur ? 700 : 760, rnd = mulberry32(isAur ? 452001 : 881202);
+    var pos = new Float32Array(n * 3);
+    for (var i = 0; i < n; i++) {
+      if (isAur) { var a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 42; pos[i * 3] = Math.cos(a) * r; pos[i * 3 + 1] = 0.4 + rnd() * 52; pos[i * 3 + 2] = Math.sin(a) * r; }
+      else { pos[i * 3] = (rnd() * 2 - 1) * 24; pos[i * 3 + 1] = 0.4 + rnd() * 30.5; pos[i * 3 + 2] = -32 + rnd() * 66; }
+    }
+    var geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var mat = new THREE.PointsMaterial({ color: 0xe8f2ff, map: built.dust.material.map, size: 0.42, sizeAttenuation: true, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, alphaTest: 0.004 });
+    var pts = new THREE.Points(geo, mat); pts.frustumCulled = false; pts.renderOrder = 5; pts.visible = false;
+    built.group.add(pts); b.snow = pts;
+  }
+
+  /* ── 4대 몰입 키트(immersion-controller.js · 5b49c268) 호환 어댑터 ─────────────────────────
+     immersion-controller 는 dbg() 의 keyLight/ambLight/renderer/scene.fog/scene.background 와
+     b.beamMats[0].uniforms.uOpacity 를 구 v2 기준값(HANGAR_BASE)으로 매 프레임 덮어쓴다.
+     v3 베이에서는 그 쓰기를 v3 기준값에 대한 비율로 환산해 v3 실광원 3(방향광·앰비언트·포인트)과
+     v3 노출·안개·배경·광선에 적용하고, 구 공용 2광원은 0 으로 유지한다. (immersion-controller.js 무수정) */
+  var V3_LEGACY = {
+    aurelion: { keyHex: 0xffe8c6, ambHex: 0x4a4238, keyI: 1.04, ambI: 0.38, exp: 1.08, fogHex: 0x0c0a08, fogNear: 50, fogFar: 195, bgHex: 0x05070c, beamOp: 0.062 },
+    selene:   { keyHex: 0xcfe3ff, ambHex: 0x354966, keyI: 1.08, ambI: 0.36, exp: 1.08, fogHex: 0x081320, fogNear: 44, fogFar: 185, bgHex: 0x050a12, beamOp: 0.017 }
+  };
+  function srgbLinChan(c) { return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); }
+  function hexLinArr(hex) { return [srgbLinChan(((hex >> 16) & 255) / 255), srgbLinChan(((hex >> 8) & 255) / 255), srgbLinChan((hex & 255) / 255)]; }
+  function near3(c, arr) { return Math.abs(c.r - arr[0]) < 1.5e-3 && Math.abs(c.g - arr[1]) < 1.5e-3 && Math.abs(c.b - arr[2]) < 1.5e-3; }
+  function installV3ImmersionShim(b, built) {
+    var L = V3_LEGACY[b.id];
+    var base = {
+      keyColor: built.lights[0].color.clone(), keyI: built.lights[0].intensity,
+      ambColor: built.lights[1].color.clone(), ambI: built.lights[1].intensity,
+      fogHex: [built.fog.color >>> 16 & 255, built.fog.color >>> 8 & 255, built.fog.color & 255].map(function (v) { return v / 255; }),
+      bgHex: [built.bg >>> 16 & 255, built.bg >>> 8 & 255, built.bg & 255].map(function (v) { return v / 255; }),
+      exp: built.exposure, fogNear: built.fog.near, fogFar: built.fog.far
+    };
+    var fogHexLinV3 = [srgbLinChan(base.fogHex[0]), srgbLinChan(base.fogHex[1]), srgbLinChan(base.fogHex[2])];
+    var bgHexLinV3 = [srgbLinChan(base.bgHex[0]), srgbLinChan(base.bgHex[1]), srgbLinChan(base.bgHex[2])];
+    function lightProxy(real, legacyHex, legacyI, baseColor, baseI) {
+      var baseLin = hexLinArr(legacyHex);
+      var proxyColor = new THREE.Color(); proxyColor.setRGB(baseLin[0], baseLin[1], baseLin[2]);
+      var st = { i: legacyI };
+      function sync() {
+        real.color.setRGB(
+          Math.min(2, baseColor.r * (proxyColor.r / Math.max(1e-5, baseLin[0]))),
+          Math.min(2, baseColor.g * (proxyColor.g / Math.max(1e-5, baseLin[1]))),
+          Math.min(2, baseColor.b * (proxyColor.b / Math.max(1e-5, baseLin[2])))
+        );
+        real.intensity = baseI * (st.i / legacyI);
+      }
+      var p = {};
+      Object.defineProperty(p, 'color', { get: function () { return proxyColor; }, set: function (c) { proxyColor.copy(c); sync(); } });
+      Object.defineProperty(p, 'intensity', { get: function () { return st.i; }, set: function (v) { st.i = v; sync(); } });
+      p._reset = function () { st.i = legacyI; proxyColor.setRGB(baseLin[0], baseLin[1], baseLin[2]); };
+      return p;
+    }
+    var im = built.imm = {
+      legacy: L, base: base, lastFog: null, lastBg: null,
+      keyLight: lightProxy(built.lights[0], L.keyHex, L.keyI, base.keyColor, base.keyI),
+      ambLight: lightProxy(built.lights[1], L.ambHex, L.ambI, base.ambColor, base.ambI),
+      fogHexLinV3: fogHexLinV3, bgHexLinV3: bgHexLinV3
+    };
+    im.reset = function () {
+      built.lights[0].color.copy(base.keyColor); built.lights[0].intensity = base.keyI;
+      built.lights[1].color.copy(base.ambColor); built.lights[1].intensity = base.ambI;
+      im.keyLight._reset(); im.ambLight._reset();
+      im.lastFog = null; im.lastBg = null;
+      (built.beamMats || []).forEach(function (m) { if (m && m.uniforms && m.uniforms.uOpacity) m.uniforms.uOpacity.value = L.beamOp; });
+    };
+    /* 광선 uOpacity — immersion 이 구 기준값(0.062/0.017)으로 쓰므로 v3 기준값에 대한 비율로 환산 */
+    (built.beamMats || []).forEach(function (m) {
+      if (!m || !m.uniforms || !m.uniforms.uOpacity) return;
+      var u = m.uniforms.uOpacity, v3Base = u.value, store = { v: v3Base };
+      Object.defineProperty(u, 'value', {
+        get: function () { return store.v; },
+        set: function (v) { store.v = v3Base * (v / L.beamOp); }
+      });
+      u.value = L.beamOp;   /* setter 경유 → store.v = v3Base 로 초기화 */
+    });
+  }
+  function adaptV3Mood(b) {
+    var im = b.v3 && b.v3.imm; if (!im || !renderer) return;
+    var L = im.legacy, base = im.base;
+    var cur = renderer.toneMappingExposure;
+    if (Math.abs(cur - base.exp) > 1e-4) renderer.toneMappingExposure = clamp(base.exp * (cur / L.exp), 0.25, 3.0);
+    var fog = hScene.fog;
+    if (fog) {
+      if (Math.abs(fog.near - base.fogNear) > 1e-3) fog.near = base.fogNear * (fog.near / L.fogNear);
+      if (Math.abs(fog.far - base.fogFar) > 1e-3) fog.far = base.fogFar * (fog.far / L.fogFar);
+      var fc = fog.color;
+      /* immersion 이 선형 기준값으로 덮어쓴 경우에만(빌더 기준 hex·직전 보정값과 다를 때) v3 안개색으로 비율 환산 */
+      if (!near3(fc, base.fogHex) && !(im.lastFog && near3(fc, im.lastFog))) {
+        var fl = hexLinArr(L.fogHex);
+        fc.setRGB(
+          Math.min(2, base.fogHex[0] * (fc.r / Math.max(1e-5, fl[0]))),
+          Math.min(2, base.fogHex[1] * (fc.g / Math.max(1e-5, fl[1]))),
+          Math.min(2, base.fogHex[2] * (fc.b / Math.max(1e-5, fl[2])))
+        );
+        im.lastFog = [fc.r, fc.g, fc.b];
+      }
+    }
+    var bg = hScene.background;
+    if (bg && bg.isColor && !near3(bg, base.bgHex) && !(im.lastBg && near3(bg, im.lastBg))) {
+      var bl = hexLinArr(L.bgHex);
+      bg.setRGB(
+        Math.min(2, base.bgHex[0] * (bg.r / Math.max(1e-5, bl[0]))),
+        Math.min(2, base.bgHex[1] * (bg.g / Math.max(1e-5, bl[1]))),
+        Math.min(2, base.bgHex[2] * (bg.b / Math.max(1e-5, bl[2])))
+      );
+      im.lastBg = [bg.r, bg.g, bg.b];
+    }
+  }
+
   function ensureBayBuilt(b) {
     if (b.built) return;
     if (!b.root) { b.root = new THREE.Group(); b.root.name = 'unit_' + b.id; b.root.visible = false; hScene.add(b.root); }
     if (b.id === 'aurelion') {
-      buildSilo(b);
+      mountV3Bay(b, window.ArkaHangarV3.buildAurelionSunTemple(THREE, {}));
+      buildArmsAurelion(b);          // v3 group 위에 부착
       buildHaloAurelion(b);
       buildVeilAurelion(b);
     } else {
-      buildDock(b);
+      mountV3Bay(b, window.ArkaHangarV3.buildSeleneCrescentDock(THREE, {}));
+      buildArmsSelene(b);            // 레일 빔 x ±28.5 · y 17.4 → v3 필라스터 안쪽 수용
     }
     b.built = true;
   }
 
   function applyBayLook(id) {
+    var v3 = B[id] && B[id].v3;
+    ['aurelion', 'selene'].forEach(function (k) {
+      if (B[k].v3) B[k].v3.lights.forEach(function (l) { l.visible = (k === id); });
+    });
+    if (v3) {
+      if (v3.imm) v3.imm.reset();
+      hScene.background.setHex(v3.bg);
+      hScene.fog.color.setHex(v3.fog.color); hScene.fog.near = v3.fog.near; hScene.fog.far = v3.fog.far;
+      renderer.toneMappingExposure = v3.exposure;
+      keyLight.intensity = 0; ambLight.intensity = 0;   /* 구 공용 2광원 OFF — v3 실광원 3(방향광+앰비언트+포인트)으로 대체 · 총 3 */
+      return;
+    }
+    /* ↓ 기존 v2 분기(롤백용 그대로 유지) */
     if (id === 'aurelion') {
       hScene.background.setHex(0x05070c);
       hScene.fog.color.setHex(0x0c0a08); hScene.fog.near = 50; hScene.fog.far = 195;
@@ -2766,8 +2927,8 @@
     hScene.fog = new THREE.Fog(0x0c0a08, 50, 195);
     hCam = new THREE.PerspectiveCamera(42, 1, 0.1, 900);
     if (renderer) {
-      ENV.aurelion = buildStudioEnv('aurelion');
-      ENV.selene = buildStudioEnv('selene');
+      ENV.aurelion = (window.ArkaHangarV3 ? ArkaHangarV3.buildStudioEnv(THREE, renderer, 'aurelion') : buildStudioEnv('aurelion'));
+      ENV.selene = (window.ArkaHangarV3 ? ArkaHangarV3.buildStudioEnv(THREE, renderer, 'selene') : buildStudioEnv('selene'));
       hScene.environment = ENV.aurelion;
     }
     keyLight = new THREE.DirectionalLight(0xffe8c6, 1.04);
@@ -2781,25 +2942,42 @@
     if (canvas && canvas.addEventListener) {
       canvas.addEventListener('webglcontextrestored', function () {
         if (!inited || !renderer) return;
+        /* ① r147은 복구 후 텍스처·버퍼를 자동 재업로드하지 않는다 — ENV 재생성보다 먼저 씬 전체 재업로드를 강제한다
+              (v3 격납고: 셰이더 머티리얼·인스턴스·모든 맵 포함. 이 단계가 실패해도 아래로 계속) */
         try {
-          ENV.aurelion = buildStudioEnv('aurelion');
-          ENV.selene = buildStudioEnv('selene');
-          if (S.bay) hScene.environment = ENV[S.bay];
-          var bb = curBay(); if (bb && bb.waterMat && bb.reflection) bb.waterMat.uniforms.uRefl.value = bb.reflection.texture;
-          /* r147은 복구 후 텍스처·버퍼를 자동 재업로드하지 않는다 — 씬 전체 재업로드 강제 */
           var geos = {}, texs = {}, mats = {};
+          var mapKeys = ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap', 'bumpMap', 'lightMap', 'displacementMap', 'specularMap'];
           hScene.traverse(function (o) {
             if (o.geometry && !geos[o.geometry.uuid]) { geos[o.geometry.uuid] = 1; try { o.geometry.dispose(); } catch (e) {} }
             if (o.isInstancedMesh && o.instanceMatrix) o.instanceMatrix.needsUpdate = true;
             var ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
             ms.forEach(function (m) {
-              if (!m || mats[m.uuid]) return; mats[m.uuid] = 1;
-              ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'emissiveMap', 'alphaMap'].forEach(function (k) {
-                if (m[k] && m[k].isTexture && !texs[m[k].uuid]) { texs[m[k].uuid] = 1; m[k].needsUpdate = true; }
-              });
+              if (!m) return;
+              mapKeys.forEach(function (k) { if (m[k] && m[k].isTexture && !texs[m[k].uuid]) { texs[m[k].uuid] = 1; m[k].needsUpdate = true; } });
+              if (m.uniforms) { Object.keys(m.uniforms).forEach(function (uk) { var uv = m.uniforms[uk] && m.uniforms[uk].value; if (uv && uv.isTexture && !texs[uv.uuid]) { texs[uv.uuid] = 1; uv.needsUpdate = true; } }); }
+              if (mats[m.uuid]) return; mats[m.uuid] = 1;
               m.needsUpdate = true;
             });
           });
+        } catch (e) { /* 무시 */ }
+        /* ② ENV 스튜디오 환경맵 재생성 (v3: ArkaHangarV3.buildStudioEnv) — 실패 시 구 빌더로 폴백 */
+        try {
+          ENV.aurelion = (window.ArkaHangarV3 ? ArkaHangarV3.buildStudioEnv(THREE, renderer, 'aurelion') : buildStudioEnv('aurelion'));
+          ENV.selene = (window.ArkaHangarV3 ? ArkaHangarV3.buildStudioEnv(THREE, renderer, 'selene') : buildStudioEnv('selene'));
+          if (S.bay) hScene.environment = ENV[S.bay];
+        } catch (e) {
+          try { ENV.aurelion = buildStudioEnv('aurelion'); ENV.selene = buildStudioEnv('selene'); if (S.bay) hScene.environment = ENV[S.bay]; } catch (e2) {}
+        }
+        /* ③ 현재 베이 어댑터(v2 반사 유니폼 · v3 반사 RT/셰이더/몰입 키트 프록시) 재연결 */
+        try {
+          var bb = curBay();
+          if (bb && bb.waterMat && bb.reflection) bb.waterMat.uniforms.uRefl.value = bb.reflection.texture;
+          if (bb && bb.v3) {
+            if (bb.v3.floorMat) { bb.v3.floorMat.needsUpdate = true; }
+            if (bb.v3.reflection && bb.v3.reflection.ensure) bb.v3.reflection.ensure(renderer);
+            if (bb.v3.imm && bb.v3.imm.reset) bb.v3.imm.reset();
+            applyBayLook(bb.id);
+          }
         } catch (e) { /* 무시 */ }
       }, false);
     }
@@ -2865,7 +3043,7 @@
       points: renderer ? renderer.info.render.points : 0,
       geometries: renderer ? renderer.info.memory.geometries : 0, textures: renderer ? renderer.info.memory.textures : 0,
       programs: renderer && renderer.info.programs ? renderer.info.programs.length : 0,
-      lights: 2, model: CFG[b.id].models.body,
+      lights: (b.v3 ? b.v3.lights.length : 2), model: CFG[b.id].models.body,
       cockpitV2: !!b.gCockpitV2, cockpitV2Visible: !!(b.gCockpitV2 && b.gCockpitV2.visible), v1CockpitMeshes: b.v1CockpitMeshes.length,
       cockpitV2RawMeshes: b.v2RawMeshes, cockpitV2MergedMeshes: b.v2MergedMeshes,
       arms: armsInfo, armCount: b.arms.length,
@@ -2918,6 +3096,6 @@
       return { bay: b.id, doorL: info(b.nodes.doorL), doorR: info(b.nodes.doorR), shell: info(b.nodes.shell), cockpitV2: b.gCockpitV2 ? { meshes: b.v2MergedMeshes, raw: b.v2RawMeshes } : null };
     },
     CONFIG: CFG,
-    dbg: function () { return { scene: hScene, cam: hCam, B: B, S: S, renderer: renderer, keyLight: keyLight, ambLight: ambLight }; }
+    dbg: function () { var _b = curBay(), _v = _b && _b.v3 && _b.v3.imm; return { scene: hScene, cam: hCam, B: B, S: S, renderer: renderer, keyLight: (_v ? _v.keyLight : keyLight), ambLight: (_v ? _v.ambLight : ambLight) }; }
   };
 })();
